@@ -1,0 +1,36 @@
+export const PLATFORM_NAME = "RealPlatform"; // TODO: Replace with final product name
+
+export const SUBSCRIPTION_TIERS = {
+  solo: {
+    name: "Solo Agent",
+    price: 49,
+    annualPrice: 490,
+    smsLimit: 500,
+    emailLimit: 5000,
+  },
+  team: {
+    name: "Team",
+    basePrice: 99,
+    seatPrice: 29,
+    smsLimit: 1500,
+    emailLimit: 15000,
+  },
+  brokerage: {
+    name: "Brokerage",
+    basePrice: 249,
+    seatPrice: 19,
+    smsLimit: 5000,
+    emailLimit: 50000,
+  },
+} as const;
+
+// Stripe Price IDs — set these after creating products in Stripe Dashboard
+export const STRIPE_PRICES = {
+  solo_monthly: "",
+  solo_annual: "",
+  team_monthly: "",
+  team_seat: "",
+  brokerage_monthly: "",
+  brokerage_seat: "",
+  custom_domain_addon: "",
+} as const;
