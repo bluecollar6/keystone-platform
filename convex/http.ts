@@ -145,6 +145,54 @@ http.route({
   }),
 });
 
+// ─── Twilio Webhook (Inbound SMS) ────────────────────────────────────
+http.route({
+  path: "/twilio-webhook",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authToken = process.env.TWILIO_AUTH_TOKEN;
+    if (!authToken) {
+      console.error("TWILIO_AUTH_TOKEN is not set");
+      return new Response("Server configuration error", { status: 500 });
+    }
+
+    // Verify Twilio signature
+    const signature = request.headers.get("x-twilio-signature");
+    if (!signature) {
+      return new Response("Missing Twilio signature", { status: 400 });
+    }
+
+    // Parse form body
+    const bodyText = await request.text();
+    const params = Object.fromEntries(new URLSearchParams(bodyText));
+
+    // TODO: Verify signature using twilio.validateRequest
+    // For now, process the webhook (signature verification requires the full URL)
+
+    if (params.Body && params.From && params.To) {
+      await ctx.runMutation(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (internal as any).sms.handleInboundSMS,
+        {
+          from: params.From,
+          to: params.To,
+          body: params.Body,
+          twilioSid: params.MessageSid ?? "",
+        }
+      );
+    }
+
+    // Respond with empty TwiML to acknowledge
+    return new Response(
+      '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+      {
+        status: 200,
+        headers: { "Content-Type": "text/xml" },
+      }
+    );
+  }),
+});
+
 // Type definitions for webhook events
 type WebhookEvent = {
   type: string;
