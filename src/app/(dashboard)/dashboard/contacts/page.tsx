@@ -1,0 +1,274 @@
+"use client";
+
+import { useState, useMemo } from "react";
+import { useQuery } from "convex/react";
+import { api as _api } from "../../../../../convex/_generated/api";
+import { Button } from "@/components/ui/button";
+import { TagBadge } from "@/components/shared/tag-badge";
+import { ContactForm } from "@/components/dashboard/contact-form";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const api = _api as any;
+
+type SortField = "name" | "createdAt" | "lastContactedAt" | "behavioralScore";
+type SortDir = "asc" | "desc";
+
+const PAGE_SIZE = 50;
+
+export default function ContactsPage() {
+  const [search, setSearch] = useState("");
+  const [tagFilter, setTagFilter] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("");
+  const [showUnsubscribedOnly, setShowUnsubscribedOnly] = useState(false);
+  const [sortField, setSortField] = useState<SortField>("name");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [page, setPage] = useState(0);
+  const [showCreate, setShowCreate] = useState(false);
+
+  const contacts = useQuery(api.contacts.list, {
+    search: search || undefined,
+    tag: tagFilter || undefined,
+    source: sourceFilter || undefined,
+  });
+
+  // Client-side sort, unsubscribed filter, and pagination
+  const processed = useMemo(() => {
+    if (!contacts) return { items: [], total: 0 };
+
+    let items = [...contacts];
+
+    // Unsubscribed filter
+    if (showUnsubscribedOnly) {
+      items = items.filter((c: any) => c.unsubscribed);
+    }
+
+    // Sort
+    items.sort((a: any, b: any) => {
+      let cmp = 0;
+      switch (sortField) {
+        case "name":
+          cmp = a.primaryName.localeCompare(b.primaryName);
+          break;
+        case "createdAt":
+          cmp = a.createdAt - b.createdAt;
+          break;
+        case "lastContactedAt":
+          cmp = (a.lastContactedAt ?? 0) - (b.lastContactedAt ?? 0);
+          break;
+        case "behavioralScore":
+          cmp = (a.behavioralScore ?? 0) - (b.behavioralScore ?? 0);
+          break;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+
+    const total = items.length;
+    const paginated = items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+    return { items: paginated, total };
+  }, [contacts, showUnsubscribedOnly, sortField, sortDir, page]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir(sortDir === "asc" ? "desc" : "asc");
+    } else {
+      setSortField(field);
+      setSortDir("asc");
+    }
+    setPage(0);
+  };
+
+  const sortIndicator = (field: SortField) =>
+    sortField === field ? (sortDir === "asc" ? " ↑" : " ↓") : "";
+
+  const formatDate = (ts?: number) =>
+    ts ? new Date(ts).toLocaleDateString() : "—";
+
+  const totalPages = Math.ceil(processed.total / PAGE_SIZE);
+
+  if (showCreate) {
+    return (
+      <div className="max-w-2xl">
+        <h1 className="text-2xl font-bold">New Contact</h1>
+        <div className="mt-4">
+          <ContactForm
+            onSave={() => setShowCreate(false)}
+            onCancel={() => setShowCreate(false)}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Contacts</h1>
+        <Button onClick={() => setShowCreate(true)}>Add Contact</Button>
+      </div>
+
+      {/* Filters */}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(0);
+          }}
+          placeholder="Search name, email, phone..."
+          className="flex-1 min-w-[200px] rounded-md border px-3 py-2 text-sm"
+        />
+        <input
+          type="text"
+          value={tagFilter}
+          onChange={(e) => {
+            setTagFilter(e.target.value);
+            setPage(0);
+          }}
+          placeholder="Filter by tag..."
+          className="rounded-md border px-3 py-2 text-sm"
+        />
+        <select
+          value={sourceFilter}
+          onChange={(e) => {
+            setSourceFilter(e.target.value);
+            setPage(0);
+          }}
+          className="rounded-md border px-3 py-2 text-sm"
+        >
+          <option value="">All sources</option>
+          <option value="website">Website</option>
+          <option value="openHouse">Open House</option>
+          <option value="referral">Referral</option>
+          <option value="socialMedia">Social Media</option>
+          <option value="manual">Manual</option>
+          <option value="other">Other</option>
+        </select>
+        <label className="flex items-center gap-1 text-sm">
+          <input
+            type="checkbox"
+            checked={showUnsubscribedOnly}
+            onChange={(e) => {
+              setShowUnsubscribedOnly(e.target.checked);
+              setPage(0);
+            }}
+          />
+          Unsubscribed
+        </label>
+      </div>
+
+      {/* Table */}
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left">
+              <th
+                className="cursor-pointer px-3 py-2"
+                onClick={() => toggleSort("name")}
+              >
+                Name{sortIndicator("name")}
+              </th>
+              <th className="px-3 py-2">Phone</th>
+              <th className="px-3 py-2">Email</th>
+              <th className="px-3 py-2">Tags</th>
+              <th className="px-3 py-2">Source</th>
+              <th
+                className="cursor-pointer px-3 py-2"
+                onClick={() => toggleSort("behavioralScore")}
+              >
+                Score{sortIndicator("behavioralScore")}
+              </th>
+              <th
+                className="cursor-pointer px-3 py-2"
+                onClick={() => toggleSort("lastContactedAt")}
+              >
+                Last Contact{sortIndicator("lastContactedAt")}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {processed.items.map((contact: any) => (
+              <tr
+                key={contact._id}
+                className="border-b hover:bg-muted/40 cursor-pointer"
+              >
+                <td className="px-3 py-2">
+                  <a
+                    href={`/dashboard/contacts/${contact._id}`}
+                    className="font-medium hover:underline"
+                  >
+                    {contact.primaryName}
+                  </a>
+                  {contact.spouseName && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      &amp; {contact.spouseName}
+                    </span>
+                  )}
+                  {contact.unsubscribed && (
+                    <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-700">
+                      Unsubscribed
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2">{contact.primaryPhone ?? "—"}</td>
+                <td className="px-3 py-2">{contact.primaryEmail ?? "—"}</td>
+                <td className="px-3 py-2">
+                  <div className="flex flex-wrap gap-1">
+                    {contact.tags?.map((tag: string) => (
+                      <TagBadge key={tag} name={tag} />
+                    ))}
+                  </div>
+                </td>
+                <td className="px-3 py-2 capitalize">
+                  {contact.source ?? "—"}
+                </td>
+                <td className="px-3 py-2">
+                  {contact.behavioralScore ?? "—"}
+                </td>
+                <td className="px-3 py-2">
+                  {formatDate(contact.lastContactedAt)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {processed.items.length === 0 && (
+          <p className="py-8 text-center text-muted-foreground">
+            {contacts === undefined ? "Loading..." : "No contacts found."}
+          </p>
+        )}
+      </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="mt-4 flex items-center justify-between">
+          <span className="text-sm text-muted-foreground">
+            {processed.total} contact{processed.total !== 1 ? "s" : ""}
+          </span>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page === 0}
+              onClick={() => setPage(page - 1)}
+            >
+              Previous
+            </Button>
+            <span className="flex items-center text-sm">
+              Page {page + 1} of {totalPages}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page >= totalPages - 1}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
