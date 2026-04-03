@@ -123,6 +123,7 @@ export default defineSchema({
     behavioralScore: v.optional(v.number()), // Rolling 30-day score
     portalLinked: v.optional(v.boolean()),
     lastContactedAt: v.optional(v.number()),
+    deletedAt: v.optional(v.number()), // Soft delete timestamp
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])

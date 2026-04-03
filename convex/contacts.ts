@@ -1,0 +1,181 @@
+import { query, mutation } from "./_generated/server";
+import { v } from "convex/values";
+import { getAuthenticatedOrg } from "./auth";
+
+const addressValidator = v.optional(
+  v.object({
+    street: v.string(),
+    city: v.string(),
+    state: v.string(),
+    zip: v.string(),
+  })
+);
+
+const sourceValidator = v.optional(
+  v.union(
+    v.literal("website"),
+    v.literal("openHouse"),
+    v.literal("referral"),
+    v.literal("socialMedia"),
+    v.literal("manual"),
+    v.literal("other")
+  )
+);
+
+/**
+ * Create a new contact.
+ */
+export const create = mutation({
+  args: {
+    primaryName: v.string(),
+    spouseName: v.optional(v.string()),
+    primaryPhone: v.optional(v.string()),
+    spousePhone: v.optional(v.string()),
+    primaryEmail: v.optional(v.string()),
+    spouseEmail: v.optional(v.string()),
+    mailingAddress: addressValidator,
+    secondaryAddress: addressValidator,
+    source: sourceValidator,
+    tags: v.optional(v.array(v.string())),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+
+    return await ctx.db.insert("contacts", {
+      organizationId: org._id,
+      primaryName: args.primaryName,
+      spouseName: args.spouseName,
+      primaryPhone: args.primaryPhone,
+      spousePhone: args.spousePhone,
+      primaryEmail: args.primaryEmail,
+      spouseEmail: args.spouseEmail,
+      mailingAddress: args.mailingAddress,
+      secondaryAddress: args.secondaryAddress,
+      source: args.source,
+      tags: args.tags,
+      notes: args.notes,
+      createdAt: Date.now(),
+    });
+  },
+});
+
+/**
+ * Update an existing contact.
+ */
+export const update = mutation({
+  args: {
+    id: v.id("contacts"),
+    primaryName: v.optional(v.string()),
+    spouseName: v.optional(v.string()),
+    primaryPhone: v.optional(v.string()),
+    spousePhone: v.optional(v.string()),
+    primaryEmail: v.optional(v.string()),
+    spouseEmail: v.optional(v.string()),
+    mailingAddress: addressValidator,
+    secondaryAddress: addressValidator,
+    source: sourceValidator,
+    tags: v.optional(v.array(v.string())),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.id);
+    if (!contact || contact.organizationId !== org._id) {
+      throw new Error("Contact not found");
+    }
+    if (contact.deletedAt) {
+      throw new Error("Cannot update a deleted contact");
+    }
+
+    const { id, ...updates } = args;
+    const patch: Record<string, any> = {};
+    for (const [key, value] of Object.entries(updates)) {
+      if (value !== undefined) patch[key] = value;
+    }
+
+    await ctx.db.patch(args.id, patch);
+  },
+});
+
+/**
+ * Soft delete a contact.
+ */
+export const remove = mutation({
+  args: { id: v.id("contacts") },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.id);
+    if (!contact || contact.organizationId !== org._id) {
+      throw new Error("Contact not found");
+    }
+
+    await ctx.db.patch(args.id, { deletedAt: Date.now() });
+  },
+});
+
+/**
+ * Get a single contact by ID.
+ */
+export const get = query({
+  args: { id: v.id("contacts") },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.id);
+    if (!contact || contact.organizationId !== org._id || contact.deletedAt) {
+      return null;
+    }
+    return contact;
+  },
+});
+
+/**
+ * List contacts for the current org (excluding soft-deleted).
+ */
+export const list = query({
+  args: {
+    search: v.optional(v.string()),
+    tag: v.optional(v.string()),
+    source: sourceValidator,
+  },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+
+    let contacts = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId", (q) =>
+        q.eq("organizationId", org._id)
+      )
+      .collect();
+
+    // Exclude soft-deleted
+    contacts = contacts.filter((c) => !c.deletedAt);
+
+    // Filter by tag
+    if (args.tag) {
+      contacts = contacts.filter((c) => c.tags?.includes(args.tag!));
+    }
+
+    // Filter by source
+    if (args.source) {
+      contacts = contacts.filter((c) => c.source === args.source);
+    }
+
+    // Search by name, email, phone
+    if (args.search) {
+      const term = args.search.toLowerCase();
+      contacts = contacts.filter(
+        (c) =>
+          c.primaryName.toLowerCase().includes(term) ||
+          (c.spouseName?.toLowerCase().includes(term) ?? false) ||
+          (c.primaryEmail?.toLowerCase().includes(term) ?? false) ||
+          (c.primaryPhone?.includes(term) ?? false)
+      );
+    }
+
+    // Sort by name
+    contacts.sort((a, b) => a.primaryName.localeCompare(b.primaryName));
+
+    return contacts;
+  },
+});
