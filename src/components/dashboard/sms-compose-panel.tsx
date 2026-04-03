@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useMutation } from "convex/react";
+import { useAction } from "convex/react";
 import { api as _api } from "../../../convex/_generated/api";
 import { Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ export function SMSComposePanel({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sendSMS = useMutation(api.sms.sendSMS);
+  const sendSMS = useAction(api.smsActions.sendSMS);
 
   const segmentInfo = useMemo(() => estimateSegments(body), [body]);
 

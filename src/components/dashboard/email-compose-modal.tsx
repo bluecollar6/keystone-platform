@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ export function EmailComposeModal({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sendEmail = useMutation(api.communications.sendEmail as any);
+  const sendEmail = useAction(api.communicationActions.sendEmail as any);
 
   const handleSend = async () => {
     if (!subject.trim() || !body.trim()) {

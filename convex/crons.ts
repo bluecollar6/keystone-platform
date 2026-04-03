@@ -8,7 +8,7 @@ crons.daily(
   "process-drip-enrollments",
   { hourUTC: 9, minuteUTC: 0 },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (internal as any).dripProcessor.processDueEnrollments
+  (internal as any).dripProcessorActions.processDueEnrollments
 );
 
 export default crons;
