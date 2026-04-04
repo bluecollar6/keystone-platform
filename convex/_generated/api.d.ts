@@ -8,6 +8,9 @@
  * @module
  */
 
+import type * as admin from "../admin.js";
+import type * as alertEngine from "../alertEngine.js";
+import type * as alertEngineActions from "../alertEngineActions.js";
 import type * as alerts from "../alerts.js";
 import type * as auth from "../auth.js";
 import type * as blog from "../blog.js";
@@ -27,13 +30,18 @@ import type * as dripProcessorActions from "../dripProcessorActions.js";
 import type * as enrollments from "../enrollments.js";
 import type * as favorites from "../favorites.js";
 import type * as featureFlags from "../featureFlags.js";
+import type * as featureFlagsCrud from "../featureFlagsCrud.js";
 import type * as http from "../http.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_withRetry from "../lib/withRetry.js";
 import type * as listings from "../listings.js";
 import type * as mockListings from "../mockListings.js";
+import type * as newsletterActions from "../newsletterActions.js";
+import type * as newsletters from "../newsletters.js";
+import type * as openHouse from "../openHouse.js";
 import type * as organizations from "../organizations.js";
 import type * as portalData from "../portalData.js";
+import type * as qrcodes from "../qrcodes.js";
 import type * as scoring from "../scoring.js";
 import type * as searches from "../searches.js";
 import type * as showings from "../showings.js";
@@ -57,6 +65,9 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  admin: typeof admin;
+  alertEngine: typeof alertEngine;
+  alertEngineActions: typeof alertEngineActions;
   alerts: typeof alerts;
   auth: typeof auth;
   blog: typeof blog;
@@ -76,13 +87,18 @@ declare const fullApi: ApiFromModules<{
   enrollments: typeof enrollments;
   favorites: typeof favorites;
   featureFlags: typeof featureFlags;
+  featureFlagsCrud: typeof featureFlagsCrud;
   http: typeof http;
   "lib/permissions": typeof lib_permissions;
   "lib/withRetry": typeof lib_withRetry;
   listings: typeof listings;
   mockListings: typeof mockListings;
+  newsletterActions: typeof newsletterActions;
+  newsletters: typeof newsletters;
+  openHouse: typeof openHouse;
   organizations: typeof organizations;
   portalData: typeof portalData;
+  qrcodes: typeof qrcodes;
   scoring: typeof scoring;
   searches: typeof searches;
   showings: typeof showings;
