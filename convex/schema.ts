@@ -340,21 +340,58 @@ export default defineSchema({
         v.literal("dual")
       )
     ),
-    documents: v.optional(
+    checklist: v.optional(
       v.array(
         v.object({
-          name: v.string(),
-          url: v.string(),
-          uploadedAt: v.number(),
+          id: v.string(),
+          title: v.string(),
+          dueDate: v.optional(v.number()),
+          completed: v.boolean(),
+          completedAt: v.optional(v.number()),
+          order: v.number(),
         })
       )
     ),
+    notes: v.optional(v.string()),
     progressPercent: v.optional(v.number()),
     overdueCount: v.optional(v.number()),
+    timeline: v.optional(
+      v.array(
+        v.object({
+          action: v.string(),
+          timestamp: v.number(),
+          details: v.optional(v.string()),
+        })
+      )
+    ),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_contactId", ["contactId"]),
+    .index("by_contactId", ["contactId"])
+    .index("by_organizationId_status", ["organizationId", "status"]),
+
+  // ─── Transaction Documents ─────────────────────────────────────────
+  transactionDocuments: defineTable({
+    organizationId: v.id("organizations"),
+    transactionId: v.id("transactions"),
+    name: v.string(),
+    url: v.string(),
+    storageId: v.optional(v.string()),
+    category: v.union(
+      v.literal("contract"),
+      v.literal("disclosure"),
+      v.literal("hoa"),
+      v.literal("financing"),
+      v.literal("title"),
+      v.literal("insurance"),
+      v.literal("inspection"),
+      v.literal("other")
+    ),
+    externalSignUrl: v.optional(v.string()),
+    uploadedAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_transactionId", ["transactionId"]),
 
   // ─── Email Templates ───────────────────────────────────────────────
   emailTemplates: defineTable({
