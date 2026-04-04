@@ -1,0 +1,632 @@
+"use client";
+
+import { useState, useCallback } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { api as _api } from "../../../../../convex/_generated/api";
+import { Button } from "@/components/ui/button";
+import { PLATFORM_NAME } from "@/lib/constants";
+import { PlanSelection } from "@/components/dashboard/plan-selection";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const api = _api as any;
+
+const STEPS = [
+  { key: "welcome", title: "Welcome", description: "Tell us about yourself" },
+  { key: "plan", title: "Select Plan", description: "Choose your subscription" },
+  { key: "subdomain", title: "Subdomain", description: "Claim your web address" },
+  { key: "branding", title: "Branding", description: "Customize your look" },
+  { key: "mls", title: "Connect MLS", description: "Link your MLS board" },
+  { key: "email", title: "Email Domain", description: "Verify your sending domain" },
+  { key: "sms", title: "SMS Setup", description: "Provision your phone number" },
+  { key: "import", title: "Import Contacts", description: "Bring your contacts" },
+  { key: "website", title: "Website Content", description: "Set up your site" },
+] as const;
+
+type StepKey = (typeof STEPS)[number]["key"];
+
+function ProgressBar({ currentStep, totalSteps }: { currentStep: number; totalSteps: number }) {
+  const progress = ((currentStep + 1) / totalSteps) * 100;
+  return (
+    <div className="w-full">
+      <div className="mb-2 flex justify-between text-xs text-muted-foreground">
+        <span>
+          Step {currentStep + 1} of {totalSteps}
+        </span>
+        <span>{Math.round(progress)}% complete</span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div
+          className="h-full rounded-full bg-primary transition-all duration-300"
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+      <div className="mt-3 flex gap-1">
+        {STEPS.map((step, i) => (
+          <button
+            key={step.key}
+            onClick={() => {}}
+            className={`flex-1 rounded-sm py-1 text-center text-[10px] transition-colors ${
+              i === currentStep
+                ? "bg-primary text-primary-foreground font-medium"
+                : i < currentStep
+                  ? "bg-primary/20 text-primary"
+                  : "bg-muted text-muted-foreground"
+            }`}
+            title={step.title}
+          >
+            <span className="hidden sm:inline">{step.title}</span>
+            <span className="sm:hidden">{i + 1}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function WelcomeStep({
+  data,
+  onChange,
+}: {
+  data: Record<string, string>;
+  onChange: (field: string, value: string) => void;
+}) {
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-2xl font-bold">Welcome to {PLATFORM_NAME}!</h2>
+        <p className="mt-2 text-muted-foreground">
+          Let&apos;s get your account set up. This takes about 10 minutes, and you can always come
+          back to finish later.
+        </p>
+      </div>
+
+      <div className="mx-auto max-w-md space-y-4">
+        <div>
+          <label className="text-sm font-medium">Full Name *</label>
+          <input
+            type="text"
+            value={data.agentName ?? ""}
+            onChange={(e) => onChange("agentName", e.target.value)}
+            placeholder="Jane Smith"
+            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <label className="text-sm font-medium">License Number</label>
+          <input
+            type="text"
+            value={data.licenseNumber ?? ""}
+            onChange={(e) => onChange("licenseNumber", e.target.value)}
+            placeholder="SL1234567"
+            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <label className="text-sm font-medium">Brokerage</label>
+          <input
+            type="text"
+            value={data.brokerage ?? ""}
+            onChange={(e) => onChange("brokerage", e.target.value)}
+            placeholder="ABC Realty"
+            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <label className="text-sm font-medium">Phone</label>
+          <input
+            type="tel"
+            value={data.phone ?? ""}
+            onChange={(e) => onChange("phone", e.target.value)}
+            placeholder="(555) 123-4567"
+            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <label className="text-sm font-medium">Profile Photo</label>
+          <div className="mt-1 flex items-center gap-4">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-muted-foreground text-xl">
+              {data.agentName ? data.agentName.charAt(0).toUpperCase() : "?"}
+            </div>
+            <Button variant="outline" size="sm" disabled>
+              Upload Photo
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {/* TODO: Integrate Convex file storage for photo upload */}
+              Coming soon
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlanStep() {
+  const handlePlanSelect = (tier: string, isAnnual: boolean) => {
+    // TODO: Initiate Stripe Checkout session and redirect
+    // After successful payment, Stripe webhook updates the org record
+    alert(`Selected ${tier} (${isAnnual ? "annual" : "monthly"}). Stripe Checkout integration pending.`);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="text-center">
+        <h2 className="text-xl font-bold">Choose Your Plan</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          All plans include a 14-day free trial. No credit card required to start.
+        </p>
+      </div>
+      <PlanSelection onSelect={handlePlanSelect} />
+    </div>
+  );
+}
+
+function SubdomainStep({
+  data,
+  onChange,
+}: {
+  data: Record<string, string>;
+  onChange: (field: string, value: string) => void;
+}) {
+  const subdomain = data.subdomain ?? "";
+  // Simple client-side validation pattern
+  const isValid = /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(subdomain);
+
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-xl font-bold">Choose Your Subdomain</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          This will be your website URL. You can add a custom domain later.
+        </p>
+      </div>
+
+      <div className="mx-auto max-w-md">
+        <div className="flex items-center gap-0">
+          <input
+            type="text"
+            value={subdomain}
+            onChange={(e) => onChange("subdomain", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
+            placeholder="yourname"
+            className="w-full rounded-l-md border px-3 py-2 text-sm"
+          />
+          <span className="rounded-r-md border border-l-0 bg-muted px-3 py-2 text-sm text-muted-foreground">
+            .realplatform.com
+          </span>
+        </div>
+        {subdomain && (
+          <p className={`mt-2 text-xs ${isValid ? "text-green-600" : "text-red-600"}`}>
+            {isValid
+              ? `Your site will be at https://${subdomain}.realplatform.com`
+              : "Use only lowercase letters, numbers, and hyphens (2-32 characters)."}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BrandingStep({
+  data,
+  onChange,
+}: {
+  data: Record<string, string>;
+  onChange: (field: string, value: string) => void;
+}) {
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-xl font-bold">Brand Your Platform</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Customize colors and branding. You can always change these later in Settings.
+        </p>
+      </div>
+
+      <div className="mx-auto max-w-md space-y-4">
+        <div>
+          <label className="text-sm font-medium">Primary Color</label>
+          <div className="mt-2 flex gap-2">
+            {["#1e40af", "#059669", "#dc2626", "#7c3aed", "#d97706", "#0f172a"].map((color) => (
+              <button
+                key={color}
+                onClick={() => onChange("primaryColor", color)}
+                className={`h-10 w-10 rounded-full border-2 ${
+                  data.primaryColor === color ? "border-foreground ring-2 ring-offset-2" : "border-transparent"
+                }`}
+                style={{ backgroundColor: color }}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="text-sm font-medium">Logo</label>
+          <div className="mt-1 flex h-24 items-center justify-center rounded-md border-2 border-dashed">
+            <div className="text-center">
+              <p className="text-sm text-muted-foreground">Drag and drop or click to upload</p>
+              <p className="text-xs text-muted-foreground">PNG, JPG, or SVG (max 2MB)</p>
+              {/* TODO: Implement file upload with Convex file storage */}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              onChange("primaryColor", "#1e40af");
+            }}
+          >
+            Use Defaults
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MlsStep() {
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-xl font-bold">Connect Your MLS</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Link your MLS board to enable IDX search and listing sync.
+        </p>
+      </div>
+
+      <div className="mx-auto max-w-md space-y-4">
+        <div>
+          <label className="text-sm font-medium">MLS Board</label>
+          <select className="mt-1 w-full rounded-md border px-3 py-2 text-sm">
+            <option value="">Select your MLS board...</option>
+            <option value="fgcmls">FGCMLS (Florida Gulf Coast)</option>
+            <option value="other">Other (contact support)</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="text-sm font-medium">Agent MLS ID</label>
+          <input
+            type="text"
+            placeholder="Your MLS agent ID"
+            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          />
+        </div>
+
+        <div className="rounded-md border bg-muted/30 p-4 text-center text-sm text-muted-foreground">
+          MLS connection requires API credentials. Contact support if you need help setting this up.
+          {/* TODO: Implement MLS credential testing and connection flow */}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EmailDomainStep() {
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-xl font-bold">Email Domain Verification</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Verify a sending domain to deliver emails from your own address.
+        </p>
+      </div>
+
+      <div className="mx-auto max-w-md space-y-4">
+        <div>
+          <label className="text-sm font-medium">Sending Domain</label>
+          <input
+            type="text"
+            placeholder="yourdomain.com"
+            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          />
+        </div>
+
+        <div className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
+          <p className="font-medium text-foreground">How it works:</p>
+          <ol className="mt-2 list-inside list-decimal space-y-1">
+            <li>Enter your domain above</li>
+            <li>Add the DNS records we provide to your domain registrar</li>
+            <li>Click verify to confirm the records are live</li>
+          </ol>
+          <p className="mt-2">
+            {/* TODO: Implement Resend domain verification flow */}
+            Domain verification powered by Resend.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SmsSetupStep() {
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-xl font-bold">SMS Phone Number</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Provision a local phone number for sending and receiving SMS messages.
+        </p>
+      </div>
+
+      <div className="mx-auto max-w-md space-y-4">
+        <div>
+          <label className="text-sm font-medium">Area Code Preference</label>
+          <input
+            type="text"
+            placeholder="239"
+            maxLength={3}
+            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            We&apos;ll find an available number with this area code.
+          </p>
+        </div>
+
+        <div className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
+          {/* TODO: Implement Twilio phone number provisioning */}
+          Phone number provisioning requires Twilio sub-account setup and 10DLC registration.
+          This will be completed after your account is active.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ImportContactsStep() {
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-xl font-bold">Import Your Contacts</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Bring your existing contacts into {PLATFORM_NAME} via CSV upload.
+        </p>
+      </div>
+
+      <div className="mx-auto max-w-md space-y-4">
+        <div className="flex h-32 items-center justify-center rounded-md border-2 border-dashed">
+          <div className="text-center">
+            <svg
+              className="mx-auto h-8 w-8 text-muted-foreground/40"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.5}
+                d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"
+              />
+            </svg>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Drag and drop a CSV file, or click to browse
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Supports exports from Follow Up Boss, kvCORE, Realvolve, and generic CSV
+            </p>
+          </div>
+        </div>
+
+        <div className="text-center">
+          <Button variant="outline" size="sm" disabled>
+            Download Sample CSV
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WebsiteContentStep({
+  data,
+  onChange,
+}: {
+  data: Record<string, string>;
+  onChange: (field: string, value: string) => void;
+}) {
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-xl font-bold">Your Website Content</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Set up your agent website headline and bio. You can customize everything later.
+        </p>
+      </div>
+
+      <div className="mx-auto max-w-md space-y-4">
+        <div>
+          <label className="text-sm font-medium">Headline</label>
+          <input
+            type="text"
+            value={data.websiteHeadline ?? ""}
+            onChange={(e) => onChange("websiteHeadline", e.target.value)}
+            placeholder="Your Trusted Real Estate Partner"
+            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          />
+        </div>
+
+        <div>
+          <label className="text-sm font-medium">Bio</label>
+          <textarea
+            value={data.websiteBio ?? ""}
+            onChange={(e) => onChange("websiteBio", e.target.value)}
+            placeholder="Tell potential clients about yourself and your experience..."
+            rows={4}
+            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          />
+        </div>
+
+        <div>
+          <label className="text-sm font-medium">Hero Image</label>
+          <div className="mt-1 flex h-24 items-center justify-center rounded-md border-2 border-dashed">
+            <p className="text-sm text-muted-foreground">Upload a hero image for your website</p>
+            {/* TODO: Implement hero image upload */}
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              onChange("websiteHeadline", "Your Trusted Real Estate Partner");
+              onChange("websiteBio", "");
+            }}
+          >
+            Use Defaults
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CompletionStep() {
+  return (
+    <div className="space-y-6 text-center">
+      <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-green-100 text-4xl">
+        &#10003;
+      </div>
+      <h2 className="text-2xl font-bold">You&apos;re All Set!</h2>
+      <p className="mx-auto max-w-md text-muted-foreground">
+        Your {PLATFORM_NAME} account is ready. Here are some suggested first actions:
+      </p>
+
+      <div className="mx-auto grid max-w-lg grid-cols-1 gap-3 text-left sm:grid-cols-2">
+        {[
+          { title: "Add your first contact", href: "/dashboard/contacts", icon: "+" },
+          { title: "Explore property search", href: "/dashboard", icon: "&#8962;" },
+          { title: "Set up a drip campaign", href: "/dashboard/campaigns", icon: "&#9993;" },
+          { title: "Customize your website", href: "/dashboard/settings/website", icon: "&#9998;" },
+        ].map((action) => (
+          <a
+            key={action.title}
+            href={action.href}
+            className="flex items-center gap-3 rounded-md border p-3 hover:bg-muted/50 transition-colors"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded bg-primary/10 text-primary text-sm">
+              {action.icon}
+            </span>
+            <span className="text-sm font-medium">{action.title}</span>
+          </a>
+        ))}
+      </div>
+
+      <div className="pt-4">
+        <a href="/dashboard">
+          <Button>Go to Dashboard</Button>
+        </a>
+      </div>
+    </div>
+  );
+}
+
+export default function OnboardingPage() {
+  const [currentStep, setCurrentStep] = useState(0);
+  const [formData, setFormData] = useState<Record<string, string>>({});
+  const [isComplete, setIsComplete] = useState(false);
+
+  // TODO: Load onboarding state from Convex org record to resume from last step
+  // const org = useQuery(api.organizations.getCurrent, {});
+  // useEffect(() => { if (org?.onboardingStep) setCurrentStep(org.onboardingStep); }, [org]);
+
+  const updateField = useCallback((field: string, value: string) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+  }, []);
+
+  const handleNext = () => {
+    // TODO: Save current step data to org record via Convex mutation
+    // await saveOnboardingStep({ step: STEPS[currentStep].key, data: formData });
+    if (currentStep < STEPS.length - 1) {
+      setCurrentStep(currentStep + 1);
+    } else {
+      setIsComplete(true);
+    }
+  };
+
+  const handleBack = () => {
+    if (currentStep > 0) {
+      setCurrentStep(currentStep - 1);
+    }
+  };
+
+  const handleSkip = () => {
+    handleNext();
+  };
+
+  const handleCompleteLater = () => {
+    // TODO: Save current progress and redirect to dashboard
+    window.location.href = "/dashboard";
+  };
+
+  if (isComplete) {
+    return (
+      <div className="mx-auto max-w-2xl py-12">
+        <CompletionStep />
+      </div>
+    );
+  }
+
+  const skippableSteps: StepKey[] = ["mls", "email", "sms", "import"];
+  const canSkip = skippableSteps.includes(STEPS[currentStep].key);
+
+  const renderStep = () => {
+    switch (STEPS[currentStep].key) {
+      case "welcome":
+        return <WelcomeStep data={formData} onChange={updateField} />;
+      case "plan":
+        return <PlanStep />;
+      case "subdomain":
+        return <SubdomainStep data={formData} onChange={updateField} />;
+      case "branding":
+        return <BrandingStep data={formData} onChange={updateField} />;
+      case "mls":
+        return <MlsStep />;
+      case "email":
+        return <EmailDomainStep />;
+      case "sms":
+        return <SmsSetupStep />;
+      case "import":
+        return <ImportContactsStep />;
+      case "website":
+        return <WebsiteContentStep data={formData} onChange={updateField} />;
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-3xl py-8">
+      <ProgressBar currentStep={currentStep} totalSteps={STEPS.length} />
+
+      <div className="mt-8 min-h-[400px]">{renderStep()}</div>
+
+      <div className="mt-8 flex items-center justify-between border-t pt-6">
+        <div className="flex gap-2">
+          <Button variant="ghost" size="sm" onClick={handleCompleteLater}>
+            Complete Later
+          </Button>
+        </div>
+
+        <div className="flex gap-2">
+          {currentStep > 0 && (
+            <Button variant="outline" onClick={handleBack}>
+              Back
+            </Button>
+          )}
+          {canSkip && (
+            <Button variant="ghost" onClick={handleSkip}>
+              Skip
+            </Button>
+          )}
+          <Button onClick={handleNext}>
+            {currentStep === STEPS.length - 1 ? "Finish Setup" : "Continue"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
