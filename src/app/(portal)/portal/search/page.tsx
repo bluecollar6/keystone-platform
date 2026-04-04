@@ -1,0 +1,390 @@
+"use client";
+
+import { useState, useMemo, useCallback } from "react";
+import { useQuery, useMutation } from "convex/react";
+import { api as _api } from "../../../../../convex/_generated/api";
+import { Button } from "@/components/ui/button";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const api = _api as any;
+
+const PROPERTY_TYPES = [
+  { value: "singleFamily", label: "Single Family" },
+  { value: "condo", label: "Condo" },
+  { value: "townhome", label: "Townhome" },
+  { value: "multiFamily", label: "Multi-Family" },
+  { value: "land", label: "Land" },
+];
+
+const SORT_OPTIONS = [
+  { value: "newest", label: "Newest" },
+  { value: "price_asc", label: "Price: Low to High" },
+  { value: "price_desc", label: "Price: High to Low" },
+  { value: "sqft", label: "Largest" },
+];
+
+const PAGE_SIZE = 20;
+
+export default function SearchPage() {
+  // Filter state
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [minBeds, setMinBeds] = useState("");
+  const [minBaths, setMinBaths] = useState("");
+  const [minSqft, setMinSqft] = useState("");
+  const [maxSqft, setMaxSqft] = useState("");
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [keywords, setKeywords] = useState("");
+  const [isNewConstruction, setIsNewConstruction] = useState(false);
+  const [sort, setSort] = useState("newest");
+  const [page, setPage] = useState(0);
+  const [showFilters, setShowFilters] = useState(false);
+  const [viewMode, setViewMode] = useState<"list" | "map">("list");
+
+  // Build query args
+  const searchArgs = useMemo(
+    () => ({
+      minPrice: minPrice ? Number(minPrice) : undefined,
+      maxPrice: maxPrice ? Number(maxPrice) : undefined,
+      minBeds: minBeds ? Number(minBeds) : undefined,
+      minBaths: minBaths ? Number(minBaths) : undefined,
+      minSqft: minSqft ? Number(minSqft) : undefined,
+      maxSqft: maxSqft ? Number(maxSqft) : undefined,
+      propertyTypes: selectedTypes.length > 0 ? selectedTypes : undefined,
+      keywords: keywords || undefined,
+      isNewConstruction: isNewConstruction || undefined,
+      sort,
+      page,
+      pageSize: PAGE_SIZE,
+    }),
+    [minPrice, maxPrice, minBeds, minBaths, minSqft, maxSqft, selectedTypes, keywords, isNewConstruction, sort, page]
+  );
+
+  const results = useQuery(api.listings.portalSearch, searchArgs);
+
+  // Log search activity
+  const logActivity = useMutation(api.contactActivity.logPortalActivity);
+
+  const handleSearch = useCallback(() => {
+    setPage(0);
+    logActivity({
+      activityType: "search",
+      metadata: { criteria: searchArgs, resultCount: results?.total ?? 0 },
+    }).catch(() => {});
+  }, [logActivity, searchArgs, results?.total]);
+
+  const resetFilters = () => {
+    setMinPrice("");
+    setMaxPrice("");
+    setMinBeds("");
+    setMinBaths("");
+    setMinSqft("");
+    setMaxSqft("");
+    setSelectedTypes([]);
+    setKeywords("");
+    setIsNewConstruction(false);
+    setSort("newest");
+    setPage(0);
+  };
+
+  const togglePropertyType = (type: string) => {
+    setSelectedTypes((prev) =>
+      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]
+    );
+  };
+
+  const formatPrice = (price: number) =>
+    new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(price);
+
+  const totalPages = results ? Math.ceil(results.total / PAGE_SIZE) : 0;
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Property Search</h1>
+        <div className="flex gap-2">
+          <Button
+            variant={viewMode === "list" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setViewMode("list")}
+          >
+            List
+          </Button>
+          <Button
+            variant={viewMode === "map" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setViewMode("map")}
+          >
+            Map
+          </Button>
+        </div>
+      </div>
+
+      {/* Mobile filter toggle */}
+      <div className="mt-4 lg:hidden">
+        <Button variant="outline" onClick={() => setShowFilters(!showFilters)}>
+          {showFilters ? "Hide Filters" : "Show Filters"}
+        </Button>
+      </div>
+
+      <div className="mt-4 flex gap-6">
+        {/* Filter panel */}
+        <aside
+          className={`w-full shrink-0 space-y-4 lg:block lg:w-64 ${
+            showFilters ? "block" : "hidden"
+          }`}
+        >
+          <div className="rounded-lg border p-4">
+            <h2 className="mb-3 font-semibold">Filters</h2>
+
+            {/* Price range */}
+            <div className="mb-3">
+              <label className="mb-1 block text-sm font-medium">Price Range</label>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  placeholder="Min"
+                  value={minPrice}
+                  onChange={(e) => setMinPrice(e.target.value)}
+                  className="w-full rounded border px-2 py-1.5 text-sm"
+                />
+                <span className="self-center text-sm">-</span>
+                <input
+                  type="number"
+                  placeholder="Max"
+                  value={maxPrice}
+                  onChange={(e) => setMaxPrice(e.target.value)}
+                  className="w-full rounded border px-2 py-1.5 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Bedrooms */}
+            <div className="mb-3">
+              <label className="mb-1 block text-sm font-medium">Bedrooms</label>
+              <select
+                value={minBeds}
+                onChange={(e) => setMinBeds(e.target.value)}
+                className="w-full rounded border px-2 py-1.5 text-sm"
+              >
+                <option value="">Any</option>
+                <option value="1">1+</option>
+                <option value="2">2+</option>
+                <option value="3">3+</option>
+                <option value="4">4+</option>
+                <option value="5">5+</option>
+              </select>
+            </div>
+
+            {/* Bathrooms */}
+            <div className="mb-3">
+              <label className="mb-1 block text-sm font-medium">Bathrooms</label>
+              <select
+                value={minBaths}
+                onChange={(e) => setMinBaths(e.target.value)}
+                className="w-full rounded border px-2 py-1.5 text-sm"
+              >
+                <option value="">Any</option>
+                <option value="1">1+</option>
+                <option value="2">2+</option>
+                <option value="3">3+</option>
+                <option value="4">4+</option>
+              </select>
+            </div>
+
+            {/* Square footage */}
+            <div className="mb-3">
+              <label className="mb-1 block text-sm font-medium">Square Feet</label>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  placeholder="Min"
+                  value={minSqft}
+                  onChange={(e) => setMinSqft(e.target.value)}
+                  className="w-full rounded border px-2 py-1.5 text-sm"
+                />
+                <span className="self-center text-sm">-</span>
+                <input
+                  type="number"
+                  placeholder="Max"
+                  value={maxSqft}
+                  onChange={(e) => setMaxSqft(e.target.value)}
+                  className="w-full rounded border px-2 py-1.5 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Property type */}
+            <div className="mb-3">
+              <label className="mb-1 block text-sm font-medium">Property Type</label>
+              <div className="space-y-1">
+                {PROPERTY_TYPES.map((type) => (
+                  <label key={type.value} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={selectedTypes.includes(type.value)}
+                      onChange={() => togglePropertyType(type.value)}
+                    />
+                    {type.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Keywords */}
+            <div className="mb-3">
+              <label className="mb-1 block text-sm font-medium">Keywords</label>
+              <input
+                type="text"
+                placeholder="Search description..."
+                value={keywords}
+                onChange={(e) => setKeywords(e.target.value)}
+                className="w-full rounded border px-2 py-1.5 text-sm"
+              />
+            </div>
+
+            {/* New construction toggle */}
+            <div className="mb-4">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={isNewConstruction}
+                  onChange={(e) => setIsNewConstruction(e.target.checked)}
+                />
+                New Construction Only
+              </label>
+            </div>
+
+            <div className="flex gap-2">
+              <Button size="sm" onClick={handleSearch}>
+                Search
+              </Button>
+              <button onClick={resetFilters} className="text-sm text-muted-foreground hover:underline">
+                Reset
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* Results */}
+        <div className="flex-1">
+          {/* Results header */}
+          <div className="mb-4 flex items-center justify-between">
+            <p className="text-sm text-muted-foreground">
+              {results ? `${results.total} listing${results.total !== 1 ? "s" : ""} found` : "Loading..."}
+            </p>
+            <select
+              value={sort}
+              onChange={(e) => { setSort(e.target.value); setPage(0); }}
+              className="rounded border px-2 py-1 text-sm"
+            >
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {viewMode === "list" ? (
+            <>
+              {/* List view */}
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {results?.listings.map((listing: any) => (
+                  <a
+                    key={listing._id}
+                    href={`/portal/listings/${listing._id}`}
+                    className="group overflow-hidden rounded-lg border transition-shadow hover:shadow-md"
+                  >
+                    <div className="aspect-[4/3] bg-muted relative">
+                      {listing.photoUrls?.[0] ? (
+                        <div className="flex h-full items-center justify-center bg-gradient-to-br from-blue-100 to-blue-50 text-sm text-muted-foreground">
+                          Photo placeholder
+                        </div>
+                      ) : (
+                        <div className="flex h-full items-center justify-center bg-gradient-to-br from-gray-100 to-gray-50 text-sm text-muted-foreground">
+                          No photo
+                        </div>
+                      )}
+                      {listing.isNewConstruction && (
+                        <span className="absolute left-2 top-2 rounded bg-green-600 px-2 py-0.5 text-xs font-medium text-white">
+                          New Construction
+                        </span>
+                      )}
+                      {listing.openHouses?.length > 0 && (
+                        <span className="absolute right-2 top-2 rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">
+                          Open House
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-3">
+                      <p className="text-lg font-bold">{formatPrice(listing.price)}</p>
+                      <p className="mt-0.5 text-sm">{listing.address}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {listing.city}, {listing.state} {listing.zip}
+                      </p>
+                      <div className="mt-2 flex gap-3 text-xs text-muted-foreground">
+                        {listing.beds != null && <span>{listing.beds} bed{listing.beds !== 1 ? "s" : ""}</span>}
+                        {listing.baths != null && <span>{listing.baths} bath{listing.baths !== 1 ? "s" : ""}</span>}
+                        {listing.sqft != null && listing.sqft > 0 && (
+                          <span>{listing.sqft.toLocaleString()} sqft</span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-xs capitalize text-muted-foreground">
+                        {listing.propertyType?.replace(/([A-Z])/g, " $1").trim()}
+                      </p>
+                    </div>
+                  </a>
+                ))}
+              </div>
+
+              {results?.listings.length === 0 && (
+                <p className="py-12 text-center text-muted-foreground">
+                  No listings match your search criteria. Try adjusting your filters.
+                </p>
+              )}
+            </>
+          ) : (
+            /* Map view placeholder */
+            <div className="flex h-96 items-center justify-center rounded-lg border bg-muted/20">
+              <div className="text-center">
+                <p className="text-lg font-medium text-muted-foreground">Map View</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Mapbox GL JS integration coming soon.
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {results?.total ?? 0} listings would be displayed on the map.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div className="mt-6 flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">
+                Page {page + 1} of {totalPages}
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page === 0}
+                  onClick={() => setPage(page - 1)}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page >= totalPages - 1}
+                  onClick={() => setPage(page + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

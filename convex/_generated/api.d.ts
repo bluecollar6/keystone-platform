@@ -9,25 +9,44 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as blog from "../blog.js";
 import type * as campaigns from "../campaigns.js";
 import type * as clerkWebhooks from "../clerkWebhooks.js";
 import type * as communicationActions from "../communicationActions.js";
 import type * as communicationLog from "../communicationLog.js";
 import type * as communications from "../communications.js";
+import type * as contactActivity from "../contactActivity.js";
+import type * as contactImport from "../contactImport.js";
+import type * as contacts from "../contacts.js";
 import type * as crons from "../crons.js";
+import type * as documents from "../documents.js";
+import type * as domains from "../domains.js";
 import type * as dripProcessor from "../dripProcessor.js";
 import type * as dripProcessorActions from "../dripProcessorActions.js";
 import type * as enrollments from "../enrollments.js";
+import type * as favorites from "../favorites.js";
 import type * as featureFlags from "../featureFlags.js";
 import type * as http from "../http.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_withRetry from "../lib/withRetry.js";
+import type * as listings from "../listings.js";
+import type * as mockListings from "../mockListings.js";
 import type * as organizations from "../organizations.js";
+import type * as portalData from "../portalData.js";
+import type * as searches from "../searches.js";
+import type * as showings from "../showings.js";
 import type * as sms from "../sms.js";
 import type * as smsActions from "../smsActions.js";
+import type * as stripe from "../stripe.js";
+import type * as stripeActions from "../stripeActions.js";
+import type * as subdomains from "../subdomains.js";
 import type * as tags from "../tags.js";
+import type * as tasksCrud from "../tasksCrud.js";
 import type * as templates from "../templates.js";
+import type * as transactions from "../transactions.js";
+import type * as usage from "../usage.js";
 import type * as users from "../users.js";
+import type * as websiteSettings from "../websiteSettings.js";
 
 import type {
   ApiFromModules,
@@ -37,25 +56,44 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  blog: typeof blog;
   campaigns: typeof campaigns;
   clerkWebhooks: typeof clerkWebhooks;
   communicationActions: typeof communicationActions;
   communicationLog: typeof communicationLog;
   communications: typeof communications;
+  contactActivity: typeof contactActivity;
+  contactImport: typeof contactImport;
+  contacts: typeof contacts;
   crons: typeof crons;
+  documents: typeof documents;
+  domains: typeof domains;
   dripProcessor: typeof dripProcessor;
   dripProcessorActions: typeof dripProcessorActions;
   enrollments: typeof enrollments;
+  favorites: typeof favorites;
   featureFlags: typeof featureFlags;
   http: typeof http;
   "lib/permissions": typeof lib_permissions;
   "lib/withRetry": typeof lib_withRetry;
+  listings: typeof listings;
+  mockListings: typeof mockListings;
   organizations: typeof organizations;
+  portalData: typeof portalData;
+  searches: typeof searches;
+  showings: typeof showings;
   sms: typeof sms;
   smsActions: typeof smsActions;
+  stripe: typeof stripe;
+  stripeActions: typeof stripeActions;
+  subdomains: typeof subdomains;
   tags: typeof tags;
+  tasksCrud: typeof tasksCrud;
   templates: typeof templates;
+  transactions: typeof transactions;
+  usage: typeof usage;
   users: typeof users;
+  websiteSettings: typeof websiteSettings;
 }>;
 
 /**
