@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Id } from "../../../../../convex/_generated/dataModel";
 
@@ -17,8 +18,8 @@ type Step = {
 };
 
 export default function CampaignsPage() {
-  const campaigns = useQuery(api.campaigns.list);
-  const templates = useQuery(api.templates.list, {});
+  const campaigns = useAuthedQuery(api.campaigns.list);
+  const templates = useAuthedQuery(api.templates.list, {});
   const createCampaign = useMutation(api.campaigns.create);
   const toggleActive = useMutation(api.campaigns.toggleActive);
 

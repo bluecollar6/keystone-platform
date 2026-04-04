@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 
@@ -27,7 +28,7 @@ export default function TransactionsPage() {
   const [page, setPage] = useState(0);
   const [showCreate, setShowCreate] = useState(false);
 
-  const transactions = useQuery(api.transactions.list, {
+  const transactions = useAuthedQuery(api.transactions.list, {
     status: statusFilter || undefined,
     type: typeFilter || undefined,
     search: search || undefined,
@@ -245,7 +246,7 @@ function TransactionForm({
   onSave: () => void;
   onCancel: () => void;
 }) {
-  const contacts = useQuery(api.contacts.list, {});
+  const contacts = useAuthedQuery(api.contacts.list, {});
   const createTransaction = useMutation(api.transactions.create);
 
   const [contactId, setContactId] = useState("");

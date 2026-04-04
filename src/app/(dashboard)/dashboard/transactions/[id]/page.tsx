@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, use } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Id } from "../../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -44,8 +45,8 @@ export default function TransactionDetailPage({
   const { id } = use(params);
   const transactionId = id as Id<"transactions">;
 
-  const txn = useQuery(api.transactions.get, { id: transactionId });
-  const documents = useQuery(api.documents.listByTransaction, {
+  const txn = useAuthedQuery(api.transactions.get, { id: transactionId });
+  const documents = useAuthedQuery(api.documents.listByTransaction, {
     transactionId,
   });
 

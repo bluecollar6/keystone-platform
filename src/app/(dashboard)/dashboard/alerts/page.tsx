@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 
@@ -20,8 +21,8 @@ const TYPE_COLORS: Record<string, string> = {
 };
 
 export default function AlertsPage() {
-  const alerts = useQuery(api.alerts.list, { limit: 100 });
-  const unreadCount = useQuery(api.alerts.unreadCount);
+  const alerts = useAuthedQuery(api.alerts.list, { limit: 100 });
+  const unreadCount = useAuthedQuery(api.alerts.unreadCount);
   const markAsRead = useMutation(api.alerts.markAsRead);
   const markAllAsRead = useMutation(api.alerts.markAllAsRead);
   const dismissAlert = useMutation(api.alerts.dismiss);

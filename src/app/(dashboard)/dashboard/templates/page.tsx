@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -13,7 +14,7 @@ type Category = "drip" | "newsletter" | "alert" | "general";
 const CATEGORIES: Category[] = ["drip", "newsletter", "alert", "general"];
 
 export default function TemplatesPage() {
-  const templates = useQuery(api.templates.list, {});
+  const templates = useAuthedQuery(api.templates.list, {});
   const createTemplate = useMutation(api.templates.create);
   const updateTemplate = useMutation(api.templates.update);
   const removeTemplate = useMutation(api.templates.remove);

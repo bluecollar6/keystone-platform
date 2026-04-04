@@ -1,0 +1,233 @@
+"use client";
+
+import { useQuery } from "convex/react";
+import { useAuth, useOrganization, useUser } from "@clerk/nextjs";
+import { api as _api } from "../../../../../convex/_generated/api";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const api = _api as any;
+
+export default function DebugPage() {
+  // Clerk client-side state
+  const { isLoaded, isSignedIn, orgId, userId, getToken } = useAuth();
+  const { organization } = useOrganization();
+  const { user } = useUser();
+
+  // Convex server-side identity check
+  const convexAuth = useQuery(api.organizations.debugAuth);
+
+  const handleCheckToken = async () => {
+    try {
+      const token = await getToken({ template: "convex" });
+      if (token) {
+        // Decode JWT payload (base64)
+        const payload = JSON.parse(atob(token.split(".")[1]));
+        console.log("Convex JWT payload:", payload);
+        alert(
+          `JWT decoded successfully!\n\niss: ${payload.iss}\nsub: ${payload.sub}\naud: ${payload.aud}\norg_id: ${payload.org_id ?? "NOT SET"}\n\nFull payload logged to console.`
+        );
+      } else {
+        alert(
+          'No token returned for template "convex".\n\nYou need to create a JWT Template named "convex" in the Clerk Dashboard:\n1. Go to clerk.com → your app → JWT Templates\n2. Click "New Template" → Convex\n3. Save it'
+        );
+      }
+    } catch (err) {
+      alert(
+        `Token error: ${err instanceof Error ? err.message : String(err)}\n\nThis usually means the "convex" JWT template doesn't exist in Clerk.`
+      );
+    }
+  };
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <h1 className="text-2xl font-bold">Auth Debug</h1>
+      <p className="text-sm text-muted-foreground">
+        This page diagnoses Clerk → Convex authentication.
+      </p>
+
+      {/* Step 1: Clerk loaded? */}
+      <Section title="1. Clerk SDK Loaded">
+        <Status ok={isLoaded} label={isLoaded ? "Yes" : "Loading..."} />
+      </Section>
+
+      {/* Step 2: Signed in? */}
+      <Section title="2. Clerk Signed In">
+        <Status
+          ok={!!isSignedIn}
+          label={isSignedIn ? `Yes (${userId})` : "No — user is not signed in"}
+        />
+        {user && (
+          <Detail label="Email" value={user.primaryEmailAddress?.emailAddress} />
+        )}
+      </Section>
+
+      {/* Step 3: Org selected? */}
+      <Section title="3. Clerk Organization Selected">
+        <Status
+          ok={!!orgId}
+          label={
+            orgId
+              ? `Yes (${orgId})`
+              : "No — no organization selected. User must create or select an org."
+          }
+        />
+        {organization && (
+          <>
+            <Detail label="Org Name" value={organization.name} />
+            <Detail label="Org Slug" value={organization.slug} />
+          </>
+        )}
+        {!orgId && isSignedIn && (
+          <p className="mt-2 text-sm text-red-600">
+            Fix: The user needs to create an organization in Clerk, or you
+            need to enable &quot;Personal accounts are organizations&quot; in Clerk
+            settings.
+          </p>
+        )}
+      </Section>
+
+      {/* Step 4: JWT Token */}
+      <Section title='4. Clerk JWT Token (template: "convex")'>
+        <button
+          onClick={handleCheckToken}
+          className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground"
+        >
+          Check Token
+        </button>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Clicks above will attempt to get a JWT with template=&quot;convex&quot;.
+          If this fails, you need to create the Convex JWT template in
+          Clerk Dashboard → JWT Templates.
+        </p>
+      </Section>
+
+      {/* Step 5: Convex sees identity? */}
+      <Section title="5. Convex Server Identity">
+        {convexAuth === undefined ? (
+          <p className="text-muted-foreground">Loading query...</p>
+        ) : (
+          <>
+            <Status
+              ok={convexAuth.hasIdentity}
+              label={
+                convexAuth.hasIdentity
+                  ? "Convex sees authenticated user"
+                  : "Convex sees NO identity — JWT is not reaching Convex"
+              }
+            />
+            {convexAuth.hasIdentity && (
+              <>
+                <Detail label="Subject" value={convexAuth.subject} />
+                <Detail label="Issuer" value={convexAuth.issuer} />
+                <Detail label="Org ID" value={convexAuth.orgId} />
+                <Detail
+                  label="Token Identifier"
+                  value={convexAuth.tokenIdentifier}
+                />
+              </>
+            )}
+            {!convexAuth.hasIdentity && (
+              <div className="mt-2 rounded bg-red-50 p-3 text-sm text-red-700">
+                <p className="font-medium">Common causes:</p>
+                <ul className="mt-1 list-disc pl-5 space-y-1">
+                  <li>
+                    Missing JWT Template: Create a &quot;convex&quot; template in Clerk
+                    Dashboard → JWT Templates
+                  </li>
+                  <li>
+                    Issuer mismatch: Convex env CLERK_JWT_ISSUER_DOMAIN must
+                    match the Clerk issuer URL
+                  </li>
+                  <li>
+                    auth.config.ts: applicationID must be &quot;convex&quot;
+                  </li>
+                  <li>
+                    ConvexProviderWithClerk not wrapping the page
+                  </li>
+                </ul>
+              </div>
+            )}
+          </>
+        )}
+      </Section>
+
+      {/* Step 6: Org exists in Convex? */}
+      <Section title="6. Organization in Convex DB">
+        {convexAuth?.orgId ? (
+          <OrgCheck clerkOrgId={convexAuth.orgId} />
+        ) : (
+          <p className="text-muted-foreground">
+            Skipped — need Convex identity with orgId first.
+          </p>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function OrgCheck({ clerkOrgId }: { clerkOrgId: string }) {
+  const org = useQuery((_api as any).organizations.getCurrent);
+
+  if (org === undefined) {
+    return <p className="text-muted-foreground">Loading org query...</p>;
+  }
+
+  if (org === null) {
+    return (
+      <div>
+        <Status ok={false} label={`No org found for clerkOrgId: ${clerkOrgId}`} />
+        <p className="mt-2 text-sm text-red-600">
+          Fix: Run the seed command:
+          <code className="ml-1 rounded bg-muted px-1 text-xs">
+            npx convex run organizations:seed {`'{"clerkOrgId":"${clerkOrgId}",...}'`}
+          </code>
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <Status ok={true} label={`Found: ${org.name} (${org.subdomain})`} />
+      <Detail label="Tier" value={org.tier} />
+      <Detail label="Status" value={org.status} />
+    </div>
+  );
+}
+
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border p-4">
+      <h2 className="text-sm font-semibold text-muted-foreground uppercase">
+        {title}
+      </h2>
+      <div className="mt-2">{children}</div>
+    </div>
+  );
+}
+
+function Status({ ok, label }: { ok: boolean; label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span
+        className={`inline-block h-3 w-3 rounded-full ${ok ? "bg-green-500" : "bg-red-500"}`}
+      />
+      <span className="text-sm">{label}</span>
+    </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <div className="mt-1 text-sm">
+      <span className="text-muted-foreground">{label}:</span>{" "}
+      <code className="rounded bg-muted px-1 text-xs">{value ?? "null"}</code>
+    </div>
+  );
+}

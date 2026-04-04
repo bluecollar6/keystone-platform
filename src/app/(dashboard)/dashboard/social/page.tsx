@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { PLATFORM_LIMITS, getCharacterCounts } from "@/lib/social";
@@ -18,8 +19,8 @@ const PLATFORM_ICONS: Record<Platform, string> = {
 };
 
 export default function SocialPage() {
-  const posts = useQuery(api.social.listPosts, {});
-  const accounts = useQuery(api.social.listAccounts, {});
+  const posts = useAuthedQuery(api.social.listPosts, {});
+  const accounts = useAuthedQuery(api.social.listAccounts, {});
   const createPost = useMutation(api.social.createPost);
   const deletePost = useMutation(api.social.deletePost);
   const retryPost = useMutation(api.social.retryPost);

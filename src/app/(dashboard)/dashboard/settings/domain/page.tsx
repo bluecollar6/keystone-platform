@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 
@@ -68,7 +69,7 @@ function StatusBadge({
 }
 
 export default function DomainSettingsPage() {
-  const domainSettings = useQuery(api.domains.getDomainSettings);
+  const domainSettings = useAuthedQuery(api.domains.getDomainSettings);
   const setCustomDomain = useMutation(api.domains.setCustomDomain);
   const verifyCustomDomain = useMutation(api.domains.verifyCustomDomain);
   const removeCustomDomain = useMutation(api.domains.removeCustomDomain);

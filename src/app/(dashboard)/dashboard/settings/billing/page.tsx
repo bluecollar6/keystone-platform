@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useAction } from "convex/react";
+import { useAction } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { SUBSCRIPTION_TIERS } from "@/lib/constants";
@@ -61,8 +62,8 @@ function UsageBar({
 }
 
 export default function BillingPage() {
-  const usage = useQuery(api.usage.getCurrent);
-  const org = useQuery(api.organizations.getCurrent);
+  const usage = useAuthedQuery(api.usage.getCurrent);
+  const org = useAuthedQuery(api.organizations.getCurrent);
   const createCheckout = useAction(api.stripeActions.createCheckoutSession);
   const createPortalSession = useAction(api.stripeActions.createPortalSession);
 

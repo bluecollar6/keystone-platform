@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 
@@ -39,7 +40,7 @@ function TabButton({
 }
 
 function BrandingTab() {
-  const settings = useQuery(api.websiteSettings.get);
+  const settings = useAuthedQuery(api.websiteSettings.get);
   const updateBranding = useMutation(api.websiteSettings.updateBranding);
   const [saving, setSaving] = useState(false);
   const [logoUrl, setLogoUrl] = useState("");
@@ -196,7 +197,7 @@ function BrandingTab() {
 }
 
 function HomepageTab() {
-  const settings = useQuery(api.websiteSettings.get);
+  const settings = useAuthedQuery(api.websiteSettings.get);
   const updateHomepage = useMutation(api.websiteSettings.updateHomepage);
   const [saving, setSaving] = useState(false);
   const [heroImageUrl, setHeroImageUrl] = useState("");
@@ -335,9 +336,9 @@ function HomepageTab() {
 }
 
 function BlogTab() {
-  const settings = useQuery(api.websiteSettings.get);
+  const settings = useAuthedQuery(api.websiteSettings.get);
   const toggleBlog = useMutation(api.websiteSettings.toggleBlog);
-  const blogPosts = useQuery(api.blog.list);
+  const blogPosts = useAuthedQuery(api.blog.list);
   const [toggling, setToggling] = useState(false);
 
   if (!settings) return <p className="text-muted-foreground">Loading...</p>;

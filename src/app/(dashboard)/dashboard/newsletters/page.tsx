@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Id } from "../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -46,8 +47,8 @@ export default function NewslettersPage() {
   const [scheduleDate, setScheduleDate] = useState("");
   const [scheduleTime, setScheduleTime] = useState("");
 
-  const newsletters = useQuery(api.newsletters.list, {});
-  const contacts = useQuery(api.contacts.list, {});
+  const newsletters = useAuthedQuery(api.newsletters.list, {});
+  const contacts = useAuthedQuery(api.contacts.list, {});
   const createNewsletter = useMutation(api.newsletters.create);
   const updateNewsletter = useMutation(api.newsletters.update);
   const scheduleNewsletter = useMutation(api.newsletters.schedule);

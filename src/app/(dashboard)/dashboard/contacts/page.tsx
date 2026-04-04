@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useQuery } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
@@ -24,8 +24,7 @@ export default function ContactsPage() {
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [page, setPage] = useState(0);
   const [showCreate, setShowCreate] = useState(false);
-
-  const contacts = useQuery(api.contacts.list, {
+  const contacts = useAuthedQuery(api.contacts.list, {
     search: search || undefined,
     tag: tagFilter || undefined,
     source: sourceFilter || undefined,

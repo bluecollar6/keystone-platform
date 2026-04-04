@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 
@@ -28,8 +29,8 @@ export default function IntegrationsPage() {
   const [leepaEnabled, setLeepaEnabled] = useState(true);
 
   // ─── Social & Email Sync Queries ────────────────────────────────────
-  const socialAccounts = useQuery(api.social.listAccounts, {});
-  const emailSyncAccounts = useQuery(api.emailSync.listAccounts, {});
+  const socialAccounts = useAuthedQuery(api.social.listAccounts, {});
+  const emailSyncAccounts = useAuthedQuery(api.emailSync.listAccounts, {});
   const disconnectSocial = useMutation(api.social.disconnectAccount);
   const disconnectEmailSync = useMutation(api.emailSync.disconnectAccount);
   const toggleEmailSync = useMutation(api.emailSync.toggleSync);

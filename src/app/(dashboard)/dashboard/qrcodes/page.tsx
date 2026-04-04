@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 
@@ -23,10 +24,10 @@ export default function QRCodesPage() {
   const [newDestination, setNewDestination] = useState("");
   const [qrPreview, setQrPreview] = useState<Record<string, string>>({});
 
-  const qrCodes = useQuery(api.qrcodes.list, {
+  const qrCodes = useAuthedQuery(api.qrcodes.list, {
     type: typeFilter || undefined,
   });
-  const org = useQuery(api.organizations.getCurrent);
+  const org = useAuthedQuery(api.organizations.getCurrent);
   const createQR = useMutation(api.qrcodes.create);
   const removeQR = useMutation(api.qrcodes.remove);
 

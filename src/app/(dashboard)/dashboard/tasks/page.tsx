@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 
@@ -29,7 +30,7 @@ export default function TasksPage() {
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
 
-  const tasks = useQuery(api.tasksCrud.list, {
+  const tasks = useAuthedQuery(api.tasksCrud.list, {
     status: statusFilter || undefined,
     priority: priorityFilter || undefined,
     search: search || undefined,
@@ -246,8 +247,8 @@ function TaskForm({
   onSave: () => void;
   onCancel: () => void;
 }) {
-  const contacts = useQuery(api.contacts.list, {});
-  const transactions = useQuery(api.transactions.list, {});
+  const contacts = useAuthedQuery(api.contacts.list, {});
+  const transactions = useAuthedQuery(api.transactions.list, {});
   const createTask = useMutation(api.tasksCrud.create);
 
   const [title, setTitle] = useState("");

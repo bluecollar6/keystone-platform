@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { PLATFORM_NAME } from "@/lib/constants";
@@ -205,7 +205,7 @@ export default function FlyersPage() {
   });
 
   // Fetch org listings to populate dropdown
-  const listings = useQuery(api.listings.list, {});
+  const listings = useAuthedQuery(api.listings.list, {});
 
   const currentTemplate = TEMPLATES.find((t) => t.key === selectedTemplate)!;
   const currentListing = listings?.find((l: any) => l._id === selectedListing);

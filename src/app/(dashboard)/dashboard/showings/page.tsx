@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 
@@ -28,7 +29,7 @@ export default function ShowingsPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [responseText, setResponseText] = useState("");
 
-  const showings = useQuery(api.showings.listByOrg, {
+  const showings = useAuthedQuery(api.showings.listByOrg, {
     status: statusFilter || undefined,
   });
   const updateStatus = useMutation(api.showings.updateStatus);

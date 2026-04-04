@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
 
 export default function TagManagerPage() {
-  const tags = useQuery(api.tags.list);
+  const tags = useAuthedQuery(api.tags.list);
   const renameMutation = useMutation(api.tags.rename);
   const removeMutation = useMutation(api.tags.remove);
 
@@ -52,7 +53,7 @@ export default function TagManagerPage() {
       </p>
 
       <div className="mt-6 space-y-2">
-        {tags.map((tag) => (
+        {tags.map((tag: { name: string; count: number }) => (
           <div
             key={tag.name}
             className="flex items-center justify-between rounded-lg border p-3"
@@ -102,8 +103,8 @@ export default function TagManagerPage() {
                   >
                     <option value="">No reassignment</option>
                     {tags
-                      .filter((t) => t.name !== tag.name)
-                      .map((t) => (
+                      .filter((t: { name: string }) => t.name !== tag.name)
+                      .map((t: { name: string }) => (
                         <option key={t.name} value={t.name}>
                           {t.name}
                         </option>

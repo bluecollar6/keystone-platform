@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useConvexAuth, useMutation } from "convex/react";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 
@@ -19,7 +20,7 @@ interface Filters {
 }
 
 export default function AudiencesPage() {
-  const segments = useQuery(api.audiences.list, {});
+  const segments = useAuthedQuery(api.audiences.list, {});
   const createSegment = useMutation(api.audiences.create);
   const removeSegment = useMutation(api.audiences.remove);
   const markExported = useMutation(api.audiences.markExported);
@@ -37,10 +38,11 @@ export default function AudiencesPage() {
   // For export
   const [exportingId, setExportingId] = useState<string | null>(null);
 
-  // Preview query
+  // Preview query — uses useQuery directly because it conditionally skips based on UI state
+  const { isAuthenticated } = useConvexAuth();
   const preview = useQuery(
     api.audiences.previewMatches,
-    showBuilder ? { filters } : "skip"
+    isAuthenticated && showBuilder ? { filters } : "skip"
   );
 
   const handleAddTag = () => {
