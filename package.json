@@ -11,7 +11,7 @@
     "build:vercel": "npx convex deploy && next build",
     "build:ci": "next build",
     "start": "next start",
-    "lint": "biome check --write && tsc -p src/convex && npx tsc --noEmit",
+    "lint": "eslint . && tsc --noEmit",
     "kill": "pkill -f 'next dev' 2>/dev/null || echo 'All clear'",
     "test": "vitest run",
     "test:watch": "vitest",
