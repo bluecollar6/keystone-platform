@@ -11,7 +11,8 @@ import { useQuery, useConvexAuth } from "convex/react";
  *
  * Returns undefined while loading or not authenticated.
  */
-export function useAuthedQuery(queryFn: any, args?: Record<string, any>) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function useAuthedQuery(queryFn: any, args?: Record<string, unknown>) {
   const { isAuthenticated } = useConvexAuth();
   return useQuery(queryFn, isAuthenticated ? (args ?? {}) : "skip");
 }

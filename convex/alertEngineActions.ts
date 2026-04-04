@@ -2,6 +2,7 @@
 
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { logger } from "./lib/logger";
 
 /**
  * Weekly digest: summarize the week's activity per org and create alerts.
@@ -10,8 +11,9 @@ import { internal } from "./_generated/api";
 export const sendWeeklyDigest = internalAction({
   args: {},
   handler: async (ctx) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const orgs = await ctx.runQuery(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (internal as any).alertEngine.getActiveOrganizations,
       {}
     );
@@ -20,8 +22,9 @@ export const sendWeeklyDigest = internalAction({
 
     for (const org of orgs) {
       try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+         
         const summary = await ctx.runQuery(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).alertEngine.getWeeklyActivitySummary,
           {
             organizationId: org._id,
@@ -64,9 +67,9 @@ export const sendWeeklyDigest = internalAction({
         // TODO: Send actual email digest via Resend when email templates are ready.
         // For now, the digest is stored as an alert in the dashboard.
       } catch (error) {
-        console.error(
-          `Failed to generate weekly digest for org ${org._id}:`,
-          error
+        logger.error(
+          `Failed to generate weekly digest for org ${org._id}`,
+          { error: String(error) }
         );
       }
     }
@@ -79,16 +82,18 @@ export const sendWeeklyDigest = internalAction({
 export const processNewListingAlerts = internalAction({
   args: {},
   handler: async (ctx) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const orgs = await ctx.runQuery(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (internal as any).alertEngine.getActiveOrganizations,
       {}
     );
 
     for (const org of orgs) {
       try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+         
         const matches = await ctx.runQuery(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).alertEngine.getSavedSearchesWithNewMatches,
           { organizationId: org._id }
         );
@@ -113,16 +118,17 @@ export const processNewListingAlerts = internalAction({
           });
 
           // Mark search as alerted
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+           
           await ctx.runMutation(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (internal as any).alertEngine.markSearchAlerted,
             { searchId: search._id }
           );
         }
       } catch (error) {
-        console.error(
-          `Failed to process listing alerts for org ${org._id}:`,
-          error
+        logger.error(
+          `Failed to process listing alerts for org ${org._id}`,
+          { error: String(error) }
         );
       }
     }

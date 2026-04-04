@@ -5,6 +5,8 @@ import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -40,6 +42,7 @@ export default function ShowingsPage() {
     response?: string
   ) => {
     await updateStatus({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       id: id as any,
       status,
       agentResponse: response || undefined,
@@ -92,8 +95,9 @@ export default function ShowingsPage() {
           </p>
         )}
 
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {showings?.map((showing: any) => (
-          <div key={showing._id} className="rounded-lg border p-4">
+          <Card key={showing._id} className="p-4">
             <div className="flex items-start justify-between">
               <div className="flex-1">
                 <div className="flex items-center gap-2">
@@ -171,7 +175,7 @@ export default function ShowingsPage() {
               <div className="mt-3 border-t pt-3">
                 {updatingId === showing._id ? (
                   <div className="space-y-2">
-                    <textarea
+                    <Textarea
                       value={responseText}
                       onChange={(e) => setResponseText(e.target.value)}
                       placeholder="Add a response message (optional)..."
@@ -234,7 +238,7 @@ export default function ShowingsPage() {
                 </Button>
               </div>
             )}
-          </div>
+          </Card>
         ))}
       </div>
     </div>

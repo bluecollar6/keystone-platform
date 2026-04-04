@@ -86,24 +86,27 @@ class MockMLSProvider implements MLSProvider {
     let results = [...MOCK_LISTINGS];
 
     // Apply filters
-    if (params.minPrice !== undefined) results = results.filter((l) => l.price >= params.minPrice!);
-    if (params.maxPrice !== undefined) results = results.filter((l) => l.price <= params.maxPrice!);
-    if (params.minBeds !== undefined) results = results.filter((l) => l.beds >= params.minBeds!);
-    if (params.maxBeds !== undefined) results = results.filter((l) => l.beds <= params.maxBeds!);
-    if (params.minBaths !== undefined) results = results.filter((l) => l.baths >= params.minBaths!);
-    if (params.maxBaths !== undefined) results = results.filter((l) => l.baths <= params.maxBaths!);
-    if (params.minSqft !== undefined) results = results.filter((l) => l.sqft >= params.minSqft!);
-    if (params.maxSqft !== undefined) results = results.filter((l) => l.sqft <= params.maxSqft!);
+    if (params.minPrice !== undefined) { const min = params.minPrice; results = results.filter((l) => l.price >= min); }
+    if (params.maxPrice !== undefined) { const max = params.maxPrice; results = results.filter((l) => l.price <= max); }
+    if (params.minBeds !== undefined) { const min = params.minBeds; results = results.filter((l) => l.beds >= min); }
+    if (params.maxBeds !== undefined) { const max = params.maxBeds; results = results.filter((l) => l.beds <= max); }
+    if (params.minBaths !== undefined) { const min = params.minBaths; results = results.filter((l) => l.baths >= min); }
+    if (params.maxBaths !== undefined) { const max = params.maxBaths; results = results.filter((l) => l.baths <= max); }
+    if (params.minSqft !== undefined) { const min = params.minSqft; results = results.filter((l) => l.sqft >= min); }
+    if (params.maxSqft !== undefined) { const max = params.maxSqft; results = results.filter((l) => l.sqft <= max); }
     if (params.propertyTypes?.length) {
-      results = results.filter((l) => params.propertyTypes!.includes(l.propertyType));
+      const types = params.propertyTypes;
+      results = results.filter((l) => types.includes(l.propertyType));
     }
     if (params.communities?.length) {
+      const communities = params.communities;
       results = results.filter((l) =>
-        params.communities!.some((c) => l.communityName.toLowerCase().includes(c.toLowerCase()))
+        communities.some((c) => l.communityName.toLowerCase().includes(c.toLowerCase()))
       );
     }
     if (params.zips?.length) {
-      results = results.filter((l) => params.zips!.includes(l.zip));
+      const zips = params.zips;
+      results = results.filter((l) => zips.includes(l.zip));
     }
     if (params.keywords) {
       const kw = params.keywords.toLowerCase();
@@ -118,7 +121,8 @@ class MockMLSProvider implements MLSProvider {
       results = results.filter((l) => l.isNewConstruction === params.isNewConstruction);
     }
     if (params.status?.length) {
-      results = results.filter((l) => params.status!.includes(l.mlsStatus));
+      const status = params.status;
+      results = results.filter((l) => status.includes(l.mlsStatus));
     }
 
     // Pagination

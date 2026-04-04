@@ -1,4 +1,4 @@
-import { query, mutation, internalMutation } from "./_generated/server";
+import { query, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getAuthenticatedPortalClient } from "./auth";
 import { MOCK_LISTINGS } from "./mockListings";
@@ -112,33 +112,40 @@ export const portalSearch = query({
       }
     }
 
+    if (!orgId) {
+      return { listings: [], total: 0, page: 0, pageSize: 20 };
+    }
+
     let listings = await ctx.db
       .query("listings")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", orgId!))
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", orgId))
       .collect();
 
     // Only show active listings in portal by default
     listings = listings.filter((l) => l.mlsStatus === "active");
 
     // Apply filters
-    if (args.minPrice !== undefined) listings = listings.filter((l) => l.price >= args.minPrice!);
-    if (args.maxPrice !== undefined) listings = listings.filter((l) => l.price <= args.maxPrice!);
-    if (args.minBeds !== undefined) listings = listings.filter((l) => (l.beds ?? 0) >= args.minBeds!);
-    if (args.minBaths !== undefined) listings = listings.filter((l) => (l.baths ?? 0) >= args.minBaths!);
-    if (args.minSqft !== undefined) listings = listings.filter((l) => (l.sqft ?? 0) >= args.minSqft!);
-    if (args.maxSqft !== undefined) listings = listings.filter((l) => (l.sqft ?? 0) <= args.maxSqft!);
+    if (args.minPrice !== undefined) { const min = args.minPrice; listings = listings.filter((l) => l.price >= min); }
+    if (args.maxPrice !== undefined) { const max = args.maxPrice; listings = listings.filter((l) => l.price <= max); }
+    if (args.minBeds !== undefined) { const min = args.minBeds; listings = listings.filter((l) => (l.beds ?? 0) >= min); }
+    if (args.minBaths !== undefined) { const min = args.minBaths; listings = listings.filter((l) => (l.baths ?? 0) >= min); }
+    if (args.minSqft !== undefined) { const min = args.minSqft; listings = listings.filter((l) => (l.sqft ?? 0) >= min); }
+    if (args.maxSqft !== undefined) { const max = args.maxSqft; listings = listings.filter((l) => (l.sqft ?? 0) <= max); }
 
     if (args.propertyTypes?.length) {
-      listings = listings.filter((l) => l.propertyType && args.propertyTypes!.includes(l.propertyType));
+      const types = args.propertyTypes;
+      listings = listings.filter((l) => l.propertyType && types.includes(l.propertyType));
     }
     if (args.communities?.length) {
-      listings = listings.filter((l) =>
-        l.communityName &&
-        args.communities!.some((c) => l.communityName!.toLowerCase().includes(c.toLowerCase()))
-      );
+      const communities = args.communities;
+      listings = listings.filter((l) => {
+        const name = l.communityName;
+        return name && communities.some((c) => name.toLowerCase().includes(c.toLowerCase()));
+      });
     }
     if (args.zips?.length) {
-      listings = listings.filter((l) => l.zip && args.zips!.includes(l.zip));
+      const zips = args.zips;
+      listings = listings.filter((l) => l.zip && zips.includes(l.zip));
     }
     if (args.keywords) {
       const kw = args.keywords.toLowerCase();
@@ -247,9 +254,13 @@ export const getCommunities = query({
       }
     }
 
+    if (!orgId) {
+      return [];
+    }
+
     const listings = await ctx.db
       .query("listings")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", orgId!))
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", orgId))
       .collect();
 
     const communities = [...new Set(listings.map((l) => l.communityName).filter(Boolean))] as string[];

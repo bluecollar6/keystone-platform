@@ -20,6 +20,7 @@ export const handleCheckoutCompleted = internalMutation({
     }
 
     const validTiers = ["solo", "team", "brokerage"] as const;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const tier = validTiers.includes(args.tier as any)
       ? (args.tier as (typeof validTiers)[number])
       : org.tier;
@@ -93,7 +94,7 @@ export const handleSubscriptionUpdated = internalMutation({
 
     if (!org) return;
 
-    const patch: Record<string, any> = {};
+    const patch: Record<string, unknown> = {};
 
     if (args.tier) {
       const validTiers = ["solo", "team", "brokerage"];

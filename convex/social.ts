@@ -72,7 +72,7 @@ export const updatePost = mutation({
       throw new Error("Cannot edit a published post");
     }
 
-    const { id, ...updates } = args;
+    const { id: _id, ...updates } = args;
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;

@@ -13,7 +13,7 @@ interface RichTextEditorProps {
 export function RichTextEditor({
   content,
   onChange,
-  placeholder,
+  placeholder: _placeholder,
 }: RichTextEditorProps) {
   const editor = useEditor({
     extensions: [

@@ -4,6 +4,8 @@ import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -47,13 +49,13 @@ export default function AlertsPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">
           Alerts
-          {unreadCount != null && unreadCount > 0 && (
-            <span className="ml-2 inline-flex items-center rounded-full bg-red-100 px-2.5 py-0.5 text-sm font-medium text-red-800">
+          {unreadCount !== undefined && unreadCount > 0 && (
+            <Badge className="ml-2 bg-red-100 text-red-800 text-sm">
               {unreadCount}
-            </span>
+            </Badge>
           )}
         </h1>
-        {unreadCount != null && unreadCount > 0 && (
+        {unreadCount !== undefined && unreadCount > 0 && (
           <Button variant="outline" size="sm" onClick={() => markAllAsRead({})}>
             Mark All as Read
           </Button>
@@ -72,23 +74,22 @@ export default function AlertsPage() {
           </p>
         )}
 
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {alerts?.map((alert: any) => (
-          <div
+          <Card
             key={alert._id}
-            className={`rounded-lg border p-4 transition-colors ${
+            className={`p-4 transition-colors ${
               !alert.isRead ? "border-blue-200 bg-blue-50/30" : ""
             }`}
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1">
                 <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded px-2 py-0.5 text-xs font-medium ${
-                      TYPE_COLORS[alert.type] ?? ""
-                    }`}
+                  <Badge
+                    className={`rounded ${TYPE_COLORS[alert.type] ?? ""}`}
                   >
                     {TYPE_LABELS[alert.type] ?? alert.type}
-                  </span>
+                  </Badge>
                   <span className="text-xs text-muted-foreground">
                     {formatDate(alert.createdAt)}
                   </span>
@@ -125,7 +126,7 @@ export default function AlertsPage() {
                 </Button>
               </div>
             </div>
-          </div>
+          </Card>
         ))}
       </div>
     </div>

@@ -1,8 +1,10 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { api as _api } from "../../../../../../convex/_generated/api";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -38,11 +40,11 @@ export default function PortalBlogPostPage() {
         <p className="mt-2 text-muted-foreground">
           This blog post does not exist or is not published.
         </p>
-        <a href="/portal/blog">
+        <Link href="/portal/blog">
           <Button variant="outline" className="mt-4">
             Back to Blog
           </Button>
-        </a>
+        </Link>
       </div>
     );
   }
@@ -51,12 +53,12 @@ export default function PortalBlogPostPage() {
   if (!DEMO_ORG_ID) {
     return (
       <div className="mx-auto max-w-3xl px-6 py-12">
-        <a
+        <Link
           href="/portal/blog"
           className="text-sm text-muted-foreground hover:underline"
         >
           &larr; Back to Blog
-        </a>
+        </Link>
         <h1 className="mt-4 text-3xl font-bold">Blog Post: {slug}</h1>
         <p className="mt-4 text-muted-foreground">
           Blog post content will appear here once the organization is
@@ -68,17 +70,19 @@ export default function PortalBlogPostPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-12">
-      <a
+      <Link
         href="/portal/blog"
         className="text-sm text-muted-foreground hover:underline"
       >
         &larr; Back to Blog
-      </a>
+      </Link>
 
       {post?.featuredImageUrl && (
-        <img
+        <Image
           src={post.featuredImageUrl}
           alt={post.title}
+          width={800}
+          height={400}
           className="mt-6 w-full rounded-lg object-cover"
           style={{ maxHeight: 400 }}
         />

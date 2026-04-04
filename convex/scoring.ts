@@ -1,6 +1,7 @@
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { internalMutation, query } from "./_generated/server";
+import { type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { type Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg } from "./auth";
 
 // ─── Scoring weights ─────────────────────────────────────────────────────────
@@ -130,19 +131,19 @@ export const evaluateThresholds = internalMutation({
  * Helper: Create alert only if no unread alert with similar message exists.
  */
 async function createAlertIfNew(
-  ctx: any,
-  organizationId: any,
-  contactId: any,
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  contactId: Id<"contacts">,
   message: string
 ) {
   // Check for existing unread alert with similar message
   const existingAlerts = await ctx.db
     .query("alerts")
-    .withIndex("by_organizationId_isRead", (q: any) => q.eq("organizationId", organizationId).eq("isRead", false))
+    .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", organizationId).eq("isRead", false))
     .collect();
 
   const hasSimilar = existingAlerts.some(
-    (a: any) =>
+    (a) =>
       a.contactId === contactId &&
       a.type === "behavioral" &&
       a.message === message

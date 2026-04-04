@@ -3,8 +3,12 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api as _api } from "../../../convex/_generated/api";
-import { Id } from "../../../convex/_generated/dataModel";
+import { type Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -98,16 +102,17 @@ export function CommunicationTimeline({
       {showLogCall && (
         <div className="rounded border p-3 space-y-2">
           <div className="flex gap-2">
-            <select
-              value={callDirection}
-              onChange={(e) => setCallDirection(e.target.value as Direction)}
-              className="rounded border px-2 py-1 text-sm"
-            >
-              <option value="outbound">Outgoing</option>
-              <option value="inbound">Incoming</option>
-            </select>
+            <Select value={callDirection} onValueChange={(v) => v !== null && setCallDirection(v as Direction)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="outbound">Outgoing</SelectItem>
+                <SelectItem value="inbound">Incoming</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-          <textarea
+          <Textarea
             value={callNotes}
             onChange={(e) => setCallNotes(e.target.value)}
             placeholder="Call notes (optional)"
@@ -132,7 +137,7 @@ export function CommunicationTimeline({
       {/* Add Note Form */}
       {showAddNote && (
         <div className="rounded border p-3 space-y-2">
-          <textarea
+          <Textarea
             value={noteBody}
             onChange={(e) => setNoteBody(e.target.value)}
             placeholder="Add a note..."
@@ -156,49 +161,50 @@ export function CommunicationTimeline({
 
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
-        <select
+        <Select
           value={channelFilter ?? "all"}
-          onChange={(e) =>
-            setChannelFilter(
-              e.target.value === "all"
-                ? undefined
-                : (e.target.value as Channel)
-            )
+          onValueChange={(v) =>
+            setChannelFilter(v === "all" ? undefined : (v as Channel))
           }
-          className="rounded border px-2 py-1 text-sm"
         >
-          <option value="all">All channels</option>
-          <option value="email">Email</option>
-          <option value="sms">SMS</option>
-          <option value="call">Calls</option>
-          <option value="note">Notes</option>
-        </select>
-        <select
+          <SelectTrigger>
+            <SelectValue placeholder="All channels" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All channels</SelectItem>
+            <SelectItem value="email">Email</SelectItem>
+            <SelectItem value="sms">SMS</SelectItem>
+            <SelectItem value="call">Calls</SelectItem>
+            <SelectItem value="note">Notes</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
           value={directionFilter ?? "all"}
-          onChange={(e) =>
-            setDirectionFilter(
-              e.target.value === "all"
-                ? undefined
-                : (e.target.value as Direction)
-            )
+          onValueChange={(v) =>
+            setDirectionFilter(v === "all" ? undefined : (v as Direction))
           }
-          className="rounded border px-2 py-1 text-sm"
         >
-          <option value="all">All directions</option>
-          <option value="inbound">Inbound</option>
-          <option value="outbound">Outbound</option>
-        </select>
-        <input
+          <SelectTrigger>
+            <SelectValue placeholder="All directions" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All directions</SelectItem>
+            <SelectItem value="inbound">Inbound</SelectItem>
+            <SelectItem value="outbound">Outbound</SelectItem>
+          </SelectContent>
+        </Select>
+        <Input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search messages..."
-          className="flex-1 rounded border px-2 py-1 text-sm"
+          className="flex-1 px-2 py-1"
         />
       </div>
 
       {/* Timeline */}
       <div className="space-y-1">
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {comms?.map((comm: any) => (
           <div
             key={comm._id}
@@ -225,11 +231,11 @@ export function CommunicationTimeline({
               </div>
               <div className="flex items-center gap-2">
                 {comm.status && (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs ${STATUS_COLORS[comm.status] ?? "bg-gray-100 text-gray-600"}`}
+                  <Badge
+                    className={STATUS_COLORS[comm.status] ?? "bg-gray-100 text-gray-600"}
                   >
                     {comm.status}
-                  </span>
+                  </Badge>
                 )}
                 <span className="text-xs text-muted-foreground">
                   {formatDate(comm.createdAt)}

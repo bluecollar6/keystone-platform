@@ -5,8 +5,8 @@ import {
   createTestOrg,
   createTestContact,
   makeIdentity,
-} from "./helpers";
-import { Id } from "../_generated/dataModel";
+} from "./helpers.test";
+import { type Id } from "../_generated/dataModel";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 

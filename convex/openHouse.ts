@@ -1,4 +1,4 @@
-import { mutation, internalMutation } from "./_generated/server";
+import { mutation } from "./_generated/server";
 import { v } from "convex/values";
 
 /**
@@ -68,7 +68,7 @@ export const register = mutation({
     }
 
     const openHouseTag = "Open House";
-    const source = args.propertyAddress
+    const _source = args.propertyAddress
       ? `Open House: ${sanitize(args.propertyAddress)}`
       : "Open House";
 
@@ -147,10 +147,11 @@ export const register = mutation({
 
       if (matchingCampaign) {
         // Check if already enrolled
+        const contactId = contact._id;
         const existing = await ctx.db
           .query("dripEnrollments")
           .withIndex("by_contactId", (q) =>
-            q.eq("contactId", contact!._id)
+            q.eq("contactId", contactId)
           )
           .collect();
 

@@ -1,11 +1,15 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
-import { Id } from "../../../../../convex/_generated/dataModel";
+import { type Id } from "../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -57,6 +61,7 @@ export default function NewslettersPage() {
   // Calculate recipient count
   const eligibleContacts =
     contacts?.filter(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (c: any) => !c.deletedAt && !c.unsubscribed && c.primaryEmail
     ) ?? [];
 
@@ -66,6 +71,7 @@ export default function NewslettersPage() {
         .split(",")
         .map((t) => t.trim())
         .filter(Boolean);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return eligibleContacts.filter((c: any) =>
         c.tags?.some((t: string) => tags.includes(t))
       ).length;
@@ -86,7 +92,7 @@ export default function NewslettersPage() {
 
   const handleCreate = async () => {
     if (!name.trim() || !subject.trim()) return;
-    const id = await createNewsletter({
+    await createNewsletter({
       name: name.trim(),
       subject: subject.trim(),
       body: body.trim(),
@@ -166,11 +172,9 @@ export default function NewslettersPage() {
       failed: "bg-red-100 text-red-700",
     };
     return (
-      <span
-        className={`rounded-full px-2 py-0.5 text-xs font-medium ${colors[status] ?? ""}`}
-      >
+      <Badge className={colors[status] ?? ""}>
         {status}
-      </span>
+      </Badge>
     );
   };
 
@@ -184,24 +188,24 @@ export default function NewslettersPage() {
 
         <div className="mt-6 space-y-4">
           <div>
-            <label className="block text-sm font-medium">Name</label>
-            <input
+            <Label>Name</Label>
+            <Input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Monthly Update"
-              className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              className="mt-1"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium">Subject Line</label>
-            <input
+            <Label>Subject Line</Label>
+            <Input
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="Your monthly real estate update"
-              className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              className="mt-1"
             />
             <p className="mt-1 text-xs text-muted-foreground">
               Supports variables: {"{{firstName}}"}, {"{{agentName}}"}
@@ -209,8 +213,8 @@ export default function NewslettersPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium">Content</label>
-            <textarea
+            <Label>Content</Label>
+            <Textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
               rows={12}
@@ -252,12 +256,12 @@ export default function NewslettersPage() {
 
             {recipientFilter === "tags" && (
               <div>
-                <input
-                  type="text"
-                  value={recipientTags}
-                  onChange={(e) => setRecipientTags(e.target.value)}
-                  placeholder="Buyer, Seller, Open House"
-                  className="w-full rounded-md border px-3 py-2 text-sm"
+                <Input
+         type="text"
+         value={recipientTags}
+         onChange={(e) => setRecipientTags(e.target.value)}
+         placeholder="Buyer, Seller, Open House"
+         
                 />
                 <p className="mt-1 text-xs text-muted-foreground">
                   Comma-separated list of tags
@@ -277,17 +281,17 @@ export default function NewslettersPage() {
             <div className="rounded-lg border p-4 space-y-3">
               <h3 className="font-medium">Schedule</h3>
               <div className="flex gap-2">
-                <input
-                  type="date"
-                  value={scheduleDate}
-                  onChange={(e) => setScheduleDate(e.target.value)}
-                  className="rounded-md border px-3 py-2 text-sm"
+                <Input
+         type="date"
+         value={scheduleDate}
+         onChange={(e) => setScheduleDate(e.target.value)}
+         
                 />
-                <input
-                  type="time"
-                  value={scheduleTime}
-                  onChange={(e) => setScheduleTime(e.target.value)}
-                  className="rounded-md border px-3 py-2 text-sm"
+                <Input
+         type="time"
+         value={scheduleTime}
+         onChange={(e) => setScheduleTime(e.target.value)}
+         
                 />
               </div>
             </div>

@@ -112,7 +112,7 @@ export const remove = mutation({
     for (const contact of contacts) {
       const tags = contact.tags ?? [];
       if (tags.includes(args.tagName)) {
-        let newTags = tags.filter((t) => t !== args.tagName);
+        const newTags = tags.filter((t) => t !== args.tagName);
         if (args.reassignTo && !newTags.includes(args.reassignTo)) {
           newTags.push(args.reassignTo);
         }

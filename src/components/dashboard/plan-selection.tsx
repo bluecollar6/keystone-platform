@@ -88,6 +88,7 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
         {PLANS.map((plan) => {
           const isCurrent = currentTier === plan.key;
           const price = isAnnual && "annual" in plan
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             ? Math.round((plan as any).annual / 12)
             : plan.monthly;
 

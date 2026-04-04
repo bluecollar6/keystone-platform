@@ -4,13 +4,14 @@ import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
-import { Id } from "../../../../../../convex/_generated/dataModel";
+import { type Id } from "../../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
 import { ContactForm } from "@/components/dashboard/contact-form";
 import { CommunicationTimeline } from "@/components/dashboard/communication-timeline";
 import { VerificationBadges } from "@/components/dashboard/verification-badges";
 import { use } from "react";
+import { Input } from "@/components/ui/input"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -217,7 +218,7 @@ export default function ContactDetailPage({
           )}
         </div>
         <div className="mt-2 flex gap-2">
-          <input
+          <Input
             type="text"
             value={newTag}
             onChange={(e) => setNewTag(e.target.value)}
@@ -227,7 +228,7 @@ export default function ContactDetailPage({
                 handleAddTag();
               }
             }}
-            className="rounded-md border px-3 py-1 text-sm"
+            className="py-1"
             placeholder="Add tag..."
           />
           <Button size="sm" variant="outline" onClick={handleAddTag}>

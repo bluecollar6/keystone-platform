@@ -5,38 +5,17 @@ import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
 
-type TabId = "branding" | "homepage" | "blog";
-
 interface Testimonial {
   name: string;
   text: string;
-}
-
-function TabButton({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-        active
-          ? "border-primary text-primary"
-          : "border-transparent text-muted-foreground hover:text-foreground"
-      }`}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  );
 }
 
 function BrandingTab() {
@@ -88,8 +67,8 @@ function BrandingTab() {
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className="block text-sm font-medium mb-1">Logo URL</label>
-          <input
+          <Label className="mb-1">Logo URL</Label>
+          <Input
             type="url"
             value={logoUrl}
             onChange={(e) => setLogoUrl(e.target.value)}
@@ -101,8 +80,8 @@ function BrandingTab() {
           </p>
         </div>
         <div>
-          <label className="block text-sm font-medium mb-1">Agent Photo URL</label>
-          <input
+          <Label className="mb-1">Agent Photo URL</Label>
+          <Input
             type="url"
             value={agentPhoto}
             onChange={(e) => setAgentPhoto(e.target.value)}
@@ -114,7 +93,7 @@ function BrandingTab() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className="block text-sm font-medium mb-1">Primary Color</label>
+          <Label className="mb-1">Primary Color</Label>
           <div className="flex gap-2 items-center">
             <input
               type="color"
@@ -122,18 +101,18 @@ function BrandingTab() {
               onChange={(e) => setPrimaryColor(e.target.value)}
               className="h-9 w-12 cursor-pointer rounded border p-0.5"
             />
-            <input
+            <Input
               type="text"
               value={primaryColor}
               onChange={(e) => setPrimaryColor(e.target.value)}
-              className="flex-1 rounded-md border bg-background px-3 py-2 text-sm font-mono"
+              className="flex-1 font-mono"
             />
           </div>
         </div>
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             Secondary Color
-          </label>
+          </Label>
           <div className="flex gap-2 items-center">
             <input
               type="color"
@@ -141,19 +120,19 @@ function BrandingTab() {
               onChange={(e) => setSecondaryColor(e.target.value)}
               className="h-9 w-12 cursor-pointer rounded border p-0.5"
             />
-            <input
+            <Input
               type="text"
               value={secondaryColor}
               onChange={(e) => setSecondaryColor(e.target.value)}
-              className="flex-1 rounded-md border bg-background px-3 py-2 text-sm font-mono"
+              className="flex-1 font-mono"
             />
           </div>
         </div>
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">Agent Bio</label>
-        <textarea
+        <Label className="mb-1">Agent Bio</Label>
+        <Textarea
           value={agentBio}
           onChange={(e) => setAgentBio(e.target.value)}
           rows={4}
@@ -164,27 +143,27 @@ function BrandingTab() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             License Number
-          </label>
-          <input
-            type="text"
-            value={agentLicense}
-            onChange={(e) => setAgentLicense(e.target.value)}
-            placeholder="FL-12345"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+          </Label>
+          <Input
+      type="text"
+      value={agentLicense}
+      onChange={(e) => setAgentLicense(e.target.value)}
+      placeholder="FL-12345"
+      
           />
         </div>
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             Brokerage Name
-          </label>
-          <input
-            type="text"
-            value={agentBrokerage}
-            onChange={(e) => setAgentBrokerage(e.target.value)}
-            placeholder="ABC Realty"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+          </Label>
+          <Input
+      type="text"
+      value={agentBrokerage}
+      onChange={(e) => setAgentBrokerage(e.target.value)}
+      placeholder="ABC Realty"
+      
           />
         </div>
       </div>
@@ -253,8 +232,8 @@ function HomepageTab() {
   return (
     <div className="space-y-6">
       <div>
-        <label className="block text-sm font-medium mb-1">Hero Image URL</label>
-        <input
+        <Label className="mb-1">Hero Image URL</Label>
+        <Input
           type="url"
           value={heroImageUrl}
           onChange={(e) => setHeroImageUrl(e.target.value)}
@@ -264,32 +243,32 @@ function HomepageTab() {
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">Hero Headline</label>
-        <input
-          type="text"
-          value={heroHeadline}
-          onChange={(e) => setHeroHeadline(e.target.value)}
-          placeholder="Your Dream Home Awaits"
-          className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+        <Label className="mb-1">Hero Headline</Label>
+        <Input
+     type="text"
+     value={heroHeadline}
+     onChange={(e) => setHeroHeadline(e.target.value)}
+     placeholder="Your Dream Home Awaits"
+     
         />
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">
+        <Label className="mb-1">
           Hero Subheadline
-        </label>
-        <input
-          type="text"
-          value={heroSubheadline}
-          onChange={(e) => setHeroSubheadline(e.target.value)}
-          placeholder="Expert guidance through every step of your real estate journey."
-          className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+        </Label>
+        <Input
+     type="text"
+     value={heroSubheadline}
+     onChange={(e) => setHeroSubheadline(e.target.value)}
+     placeholder="Expert guidance through every step of your real estate journey."
+     
         />
       </div>
 
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="text-sm font-medium">Testimonials</label>
+          <Label>Testimonials</Label>
           <Button variant="outline" size="sm" onClick={addTestimonial}>
             Add Testimonial
           </Button>
@@ -302,14 +281,14 @@ function HomepageTab() {
         <div className="space-y-3">
           {testimonials.map((t, i) => (
             <div key={i} className="rounded border p-3 space-y-2">
-              <input
-                type="text"
-                value={t.name}
-                onChange={(e) => updateTestimonial(i, "name", e.target.value)}
-                placeholder="Client name"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              <Input
+        type="text"
+        value={t.name}
+        onChange={(e) => updateTestimonial(i, "name", e.target.value)}
+        placeholder="Client name"
+        
               />
-              <textarea
+              <Textarea
                 value={t.text}
                 onChange={(e) => updateTestimonial(i, "text", e.target.value)}
                 placeholder="What they said..."
@@ -424,8 +403,6 @@ function BlogTab() {
 }
 
 export default function WebsiteSettingsPage() {
-  const [activeTab, setActiveTab] = useState<TabId>("branding");
-
   return (
     <div className="max-w-4xl space-y-6">
       <h1 className="text-2xl font-bold">Website Builder</h1>
@@ -433,32 +410,22 @@ export default function WebsiteSettingsPage() {
         Customize your agent website branding, homepage, and blog.
       </p>
 
-      <div className="flex gap-0 border-b">
-        <TabButton
-          active={activeTab === "branding"}
-          onClick={() => setActiveTab("branding")}
-        >
-          Branding
-        </TabButton>
-        <TabButton
-          active={activeTab === "homepage"}
-          onClick={() => setActiveTab("homepage")}
-        >
-          Homepage
-        </TabButton>
-        <TabButton
-          active={activeTab === "blog"}
-          onClick={() => setActiveTab("blog")}
-        >
-          Blog
-        </TabButton>
-      </div>
-
-      <div>
-        {activeTab === "branding" && <BrandingTab />}
-        {activeTab === "homepage" && <HomepageTab />}
-        {activeTab === "blog" && <BlogTab />}
-      </div>
+      <Tabs defaultValue="branding">
+        <TabsList>
+          <TabsTrigger value="branding">Branding</TabsTrigger>
+          <TabsTrigger value="homepage">Homepage</TabsTrigger>
+          <TabsTrigger value="blog">Blog</TabsTrigger>
+        </TabsList>
+        <TabsContent value="branding">
+          <BrandingTab />
+        </TabsContent>
+        <TabsContent value="homepage">
+          <HomepageTab />
+        </TabsContent>
+        <TabsContent value="blog">
+          <BlogTab />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

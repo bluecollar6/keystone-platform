@@ -1,8 +1,10 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import Link from "next/link";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -37,12 +39,12 @@ export default function ShowingsPage() {
 
       {/* Navigation */}
       <div className="mt-4 flex gap-4 border-b pb-2 text-sm">
-        <a href="/portal/account" className="pb-2 text-muted-foreground hover:underline">
+        <Link href="/portal/account" className="pb-2 text-muted-foreground hover:underline">
           Saved Searches
-        </a>
-        <a href="/portal/account/favorites" className="pb-2 text-muted-foreground hover:underline">
+        </Link>
+        <Link href="/portal/account/favorites" className="pb-2 text-muted-foreground hover:underline">
           Favorites
-        </a>
+        </Link>
         <span className="border-b-2 border-black pb-2 font-medium">Showing Requests</span>
       </div>
 
@@ -59,15 +61,16 @@ export default function ShowingsPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               Request a showing from any listing detail page.
             </p>
-            <a href="/portal/search">
+            <Link href="/portal/search">
               <Button className="mt-4" size="sm">
                 Browse Listings
               </Button>
-            </a>
+            </Link>
           </div>
         )}
 
         <div className="mt-4 space-y-3">
+          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {showings?.map((showing: any) => (
             <div key={showing._id} className="rounded-lg border p-4">
               <div className="flex items-start justify-between">
@@ -76,13 +79,11 @@ export default function ShowingsPage() {
                     <h3 className="font-medium">
                       {showing.listing?.address ?? "Listing unavailable"}
                     </h3>
-                    <span
-                      className={`rounded px-2 py-0.5 text-xs font-medium capitalize ${
-                        STATUS_COLORS[showing.status] ?? ""
-                      }`}
+                    <Badge
+                      className={`rounded capitalize ${STATUS_COLORS[showing.status] ?? ""}`}
                     >
                       {showing.status}
-                    </span>
+                    </Badge>
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Requested: {formatDate(showing.preferredDateTime)} at{" "}
@@ -100,12 +101,12 @@ export default function ShowingsPage() {
                   )}
                 </div>
                 {showing.listing && (
-                  <a
+                  <Link
                     href={`/portal/listings/${showing.listing._id}`}
                     className="text-sm hover:underline"
                   >
                     View Listing
-                  </a>
+                  </Link>
                 )}
               </div>
             </div>

@@ -82,7 +82,7 @@ export const importBatch = mutation({
           ) {
             // Merge: only update fields that are currently empty
             // Overwrite: replace all fields
-            const patch: Record<string, any> = {};
+            const patch: Record<string, unknown> = {};
 
             if (args.duplicateAction === "overwrite") {
               patch.primaryName = contact.primaryName;
@@ -124,6 +124,7 @@ export const importBatch = mutation({
         }
 
         // Create new contact
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const sourceValue = contact.source as any;
         const validSources = [
           "website",

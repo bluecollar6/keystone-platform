@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
 
@@ -14,30 +15,30 @@ export default function DashboardLayout({
           <OrganizationSwitcher afterSelectOrganizationUrl="/dashboard" />
         </div>
         <nav className="mt-8 flex flex-col gap-2 text-sm">
-          <a href="/dashboard" className="hover:underline">
+          <Link href="/dashboard" className="hover:underline">
             Dashboard
-          </a>
-          <a href="/dashboard/contacts" className="hover:underline">
+          </Link>
+          <Link href="/dashboard/contacts" className="hover:underline">
             Contacts
-          </a>
-          <a href="/dashboard/showings" className="hover:underline">
+          </Link>
+          <Link href="/dashboard/showings" className="hover:underline">
             Showings
-          </a>
-          <a href="/dashboard/transactions" className="hover:underline">
+          </Link>
+          <Link href="/dashboard/transactions" className="hover:underline">
             Transactions
-          </a>
-          <a href="/dashboard/tasks" className="hover:underline">
+          </Link>
+          <Link href="/dashboard/tasks" className="hover:underline">
             Tasks
-          </a>
-          <a href="/dashboard/campaigns" className="hover:underline">
+          </Link>
+          <Link href="/dashboard/campaigns" className="hover:underline">
             Marketing
-          </a>
-          <a href="/dashboard/alerts" className="hover:underline">
+          </Link>
+          <Link href="/dashboard/alerts" className="hover:underline">
             Alerts
-          </a>
-          <a href="/dashboard/settings" className="hover:underline">
+          </Link>
+          <Link href="/dashboard/settings" className="hover:underline">
             Settings
-          </a>
+          </Link>
         </nav>
         <div className="mt-auto pt-6">
           <UserButton />

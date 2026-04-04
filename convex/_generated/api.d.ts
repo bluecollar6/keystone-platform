@@ -9,6 +9,7 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as adminApi from "../adminApi.js";
 import type * as alertEngine from "../alertEngine.js";
 import type * as alertEngineActions from "../alertEngineActions.js";
 import type * as alerts from "../alerts.js";
@@ -35,6 +36,7 @@ import type * as favorites from "../favorites.js";
 import type * as featureFlags from "../featureFlags.js";
 import type * as featureFlagsCrud from "../featureFlagsCrud.js";
 import type * as http from "../http.js";
+import type * as lib_logger from "../lib/logger.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_withRetry from "../lib/withRetry.js";
 import type * as listings from "../listings.js";
@@ -46,6 +48,7 @@ import type * as organizations from "../organizations.js";
 import type * as portalData from "../portalData.js";
 import type * as propertyRecords from "../propertyRecords.js";
 import type * as qrcodes from "../qrcodes.js";
+import type * as rateLimit from "../rateLimit.js";
 import type * as scoring from "../scoring.js";
 import type * as searches from "../searches.js";
 import type * as showings from "../showings.js";
@@ -74,6 +77,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  adminApi: typeof adminApi;
   alertEngine: typeof alertEngine;
   alertEngineActions: typeof alertEngineActions;
   alerts: typeof alerts;
@@ -100,6 +104,7 @@ declare const fullApi: ApiFromModules<{
   featureFlags: typeof featureFlags;
   featureFlagsCrud: typeof featureFlagsCrud;
   http: typeof http;
+  "lib/logger": typeof lib_logger;
   "lib/permissions": typeof lib_permissions;
   "lib/withRetry": typeof lib_withRetry;
   listings: typeof listings;
@@ -111,6 +116,7 @@ declare const fullApi: ApiFromModules<{
   portalData: typeof portalData;
   propertyRecords: typeof propertyRecords;
   qrcodes: typeof qrcodes;
+  rateLimit: typeof rateLimit;
   scoring: typeof scoring;
   searches: typeof searches;
   showings: typeof showings;

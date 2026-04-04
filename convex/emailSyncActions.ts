@@ -31,7 +31,7 @@ export const processEmailSync = internalAction({
         // For Outlook: use microsoft-graph.ts fetchNewEmails()
 
         // For now, just update the sync timestamp
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+         
         await ctx.runMutation(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).emailSync.updateSyncState,

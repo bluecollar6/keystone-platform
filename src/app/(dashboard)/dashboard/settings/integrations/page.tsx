@@ -5,6 +5,17 @@ import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Card } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -36,9 +47,6 @@ export default function IntegrationsPage() {
   const toggleEmailSync = useMutation(api.emailSync.toggleSync);
   const updateSyncMode = useMutation(api.emailSync.updateSyncMode);
 
-  // ─── Section Toggle ─────────────────────────────────────────────────
-  const [activeSection, setActiveSection] = useState<string>("mls");
-
   const handleTestConnection = async () => {
     setConnectionStatus("testing");
     setStatusMessage("Testing connection...");
@@ -55,13 +63,6 @@ export default function IntegrationsPage() {
     );
   };
 
-  const sections = [
-    { id: "mls", label: "MLS" },
-    { id: "leepa", label: "Property Appraiser" },
-    { id: "social", label: "Social Media" },
-    { id: "email-sync", label: "Email Sync" },
-  ];
-
   return (
     <div className="max-w-3xl">
       <h1 className="text-2xl font-bold">Integrations</h1>
@@ -69,53 +70,45 @@ export default function IntegrationsPage() {
         Connect external services to enhance your platform.
       </p>
 
-      {/* Tab navigation */}
-      <div className="mt-4 flex gap-1 border-b">
-        {sections.map((section) => (
-          <button
-            key={section.id}
-            onClick={() => setActiveSection(section.id)}
-            className={`px-4 py-2 text-sm font-medium transition-colors ${
-              activeSection === section.id
-                ? "border-b-2 border-blue-500 text-blue-600"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {section.label}
-          </button>
-        ))}
-      </div>
+      <Tabs defaultValue="mls" className="mt-4">
+        <TabsList>
+          <TabsTrigger value="mls">MLS</TabsTrigger>
+          <TabsTrigger value="leepa">Property Appraiser</TabsTrigger>
+          <TabsTrigger value="social">Social Media</TabsTrigger>
+          <TabsTrigger value="email-sync">Email Sync</TabsTrigger>
+        </TabsList>
 
-      {/* ─── MLS Section ──────────────────────────────────────────── */}
-      {activeSection === "mls" && (
-        <div className="mt-6 space-y-6">
+        {/* ─── MLS Section ──────────────────────────────────────────── */}
+        <TabsContent value="mls">
+          <div className="mt-2 space-y-6">
           <div>
-            <label className="mb-1 block text-sm font-medium">MLS Board</label>
-            <select
-              value={board}
-              onChange={(e) => setBoard(e.target.value)}
-              className="w-full rounded-md border px-3 py-2 text-sm"
-            >
-              <option value="fgcmls">FGCMLS (Florida Gulf Coast MLS)</option>
-              <option value="mock">Mock Data (Development)</option>
-            </select>
+            <Label className="mb-1">MLS Board</Label>
+            <Select value={board} onValueChange={(v) => v !== null && setBoard(v)}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="fgcmls">FGCMLS (Florida Gulf Coast MLS)</SelectItem>
+                <SelectItem value="mock">Mock Data (Development)</SelectItem>
+              </SelectContent>
+            </Select>
             <p className="mt-1 text-xs text-muted-foreground">
               Currently using mock data. Additional boards will be supported in
               future updates.
             </p>
           </div>
 
-          <div className="rounded-lg border p-4">
+          <Card className="p-4">
             <h2 className="font-semibold">RESO Web API Credentials</h2>
             <p className="mt-1 text-xs text-muted-foreground">
               Enter your RESO Web API credentials provided by your MLS board.
             </p>
             <div className="mt-4 space-y-3">
               <div>
-                <label className="mb-1 block text-sm font-medium">
+                <Label className="mb-1">
                   Endpoint URL
-                </label>
-                <input
+                </Label>
+                <Input
                   type="url"
                   value={endpoint}
                   onChange={(e) => setEndpoint(e.target.value)}
@@ -124,31 +117,31 @@ export default function IntegrationsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-sm font-medium">
+                <Label className="mb-1">
                   Client ID
-                </label>
-                <input
-                  type="text"
-                  value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
-                  placeholder="Your client ID"
-                  className="w-full rounded-md border px-3 py-2 text-sm"
+                </Label>
+                <Input
+         type="text"
+         value={clientId}
+         onChange={(e) => setClientId(e.target.value)}
+         placeholder="Your client ID"
+         
                 />
               </div>
               <div>
-                <label className="mb-1 block text-sm font-medium">
+                <Label className="mb-1">
                   Client Secret
-                </label>
-                <input
-                  type="password"
-                  value={clientSecret}
-                  onChange={(e) => setClientSecret(e.target.value)}
-                  placeholder="Your client secret"
-                  className="w-full rounded-md border px-3 py-2 text-sm"
+                </Label>
+                <Input
+         type="password"
+         value={clientSecret}
+         onChange={(e) => setClientSecret(e.target.value)}
+         placeholder="Your client secret"
+         
                 />
               </div>
             </div>
-          </div>
+          </Card>
 
           <div className="flex items-center gap-4">
             <Button
@@ -192,7 +185,7 @@ export default function IntegrationsPage() {
           )}
 
           {connectionStatus === "connected" && (
-            <div className="rounded-lg border p-4">
+            <Card className="p-4">
               <h2 className="font-semibold">Sync Status</h2>
               <div className="mt-3 space-y-2 text-sm">
                 <p>
@@ -216,15 +209,15 @@ export default function IntegrationsPage() {
               >
                 Sync Now
               </Button>
-            </div>
+            </Card>
           )}
-        </div>
-      )}
+          </div>
+        </TabsContent>
 
-      {/* ─── LEEPA Section ────────────────────────────────────────── */}
-      {activeSection === "leepa" && (
-        <div className="mt-6 space-y-6">
-          <div className="rounded-lg border p-4">
+        {/* ─── LEEPA Section ────────────────────────────────────────── */}
+        <TabsContent value="leepa">
+          <div className="mt-2 space-y-6">
+          <Card className="p-4">
             <h2 className="font-semibold">Property Appraiser Configuration</h2>
             <p className="mt-1 text-xs text-muted-foreground">
               Configure property appraiser data lookups for owner information,
@@ -233,22 +226,19 @@ export default function IntegrationsPage() {
 
             <div className="mt-4 space-y-3">
               <div>
-                <label className="mb-1 block text-sm font-medium">
+                <Label className="mb-1">
                   County
-                </label>
-                <select
-                  value={leepaCounty}
-                  onChange={(e) => setLeepaCounty(e.target.value)}
-                  className="w-full rounded-md border px-3 py-2 text-sm"
-                >
-                  <option value="lee">Lee County (LEEPA)</option>
-                  <option value="collier" disabled>
-                    Collier County (coming soon)
-                  </option>
-                  <option value="charlotte" disabled>
-                    Charlotte County (coming soon)
-                  </option>
-                </select>
+                </Label>
+                <Select value={leepaCounty} onValueChange={(v) => v !== null && setLeepaCounty(v)}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="lee">Lee County (LEEPA)</SelectItem>
+                    <SelectItem value="collier" disabled>Collier County (coming soon)</SelectItem>
+                    <SelectItem value="charlotte" disabled>Charlotte County (coming soon)</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <label className="flex items-center gap-2 text-sm">
@@ -279,14 +269,14 @@ export default function IntegrationsPage() {
                 </ul>
               </div>
             </div>
+          </Card>
           </div>
-        </div>
-      )}
+        </TabsContent>
 
-      {/* ─── Social Media Section ─────────────────────────────────── */}
-      {activeSection === "social" && (
-        <div className="mt-6 space-y-6">
-          <div className="rounded-lg border p-4">
+        {/* ─── Social Media Section ─────────────────────────────────── */}
+        <TabsContent value="social">
+          <div className="mt-2 space-y-6">
+          <Card className="p-4">
             <h2 className="font-semibold">Social Media Accounts</h2>
             <p className="mt-1 text-xs text-muted-foreground">
               Connect your social media accounts to schedule and publish posts
@@ -299,6 +289,7 @@ export default function IntegrationsPage() {
                 platform="Facebook Page"
                 icon="FB"
                 account={socialAccounts?.find(
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   (a: any) => a.platform === "facebook"
                 )}
                 onConnect={() => {
@@ -315,6 +306,7 @@ export default function IntegrationsPage() {
                 platform="Instagram Business"
                 icon="IG"
                 account={socialAccounts?.find(
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   (a: any) => a.platform === "instagram"
                 )}
                 onConnect={() => {
@@ -330,6 +322,7 @@ export default function IntegrationsPage() {
                 platform="LinkedIn"
                 icon="LI"
                 account={socialAccounts?.find(
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   (a: any) => a.platform === "linkedin"
                 )}
                 onConnect={() => {
@@ -340,14 +333,14 @@ export default function IntegrationsPage() {
                 onDisconnect={(id) => disconnectSocial({ id })}
               />
             </div>
+          </Card>
           </div>
-        </div>
-      )}
+        </TabsContent>
 
-      {/* ─── Email Sync Section ───────────────────────────────────── */}
-      {activeSection === "email-sync" && (
-        <div className="mt-6 space-y-6">
-          <div className="rounded-lg border p-4">
+        {/* ─── Email Sync Section ───────────────────────────────────── */}
+        <TabsContent value="email-sync">
+          <div className="mt-2 space-y-6">
+          <Card className="p-4">
             <h2 className="font-semibold">Email Sync</h2>
             <p className="mt-1 text-xs text-muted-foreground">
               Connect Gmail or Outlook to automatically sync emails with your
@@ -414,6 +407,7 @@ export default function IntegrationsPage() {
                   <h3 className="mb-2 text-sm font-medium">
                     Connected Accounts
                   </h3>
+                  {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                   {emailSyncAccounts.map((account: any) => (
                     <div
                       key={account._id}
@@ -456,23 +450,23 @@ export default function IntegrationsPage() {
                         </div>
                       </div>
                       <div className="flex gap-1">
-                        <select
+                        <Select
                           value={account.syncMode}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             updateSyncMode({
                               id: account._id,
-                              syncMode: e.target.value as
-                                | "all"
-                                | "contacts_only",
+                              syncMode: v as "all" | "contacts_only",
                             })
                           }
-                          className="rounded border px-2 py-1 text-xs"
                         >
-                          <option value="contacts_only">
-                            CRM Contacts Only
-                          </option>
-                          <option value="all">All Emails</option>
-                        </select>
+                          <SelectTrigger size="sm">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="contacts_only">CRM Contacts Only</SelectItem>
+                            <SelectItem value="all">All Emails</SelectItem>
+                          </SelectContent>
+                        </Select>
                         <Button
                           size="sm"
                           variant="outline"
@@ -495,7 +489,7 @@ export default function IntegrationsPage() {
                 </div>
               )}
             </div>
-          </div>
+          </Card>
 
           <div className="rounded-lg bg-muted/40 p-3 text-sm">
             <p className="font-medium">How Email Sync Works</p>
@@ -511,8 +505,9 @@ export default function IntegrationsPage() {
               <li>Choose to sync all emails or only those matching CRM contacts</li>
             </ul>
           </div>
-        </div>
-      )}
+          </div>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -526,6 +521,7 @@ function SocialAccountRow({
 }: {
   platform: string;
   icon: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   account?: any;
   onConnect: () => void;
   onDisconnect: (id: string) => void;

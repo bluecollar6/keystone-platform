@@ -1,6 +1,6 @@
 import { convexTest } from "convex-test";
 import schema from "../schema";
-import { Id } from "../_generated/dataModel";
+import { type Id } from "../_generated/dataModel";
 
 // Eagerly import all Convex modules so convex-test can resolve them.
 // import.meta.glob is a Vite/Vitest feature that returns lazy module loaders.

@@ -6,6 +6,8 @@
  * OAuth tokens are configured.
  */
 
+import { logger } from "@/lib/logger";
+
 export interface SocialPostPayload {
   content: string;
   imageUrls?: string[];
@@ -68,7 +70,7 @@ export async function publishToFacebook(
   payload: SocialPostPayload
 ): Promise<SocialPostResult> {
   // Mock implementation
-  console.log(`[Mock] Publishing to Facebook page ${account.accountId}:`, payload.content.slice(0, 100));
+  logger.info(`[Mock] Publishing to Facebook page ${account.accountId}: ${payload.content.slice(0, 100)}`);
 
   return {
     success: true,
@@ -90,7 +92,7 @@ export async function publishToInstagram(
   payload: SocialPostPayload
 ): Promise<SocialPostResult> {
   // Mock implementation
-  console.log(`[Mock] Publishing to Instagram ${account.accountId}:`, payload.content.slice(0, 100));
+  logger.info(`[Mock] Publishing to Instagram ${account.accountId}: ${payload.content.slice(0, 100)}`);
 
   if (!payload.imageUrls || payload.imageUrls.length === 0) {
     return {
@@ -121,7 +123,7 @@ export async function publishToLinkedIn(
   payload: SocialPostPayload
 ): Promise<SocialPostResult> {
   // Mock implementation
-  console.log(`[Mock] Publishing to LinkedIn ${account.accountId}:`, payload.content.slice(0, 100));
+  logger.info(`[Mock] Publishing to LinkedIn ${account.accountId}: ${payload.content.slice(0, 100)}`);
 
   return {
     success: true,

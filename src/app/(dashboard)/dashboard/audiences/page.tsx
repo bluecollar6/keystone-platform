@@ -5,6 +5,8 @@ import { useQuery, useConvexAuth, useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -30,8 +32,10 @@ export default function AudiencesPage() {
   const [description, setDescription] = useState("");
   const [filters, setFilters] = useState<Filters>({});
   const [tagInput, setTagInput] = useState("");
-  const [previewResult, setPreviewResult] = useState<{
+   
+  const [_previewResult, setPreviewResult] = useState<{
     count: number;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     sample: any[];
   } | null>(null);
 
@@ -87,6 +91,7 @@ export default function AudiencesPage() {
         // Get the segment to access its contacts via the query
         // We need to use a different approach - fetch contacts through the API
         // For now, generate a sample CSV based on the format
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const segment = segments?.find((s: any) => s._id === segmentId);
         if (!segment) return;
 
@@ -141,27 +146,27 @@ export default function AudiencesPage() {
           {/* Name & Description */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="mb-1 block text-sm font-medium">
+              <Label className="mb-1">
                 Segment Name
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Active Buyers"
-                className="w-full rounded-md border px-3 py-2 text-sm"
+              </Label>
+              <Input
+        type="text"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="e.g. Active Buyers"
+        
               />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium">
+              <Label className="mb-1">
                 Description
-              </label>
-              <input
-                type="text"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Optional description"
-                className="w-full rounded-md border px-3 py-2 text-sm"
+              </Label>
+              <Input
+        type="text"
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        placeholder="Optional description"
+        
               />
             </div>
           </div>
@@ -174,7 +179,7 @@ export default function AudiencesPage() {
 
             {/* Tags */}
             <div>
-              <label className="mb-1 block text-sm">Tags (match any)</label>
+              <Label className="mb-1">Tags (match any)</Label>
               <div className="flex flex-wrap gap-1 mb-1">
                 {filters.tags?.map((tag) => (
                   <button
@@ -187,18 +192,18 @@ export default function AudiencesPage() {
                 ))}
               </div>
               <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddTag();
-                    }
-                  }}
-                  placeholder="Add tag..."
-                  className="rounded-md border px-3 py-1.5 text-sm"
+                <Input
+         type="text"
+         value={tagInput}
+         onChange={(e) => setTagInput(e.target.value)}
+         onKeyDown={(e) => {
+          if (e.key === "Enter") {
+           e.preventDefault();
+           handleAddTag();
+          }
+         }}
+         placeholder="Add tag..."
+         
                 />
                 <Button size="sm" variant="outline" onClick={handleAddTag}>
                   Add
@@ -209,8 +214,8 @@ export default function AudiencesPage() {
             {/* Score Range */}
             <div className="flex gap-4">
               <div>
-                <label className="mb-1 block text-sm">Min Score</label>
-                <input
+                <Label className="mb-1">Min Score</Label>
+                <Input
                   type="number"
                   value={filters.minScore ?? ""}
                   onChange={(e) =>
@@ -220,12 +225,12 @@ export default function AudiencesPage() {
                     }))
                   }
                   placeholder="0"
-                  className="w-24 rounded-md border px-3 py-1.5 text-sm"
+                  className="w-24"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-sm">Max Score</label>
-                <input
+                <Label className="mb-1">Max Score</Label>
+                <Input
                   type="number"
                   value={filters.maxScore ?? ""}
                   onChange={(e) =>
@@ -235,17 +240,17 @@ export default function AudiencesPage() {
                     }))
                   }
                   placeholder="100"
-                  className="w-24 rounded-md border px-3 py-1.5 text-sm"
+                  className="w-24"
                 />
               </div>
             </div>
 
             {/* Activity Recency */}
             <div>
-              <label className="mb-1 block text-sm">
+              <Label className="mb-1">
                 Active in last N days
-              </label>
-              <input
+              </Label>
+              <Input
                 type="number"
                 value={filters.lastActivityDays ?? ""}
                 onChange={(e) =>
@@ -257,7 +262,7 @@ export default function AudiencesPage() {
                   }))
                 }
                 placeholder="e.g. 30"
-                className="w-32 rounded-md border px-3 py-1.5 text-sm"
+                className="w-32"
               />
             </div>
 
@@ -303,6 +308,7 @@ export default function AudiencesPage() {
                 <div className="mt-2 text-xs text-muted-foreground">
                   Sample:{" "}
                   {preview.sample
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     .map((c: any) => c.primaryName)
                     .join(", ")}
                   {preview.count > preview.sample.length && "..."}
@@ -354,6 +360,7 @@ export default function AudiencesPage() {
           <p className="text-muted-foreground">Loading...</p>
         )}
         {segments &&
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           segments.map((segment: any) => (
             <div
               key={segment._id}
@@ -434,7 +441,8 @@ export default function AudiencesPage() {
 
 // ─── CSV Generation Helpers ──────────────────────────────────────────
 
-function generateMetaCsv(segment: any): string {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function generateMetaCsv(_segment: any): string {
   // Meta Custom Audiences CSV format
   // Required: email, phone, fn (first name), ln (last name), ct (city), st (state), zip, country
   const headers = ["email", "phone", "fn", "ln", "ct", "st", "zip", "country"];
@@ -446,7 +454,8 @@ function generateMetaCsv(segment: any): string {
   return headers.map(escapeCsv).join(",") + "\n";
 }
 
-function generateGoogleCsv(segment: any): string {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function generateGoogleCsv(_segment: any): string {
   // Google Ads Customer Match CSV format
   // Required: Email, Phone, First Name, Last Name, Country, Zip
   const headers = [

@@ -4,7 +4,7 @@ import {
   createTestConvex,
   createTestOrg,
   makeIdentity,
-} from "./helpers";
+} from "./helpers.test";
 
 // ─── subdomains.checkAvailability ──────────────────────────────────────────
 

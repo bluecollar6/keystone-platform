@@ -1,5 +1,6 @@
 import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
+import { logger } from "./lib/logger";
 
 /**
  * Get an org's phone number (internal query).
@@ -9,7 +10,7 @@ export const getOrgPhoneNumber = internalQuery({
   handler: async (ctx, args) => {
     // For MVP, store phone number as part of org or a simple lookup
     // TODO: Support multiple numbers per org
-    const org = await ctx.db.get(args.organizationId);
+    const _org = await ctx.db.get(args.organizationId);
     // Phone number stored in org metadata or a separate table
     // For now, return null — will be stored after purchase
     return null;
@@ -43,10 +44,13 @@ export const storePhoneNumber = internalMutation({
   handler: async (ctx, args) => {
     // Store on org for now — simple MVP approach
     // TODO: Move to a dedicated phoneNumbers table if multi-number needed
-    await ctx.db.patch(args.organizationId, {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (ctx.db.patch as any)(args.organizationId, {
       // Using a generic approach since the schema doesn't have a phone field yet
       // The phone number will be stored in org metadata
-    } as any);
+      twilioPhoneNumber: args.phoneNumber,
+      twilioPhoneSid: args.twilioPhoneSid,
+    });
   },
 });
 
@@ -70,9 +74,7 @@ export const handleInboundSMS = internalMutation({
     );
 
     if (!contact) {
-      console.log(
-        `Inbound SMS from unknown number ${args.from}, skipping`
-      );
+      logger.info(`Inbound SMS from unknown number ${args.from}, skipping`);
       return;
     }
 
@@ -80,7 +82,7 @@ export const handleInboundSMS = internalMutation({
     const stopKeywords = ["stop", "unsubscribe", "cancel", "end", "quit"];
     if (stopKeywords.includes(args.body.trim().toLowerCase())) {
       await ctx.db.patch(contact._id, { unsubscribed: true });
-      console.log(
+      logger.info(
         `Contact ${contact.primaryName} unsubscribed via STOP keyword`
       );
     }

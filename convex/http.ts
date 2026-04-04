@@ -141,6 +141,7 @@ http.route({
     if (status && event.data?.email_id) {
       await ctx.runMutation(internal.communications.updateStatus, {
         externalId: event.data.email_id,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         status: status as any,
       });
     }
@@ -243,6 +244,7 @@ http.route({
 
     // Verify Stripe webhook signature using Web Crypto API
     // Stripe signature header format: t=timestamp,v1=signature
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let event: any;
     try {
       const parts = signature.split(",");
@@ -315,6 +317,7 @@ http.route({
       case "invoice.paid": {
         const invoice = event.data.object;
         await ctx.runMutation(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).stripe.handleInvoicePaid,
           { stripeCustomerId: invoice.customer }
         );
@@ -324,6 +327,7 @@ http.route({
       case "invoice.payment_failed": {
         const invoice = event.data.object;
         await ctx.runMutation(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).stripe.handlePaymentFailed,
           { stripeCustomerId: invoice.customer }
         );
@@ -333,6 +337,7 @@ http.route({
       case "customer.subscription.updated": {
         const subscription = event.data.object;
         await ctx.runMutation(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).stripe.handleSubscriptionUpdated,
           {
             stripeSubscriptionId: subscription.id,
@@ -345,6 +350,7 @@ http.route({
       case "customer.subscription.deleted": {
         const subscription = event.data.object;
         await ctx.runMutation(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).stripe.handleSubscriptionDeleted,
           { stripeSubscriptionId: subscription.id }
         );
@@ -376,6 +382,7 @@ http.route({
       request.headers.get("x-forwarded-for") ??
       request.headers.get("x-real-ip") ??
       "unknown";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const allowed = await ctx.runMutation((internal as any).rateLimit.checkRateLimit, {
       key: `qr:${ip}`,
       maxRequests: 30,
@@ -420,6 +427,7 @@ http.route({
       request.headers.get("x-forwarded-for") ??
       request.headers.get("x-real-ip") ??
       "unknown";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const allowed = await ctx.runMutation((internal as any).rateLimit.checkRateLimit, {
       key: `qr:${ip}`,
       maxRequests: 30,
@@ -463,6 +471,7 @@ http.route({
       request.headers.get("x-forwarded-for") ??
       request.headers.get("x-real-ip") ??
       "unknown";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const allowed = await ctx.runMutation((internal as any).rateLimit.checkRateLimit, {
       key: `qr:${ip}`,
       maxRequests: 30,
@@ -491,7 +500,7 @@ http.route({
 // Type definitions for webhook events
 type WebhookEvent = {
   type: string;
-  data: Record<string, any>;
+  data: Record<string, unknown>;
 };
 
 export default http;

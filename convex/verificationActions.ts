@@ -439,7 +439,9 @@ export const batchVerify = internalAction({
  */
 export const reVerifyStale = internalAction({
   args: {},
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handler: async (ctx): Promise<any> => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const stale: any[] = await ctx.runQuery(
       internal.verification.getStaleVerifications,
       { limit: 50 }

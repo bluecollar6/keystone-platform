@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PLATFORM_NAME } from "@/lib/constants";
 
 export default function AdminLayout({
@@ -10,21 +11,21 @@ export default function AdminLayout({
       <aside className="w-64 border-r bg-muted/40 p-6">
         <span className="text-lg font-bold">{PLATFORM_NAME} Admin</span>
         <nav className="mt-8 flex flex-col gap-2 text-sm">
-          <a href="/admin" className="hover:underline">
+          <Link href="/admin" className="hover:underline">
             Overview
-          </a>
-          <a href="/admin/organizations" className="hover:underline">
+          </Link>
+          <Link href="/admin/organizations" className="hover:underline">
             Organizations
-          </a>
-          <a href="/admin/billing" className="hover:underline">
+          </Link>
+          <Link href="/admin/billing" className="hover:underline">
             Billing
-          </a>
-          <a href="/admin/mls" className="hover:underline">
+          </Link>
+          <Link href="/admin/mls" className="hover:underline">
             MLS Connections
-          </a>
-          <a href="/admin/feature-flags" className="hover:underline">
+          </Link>
+          <Link href="/admin/feature-flags" className="hover:underline">
             Feature Flags
-          </a>
+          </Link>
         </nav>
       </aside>
       <main className="flex-1 p-6">{children}</main>

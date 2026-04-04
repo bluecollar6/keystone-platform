@@ -1,11 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api as _api } from "../../../convex/_generated/api";
-import { Id } from "../../../convex/_generated/dataModel";
+import { type Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -65,7 +69,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
   const [secondaryAddress, setSecondaryAddress] = useState<Address>(
     contact?.secondaryAddress ?? { ...EMPTY_ADDRESS }
   );
-  const [source, setSource] = useState<Source | "">(contact?.source ?? "");
+  const [source, setSource] = useState<Source | "none">(contact?.source ?? "none");
   const [tags, setTags] = useState<string[]>(contact?.tags ?? []);
   const [newTag, setNewTag] = useState("");
   const [notes, setNotes] = useState(contact?.notes ?? "");
@@ -121,7 +125,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
         secondaryAddress: hasAddressContent(secondaryAddress)
           ? secondaryAddress
           : undefined,
-        source: (source || undefined) as Source | undefined,
+        source: (source !== "none" ? source : undefined) as Source | undefined,
         tags: tags.length > 0 ? tags : undefined,
         notes: notes.trim() || undefined,
       };
@@ -150,33 +154,33 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
   }) => (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">{label}</legend>
-      <input
-        type="text"
-        value={value.street}
-        onChange={(e) => onChange({ ...value, street: e.target.value })}
-        className="w-full rounded-md border px-3 py-2 text-sm"
+      <Input
+    type="text"
+    value={value.street}
+    onChange={(e) => onChange({ ...value, street: e.target.value })}
+    
         placeholder="Street"
       />
       <div className="grid grid-cols-3 gap-2">
-        <input
-          type="text"
-          value={value.city}
-          onChange={(e) => onChange({ ...value, city: e.target.value })}
-          className="rounded-md border px-3 py-2 text-sm"
+        <Input
+     type="text"
+     value={value.city}
+     onChange={(e) => onChange({ ...value, city: e.target.value })}
+     
           placeholder="City"
         />
-        <input
-          type="text"
-          value={value.state}
-          onChange={(e) => onChange({ ...value, state: e.target.value })}
-          className="rounded-md border px-3 py-2 text-sm"
+        <Input
+     type="text"
+     value={value.state}
+     onChange={(e) => onChange({ ...value, state: e.target.value })}
+     
           placeholder="State"
         />
-        <input
-          type="text"
-          value={value.zip}
-          onChange={(e) => onChange({ ...value, zip: e.target.value })}
-          className="rounded-md border px-3 py-2 text-sm"
+        <Input
+     type="text"
+     value={value.zip}
+     onChange={(e) => onChange({ ...value, zip: e.target.value })}
+     
           placeholder="ZIP"
         />
       </div>
@@ -192,24 +196,24 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
       {/* Names */}
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="text-sm font-medium">
+          <Label>
             Primary Name <span className="text-red-500">*</span>
-          </label>
-          <input
+          </Label>
+          <Input
             type="text"
             value={primaryName}
             onChange={(e) => setPrimaryName(e.target.value)}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
             required
           />
         </div>
         <div>
-          <label className="text-sm font-medium">Spouse Name</label>
-          <input
+          <Label>Spouse Name</Label>
+          <Input
             type="text"
             value={spouseName}
             onChange={(e) => setSpouseName(e.target.value)}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
       </div>
@@ -217,21 +221,21 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
       {/* Phone */}
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="text-sm font-medium">Primary Phone</label>
-          <input
+          <Label>Primary Phone</Label>
+          <Input
             type="tel"
             value={primaryPhone}
             onChange={(e) => setPrimaryPhone(e.target.value)}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
         <div>
-          <label className="text-sm font-medium">Spouse Phone</label>
-          <input
+          <Label>Spouse Phone</Label>
+          <Input
             type="tel"
             value={spousePhone}
             onChange={(e) => setSpousePhone(e.target.value)}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
       </div>
@@ -239,21 +243,21 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
       {/* Email */}
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="text-sm font-medium">Primary Email</label>
-          <input
+          <Label>Primary Email</Label>
+          <Input
             type="email"
             value={primaryEmail}
             onChange={(e) => setPrimaryEmail(e.target.value)}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
         <div>
-          <label className="text-sm font-medium">Spouse Email</label>
-          <input
+          <Label>Spouse Email</Label>
+          <Input
             type="email"
             value={spouseEmail}
             onChange={(e) => setSpouseEmail(e.target.value)}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
       </div>
@@ -272,24 +276,25 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
 
       {/* Source */}
       <div>
-        <label className="text-sm font-medium">Source</label>
-        <select
-          value={source}
-          onChange={(e) => setSource(e.target.value as Source)}
-          className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
-        >
-          <option value="">Select source...</option>
-          {SOURCES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+        <Label>Source</Label>
+        <Select value={source} onValueChange={(v) => v !== null && setSource(v as Source | "none")}>
+          <SelectTrigger className="mt-1 w-full">
+            <SelectValue placeholder="Select source..." />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Select source...</SelectItem>
+            {SOURCES.map((s) => (
+              <SelectItem key={s.value} value={s.value}>
+                {s.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Tags */}
       <div>
-        <label className="text-sm font-medium">Tags</label>
+        <Label>Tags</Label>
         <div className="mt-1 flex flex-wrap gap-1">
           {tags.map((tag) => (
             <button
@@ -303,7 +308,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
           ))}
         </div>
         <div className="mt-2 flex gap-2">
-          <input
+          <Input
             type="text"
             value={newTag}
             onChange={(e) => setNewTag(e.target.value)}
@@ -313,7 +318,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
                 handleAddTag();
               }
             }}
-            className="flex-1 rounded-md border px-3 py-2 text-sm"
+            className="flex-1"
             placeholder="Add tag..."
           />
           <Button size="sm" variant="outline" onClick={handleAddTag}>
@@ -324,8 +329,8 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
 
       {/* Notes */}
       <div>
-        <label className="text-sm font-medium">Notes</label>
-        <textarea
+        <Label>Notes</Label>
+        <Textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           className="mt-1 w-full rounded-md border px-3 py-2 text-sm"

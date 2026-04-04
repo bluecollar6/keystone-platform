@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { GATED_FEATURES } from "@/lib/feature-gates";
 
 interface UpgradeModalProps {
@@ -18,23 +19,29 @@ export function UpgradeModal({
   if (!feature) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-md rounded-lg bg-background p-6 shadow-lg">
-        <h2 className="text-xl font-bold">Upgrade Required</h2>
-        <h3 className="mt-1 text-lg font-medium">{feature.name}</h3>
-        <p className="mt-3 text-muted-foreground">{feature.description}</p>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Available on{" "}
-          <span className="font-medium capitalize">{feature.minTier}</span>{" "}
-          plan and above.
-        </p>
-        <div className="mt-6 flex gap-2">
-          <Button onClick={onUpgrade}>Upgrade Now</Button>
+    <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Upgrade Required</DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-2">
+          <p className="text-lg font-medium">{feature.name}</p>
+          <p className="text-muted-foreground">{feature.description}</p>
+          <p className="text-sm text-muted-foreground">
+            Available on{" "}
+            <span className="font-medium capitalize">{feature.minTier}</span>{" "}
+            plan and above.
+          </p>
+        </div>
+
+        <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             Maybe Later
           </Button>
-        </div>
-      </div>
-    </div>
+          <Button onClick={onUpgrade}>Upgrade Now</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

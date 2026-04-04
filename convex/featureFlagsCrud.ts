@@ -94,9 +94,10 @@ export const update = internalMutation({
 
     // If name is changing, check for duplicates
     if (args.name && args.name !== flag.name) {
+      const name = args.name;
       const existing = await ctx.db
         .query("featureFlags")
-        .withIndex("by_name", (q) => q.eq("name", args.name!))
+        .withIndex("by_name", (q) => q.eq("name", name))
         .unique();
       if (existing) {
         throw new Error(`Feature flag "${args.name}" already exists`);

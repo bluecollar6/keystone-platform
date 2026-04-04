@@ -160,11 +160,11 @@ function FlagForm({
         <div>
           <Label>Organization IDs</Label>
           <div className="mt-1 flex gap-2">
-            <input
+            <Input
               type="text"
               value={orgIdInput}
               onChange={(e) => setOrgIdInput(e.target.value)}
-              className="flex-1 rounded-md border px-3 py-2 text-sm"
+              className="flex-1"
               placeholder="Paste org ID"
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -205,7 +205,7 @@ function FlagForm({
           <Label>
             Percentage (0-100)
           </Label>
-          <input
+          <Input
             type="number"
             min={0}
             max={100}
@@ -213,7 +213,7 @@ function FlagForm({
             onChange={(e) =>
               setForm({ ...form, percentage: Number(e.target.value) })
             }
-            className="mt-1 w-24 rounded-md border px-3 py-2 text-sm"
+            className="mt-1 w-24"
           />
           <p className="mt-1 text-xs text-muted-foreground">
             Uses a deterministic hash so the same org always gets the same

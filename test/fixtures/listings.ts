@@ -1,4 +1,4 @@
-import { Id } from "../../convex/_generated/dataModel";
+import { type Id } from "../../convex/_generated/dataModel";
 
 /**
  * Sample listings for testing. organizationId must be set dynamically.

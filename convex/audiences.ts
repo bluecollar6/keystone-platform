@@ -115,6 +115,7 @@ export const previewMatches = query({
 
     return {
       count: contacts.length,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       sample: contacts.slice(0, 10).map((c: any) => ({
         _id: c._id,
         primaryName: c.primaryName,
@@ -143,6 +144,7 @@ export const getExportContacts = query({
 
     const contacts = await getMatchingContacts(ctx, org._id, segment.filters);
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return contacts.map((c: any) => ({
       email: c.primaryEmail ?? "",
       phone: c.primaryPhone ?? "",
@@ -177,52 +179,65 @@ export const markExported = mutation({
 async function getMatchingContacts(ctx: any, orgId: any, filters: any) {
   let contacts = await ctx.db
     .query("contacts")
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .withIndex("by_organizationId", (q: any) => q.eq("organizationId", orgId))
     .collect();
 
   // Exclude soft-deleted
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   contacts = contacts.filter((c: any) => !c.deletedAt);
 
   // Apply filters
   if (filters.tags && filters.tags.length > 0) {
+    const tags = filters.tags;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     contacts = contacts.filter((c: any) =>
-      filters.tags!.some((tag: string) => c.tags?.includes(tag))
+      tags.some((tag: string) => c.tags?.includes(tag))
     );
   }
 
   if (filters.minScore !== undefined) {
+    const minScore = filters.minScore;
     contacts = contacts.filter(
-      (c: any) => (c.behavioralScore ?? 0) >= filters.minScore!
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (c: any) => (c.behavioralScore ?? 0) >= minScore
     );
   }
 
   if (filters.maxScore !== undefined) {
+    const maxScore = filters.maxScore;
     contacts = contacts.filter(
-      (c: any) => (c.behavioralScore ?? 0) <= filters.maxScore!
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (c: any) => (c.behavioralScore ?? 0) <= maxScore
     );
   }
 
   if (filters.sources && filters.sources.length > 0) {
+    const sources = filters.sources;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     contacts = contacts.filter((c: any) =>
-      filters.sources!.includes(c.source ?? "")
+      sources.includes(c.source ?? "")
     );
   }
 
   if (filters.lastActivityDays !== undefined) {
     const cutoff = Date.now() - filters.lastActivityDays * 24 * 60 * 60 * 1000;
     contacts = contacts.filter(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (c: any) => (c.lastContactedAt ?? c.createdAt) >= cutoff
     );
   }
 
   if (filters.hasEmail) {
     contacts = contacts.filter(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (c: any) => c.primaryEmail && c.primaryEmail.length > 0
     );
   }
 
   if (filters.hasPhone) {
     contacts = contacts.filter(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (c: any) => c.primaryPhone && c.primaryPhone.length > 0
     );
   }

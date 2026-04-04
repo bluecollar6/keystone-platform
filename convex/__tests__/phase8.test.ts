@@ -5,7 +5,7 @@ import {
   createTestOrg,
   createTestContact,
   makeIdentity,
-} from "./helpers";
+} from "./helpers.test";
 
 // ─── Platform Admin Stats ───────────────────────────────────────────────────
 

@@ -141,6 +141,7 @@ export const listByContact = query({
  * Increment usage ledger for the current billing period.
  */
 async function incrementUsage(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: any,
   organizationId: Id<"organizations">,
   channel: "email" | "sms" | "call" | "note"
@@ -153,6 +154,7 @@ async function incrementUsage(
 
   const existing = await db
     .query("usageLedger")
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .withIndex("by_organizationId_billingPeriodStart", (q: any) =>
       q.eq("organizationId", organizationId).gte("billingPeriodStart", periodStart)
     )

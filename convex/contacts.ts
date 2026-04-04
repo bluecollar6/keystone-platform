@@ -88,8 +88,8 @@ export const update = mutation({
       throw new Error("Cannot update a deleted contact");
     }
 
-    const { id, ...updates } = args;
-    const patch: Record<string, any> = {};
+    const { id: _id, ...updates } = args;
+    const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
     }
@@ -154,7 +154,8 @@ export const list = query({
 
     // Filter by tag
     if (args.tag) {
-      contacts = contacts.filter((c) => c.tags?.includes(args.tag!));
+      const tag = args.tag;
+      contacts = contacts.filter((c) => c.tags?.includes(tag));
     }
 
     // Filter by source

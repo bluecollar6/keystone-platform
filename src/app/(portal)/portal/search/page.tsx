@@ -4,6 +4,16 @@ import { useState, useMemo, useCallback } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -29,8 +39,8 @@ export default function SearchPage() {
   // Filter state
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
-  const [minBeds, setMinBeds] = useState("");
-  const [minBaths, setMinBaths] = useState("");
+  const [minBeds, setMinBeds] = useState("any");
+  const [minBaths, setMinBaths] = useState("any");
   const [minSqft, setMinSqft] = useState("");
   const [maxSqft, setMaxSqft] = useState("");
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
@@ -46,8 +56,8 @@ export default function SearchPage() {
     () => ({
       minPrice: minPrice ? Number(minPrice) : undefined,
       maxPrice: maxPrice ? Number(maxPrice) : undefined,
-      minBeds: minBeds ? Number(minBeds) : undefined,
-      minBaths: minBaths ? Number(minBaths) : undefined,
+      minBeds: minBeds !== "any" ? Number(minBeds) : undefined,
+      minBaths: minBaths !== "any" ? Number(minBaths) : undefined,
       minSqft: minSqft ? Number(minSqft) : undefined,
       maxSqft: maxSqft ? Number(maxSqft) : undefined,
       propertyTypes: selectedTypes.length > 0 ? selectedTypes : undefined,
@@ -76,8 +86,8 @@ export default function SearchPage() {
   const resetFilters = () => {
     setMinPrice("");
     setMaxPrice("");
-    setMinBeds("");
-    setMinBaths("");
+    setMinBeds("any");
+    setMinBaths("any");
     setMinSqft("");
     setMaxSqft("");
     setSelectedTypes([]);
@@ -134,89 +144,91 @@ export default function SearchPage() {
             showFilters ? "block" : "hidden"
           }`}
         >
-          <div className="rounded-lg border p-4">
+          <Card className="p-4">
             <h2 className="mb-3 font-semibold">Filters</h2>
 
             {/* Price range */}
             <div className="mb-3">
-              <label className="mb-1 block text-sm font-medium">Price Range</label>
+              <Label className="mb-1">Price Range</Label>
               <div className="flex gap-2">
-                <input
+                <Input
                   type="number"
                   placeholder="Min"
                   value={minPrice}
                   onChange={(e) => setMinPrice(e.target.value)}
-                  className="w-full rounded border px-2 py-1.5 text-sm"
+                  className="px-2"
                 />
                 <span className="self-center text-sm">-</span>
-                <input
+                <Input
                   type="number"
                   placeholder="Max"
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(e.target.value)}
-                  className="w-full rounded border px-2 py-1.5 text-sm"
+                  className="px-2"
                 />
               </div>
             </div>
 
             {/* Bedrooms */}
             <div className="mb-3">
-              <label className="mb-1 block text-sm font-medium">Bedrooms</label>
-              <select
-                value={minBeds}
-                onChange={(e) => setMinBeds(e.target.value)}
-                className="w-full rounded border px-2 py-1.5 text-sm"
-              >
-                <option value="">Any</option>
-                <option value="1">1+</option>
-                <option value="2">2+</option>
-                <option value="3">3+</option>
-                <option value="4">4+</option>
-                <option value="5">5+</option>
-              </select>
+              <Label className="mb-1">Bedrooms</Label>
+              <Select value={minBeds} onValueChange={(v) => v !== null && setMinBeds(v)}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Any" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="any">Any</SelectItem>
+                  <SelectItem value="1">1+</SelectItem>
+                  <SelectItem value="2">2+</SelectItem>
+                  <SelectItem value="3">3+</SelectItem>
+                  <SelectItem value="4">4+</SelectItem>
+                  <SelectItem value="5">5+</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Bathrooms */}
             <div className="mb-3">
-              <label className="mb-1 block text-sm font-medium">Bathrooms</label>
-              <select
-                value={minBaths}
-                onChange={(e) => setMinBaths(e.target.value)}
-                className="w-full rounded border px-2 py-1.5 text-sm"
-              >
-                <option value="">Any</option>
-                <option value="1">1+</option>
-                <option value="2">2+</option>
-                <option value="3">3+</option>
-                <option value="4">4+</option>
-              </select>
+              <Label className="mb-1">Bathrooms</Label>
+              <Select value={minBaths} onValueChange={(v) => v !== null && setMinBaths(v)}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Any" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="any">Any</SelectItem>
+                  <SelectItem value="1">1+</SelectItem>
+                  <SelectItem value="2">2+</SelectItem>
+                  <SelectItem value="3">3+</SelectItem>
+                  <SelectItem value="4">4+</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Square footage */}
             <div className="mb-3">
-              <label className="mb-1 block text-sm font-medium">Square Feet</label>
+              <Label className="mb-1">Square Feet</Label>
               <div className="flex gap-2">
-                <input
+                <Input
                   type="number"
                   placeholder="Min"
                   value={minSqft}
                   onChange={(e) => setMinSqft(e.target.value)}
-                  className="w-full rounded border px-2 py-1.5 text-sm"
+                  className="px-2"
                 />
                 <span className="self-center text-sm">-</span>
-                <input
+                <Input
                   type="number"
                   placeholder="Max"
                   value={maxSqft}
                   onChange={(e) => setMaxSqft(e.target.value)}
-                  className="w-full rounded border px-2 py-1.5 text-sm"
+                  className="px-2"
                 />
               </div>
             </div>
 
             {/* Property type */}
             <div className="mb-3">
-              <label className="mb-1 block text-sm font-medium">Property Type</label>
+              <Label className="mb-1">Property Type</Label>
               <div className="space-y-1">
                 {PROPERTY_TYPES.map((type) => (
                   <label key={type.value} className="flex items-center gap-2 text-sm">
@@ -233,13 +245,13 @@ export default function SearchPage() {
 
             {/* Keywords */}
             <div className="mb-3">
-              <label className="mb-1 block text-sm font-medium">Keywords</label>
-              <input
+              <Label className="mb-1">Keywords</Label>
+              <Input
                 type="text"
                 placeholder="Search description..."
                 value={keywords}
                 onChange={(e) => setKeywords(e.target.value)}
-                className="w-full rounded border px-2 py-1.5 text-sm"
+                className="px-2"
               />
             </div>
 
@@ -263,7 +275,7 @@ export default function SearchPage() {
                 Reset
               </button>
             </div>
-          </div>
+          </Card>
         </aside>
 
         {/* Results */}
@@ -273,21 +285,23 @@ export default function SearchPage() {
             <p className="text-sm text-muted-foreground">
               {results ? `${results.total} listing${results.total !== 1 ? "s" : ""} found` : "Loading..."}
             </p>
-            <select
-              value={sort}
-              onChange={(e) => { setSort(e.target.value); setPage(0); }}
-              className="rounded border px-2 py-1 text-sm"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
+            <Select value={sort} onValueChange={(v) => { if (v === null) return; setSort(v); setPage(0); }}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SORT_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {viewMode === "list" ? (
             <>
               {/* List view */}
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                 {results?.listings.map((listing: any) => (
                   <a
                     key={listing._id}
@@ -322,9 +336,9 @@ export default function SearchPage() {
                         {listing.city}, {listing.state} {listing.zip}
                       </p>
                       <div className="mt-2 flex gap-3 text-xs text-muted-foreground">
-                        {listing.beds != null && <span>{listing.beds} bed{listing.beds !== 1 ? "s" : ""}</span>}
-                        {listing.baths != null && <span>{listing.baths} bath{listing.baths !== 1 ? "s" : ""}</span>}
-                        {listing.sqft != null && listing.sqft > 0 && (
+                        {listing.beds !== undefined && <span>{listing.beds} bed{listing.beds !== 1 ? "s" : ""}</span>}
+                        {listing.baths !== undefined && <span>{listing.baths} bath{listing.baths !== 1 ? "s" : ""}</span>}
+                        {listing.sqft !== undefined && listing.sqft > 0 && (
                           <span>{listing.sqft.toLocaleString()} sqft</span>
                         )}
                       </div>

@@ -1,14 +1,14 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useMutation } from "convex/react";
-import { api as _api } from "../../../../../convex/_generated/api";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const api = _api as any;
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 const STEPS = [
   { key: "welcome", title: "Welcome", description: "Tell us about yourself" },
@@ -82,47 +82,47 @@ function WelcomeStep({
 
       <div className="mx-auto max-w-md space-y-4">
         <div>
-          <label className="text-sm font-medium">Full Name *</label>
-          <input
+          <Label>Full Name *</Label>
+          <Input
             type="text"
             value={data.agentName ?? ""}
             onChange={(e) => onChange("agentName", e.target.value)}
             placeholder="Jane Smith"
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
         <div>
-          <label className="text-sm font-medium">License Number</label>
-          <input
+          <Label>License Number</Label>
+          <Input
             type="text"
             value={data.licenseNumber ?? ""}
             onChange={(e) => onChange("licenseNumber", e.target.value)}
             placeholder="SL1234567"
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
         <div>
-          <label className="text-sm font-medium">Brokerage</label>
-          <input
+          <Label>Brokerage</Label>
+          <Input
             type="text"
             value={data.brokerage ?? ""}
             onChange={(e) => onChange("brokerage", e.target.value)}
             placeholder="ABC Realty"
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
         <div>
-          <label className="text-sm font-medium">Phone</label>
-          <input
+          <Label>Phone</Label>
+          <Input
             type="tel"
             value={data.phone ?? ""}
             onChange={(e) => onChange("phone", e.target.value)}
             placeholder="(555) 123-4567"
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
         <div>
-          <label className="text-sm font-medium">Profile Photo</label>
+          <Label>Profile Photo</Label>
           <div className="mt-1 flex items-center gap-4">
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-muted-foreground text-xl">
               {data.agentName ? data.agentName.charAt(0).toUpperCase() : "?"}
@@ -183,7 +183,7 @@ function SubdomainStep({
 
       <div className="mx-auto max-w-md">
         <div className="flex items-center gap-0">
-          <input
+          <Input
             type="text"
             value={subdomain}
             onChange={(e) => onChange("subdomain", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
@@ -224,7 +224,7 @@ function BrandingStep({
 
       <div className="mx-auto max-w-md space-y-4">
         <div>
-          <label className="text-sm font-medium">Primary Color</label>
+          <Label>Primary Color</Label>
           <div className="mt-2 flex gap-2">
             {["#1e40af", "#059669", "#dc2626", "#7c3aed", "#d97706", "#0f172a"].map((color) => (
               <button
@@ -240,7 +240,7 @@ function BrandingStep({
         </div>
 
         <div>
-          <label className="text-sm font-medium">Logo</label>
+          <Label>Logo</Label>
           <div className="mt-1 flex h-24 items-center justify-center rounded-md border-2 border-dashed">
             <div className="text-center">
               <p className="text-sm text-muted-foreground">Drag and drop or click to upload</p>
@@ -267,6 +267,8 @@ function BrandingStep({
 }
 
 function MlsStep() {
+  const [mlsBoard, setMlsBoard] = useState("none");
+
   return (
     <div className="space-y-6">
       <div className="text-center">
@@ -278,20 +280,25 @@ function MlsStep() {
 
       <div className="mx-auto max-w-md space-y-4">
         <div>
-          <label className="text-sm font-medium">MLS Board</label>
-          <select className="mt-1 w-full rounded-md border px-3 py-2 text-sm">
-            <option value="">Select your MLS board...</option>
-            <option value="fgcmls">FGCMLS (Florida Gulf Coast)</option>
-            <option value="other">Other (contact support)</option>
-          </select>
+          <Label>MLS Board</Label>
+          <Select value={mlsBoard} onValueChange={(v) => v !== null && setMlsBoard(v)}>
+            <SelectTrigger className="mt-1 w-full">
+              <SelectValue placeholder="Select your MLS board..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Select your MLS board...</SelectItem>
+              <SelectItem value="fgcmls">FGCMLS (Florida Gulf Coast)</SelectItem>
+              <SelectItem value="other">Other (contact support)</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         <div>
-          <label className="text-sm font-medium">Agent MLS ID</label>
-          <input
+          <Label>Agent MLS ID</Label>
+          <Input
             type="text"
             placeholder="Your MLS agent ID"
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
 
@@ -316,11 +323,11 @@ function EmailDomainStep() {
 
       <div className="mx-auto max-w-md space-y-4">
         <div>
-          <label className="text-sm font-medium">Sending Domain</label>
-          <input
+          <Label>Sending Domain</Label>
+          <Input
             type="text"
             placeholder="yourdomain.com"
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
 
@@ -353,12 +360,12 @@ function SmsSetupStep() {
 
       <div className="mx-auto max-w-md space-y-4">
         <div>
-          <label className="text-sm font-medium">Area Code Preference</label>
-          <input
+          <Label>Area Code Preference</Label>
+          <Input
             type="text"
             placeholder="239"
             maxLength={3}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
           <p className="mt-1 text-xs text-muted-foreground">
             We&apos;ll find an available number with this area code.
@@ -438,19 +445,19 @@ function WebsiteContentStep({
 
       <div className="mx-auto max-w-md space-y-4">
         <div>
-          <label className="text-sm font-medium">Headline</label>
-          <input
+          <Label>Headline</Label>
+          <Input
             type="text"
             value={data.websiteHeadline ?? ""}
             onChange={(e) => onChange("websiteHeadline", e.target.value)}
             placeholder="Your Trusted Real Estate Partner"
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+            className="mt-1"
           />
         </div>
 
         <div>
-          <label className="text-sm font-medium">Bio</label>
-          <textarea
+          <Label>Bio</Label>
+          <Textarea
             value={data.websiteBio ?? ""}
             onChange={(e) => onChange("websiteBio", e.target.value)}
             placeholder="Tell potential clients about yourself and your experience..."
@@ -460,7 +467,7 @@ function WebsiteContentStep({
         </div>
 
         <div>
-          <label className="text-sm font-medium">Hero Image</label>
+          <Label>Hero Image</Label>
           <div className="mt-1 flex h-24 items-center justify-center rounded-md border-2 border-dashed">
             <p className="text-sm text-muted-foreground">Upload a hero image for your website</p>
             {/* TODO: Implement hero image upload */}
@@ -502,7 +509,7 @@ function CompletionStep() {
           { title: "Set up a drip campaign", href: "/dashboard/campaigns", icon: "&#9993;" },
           { title: "Customize your website", href: "/dashboard/settings/website", icon: "&#9998;" },
         ].map((action) => (
-          <a
+          <Link
             key={action.title}
             href={action.href}
             className="flex items-center gap-3 rounded-md border p-3 hover:bg-muted/50 transition-colors"
@@ -511,14 +518,14 @@ function CompletionStep() {
               {action.icon}
             </span>
             <span className="text-sm font-medium">{action.title}</span>
-          </a>
+          </Link>
         ))}
       </div>
 
       <div className="pt-4">
-        <a href="/dashboard">
+        <Link href="/dashboard">
           <Button>Go to Dashboard</Button>
-        </a>
+        </Link>
       </div>
     </div>
   );

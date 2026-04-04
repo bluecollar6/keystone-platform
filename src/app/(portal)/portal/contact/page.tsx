@@ -1,10 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useMutation } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
-import { PLATFORM_NAME } from "@/lib/constants";
+
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -77,11 +81,11 @@ export default function PortalContactPage() {
           <p className="mt-3 text-muted-foreground">
             Your message has been sent. We will get back to you shortly.
           </p>
-          <a href="/portal">
+          <Link href="/portal">
             <Button variant="outline" className="mt-6">
               Back to Home
             </Button>
-          </a>
+          </Link>
         </div>
       </div>
     );
@@ -97,44 +101,44 @@ export default function PortalContactPage() {
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-4">
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             Name <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+          </Label>
+          <Input
+      type="text"
+      value={name}
+      onChange={(e) => setName(e.target.value)}
+      required
+      
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             Email <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+          </Label>
+          <Input
+      type="email"
+      value={email}
+      onChange={(e) => setEmail(e.target.value)}
+      required
+      
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium mb-1">Phone</label>
-          <input
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+          <Label className="mb-1">Phone</Label>
+          <Input
+      type="tel"
+      value={phone}
+      onChange={(e) => setPhone(e.target.value)}
+      
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium mb-1">Message</label>
-          <textarea
+          <Label className="mb-1">Message</Label>
+          <Textarea
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             rows={4}

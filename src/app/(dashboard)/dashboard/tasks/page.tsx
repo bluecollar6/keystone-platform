@@ -1,16 +1,27 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
 
-type StatusFilter = "" | "pending" | "in_progress" | "completed";
-type PriorityFilter = "" | "low" | "medium" | "high";
+type StatusFilter = "all" | "pending" | "in_progress" | "completed";
+type PriorityFilter = "all" | "low" | "medium" | "high";
 
 const PRIORITY_COLORS: Record<string, string> = {
   high: "bg-red-100 text-red-700",
@@ -25,14 +36,14 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export default function TasksPage() {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("");
-  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("all");
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
 
   const tasks = useAuthedQuery(api.tasksCrud.list, {
-    status: statusFilter || undefined,
-    priority: priorityFilter || undefined,
+    status: statusFilter !== "all" ? statusFilter : undefined,
+    priority: priorityFilter !== "all" ? priorityFilter : undefined,
     search: search || undefined,
   });
 
@@ -42,11 +53,13 @@ export default function TasksPage() {
   const formatDate = (ts?: number) =>
     ts ? new Date(ts).toLocaleDateString() : "--";
 
-  const now = Date.now();
+  const [now] = useState(() => Date.now());
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const isOverdue = (task: any) =>
     task.status !== "completed" && task.dueDate && task.dueDate < now;
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const isDueSoon = (task: any) =>
     task.status !== "completed" &&
     task.dueDate &&
@@ -73,39 +86,40 @@ export default function TasksPage() {
 
       {/* Filters */}
       <div className="mt-4 flex flex-wrap gap-2">
-        <input
+        <Input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search tasks..."
-          className="flex-1 min-w-[200px] rounded-md border px-3 py-2 text-sm"
+          className="flex-1 min-w-[200px]"
         />
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-          className="rounded-md border px-3 py-2 text-sm"
-        >
-          <option value="">All statuses</option>
-          <option value="pending">Pending</option>
-          <option value="in_progress">In Progress</option>
-          <option value="completed">Completed</option>
-        </select>
-        <select
-          value={priorityFilter}
-          onChange={(e) =>
-            setPriorityFilter(e.target.value as PriorityFilter)
-          }
-          className="rounded-md border px-3 py-2 text-sm"
-        >
-          <option value="">All priorities</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
+        <Select value={statusFilter} onValueChange={(v) => v !== null && setStatusFilter(v as StatusFilter)}>
+          <SelectTrigger>
+            <SelectValue placeholder="All statuses" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="in_progress">In Progress</SelectItem>
+            <SelectItem value="completed">Completed</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={priorityFilter} onValueChange={(v) => v !== null && setPriorityFilter(v as PriorityFilter)}>
+          <SelectTrigger>
+            <SelectValue placeholder="All priorities" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All priorities</SelectItem>
+            <SelectItem value="high">High</SelectItem>
+            <SelectItem value="medium">Medium</SelectItem>
+            <SelectItem value="low">Low</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Task list */}
       <div className="mt-4 space-y-2">
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {tasks?.map((task: any) => (
           <div
             key={task._id}
@@ -191,17 +205,20 @@ export default function TasksPage() {
 
             {/* Quick status change */}
             {task.status !== "completed" && (
-              <select
+              <Select
                 value={task.status}
-                onChange={(e) =>
-                  updateTask({ id: task._id, status: e.target.value as any })
-                }
-                className="text-xs border rounded px-1 py-0.5"
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                onValueChange={(v) => v !== null && updateTask({ id: task._id, status: v as any })}
               >
-                <option value="pending">Pending</option>
-                <option value="in_progress">In Progress</option>
-                <option value="completed">Completed</option>
-              </select>
+                <SelectTrigger size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="pending">Pending</SelectItem>
+                  <SelectItem value="in_progress">In Progress</SelectItem>
+                  <SelectItem value="completed">Completed</SelectItem>
+                </SelectContent>
+              </Select>
             )}
 
             {/* Delete */}
@@ -225,7 +242,7 @@ export default function TasksPage() {
       </div>
 
       {/* Placeholder for calendar view */}
-      <div className="mt-8 rounded-lg border p-4">
+      <Card className="mt-8 p-4">
         <h2 className="text-sm font-semibold text-muted-foreground uppercase">
           Calendar View
         </h2>
@@ -233,7 +250,7 @@ export default function TasksPage() {
           Monthly calendar view with color-coded deadlines and tasks coming
           soon. Google Calendar integration is planned for Phase 9.
         </p>
-      </div>
+      </Card>
     </div>
   );
 }
@@ -257,8 +274,8 @@ function TaskForm({
   const [priority, setPriority] = useState<"low" | "medium" | "high">(
     "medium"
   );
-  const [linkedContactId, setLinkedContactId] = useState("");
-  const [linkedTransactionId, setLinkedTransactionId] = useState("");
+  const [linkedContactId, setLinkedContactId] = useState("none");
+  const [linkedTransactionId, setLinkedTransactionId] = useState("none");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -277,14 +294,17 @@ function TaskForm({
         description: description || undefined,
         dueDate: dueDate ? new Date(dueDate).getTime() : undefined,
         priority,
-        linkedContactId: linkedContactId
+        linkedContactId: linkedContactId !== "none"
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           ? (linkedContactId as any)
           : undefined,
-        linkedTransactionId: linkedTransactionId
+        linkedTransactionId: linkedTransactionId !== "none"
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           ? (linkedTransactionId as any)
           : undefined,
       });
       onSave();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (err: any) {
       setError(err.message ?? "Failed to create task");
     } finally {
@@ -303,20 +323,20 @@ function TaskForm({
       )}
 
       <div>
-        <label className="block text-sm font-medium mb-1">Title *</label>
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          className="w-full rounded-md border px-3 py-2 text-sm"
+        <Label className="mb-1">Title *</Label>
+        <Input
+     type="text"
+     value={title}
+     onChange={(e) => setTitle(e.target.value)}
+     
           placeholder="Task title..."
           required
         />
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">Description</label>
-        <textarea
+        <Label className="mb-1">Description</Label>
+        <Textarea
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           className="w-full rounded-md border px-3 py-2 text-sm"
@@ -327,64 +347,67 @@ function TaskForm({
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium mb-1">Due Date</label>
-          <input
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            className="w-full rounded-md border px-3 py-2 text-sm"
+          <Label className="mb-1">Due Date</Label>
+          <Input
+      type="date"
+      value={dueDate}
+      onChange={(e) => setDueDate(e.target.value)}
+      
           />
         </div>
         <div>
-          <label className="block text-sm font-medium mb-1">Priority</label>
-          <select
-            value={priority}
-            onChange={(e) =>
-              setPriority(e.target.value as "low" | "medium" | "high")
-            }
-            className="w-full rounded-md border px-3 py-2 text-sm"
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
+          <Label className="mb-1">Priority</Label>
+          <Select value={priority} onValueChange={(v) => v !== null && setPriority(v as "low" | "medium" | "high")}>
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="low">Low</SelectItem>
+              <SelectItem value="medium">Medium</SelectItem>
+              <SelectItem value="high">High</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             Link to Contact
-          </label>
-          <select
-            value={linkedContactId}
-            onChange={(e) => setLinkedContactId(e.target.value)}
-            className="w-full rounded-md border px-3 py-2 text-sm"
-          >
-            <option value="">None</option>
-            {contacts?.map((c: any) => (
-              <option key={c._id} value={c._id}>
-                {c.primaryName}
-              </option>
-            ))}
-          </select>
+          </Label>
+          <Select value={linkedContactId} onValueChange={(v) => v !== null && setLinkedContactId(v)}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="None" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">None</SelectItem>
+              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+              {contacts?.map((c: any) => (
+                <SelectItem key={c._id} value={c._id}>
+                  {c.primaryName}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             Link to Transaction
-          </label>
-          <select
-            value={linkedTransactionId}
-            onChange={(e) => setLinkedTransactionId(e.target.value)}
-            className="w-full rounded-md border px-3 py-2 text-sm"
-          >
-            <option value="">None</option>
-            {transactions?.map((t: any) => (
-              <option key={t._id} value={t._id}>
-                {t.propertyAddress}
-              </option>
-            ))}
-          </select>
+          </Label>
+          <Select value={linkedTransactionId} onValueChange={(v) => v !== null && setLinkedTransactionId(v)}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="None" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">None</SelectItem>
+              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+              {transactions?.map((t: any) => (
+                <SelectItem key={t._id} value={t._id}>
+                  {t.propertyAddress}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 

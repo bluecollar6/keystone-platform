@@ -181,7 +181,7 @@ export const update = mutation({
       }
     }
 
-    const { id, ...updates } = args;
+    const { id: _id, ...updates } = args;
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
@@ -567,10 +567,11 @@ export const list = query({
 
     let transactions;
     if (args.status) {
+      const status = args.status;
       transactions = await ctx.db
         .query("transactions")
         .withIndex("by_organizationId_status", (q) =>
-          q.eq("organizationId", org._id).eq("status", args.status!)
+          q.eq("organizationId", org._id).eq("status", status)
         )
         .collect();
     } else {

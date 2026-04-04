@@ -12,13 +12,14 @@ const api = _api as any;
 export default function MlsConnectionsPage() {
   const connections = useQuery(api.admin.mlsConnections);
   const [retriggeringAll, setRetriggeringAll] = useState(false);
+  const [now] = useState(() => Date.now());
 
   const formatDate = (ts: number | null) =>
     ts ? new Date(ts).toLocaleString() : "Never";
 
   const timeSince = (ts: number | null) => {
     if (!ts) return "Never synced";
-    const diffMs = Date.now() - ts;
+    const diffMs = now - ts;
     const hours = Math.floor(diffMs / (1000 * 60 * 60));
     const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
     if (hours > 24) {
@@ -37,7 +38,7 @@ export default function MlsConnectionsPage() {
         </span>
       );
     }
-    const hoursSince = (Date.now() - lastSyncedAt) / (1000 * 60 * 60);
+    const hoursSince = (now - lastSyncedAt) / (1000 * 60 * 60);
     if (hoursSince < 4) {
       return (
         <span className="inline-block rounded bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
@@ -106,6 +107,7 @@ export default function MlsConnectionsPage() {
           <p className="text-sm text-muted-foreground">Total Listings</p>
           <p className="mt-1 text-2xl font-bold">
             {connections
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
               .reduce((sum: number, c: any) => sum + c.listingCount, 0)
               .toLocaleString()}
           </p>
@@ -113,9 +115,10 @@ export default function MlsConnectionsPage() {
         <div className="rounded-lg border p-4">
           <p className="text-sm text-muted-foreground">Stale/Outdated</p>
           <p className="mt-1 text-2xl font-bold">
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {connections.filter((c: any) => {
               if (!c.lastSyncedAt) return true;
-              return (Date.now() - c.lastSyncedAt) / (1000 * 60 * 60) > 4;
+              return (now - c.lastSyncedAt) / (1000 * 60 * 60) > 4;
             }).length}
           </p>
         </div>
@@ -137,6 +140,7 @@ export default function MlsConnectionsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {connections.map((conn: any) => (
               <TableRow key={conn.orgId} className="border-b hover:bg-muted/40">
                 <TableCell className="px-3 py-2 font-medium">

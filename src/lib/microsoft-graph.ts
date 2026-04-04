@@ -6,6 +6,8 @@
  * Replace with real API calls when MICROSOFT_CLIENT_ID/SECRET are configured.
  */
 
+import { logger } from "@/lib/logger";
+
 export interface OutlookMessage {
   id: string;
   conversationId: string;
@@ -45,7 +47,7 @@ export function getOutlookOAuthUrl(
  */
 export async function exchangeOutlookCode(
   code: string,
-  redirectUri: string
+  _redirectUri: string
 ): Promise<{
   accessToken: string;
   refreshToken: string;
@@ -59,7 +61,7 @@ export async function exchangeOutlookCode(
   // POST https://login.microsoftonline.com/common/oauth2/v2.0/token
   // { code, client_id, client_secret, redirect_uri, grant_type: 'authorization_code', scope }
 
-  console.log(`[Mock] Exchanging Outlook code: ${code.slice(0, 10)}...`);
+  logger.info(`[Mock] Exchanging Outlook code: ${code.slice(0, 10)}...`);
 
   return {
     accessToken: `mock_outlook_access_${Date.now()}`,
@@ -81,7 +83,7 @@ export async function fetchNewEmails(
   accessToken: string,
   deltaLink?: string
 ): Promise<OutlookSyncResult> {
-  console.log(
+  logger.info(
     `[Mock] Fetching Outlook messages, deltaLink: ${deltaLink ? "yes" : "no"}`
   );
 
@@ -97,9 +99,9 @@ export async function fetchNewEmails(
  * TODO: Implement with real Microsoft OAuth2 token refresh.
  */
 export async function refreshOutlookToken(
-  refreshToken: string
+  _refreshToken: string
 ): Promise<{ accessToken: string; expiresIn: number }> {
-  console.log(`[Mock] Refreshing Outlook token`);
+  logger.info("[Mock] Refreshing Outlook token");
 
   return {
     accessToken: `mock_outlook_access_refreshed_${Date.now()}`,
@@ -112,9 +114,9 @@ export async function refreshOutlookToken(
  * TODO: Implement with real Microsoft Graph API call.
  */
 export async function getOutlookProfile(
-  accessToken: string
+  _accessToken: string
 ): Promise<{ emailAddress: string; displayName: string }> {
-  console.log(`[Mock] Getting Outlook profile`);
+  logger.info("[Mock] Getting Outlook profile");
 
   return {
     emailAddress: "agent@outlook.com",

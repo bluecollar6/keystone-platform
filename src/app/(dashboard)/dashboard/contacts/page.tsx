@@ -6,6 +6,9 @@ import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
 import { ContactForm } from "@/components/dashboard/contact-form";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { Input } from "@/components/ui/input"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -18,7 +21,7 @@ const PAGE_SIZE = 50;
 export default function ContactsPage() {
   const [search, setSearch] = useState("");
   const [tagFilter, setTagFilter] = useState("");
-  const [sourceFilter, setSourceFilter] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("all");
   const [showUnsubscribedOnly, setShowUnsubscribedOnly] = useState(false);
   const [sortField, setSortField] = useState<SortField>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -27,7 +30,7 @@ export default function ContactsPage() {
   const contacts = useAuthedQuery(api.contacts.list, {
     search: search || undefined,
     tag: tagFilter || undefined,
-    source: sourceFilter || undefined,
+    source: sourceFilter !== "all" ? sourceFilter : undefined,
   });
 
   // Client-side sort, unsubscribed filter, and pagination
@@ -38,10 +41,12 @@ export default function ContactsPage() {
 
     // Unsubscribed filter
     if (showUnsubscribedOnly) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       items = items.filter((c: any) => c.unsubscribed);
     }
 
     // Sort
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     items.sort((a: any, b: any) => {
       let cmp = 0;
       switch (sortField) {
@@ -107,7 +112,7 @@ export default function ContactsPage() {
 
       {/* Filters */}
       <div className="mt-4 flex flex-wrap gap-2">
-        <input
+        <Input
           type="text"
           value={search}
           onChange={(e) => {
@@ -115,34 +120,39 @@ export default function ContactsPage() {
             setPage(0);
           }}
           placeholder="Search name, email, phone..."
-          className="flex-1 min-w-[200px] rounded-md border px-3 py-2 text-sm"
+          className="flex-1 min-w-[200px]"
         />
-        <input
-          type="text"
-          value={tagFilter}
-          onChange={(e) => {
-            setTagFilter(e.target.value);
-            setPage(0);
-          }}
-          placeholder="Filter by tag..."
-          className="rounded-md border px-3 py-2 text-sm"
+        <Input
+     type="text"
+     value={tagFilter}
+     onChange={(e) => {
+      setTagFilter(e.target.value);
+      setPage(0);
+     }}
+     placeholder="Filter by tag..."
+     
         />
-        <select
+        <Select
           value={sourceFilter}
-          onChange={(e) => {
-            setSourceFilter(e.target.value);
+          onValueChange={(v) => {
+            if (v === null) return;
+            setSourceFilter(v);
             setPage(0);
           }}
-          className="rounded-md border px-3 py-2 text-sm"
         >
-          <option value="">All sources</option>
-          <option value="website">Website</option>
-          <option value="openHouse">Open House</option>
-          <option value="referral">Referral</option>
-          <option value="socialMedia">Social Media</option>
-          <option value="manual">Manual</option>
-          <option value="other">Other</option>
-        </select>
+          <SelectTrigger>
+            <SelectValue placeholder="All sources" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All sources</SelectItem>
+            <SelectItem value="website">Website</SelectItem>
+            <SelectItem value="openHouse">Open House</SelectItem>
+            <SelectItem value="referral">Referral</SelectItem>
+            <SelectItem value="socialMedia">Social Media</SelectItem>
+            <SelectItem value="manual">Manual</SelectItem>
+            <SelectItem value="other">Other</SelectItem>
+          </SelectContent>
+        </Select>
         <label className="flex items-center gap-1 text-sm">
           <input
             type="checkbox"
@@ -158,40 +168,41 @@ export default function ContactsPage() {
 
       {/* Table */}
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left">
-              <th
+        <Table className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="border-b text-left">
+              <TableHead
                 className="cursor-pointer px-3 py-2"
                 onClick={() => toggleSort("name")}
               >
                 Name{sortIndicator("name")}
-              </th>
-              <th className="px-3 py-2">Phone</th>
-              <th className="px-3 py-2">Email</th>
-              <th className="px-3 py-2">Tags</th>
-              <th className="px-3 py-2">Source</th>
-              <th
+              </TableHead>
+              <TableHead className="px-3 py-2">Phone</TableHead>
+              <TableHead className="px-3 py-2">Email</TableHead>
+              <TableHead className="px-3 py-2">Tags</TableHead>
+              <TableHead className="px-3 py-2">Source</TableHead>
+              <TableHead
                 className="cursor-pointer px-3 py-2"
                 onClick={() => toggleSort("behavioralScore")}
               >
                 Score{sortIndicator("behavioralScore")}
-              </th>
-              <th
+              </TableHead>
+              <TableHead
                 className="cursor-pointer px-3 py-2"
                 onClick={() => toggleSort("lastContactedAt")}
               >
                 Last Contact{sortIndicator("lastContactedAt")}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {processed.items.map((contact: any) => (
-              <tr
+              <TableRow
                 key={contact._id}
                 className="border-b hover:bg-muted/40 cursor-pointer"
               >
-                <td className="px-3 py-2">
+                <TableCell className="px-3 py-2">
                   <a
                     href={`/dashboard/contacts/${contact._id}`}
                     className="font-medium hover:underline"
@@ -209,29 +220,29 @@ export default function ContactsPage() {
                       Unsubscribed
                     </span>
                   )}
-                </td>
-                <td className="px-3 py-2">{contact.primaryPhone ?? "—"}</td>
-                <td className="px-3 py-2">{contact.primaryEmail ?? "—"}</td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">{contact.primaryPhone ?? "—"}</TableCell>
+                <TableCell className="px-3 py-2">{contact.primaryEmail ?? "—"}</TableCell>
+                <TableCell className="px-3 py-2">
                   <div className="flex flex-wrap gap-1">
                     {contact.tags?.map((tag: string) => (
                       <TagBadge key={tag} name={tag} />
                     ))}
                   </div>
-                </td>
-                <td className="px-3 py-2 capitalize">
+                </TableCell>
+                <TableCell className="px-3 py-2 capitalize">
                   {contact.source ?? "—"}
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   {contact.behavioralScore ?? "—"}
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   {formatDate(contact.lastContactedAt)}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {processed.items.length === 0 && (
           <p className="py-8 text-center text-muted-foreground">
             {contacts === undefined ? "Loading..." : "No contacts found."}

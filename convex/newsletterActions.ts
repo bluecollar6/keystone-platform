@@ -31,6 +31,7 @@ export const sendNewsletter = internalAction({
     // Get the org
      
     const org = await ctx.runQuery(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (internal as any).newsletters.getOrgInternal,
       { organizationId: newsletter.organizationId }
     );
@@ -43,6 +44,7 @@ export const sendNewsletter = internalAction({
     // Get recipients
      
     const recipients = await ctx.runQuery(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (internal as any).newsletters.getRecipients,
       {
         organizationId: newsletter.organizationId,
@@ -117,6 +119,7 @@ export const processScheduledNewsletters = internalAction({
   handler: async (ctx) => {
      
     const due = await ctx.runQuery(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (internal as any).newsletters.getDueNewsletters,
       {}
     );

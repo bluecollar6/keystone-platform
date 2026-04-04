@@ -1,8 +1,11 @@
 "use client";
 
-import { PLATFORM_NAME, SUBSCRIPTION_TIERS } from "@/lib/constants";
+import Link from "next/link";
+import { SUBSCRIPTION_TIERS } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
 import { buttonVariants } from "@/components/ui/button";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { Card } from "@/components/ui/card";
 
 const COMPARISON_FEATURES = [
   { category: "Core", features: [
@@ -74,7 +77,7 @@ function CellValue({ value }: { value: boolean | string }) {
 }
 
 export default function PricingPage() {
-  const handlePlanSelect = (tier: string, isAnnual: boolean) => {
+  const handlePlanSelect = (_tier: string, _isAnnual: boolean) => {
     // TODO: Redirect to Stripe Checkout or onboarding
     window.location.href = "/dashboard/onboarding";
   };
@@ -100,44 +103,44 @@ export default function PricingPage() {
           <h2 className="text-center text-2xl font-bold">Full Feature Comparison</h2>
 
           <div className="mt-8 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="px-4 py-3 text-left">Feature</th>
-                  <th className="px-4 py-3 text-center">{SUBSCRIPTION_TIERS.solo.name}</th>
-                  <th className="px-4 py-3 text-center">{SUBSCRIPTION_TIERS.team.name}</th>
-                  <th className="px-4 py-3 text-center">{SUBSCRIPTION_TIERS.brokerage.name}</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="w-full text-sm">
+              <TableHeader>
+                <TableRow className="border-b">
+                  <TableHead className="px-4 py-3 text-left">Feature</TableHead>
+                  <TableHead className="px-4 py-3 text-center">{SUBSCRIPTION_TIERS.solo.name}</TableHead>
+                  <TableHead className="px-4 py-3 text-center">{SUBSCRIPTION_TIERS.team.name}</TableHead>
+                  <TableHead className="px-4 py-3 text-center">{SUBSCRIPTION_TIERS.brokerage.name}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {COMPARISON_FEATURES.map((group) => (
-                  <tbody key={group.category}>
-                    <tr>
-                      <td
+                  <TableBody key={group.category}>
+                    <TableRow>
+                      <TableCell
                         colSpan={4}
                         className="bg-muted/50 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                       >
                         {group.category}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                     {group.features.map((feat) => (
-                      <tr key={feat.name} className="border-b">
-                        <td className="px-4 py-2.5">{feat.name}</td>
-                        <td className="px-4 py-2.5 text-center">
+                      <TableRow key={feat.name} className="border-b">
+                        <TableCell className="px-4 py-2.5">{feat.name}</TableCell>
+                        <TableCell className="px-4 py-2.5 text-center">
                           <CellValue value={feat.solo} />
-                        </td>
-                        <td className="px-4 py-2.5 text-center">
+                        </TableCell>
+                        <TableCell className="px-4 py-2.5 text-center">
                           <CellValue value={feat.team} />
-                        </td>
-                        <td className="px-4 py-2.5 text-center">
+                        </TableCell>
+                        <TableCell className="px-4 py-2.5 text-center">
                           <CellValue value={feat.brokerage} />
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
+                  </TableBody>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         </div>
       </section>
@@ -147,10 +150,10 @@ export default function PricingPage() {
         <h2 className="text-center text-2xl font-bold">Pricing FAQ</h2>
         <div className="mt-8 space-y-6">
           {FAQ_ITEMS.map((faq) => (
-            <div key={faq.question} className="rounded-lg border p-6">
+            <Card key={faq.question} className="p-6">
               <h3 className="font-semibold">{faq.question}</h3>
               <p className="mt-2 text-sm text-muted-foreground">{faq.answer}</p>
-            </div>
+            </Card>
           ))}
         </div>
       </section>
@@ -163,9 +166,9 @@ export default function PricingPage() {
             Start your 14-day free trial today. No credit card required.
           </p>
           <div className="mt-6">
-            <a href="/dashboard/onboarding" className={buttonVariants({ size: "lg", variant: "secondary" })}>
+            <Link href="/dashboard/onboarding" className={buttonVariants({ size: "lg", variant: "secondary" })}>
               Start Free Trial
-            </a>
+            </Link>
           </div>
         </div>
       </section>

@@ -4,7 +4,16 @@ import { useState, useCallback } from "react";
 import { useMutation } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import Papa from "papaparse";
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -12,7 +21,7 @@ const api = _api as any;
 type Step = "upload" | "map" | "preview" | "importing" | "summary";
 
 const CONTACT_FIELDS = [
-  { value: "", label: "— Skip —" },
+  { value: "__skip__", label: "— Skip —" },
   { value: "primaryName", label: "Primary Name" },
   { value: "spouseName", label: "Spouse Name" },
   { value: "primaryPhone", label: "Primary Phone" },
@@ -107,11 +116,11 @@ export default function ImportContactsPage() {
     [handleFileUpload]
   );
 
-  const mapRow = (row: string[]): Record<string, any> => {
-    const contact: Record<string, any> = {};
+  const mapRow = (row: string[]): Record<string, unknown> => {
+    const contact: Record<string, unknown> = {};
     csvHeaders.forEach((header, i) => {
       const field = mapping[header];
-      if (field && row[i]?.trim()) {
+      if (field && field !== "__skip__" && row[i]?.trim()) {
         if (field === "tags") {
           contact[field] = row[i]
             .split(",")
@@ -145,6 +154,7 @@ export default function ImportContactsPage() {
 
       if (mapped.length > 0) {
         const result = await importBatch({
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           contacts: mapped as any,
           duplicateAction,
         });
@@ -208,38 +218,42 @@ export default function ImportContactsPage() {
                   {header}
                 </span>
                 <span className="text-muted-foreground">→</span>
-                <select
-                  value={mapping[header] ?? ""}
-                  onChange={(e) =>
-                    setMapping({ ...mapping, [header]: e.target.value })
+                <Select
+                  value={mapping[header] ?? "__skip__"}
+                  onValueChange={(v) =>
+                    v !== null && setMapping({ ...mapping, [header]: v })
                   }
-                  className="rounded-md border px-3 py-1 text-sm"
                 >
-                  {CONTACT_FIELDS.map((f) => (
-                    <option key={f.value} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CONTACT_FIELDS.map((f) => (
+                      <SelectItem key={f.value} value={f.value}>
+                        {f.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             ))}
           </div>
 
           <div>
-            <label className="text-sm font-medium">Duplicate Handling</label>
-            <select
+            <Label>Duplicate Handling</Label>
+            <Select
               value={duplicateAction}
-              onChange={(e) =>
-                setDuplicateAction(e.target.value as typeof duplicateAction)
-              }
-              className="mt-1 block rounded-md border px-3 py-2 text-sm"
+              onValueChange={(v) => v !== null && setDuplicateAction(v as typeof duplicateAction)}
             >
-              <option value="skip">Skip duplicates</option>
-              <option value="merge">
-                Merge (fill empty fields only)
-              </option>
-              <option value="overwrite">Overwrite existing</option>
-            </select>
+              <SelectTrigger className="mt-1 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="skip">Skip duplicates</SelectItem>
+                <SelectItem value="merge">Merge (fill empty fields only)</SelectItem>
+                <SelectItem value="overwrite">Overwrite existing</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="flex gap-2">
@@ -263,38 +277,38 @@ export default function ImportContactsPage() {
             Preview of first {Math.min(10, csvRows.length)} rows:
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm border">
-              <thead>
-                <tr className="border-b bg-muted/40">
+            <Table className="w-full text-sm border">
+              <TableHeader>
+                <TableRow className="border-b bg-muted/40">
                   {CONTACT_FIELDS.filter(
                     (f) =>
                       f.value &&
                       Object.values(mapping).includes(f.value)
                   ).map((f) => (
-                    <th key={f.value} className="px-3 py-2 text-left">
+                    <TableHead key={f.value} className="px-3 py-2 text-left">
                       {f.label}
-                    </th>
+                    </TableHead>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {previewRows.map((row, i) => (
-                  <tr key={i} className="border-b">
+                  <TableRow key={i} className="border-b">
                     {CONTACT_FIELDS.filter(
                       (f) =>
                         f.value &&
                         Object.values(mapping).includes(f.value)
                     ).map((f) => (
-                      <td key={f.value} className="px-3 py-2">
+                      <TableCell key={f.value} className="px-3 py-2">
                         {Array.isArray(row[f.value])
                           ? (row[f.value] as string[]).join(", ")
                           : (row[f.value] as string) ?? ""}
-                      </td>
+                      </TableCell>
                     ))}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
 
           <div className="flex gap-2">

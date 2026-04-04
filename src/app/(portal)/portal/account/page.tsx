@@ -1,9 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useMutation } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -17,6 +21,7 @@ export default function AccountPage() {
   const [editName, setEditName] = useState("");
   const [editFrequency, setEditFrequency] = useState("daily");
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const startEdit = (search: any) => {
     setEditingId(search._id);
     setEditName(search.name);
@@ -26,8 +31,10 @@ export default function AccountPage() {
   const saveEdit = async () => {
     if (!editingId) return;
     await updateSavedSearch({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       id: editingId as any,
       name: editName,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       alertFrequency: editFrequency as any,
     });
     setEditingId(null);
@@ -35,10 +42,12 @@ export default function AccountPage() {
 
   const handleDelete = async (id: string) => {
     if (confirm("Are you sure you want to delete this saved search?")) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await removeSavedSearch({ id: id as any });
     }
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const formatCriteria = (criteria: any) => {
     const parts: string[] = [];
     if (criteria.minPrice || criteria.maxPrice) {
@@ -60,12 +69,12 @@ export default function AccountPage() {
       {/* Navigation */}
       <div className="mt-4 flex gap-4 border-b pb-2 text-sm">
         <span className="border-b-2 border-black pb-2 font-medium">Saved Searches</span>
-        <a href="/portal/account/favorites" className="pb-2 text-muted-foreground hover:underline">
+        <Link href="/portal/account/favorites" className="pb-2 text-muted-foreground hover:underline">
           Favorites
-        </a>
-        <a href="/portal/account/showings" className="pb-2 text-muted-foreground hover:underline">
+        </Link>
+        <Link href="/portal/account/showings" className="pb-2 text-muted-foreground hover:underline">
           Showing Requests
-        </a>
+        </Link>
       </div>
 
       {/* Saved searches */}
@@ -77,39 +86,41 @@ export default function AccountPage() {
         )}
 
         {savedSearches?.length === 0 && (
-          <div className="mt-4 rounded-lg border p-8 text-center">
+          <Card className="mt-4 p-8 text-center">
             <p className="text-muted-foreground">No saved searches yet.</p>
             <p className="mt-1 text-sm text-muted-foreground">
               Save a search from the property search page to receive alerts.
             </p>
-            <a href="/portal/search">
+            <Link href="/portal/search">
               <Button className="mt-4" size="sm">
                 Search Properties
               </Button>
-            </a>
-          </div>
+            </Link>
+          </Card>
         )}
 
         <div className="mt-4 space-y-3">
+          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {savedSearches?.map((search: any) => (
-            <div key={search._id} className="rounded-lg border p-4">
+            <Card key={search._id} className="p-4">
               {editingId === search._id ? (
                 <div className="space-y-3">
-                  <input
-                    type="text"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="w-full rounded border px-3 py-2 text-sm"
+                  <Input
+          type="text"
+          value={editName}
+          onChange={(e) => setEditName(e.target.value)}
+          
                   />
-                  <select
-                    value={editFrequency}
-                    onChange={(e) => setEditFrequency(e.target.value)}
-                    className="rounded border px-3 py-2 text-sm"
-                  >
-                    <option value="instant">Instant</option>
-                    <option value="daily">Daily</option>
-                    <option value="weekly">Weekly</option>
-                  </select>
+                  <Select value={editFrequency} onValueChange={(v) => v !== null && setEditFrequency(v)}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="instant">Instant</SelectItem>
+                      <SelectItem value="daily">Daily</SelectItem>
+                      <SelectItem value="weekly">Weekly</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <div className="flex gap-2">
                     <Button size="sm" onClick={saveEdit}>
                       Save
@@ -151,7 +162,7 @@ export default function AccountPage() {
                   </div>
                 </>
               )}
-            </div>
+            </Card>
           ))}
         </div>
       </div>

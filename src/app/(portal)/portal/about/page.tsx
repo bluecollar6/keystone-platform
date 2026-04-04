@@ -1,7 +1,9 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import Link from "next/link";
 import { api as _api } from "../../../../../convex/_generated/api";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { PLATFORM_NAME } from "@/lib/constants";
 
@@ -31,9 +33,11 @@ export default function PortalAboutPage() {
 
       <div className="mt-8 flex flex-col gap-8 sm:flex-row">
         {agentPhoto && (
-          <img
+          <Image
             src={agentPhoto}
             alt={agentName}
+            width={256}
+            height={256}
             className="h-64 w-64 shrink-0 rounded-lg object-cover"
           />
         )}
@@ -111,11 +115,11 @@ export default function PortalAboutPage() {
             </div>
           )}
 
-          <a href="/portal/contact">
+          <Link href="/portal/contact">
             <Button style={{ backgroundColor: primaryColor }}>
               Get in Touch
             </Button>
-          </a>
+          </Link>
         </div>
       </div>
     </div>

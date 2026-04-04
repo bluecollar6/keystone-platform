@@ -11,6 +11,11 @@ export default defineConfig({
       "convex/**/*.test.ts",
       "test/**/*.test.ts",
     ],
+    exclude: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "convex/__tests__/helpers.test.ts",
+    ],
   },
   resolve: {
     alias: {

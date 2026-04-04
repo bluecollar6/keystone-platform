@@ -5,6 +5,9 @@ import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -56,15 +59,15 @@ function StatusBadge({
   label?: string;
 }) {
   return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+    <Badge
+      className={
         verified
           ? "bg-green-100 text-green-800"
           : "bg-yellow-100 text-yellow-800"
-      }`}
+      }
     >
       {label ?? (verified ? "Verified" : "Waiting")}
-    </span>
+    </Badge>
   );
 }
 
@@ -184,7 +187,7 @@ export default function DomainSettingsPage() {
       <h1 className="text-2xl font-bold">Domain Settings</h1>
 
       {/* Custom Domain Section */}
-      <section className="space-y-4 rounded-lg border p-6">
+      <Card className="space-y-4 p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Custom Domain</h2>
           {currentDomain && (
@@ -203,12 +206,12 @@ export default function DomainSettingsPage() {
         {!currentDomain ? (
           <div className="space-y-2">
             <div className="flex gap-2">
-              <input
+              <Input
                 type="text"
                 value={domainInput}
                 onChange={(e) => setDomainInput(e.target.value)}
                 placeholder="www.yourdomain.com"
-                className="flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+                className="flex-1"
               />
               <Button onClick={handleAddDomain} disabled={domainLoading}>
                 {domainLoading ? "Adding..." : "Add Domain"}
@@ -257,10 +260,10 @@ export default function DomainSettingsPage() {
             )}
           </div>
         )}
-      </section>
+      </Card>
 
       {/* Email Domain Section (4E) */}
-      <section className="space-y-4 rounded-lg border p-6">
+      <Card className="space-y-4 p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Email Domain (Resend)</h2>
           {domainSettings.resendDomainId && (
@@ -315,7 +318,7 @@ export default function DomainSettingsPage() {
             </div>
           </div>
         )}
-      </section>
+      </Card>
     </div>
   );
 }

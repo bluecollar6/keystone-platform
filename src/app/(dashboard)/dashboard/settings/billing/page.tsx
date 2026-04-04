@@ -7,6 +7,7 @@ import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { SUBSCRIPTION_TIERS } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
+import { Card } from "@/components/ui/card";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -148,7 +149,7 @@ export default function BillingPage() {
       )}
 
       {/* Current Plan */}
-      <div className="rounded-lg border p-4">
+      <Card className="p-4">
         <h2 className="text-sm font-semibold text-muted-foreground uppercase">
           Current Plan
         </h2>
@@ -198,7 +199,7 @@ export default function BillingPage() {
             </>
           )}
         </div>
-      </div>
+      </Card>
 
       {/* Plan Selection */}
       {showChangePlan && (
@@ -210,7 +211,7 @@ export default function BillingPage() {
 
       {/* Cancel Confirmation */}
       {showCancelConfirm && (
-        <div className="rounded-lg border border-red-200 p-4 space-y-3">
+        <Card className="border-red-200 p-4 space-y-3">
           <h3 className="font-semibold">Cancel Subscription?</h3>
           <p className="text-sm text-muted-foreground">
             Your plan will remain active until the end of the current billing
@@ -232,11 +233,11 @@ export default function BillingPage() {
               Keep Plan
             </Button>
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Usage */}
-      <div className="rounded-lg border p-4 space-y-4">
+      <Card className="p-4 space-y-4">
         <div className="flex justify-between items-center">
           <h2 className="text-sm font-semibold text-muted-foreground uppercase">
             Usage This Period
@@ -256,7 +257,7 @@ export default function BillingPage() {
           used={usage.smsSent}
           limit={usage.smsLimit}
         />
-      </div>
+      </Card>
     </div>
   );
 }

@@ -1,10 +1,21 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import Image from "next/image";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -18,14 +29,14 @@ const QR_TYPE_LABELS: Record<QRType, string> = {
 };
 
 export default function QRCodesPage() {
-  const [typeFilter, setTypeFilter] = useState<QRType | "">("");
+  const [typeFilter, setTypeFilter] = useState<QRType | "all">("all");
   const [showCreate, setShowCreate] = useState(false);
   const [newType, setNewType] = useState<QRType>("contact");
   const [newDestination, setNewDestination] = useState("");
   const [qrPreview, setQrPreview] = useState<Record<string, string>>({});
 
   const qrCodes = useAuthedQuery(api.qrcodes.list, {
-    type: typeFilter || undefined,
+    type: typeFilter !== "all" ? typeFilter : undefined,
   });
   const org = useAuthedQuery(api.organizations.getCurrent);
   const createQR = useMutation(api.qrcodes.create);
@@ -147,20 +158,21 @@ export default function QRCodesPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-medium">Type</label>
-              <select
-                value={newType}
-                onChange={(e) => setNewType(e.target.value as QRType)}
-                className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
-              >
-                <option value="contact">Contact</option>
-                <option value="openHouse">Open House</option>
-                <option value="newConstruction">New Construction</option>
-              </select>
+              <Label>Type</Label>
+              <Select value={newType} onValueChange={(v) => v !== null && setNewType(v as QRType)}>
+                <SelectTrigger className="mt-1 w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="contact">Contact</SelectItem>
+                  <SelectItem value="openHouse">Open House</SelectItem>
+                  <SelectItem value="newConstruction">New Construction</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div>
-              <label className="text-sm font-medium">Destination URL</label>
-              <input
+              <Label>Destination URL</Label>
+              <Input
                 type="url"
                 value={newDestination}
                 onChange={(e) => setNewDestination(e.target.value)}
@@ -186,20 +198,22 @@ export default function QRCodesPage() {
 
       {/* Filter */}
       <div className="mt-4">
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as QRType | "")}
-          className="rounded-md border px-3 py-2 text-sm"
-        >
-          <option value="">All Types</option>
-          <option value="contact">Contact</option>
-          <option value="openHouse">Open House</option>
-          <option value="newConstruction">New Construction</option>
-        </select>
+        <Select value={typeFilter} onValueChange={(v) => v !== null && setTypeFilter(v as QRType | "all")}>
+          <SelectTrigger>
+            <SelectValue placeholder="All Types" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Types</SelectItem>
+            <SelectItem value="contact">Contact</SelectItem>
+            <SelectItem value="openHouse">Open House</SelectItem>
+            <SelectItem value="newConstruction">New Construction</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* QR Code List */}
       <div className="mt-4 space-y-3">
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {qrCodes?.map((qr: any) => (
           <div
             key={qr._id}
@@ -208,9 +222,11 @@ export default function QRCodesPage() {
             {/* QR Preview */}
             <div className="flex-shrink-0">
               {qrPreview[qr.code] ? (
-                <img
+                <Image
                   src={qrPreview[qr.code]}
                   alt={`QR code ${qr.code}`}
+                  width={96}
+                  height={96}
                   className="h-24 w-24"
                 />
               ) : (
@@ -226,17 +242,17 @@ export default function QRCodesPage() {
             {/* Details */}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                <Badge
+                  className={
                     qr.type === "openHouse"
                       ? "bg-blue-100 text-blue-700"
                       : qr.type === "newConstruction"
                         ? "bg-amber-100 text-amber-700"
                         : "bg-green-100 text-green-700"
-                  }`}
+                  }
                 >
                   {QR_TYPE_LABELS[qr.type as QRType]}
-                </span>
+                </Badge>
                 <span className="text-sm font-mono text-muted-foreground">
                   {qr.code}
                 </span>

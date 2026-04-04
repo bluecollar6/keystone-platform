@@ -7,6 +7,7 @@ import { internal as _internal } from "./_generated/api";
 const internal = _internal as any;
 import { substituteVariables } from "./templates";
 import { withRetry } from "./lib/withRetry";
+import { logger } from "./lib/logger";
 
 /**
  * Process all due drip enrollments.
@@ -61,6 +62,7 @@ export const processDueEnrollments = internalAction({
         const body = substituteVariables(data.template.body, vars);
 
         if (data.step.channel === "email" && data.contact.primaryEmail) {
+          const recipientEmail = data.contact.primaryEmail;
           // Send email via Resend
           const { Resend } = await import("resend");
           const apiKey = process.env.RESEND_API_KEY;
@@ -74,7 +76,7 @@ export const processDueEnrollments = internalAction({
             const result = await withRetry(() =>
               resend.emails.send({
                 from,
-                to: [data.contact.primaryEmail!],
+                to: [recipientEmail],
                 subject,
                 html: body,
               })
@@ -101,7 +103,7 @@ export const processDueEnrollments = internalAction({
           data.contact.primaryPhone
         ) {
           // TODO: Send SMS via Twilio (Phase 2C)
-          console.log(
+          logger.info(
             `SMS send placeholder for ${data.contact.primaryPhone}: ${subject}`
           );
         }
@@ -113,15 +115,15 @@ export const processDueEnrollments = internalAction({
 
         processed++;
       } catch (err) {
-        console.error(
-          `Error processing enrollment ${enrollment._id}:`,
-          err
+        logger.error(
+          `Error processing enrollment ${enrollment._id}`,
+          { err: String(err) }
         );
         errors++;
       }
     }
 
-    console.log(
+    logger.info(
       `Drip processor: ${processed} processed, ${skipped} skipped, ${errors} errors`
     );
   },

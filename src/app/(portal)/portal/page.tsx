@@ -1,7 +1,9 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import Link from "next/link";
 import { api as _api } from "../../../../convex/_generated/api";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { PLATFORM_NAME } from "@/lib/constants";
 
@@ -51,11 +53,11 @@ export default function PortalHomePage() {
           <h1 className="text-4xl font-bold sm:text-5xl">{headline}</h1>
           <p className="mt-4 text-lg opacity-90">{subheadline}</p>
           <div className="mt-8 flex justify-center gap-4">
-            <a href="/portal/contact">
+            <Link href="/portal/contact">
               <Button size="lg" className="bg-white text-black hover:bg-gray-100">
                 Get in Touch
               </Button>
-            </a>
+            </Link>
           </div>
         </div>
       </section>
@@ -88,9 +90,11 @@ export default function PortalHomePage() {
         <section className="bg-muted/30 py-16">
           <div className="mx-auto flex max-w-4xl flex-col items-center gap-8 px-6 sm:flex-row">
             {agentPhoto && (
-              <img
+              <Image
                 src={agentPhoto}
                 alt={agentName}
+                width={192}
+                height={192}
                 className="h-48 w-48 shrink-0 rounded-full object-cover"
               />
             )}
@@ -101,9 +105,9 @@ export default function PortalHomePage() {
                   {bio}
                 </p>
               )}
-              <a href="/portal/about" className="mt-4 inline-block text-sm font-medium underline">
+              <Link href="/portal/about" className="mt-4 inline-block text-sm font-medium underline">
                 Learn more
-              </a>
+              </Link>
             </div>
           </div>
         </section>
@@ -140,14 +144,14 @@ export default function PortalHomePage() {
           <p className="mt-3 opacity-90">
             Reach out today and let&apos;s find your perfect property.
           </p>
-          <a href="/portal/contact">
+          <Link href="/portal/contact">
             <Button
               size="lg"
               className="mt-6 bg-white text-black hover:bg-gray-100"
             >
               Contact Me
             </Button>
-          </a>
+          </Link>
         </div>
       </section>
     </div>

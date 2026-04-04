@@ -7,7 +7,7 @@ import { getAuthenticatedOrg } from "./auth";
 export const getCurrent = query({
   args: {},
   handler: async (ctx) => {
-    const { identity, org } = await getAuthenticatedOrg(ctx);
+    const { identity, org: _org } = await getAuthenticatedOrg(ctx);
 
     const user = await ctx.db
       .query("users")

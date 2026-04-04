@@ -81,7 +81,7 @@ export const update = mutation({
       throw new Error("Task not found");
     }
 
-    const { id, ...updates } = args;
+    const { id: _id, ...updates } = args;
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;

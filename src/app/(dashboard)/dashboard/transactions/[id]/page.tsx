@@ -1,11 +1,19 @@
 "use client";
 
 import { useState, use } from "react";
+import Link from "next/link";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
-import { Id } from "../../../../../../convex/_generated/dataModel";
+import { type Id } from "../../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -35,8 +43,6 @@ const CATEGORY_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-type TabId = "checklist" | "documents" | "timeline" | "notes";
-
 export default function TransactionDetailPage({
   params,
 }: {
@@ -61,7 +67,6 @@ export default function TransactionDetailPage({
   const createDocument = useMutation(api.documents.create);
   const removeDocument = useMutation(api.documents.remove);
 
-  const [activeTab, setActiveTab] = useState<TabId>("checklist");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [newItemTitle, setNewItemTitle] = useState("");
   const [editingNotes, setEditingNotes] = useState(false);
@@ -73,6 +78,7 @@ export default function TransactionDetailPage({
   const [docCategory, setDocCategory] = useState<string>("other");
   const [docSignUrl, setDocSignUrl] = useState("");
   const [showDocForm, setShowDocForm] = useState(false);
+  const [now] = useState(() => Date.now());
 
   if (txn === undefined) {
     return <p className="p-6 text-muted-foreground">Loading...</p>;
@@ -99,21 +105,19 @@ export default function TransactionDetailPage({
   const formatPrice = (price?: number) =>
     price ? `$${price.toLocaleString()}` : "--";
 
-  const daysToClose = () => {
+  const closingDays = (() => {
     if (!txn.closingDate) return null;
-    const days = Math.ceil(
-      (txn.closingDate - Date.now()) / (1000 * 60 * 60 * 24)
+    return Math.ceil(
+      (txn.closingDate - now) / (1000 * 60 * 60 * 24)
     );
-    return days;
-  };
+  })();
 
-  const closingDays = daysToClose();
   const checklist = txn.checklist ?? [];
-  const now = Date.now();
 
   const handleStatusAdvance = async () => {
     const next = NEXT_STATUS[txn.status];
     if (!next) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await updateStatus({ id: transactionId, status: next as any });
   };
 
@@ -146,6 +150,7 @@ export default function TransactionDetailPage({
       transactionId,
       name: docName,
       url: docUrl,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       category: docCategory as any,
       externalSignUrl: docSignUrl || undefined,
     });
@@ -156,6 +161,7 @@ export default function TransactionDetailPage({
     setShowDocForm(false);
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const getItemStyle = (item: any) => {
     if (item.completed) return "line-through text-muted-foreground";
     if (item.dueDate && item.dueDate < now) return "text-red-600 font-medium";
@@ -167,12 +173,6 @@ export default function TransactionDetailPage({
     return "";
   };
 
-  const tabs: { id: TabId; label: string }[] = [
-    { id: "checklist", label: `Checklist (${checklist.length})` },
-    { id: "documents", label: `Documents (${documents?.length ?? 0})` },
-    { id: "timeline", label: "Timeline" },
-    { id: "notes", label: "Notes" },
-  ];
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -181,22 +181,20 @@ export default function TransactionDetailPage({
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold">{txn.propertyAddress}</h1>
-            <span
-              className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[txn.status] ?? ""}`}
-            >
+            <Badge className={`rounded ${STATUS_COLORS[txn.status] ?? ""}`}>
               {txn.status}
-            </span>
+            </Badge>
           </div>
           <p className="text-muted-foreground capitalize">
             {txn.type} transaction
           </p>
         </div>
         <div className="flex gap-2">
-          <a href="/dashboard/transactions">
+          <Link href="/dashboard/transactions">
             <Button variant="outline" size="sm">
               Back
             </Button>
-          </a>
+          </Link>
           {NEXT_STATUS[txn.status] && (
             <Button size="sm" onClick={handleStatusAdvance}>
               Move to {NEXT_STATUS[txn.status]}
@@ -238,6 +236,7 @@ export default function TransactionDetailPage({
         <StatCard
           label="Progress"
           value={`${txn.progressPercent ?? 0}%`}
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           subtext={`${checklist.filter((i: any) => i.completed).length}/${checklist.length} items`}
         />
         <StatCard
@@ -287,26 +286,18 @@ export default function TransactionDetailPage({
       </div>
 
       {/* Tabs */}
-      <div className="border-b flex gap-0">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              activeTab === tab.id
-                ? "border-blue-500 text-blue-600"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <Tabs defaultValue="checklist">
+        <TabsList>
+          <TabsTrigger value="checklist">Checklist ({checklist.length})</TabsTrigger>
+          <TabsTrigger value="documents">Documents ({documents?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="timeline">Timeline</TabsTrigger>
+          <TabsTrigger value="notes">Notes</TabsTrigger>
+        </TabsList>
 
-      {/* Tab Content */}
-      {activeTab === "checklist" && (
+        <TabsContent value="checklist">
         <div className="space-y-3">
           {/* Shift deadlines button */}
+          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {txn.closingDate && checklist.some((i: any) => i.dueDate) && (
             <div className="flex gap-2">
               <Button
@@ -331,7 +322,9 @@ export default function TransactionDetailPage({
 
           {/* Checklist items */}
           {checklist
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             .sort((a: any, b: any) => a.order - b.order)
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             .map((item: any) => (
               <div
                 key={item.id}
@@ -362,7 +355,7 @@ export default function TransactionDetailPage({
                     {formatDate(item.dueDate)}
                   </span>
                 )}
-                <input
+                <Input
                   type="date"
                   value={
                     item.dueDate
@@ -379,7 +372,7 @@ export default function TransactionDetailPage({
                       dueDate: date,
                     });
                   }}
-                  className="text-xs border rounded px-1 py-0.5 w-28"
+                  className="text-xs px-1 py-0.5 w-28"
                 />
                 <button
                   onClick={() =>
@@ -395,7 +388,7 @@ export default function TransactionDetailPage({
 
           {/* Add item */}
           <div className="flex gap-2">
-            <input
+            <Input
               type="text"
               value={newItemTitle}
               onChange={(e) => setNewItemTitle(e.target.value)}
@@ -405,7 +398,7 @@ export default function TransactionDetailPage({
                   handleAddItem();
                 }
               }}
-              className="flex-1 rounded-md border px-3 py-2 text-sm"
+              className="flex-1"
               placeholder="Add checklist item..."
             />
             <Button size="sm" variant="outline" onClick={handleAddItem}>
@@ -413,9 +406,9 @@ export default function TransactionDetailPage({
             </Button>
           </div>
         </div>
-      )}
+        </TabsContent>
 
-      {activeTab === "documents" && (
+        <TabsContent value="documents">
         <div className="space-y-4">
           {!showDocForm ? (
             <Button
@@ -433,43 +426,44 @@ export default function TransactionDetailPage({
               <h3 className="text-sm font-semibold">Add Document</h3>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium mb-1">
+                  <Label className="mb-1 text-xs">
                     Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={docName}
-                    onChange={(e) => setDocName(e.target.value)}
-                    className="w-full rounded-md border px-3 py-1.5 text-sm"
+                  </Label>
+                  <Input
+          type="text"
+          value={docName}
+          onChange={(e) => setDocName(e.target.value)}
+          
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">
+                  <Label className="mb-1 text-xs">
                     Category
-                  </label>
-                  <select
-                    value={docCategory}
-                    onChange={(e) => setDocCategory(e.target.value)}
-                    className="w-full rounded-md border px-3 py-1.5 text-sm"
-                  >
-                    {Object.entries(CATEGORY_LABELS).map(([val, label]) => (
-                      <option key={val} value={val}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
+                  </Label>
+                  <Select value={docCategory} onValueChange={(v) => v !== null && setDocCategory(v)}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(CATEGORY_LABELS).map(([val, label]) => (
+                        <SelectItem key={val} value={val}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">
+                <Label className="mb-1 text-xs">
                   Document URL *
-                </label>
-                <input
-                  type="url"
-                  value={docUrl}
-                  onChange={(e) => setDocUrl(e.target.value)}
-                  className="w-full rounded-md border px-3 py-1.5 text-sm"
+                </Label>
+                <Input
+         type="url"
+         value={docUrl}
+         onChange={(e) => setDocUrl(e.target.value)}
+         
                   placeholder="https://..."
                   required
                 />
@@ -479,14 +473,14 @@ export default function TransactionDetailPage({
                 </p>
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">
+                <Label className="mb-1 text-xs">
                   External Signing URL (optional)
-                </label>
-                <input
-                  type="url"
-                  value={docSignUrl}
-                  onChange={(e) => setDocSignUrl(e.target.value)}
-                  className="w-full rounded-md border px-3 py-1.5 text-sm"
+                </Label>
+                <Input
+         type="url"
+         value={docSignUrl}
+         onChange={(e) => setDocSignUrl(e.target.value)}
+         
                   placeholder="DocuSign or Form Simplicity link..."
                 />
               </div>
@@ -508,19 +502,20 @@ export default function TransactionDetailPage({
 
           {/* Document list */}
           {documents && documents.length > 0 ? (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left">
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Category</th>
-                  <th className="px-3 py-2">Uploaded</th>
-                  <th className="px-3 py-2">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="w-full text-sm">
+              <TableHeader>
+                <TableRow className="border-b text-left">
+                  <TableHead className="px-3 py-2">Name</TableHead>
+                  <TableHead className="px-3 py-2">Category</TableHead>
+                  <TableHead className="px-3 py-2">Uploaded</TableHead>
+                  <TableHead className="px-3 py-2">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                 {documents.map((doc: any) => (
-                  <tr key={doc._id} className="border-b">
-                    <td className="px-3 py-2">
+                  <TableRow key={doc._id} className="border-b">
+                    <TableCell className="px-3 py-2">
                       <a
                         href={doc.url}
                         target="_blank"
@@ -529,14 +524,14 @@ export default function TransactionDetailPage({
                       >
                         {doc.name}
                       </a>
-                    </td>
-                    <td className="px-3 py-2 capitalize">
+                    </TableCell>
+                    <TableCell className="px-3 py-2 capitalize">
                       {CATEGORY_LABELS[doc.category] ?? doc.category}
-                    </td>
-                    <td className="px-3 py-2">
+                    </TableCell>
+                    <TableCell className="px-3 py-2">
                       {formatDate(doc.uploadedAt)}
-                    </td>
-                    <td className="px-3 py-2">
+                    </TableCell>
+                    <TableCell className="px-3 py-2">
                       <div className="flex gap-2">
                         <a
                           href={doc.url}
@@ -563,24 +558,25 @@ export default function TransactionDetailPage({
                           Delete
                         </button>
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           ) : (
             <p className="text-sm text-muted-foreground">
               No documents uploaded yet.
             </p>
           )}
         </div>
-      )}
+        </TabsContent>
 
-      {activeTab === "timeline" && (
+        <TabsContent value="timeline">
         <div className="space-y-3">
           {(txn.timeline ?? [])
             .slice()
             .reverse()
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             .map((entry: any, idx: number) => (
               <div key={idx} className="flex gap-3 text-sm">
                 <span className="text-xs text-muted-foreground shrink-0 w-36">
@@ -604,13 +600,13 @@ export default function TransactionDetailPage({
             </p>
           )}
         </div>
-      )}
+        </TabsContent>
 
-      {activeTab === "notes" && (
+        <TabsContent value="notes">
         <div>
           {editingNotes ? (
             <div className="space-y-3">
-              <textarea
+              <Textarea
                 value={notesValue}
                 onChange={(e) => setNotesValue(e.target.value)}
                 className="w-full rounded-md border px-3 py-2 text-sm"
@@ -650,7 +646,8 @@ export default function TransactionDetailPage({
             </div>
           )}
         </div>
-      )}
+        </TabsContent>
+      </Tabs>
 
       {/* Delete transaction */}
       <div className="border-t pt-4">

@@ -6,6 +6,8 @@
  * Replace with real API calls when GOOGLE_CLIENT_ID/SECRET are configured.
  */
 
+import { logger } from "@/lib/logger";
+
 export interface GmailMessage {
   id: string;
   threadId: string;
@@ -44,7 +46,7 @@ export function getGmailOAuthUrl(redirectUri: string, state: string): string {
  */
 export async function exchangeGmailCode(
   code: string,
-  redirectUri: string
+  _redirectUri: string
 ): Promise<{
   accessToken: string;
   refreshToken: string;
@@ -58,7 +60,7 @@ export async function exchangeGmailCode(
   // POST https://oauth2.googleapis.com/token
   // { code, client_id, client_secret, redirect_uri, grant_type: 'authorization_code' }
 
-  console.log(`[Mock] Exchanging Gmail code: ${code.slice(0, 10)}...`);
+  logger.info(`[Mock] Exchanging Gmail code: ${code.slice(0, 10)}...`);
 
   return {
     accessToken: `mock_gmail_access_${Date.now()}`,
@@ -81,7 +83,7 @@ export async function fetchNewEmails(
   sinceTimestamp?: number,
   pageToken?: string
 ): Promise<GmailSyncResult> {
-  console.log(
+  logger.info(
     `[Mock] Fetching Gmail messages since ${sinceTimestamp}, page: ${pageToken}`
   );
 
@@ -98,9 +100,9 @@ export async function fetchNewEmails(
  * TODO: Implement with real Google OAuth2 token refresh.
  */
 export async function refreshGmailToken(
-  refreshToken: string
+  _refreshToken: string
 ): Promise<{ accessToken: string; expiresIn: number }> {
-  console.log(`[Mock] Refreshing Gmail token`);
+  logger.info("[Mock] Refreshing Gmail token");
 
   return {
     accessToken: `mock_gmail_access_refreshed_${Date.now()}`,
@@ -113,9 +115,9 @@ export async function refreshGmailToken(
  * TODO: Implement with real Gmail API call.
  */
 export async function getGmailProfile(
-  accessToken: string
+  _accessToken: string
 ): Promise<{ emailAddress: string }> {
-  console.log(`[Mock] Getting Gmail profile`);
+  logger.info("[Mock] Getting Gmail profile");
 
   return { emailAddress: "agent@example.com" };
 }

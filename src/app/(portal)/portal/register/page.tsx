@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { PLATFORM_NAME } from "@/lib/constants";
+
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
 /**
  * Portal client registration page.
@@ -37,9 +40,9 @@ export default function RegisterPage() {
             We have sent a login link to {email}. Click the link to access your
             account.
           </p>
-          <a href="/portal/search" className="mt-4 inline-block text-sm hover:underline">
+          <Link href="/portal/search" className="mt-4 inline-block text-sm hover:underline">
             Continue browsing
-          </a>
+          </Link>
         </div>
       </div>
     );
@@ -65,36 +68,36 @@ export default function RegisterPage() {
           />
 
           <div>
-            <label className="mb-1 block text-sm font-medium">Full Name</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+            <Label className="mb-1">Full Name</Label>
+            <Input
+       type="text"
+       required
+       value={name}
+       onChange={(e) => setName(e.target.value)}
+       
               placeholder="John Smith"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">Email</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+            <Label className="mb-1">Email</Label>
+            <Input
+       type="email"
+       required
+       value={email}
+       onChange={(e) => setEmail(e.target.value)}
+       
               placeholder="john@example.com"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">Phone (optional)</label>
-            <input
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+            <Label className="mb-1">Phone (optional)</Label>
+            <Input
+       type="tel"
+       value={phone}
+       onChange={(e) => setPhone(e.target.value)}
+       
               placeholder="(239) 555-0100"
             />
           </div>
@@ -105,9 +108,9 @@ export default function RegisterPage() {
 
           <p className="text-center text-xs text-muted-foreground">
             Already have an account?{" "}
-            <a href="/portal/login" className="hover:underline">
+            <Link href="/portal/login" className="hover:underline">
               Sign in
-            </a>
+            </Link>
           </p>
         </form>
       </div>

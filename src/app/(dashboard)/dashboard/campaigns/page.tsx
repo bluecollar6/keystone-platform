@@ -4,12 +4,23 @@ import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
-import { Id } from "../../../../../convex/_generated/dataModel";
+import { type Id } from "../../../../../convex/_generated/dataModel";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 // Cast until `npx convex dev` regenerates types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
-import { Button } from "@/components/ui/button";
 
 type Step = {
   delayDays: number;
@@ -83,28 +94,28 @@ export default function CampaignsPage() {
 
       {/* Create Form */}
       {showCreate && (
-        <div className="mt-6 rounded-lg border p-4 space-y-4">
+        <Card className="mt-6 p-4 space-y-4">
           <h2 className="text-lg font-semibold">New Campaign</h2>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-medium">Campaign Name</label>
-              <input
+              <Label>Campaign Name</Label>
+              <Input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+                className="mt-1"
               />
             </div>
             <div>
-              <label className="text-sm font-medium">
+              <Label>
                 Trigger Tag (optional)
-              </label>
-              <input
+              </Label>
+              <Input
                 type="text"
                 value={triggerTag}
                 onChange={(e) => setTriggerTag(e.target.value)}
-                className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+                className="mt-1"
                 placeholder="Auto-enroll when this tag is added"
               />
             </div>
@@ -112,7 +123,7 @@ export default function CampaignsPage() {
 
           <div>
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium">Steps</label>
+              <Label>Steps</Label>
               <Button size="sm" variant="outline" onClick={addStep}>
                 Add Step
               </Button>
@@ -129,8 +140,8 @@ export default function CampaignsPage() {
                   </span>
 
                   <div className="flex items-center gap-1">
-                    <label className="text-xs">Delay:</label>
-                    <input
+                    <Label className="text-xs">Delay:</Label>
+                    <Input
                       type="number"
                       min="0"
                       value={step.delayDays}
@@ -139,39 +150,48 @@ export default function CampaignsPage() {
                           delayDays: parseInt(e.target.value) || 0,
                         })
                       }
-                      className="w-16 rounded border px-2 py-1 text-sm"
+                      className="w-16 px-2 py-1"
                     />
                     <span className="text-xs">days</span>
                   </div>
 
-                  <select
+                  <Select
                     value={step.templateId}
-                    onChange={(e) =>
+                    onValueChange={(v) =>
                       updateStep(index, {
-                        templateId: e.target.value as Id<"emailTemplates">,
+                        templateId: v as Id<"emailTemplates">,
                       })
                     }
-                    className="flex-1 rounded border px-2 py-1 text-sm"
                   >
-                    {templates?.map((t: any) => (
-                      <option key={t._id} value={t._id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger className="flex-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                      {templates?.map((t: any) => (
+                        <SelectItem key={t._id} value={t._id}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
 
-                  <select
+                  <Select
                     value={step.channel}
-                    onChange={(e) =>
+                    onValueChange={(v) =>
                       updateStep(index, {
-                        channel: e.target.value as "email" | "sms",
+                        channel: v as "email" | "sms",
                       })
                     }
-                    className="rounded border px-2 py-1 text-sm"
                   >
-                    <option value="email">Email</option>
-                    <option value="sms">SMS</option>
-                  </select>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="email">Email</SelectItem>
+                      <SelectItem value="sms">SMS</SelectItem>
+                    </SelectContent>
+                  </Select>
 
                   <div className="flex gap-1">
                     <button
@@ -213,28 +233,29 @@ export default function CampaignsPage() {
               Cancel
             </Button>
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Campaign List */}
       <div className="mt-6 space-y-2">
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {campaigns?.map((campaign: any) => (
-          <div
+          <Card
             key={campaign._id}
-            className="flex items-center justify-between rounded-lg border p-4"
+            className="flex items-center justify-between p-4"
           >
             <div>
               <div className="flex items-center gap-2">
                 <p className="font-medium">{campaign.name}</p>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${
+                <Badge
+                  className={
                     campaign.isActive
                       ? "bg-green-100 text-green-700"
                       : "bg-gray-100 text-gray-600"
-                  }`}
+                  }
                 >
                   {campaign.isActive ? "Active" : "Inactive"}
-                </span>
+                </Badge>
               </div>
               <p className="text-sm text-muted-foreground">
                 {campaign.steps.length} step
@@ -251,7 +272,7 @@ export default function CampaignsPage() {
             >
               {campaign.isActive ? "Deactivate" : "Activate"}
             </Button>
-          </div>
+          </Card>
         ))}
         {campaigns?.length === 0 && (
           <p className="py-8 text-center text-muted-foreground">

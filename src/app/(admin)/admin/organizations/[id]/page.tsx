@@ -1,6 +1,7 @@
 "use client";
 
 import { use } from "react";
+import Link from "next/link";
 import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
@@ -75,9 +76,9 @@ export default function OrgDetailPage({
         <p className="mt-4 text-muted-foreground">
           The requested organization does not exist.
         </p>
-        <a href="/admin/organizations" className="mt-4 inline-block text-sm text-blue-600 hover:underline">
+        <Link href="/admin/organizations" className="mt-4 inline-block text-sm text-blue-600 hover:underline">
           Back to Organizations
-        </a>
+        </Link>
       </div>
     );
   }
@@ -106,12 +107,12 @@ export default function OrgDetailPage({
   return (
     <div>
       <div className="flex items-center gap-4">
-        <a
+        <Link
           href="/admin/organizations"
           className="text-sm text-muted-foreground hover:underline"
         >
           Organizations
-        </a>
+        </Link>
         <span className="text-muted-foreground">/</span>
         <h1 className="text-2xl font-bold">{org.name}</h1>
         <span
@@ -237,6 +238,7 @@ export default function OrgDetailPage({
               </TableRow>
             </TableHeader>
             <TableBody>
+              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
               {org.users.map((user: any) => (
                 <TableRow key={user._id} className="border-b">
                   <TableCell className="px-3 py-2">{user.name}</TableCell>

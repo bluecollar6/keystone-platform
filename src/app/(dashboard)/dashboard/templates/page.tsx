@@ -9,6 +9,9 @@ const api = _api as any;
 import { Button } from "@/components/ui/button";
 import { RichTextEditor } from "@/components/shared/rich-text-editor";
 import { TEMPLATE_VARIABLES } from "../../../../../convex/templates";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
 type Category = "drip" | "newsletter" | "alert" | "general";
 const CATEGORIES: Category[] = ["drip", "newsletter", "alert", "general"];
@@ -47,6 +50,7 @@ export default function TemplatesPage() {
 
     if (editingId) {
       await updateTemplate({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         id: editingId as any,
         name,
         subject,
@@ -59,6 +63,7 @@ export default function TemplatesPage() {
     resetForm();
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const handleEdit = (template: any) => {
     setEditingId(template._id);
     setName(template.name);
@@ -68,6 +73,7 @@ export default function TemplatesPage() {
     setShowCreate(true);
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const handleDelete = async (id: any) => {
     try {
       await removeTemplate({ id });
@@ -89,6 +95,7 @@ export default function TemplatesPage() {
   const filtered =
     filterCategory === "all"
       ? templates
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       : templates?.filter((t: any) => t.category === filterCategory);
 
   return (
@@ -129,41 +136,42 @@ export default function TemplatesPage() {
           </h2>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-medium">Name</label>
-              <input
+              <Label>Name</Label>
+              <Input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+                className="mt-1"
               />
             </div>
             <div>
-              <label className="text-sm font-medium">Category</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as Category)}
-                className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
-              >
-                {CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat.charAt(0).toUpperCase() + cat.slice(1)}
-                  </option>
-                ))}
-              </select>
+              <Label>Category</Label>
+              <Select value={category} onValueChange={(v) => v !== null && setCategory(v as Category)}>
+                <SelectTrigger className="mt-1 w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CATEGORIES.map((cat) => (
+                    <SelectItem key={cat} value={cat}>
+                      {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
           <div>
-            <label className="text-sm font-medium">Subject</label>
-            <input
+            <Label>Subject</Label>
+            <Input
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              className="mt-1"
               placeholder="Use {{firstName}}, {{agentName}}, etc."
             />
           </div>
           <div>
-            <label className="text-sm font-medium">Body</label>
+            <Label>Body</Label>
             <RichTextEditor content={body} onChange={setBody} />
           </div>
           <div className="text-xs text-muted-foreground">
@@ -204,6 +212,7 @@ export default function TemplatesPage() {
 
       {/* Template List */}
       <div className="mt-6 space-y-2">
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {filtered?.map((template: any) => (
           <div
             key={template._id}

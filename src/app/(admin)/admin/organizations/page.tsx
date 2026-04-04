@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { Input } from "@/components/ui/input"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -72,7 +73,7 @@ export default function OrganizationsPage() {
 
       {/* Filters */}
       <div className="mt-4 flex flex-wrap gap-2">
-        <input
+        <Input
           type="text"
           value={search}
           onChange={(e) => {
@@ -80,7 +81,7 @@ export default function OrganizationsPage() {
             setPage(0);
           }}
           placeholder="Search by name, subdomain, domain..."
-          className="flex-1 min-w-[200px] rounded-md border px-3 py-2 text-sm"
+          className="flex-1 min-w-[200px]"
         />
         <Select
           value={statusFilter}

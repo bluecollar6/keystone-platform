@@ -107,7 +107,7 @@ export const update = mutation({
       throw new Error("Cannot edit a newsletter that is not in draft status");
     }
 
-    const { id, ...updates } = args;
+    const { id: _id, ...updates } = args;
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
@@ -143,6 +143,7 @@ export const schedule = mutation({
     ) {
       recipientCount = newsletter.recipientContactIds.length;
     } else if (newsletter.recipientFilter === "tags" && newsletter.recipientTags) {
+      const recipientTags = newsletter.recipientTags;
       const contacts = await ctx.db
         .query("contacts")
         .withIndex("by_organizationId", (q) =>
@@ -154,7 +155,7 @@ export const schedule = mutation({
           !c.deletedAt &&
           !c.unsubscribed &&
           c.primaryEmail &&
-          c.tags?.some((t) => newsletter.recipientTags!.includes(t))
+          c.tags?.some((t) => recipientTags.includes(t))
       ).length;
     } else {
       const contacts = await ctx.db
@@ -236,8 +237,9 @@ export const getRecipientCount = query({
     );
 
     if (args.recipientFilter === "tags" && args.recipientTags) {
+      const recipientTags = args.recipientTags;
       return eligible.filter((c) =>
-        c.tags?.some((t) => args.recipientTags!.includes(t))
+        c.tags?.some((t) => recipientTags.includes(t))
       ).length;
     }
 
@@ -360,8 +362,9 @@ export const getRecipients = internalQuery({
     );
 
     if (args.recipientFilter === "tags" && args.recipientTags) {
+      const recipientTags = args.recipientTags;
       return eligible.filter((c) =>
-        c.tags?.some((t) => args.recipientTags!.includes(t))
+        c.tags?.some((t) => recipientTags.includes(t))
       );
     }
 

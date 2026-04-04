@@ -1,10 +1,13 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useState, use } from "react";
+import { useMutation } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { PLATFORM_NAME } from "@/lib/constants";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -14,7 +17,7 @@ export default function OpenHouseRegistrationPage({
 }: {
   params: Promise<{ code: string }>;
 }) {
-  const { code } = use(params);
+  const { code: _code } = use(params);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -23,7 +26,7 @@ export default function OpenHouseRegistrationPage({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [buyingTimeline, setBuyingTimeline] = useState("");
+  const [buyingTimeline, setBuyingTimeline] = useState("none");
   const [preApproved, setPreApproved] = useState(false);
   const [honeypot, setHoneypot] = useState("");
 
@@ -72,12 +75,14 @@ export default function OpenHouseRegistrationPage({
       await register({
         // The org is resolved from the domain in production.
         // For the form, we rely on the QR code linking to the correct org domain.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         organizationId: (window as any).__OPEN_HOUSE_ORG_ID ?? "",
         name: name.trim(),
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
-        buyingTimeline: buyingTimeline || undefined,
+        buyingTimeline: buyingTimeline !== "none" ? buyingTimeline : undefined,
         preApproved,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         propertyAddress: (window as any).__OPEN_HOUSE_ADDRESS ?? undefined,
         honeypot: honeypot || undefined,
       });
@@ -152,15 +157,15 @@ export default function OpenHouseRegistrationPage({
         <div>
           <Label htmlFor="name">
             Full Name <span className="text-red-500">*</span>
-          </label>
-          <input
+          </Label>
+          <Input
             type="text"
             id="name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
             maxLength={200}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className="mt-1"
             placeholder="John Smith"
           />
         </div>
@@ -168,15 +173,15 @@ export default function OpenHouseRegistrationPage({
         <div>
           <Label htmlFor="email">
             Email <span className="text-red-500">*</span>
-          </label>
-          <input
+          </Label>
+          <Input
             type="email"
             id="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
             maxLength={254}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className="mt-1"
             placeholder="john@example.com"
           />
         </div>
@@ -184,15 +189,15 @@ export default function OpenHouseRegistrationPage({
         <div>
           <Label htmlFor="phone">
             Phone <span className="text-red-500">*</span>
-          </label>
-          <input
+          </Label>
+          <Input
             type="tel"
             id="phone"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             required
             maxLength={20}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className="mt-1"
             placeholder="(555) 123-4567"
           />
         </div>
@@ -200,20 +205,20 @@ export default function OpenHouseRegistrationPage({
         <div>
           <Label htmlFor="buyingTimeline">
             Buying Timeline
-          </label>
-          <select
-            id="buyingTimeline"
-            value={buyingTimeline}
-            onChange={(e) => setBuyingTimeline(e.target.value)}
-            className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
-          >
-            <option value="">Select...</option>
-            <option value="immediately">Immediately</option>
-            <option value="1-3 months">1-3 Months</option>
-            <option value="3-6 months">3-6 Months</option>
-            <option value="6-12 months">6-12 Months</option>
-            <option value="just looking">Just Looking</option>
-          </select>
+          </Label>
+          <Select value={buyingTimeline} onValueChange={(v) => v !== null && setBuyingTimeline(v)}>
+            <SelectTrigger className="mt-1 w-full">
+              <SelectValue placeholder="Select..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Select...</SelectItem>
+              <SelectItem value="immediately">Immediately</SelectItem>
+              <SelectItem value="1-3 months">1-3 Months</SelectItem>
+              <SelectItem value="3-6 months">3-6 Months</SelectItem>
+              <SelectItem value="6-12 months">6-12 Months</SelectItem>
+              <SelectItem value="just looking">Just Looking</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="flex items-center gap-2">

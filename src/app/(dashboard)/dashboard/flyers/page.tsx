@@ -4,7 +4,11 @@ import { useState } from "react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
-import { PLATFORM_NAME } from "@/lib/constants";
+
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -75,6 +79,7 @@ function FlyerPreview({
 }: {
   template: TemplateConfig;
   formData: FlyerFormData;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   listing: any;
 }) {
   const colorClass =
@@ -193,7 +198,7 @@ function FlyerPreview({
 
 export default function FlyersPage() {
   const [selectedTemplate, setSelectedTemplate] = useState<FlyerTemplate>("standard");
-  const [selectedListing, setSelectedListing] = useState<string>("");
+  const [selectedListing, setSelectedListing] = useState<string>("none");
   const [formData, setFormData] = useState<FlyerFormData>({
     listingId: "",
     template: "standard",
@@ -207,8 +212,9 @@ export default function FlyersPage() {
   // Fetch org listings to populate dropdown
   const listings = useAuthedQuery(api.listings.list, {});
 
-  const currentTemplate = TEMPLATES.find((t) => t.key === selectedTemplate)!;
-  const currentListing = listings?.find((l: any) => l._id === selectedListing);
+  const currentTemplate = TEMPLATES.find((t) => t.key === selectedTemplate) ?? TEMPLATES[0];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const currentListing = selectedListing !== "none" ? listings?.find((l: any) => l._id === selectedListing) : undefined;
 
   const handleTemplateSelect = (key: FlyerTemplate) => {
     setSelectedTemplate(key);
@@ -216,10 +222,12 @@ export default function FlyersPage() {
   };
 
   const handleListingSelect = (id: string) => {
+    const actualId = id === "none" ? "" : id;
     setSelectedListing(id);
-    setFormData((prev) => ({ ...prev, listingId: id }));
+    setFormData((prev) => ({ ...prev, listingId: actualId }));
     // Auto-populate description from listing
-    const listing = listings?.find((l: any) => l._id === id);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const listing = listings?.find((l: any) => l._id === actualId);
     if (listing?.description) {
       setFormData((prev) => ({ ...prev, description: listing.description }));
     }
@@ -273,18 +281,20 @@ export default function FlyersPage() {
           {/* Listing Selection */}
           <div>
             <h2 className="text-sm font-semibold">2. Select a Listing</h2>
-            <select
-              value={selectedListing}
-              onChange={(e) => handleListingSelect(e.target.value)}
-              className="mt-2 w-full rounded-md border px-3 py-2 text-sm"
-            >
-              <option value="">-- Choose a listing --</option>
-              {listings?.map((listing: any) => (
-                <option key={listing._id} value={listing._id}>
-                  {listing.address} - ${listing.listPrice?.toLocaleString()}
-                </option>
-              ))}
-            </select>
+            <Select value={selectedListing} onValueChange={(v) => v !== null && handleListingSelect(v)}>
+              <SelectTrigger className="mt-2 w-full">
+                <SelectValue placeholder="-- Choose a listing --" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">-- Choose a listing --</SelectItem>
+                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                {listings?.map((listing: any) => (
+                  <SelectItem key={listing._id} value={listing._id}>
+                    {listing.address} - ${listing.listPrice?.toLocaleString()}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {listings !== undefined && listings.length === 0 && (
               <p className="mt-2 text-xs text-muted-foreground">
                 No listings found. Add listings via MLS sync or manually to use them in flyers.
@@ -297,19 +307,19 @@ export default function FlyersPage() {
             <h2 className="text-sm font-semibold">3. Customize</h2>
             <div className="mt-3 space-y-4">
               <div>
-                <label className="text-xs font-medium text-muted-foreground">Tagline</label>
-                <input
+                <Label className="text-xs text-muted-foreground">Tagline</Label>
+                <Input
                   type="text"
                   value={formData.tagline}
                   onChange={(e) => setFormData((prev) => ({ ...prev, tagline: e.target.value }))}
                   placeholder="Your dream home awaits..."
-                  className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+                  className="mt-1"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-medium text-muted-foreground">Description</label>
-                <textarea
+                <Label className="text-xs text-muted-foreground">Description</Label>
+                <Textarea
                   value={formData.description}
                   onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
                   placeholder="Property description..."
@@ -319,7 +329,7 @@ export default function FlyersPage() {
               </div>
 
               <div>
-                <label className="text-xs font-medium text-muted-foreground">Color Scheme</label>
+                <Label className="text-xs text-muted-foreground">Color Scheme</Label>
                 <div className="mt-2 flex gap-2">
                   {COLOR_SCHEMES.map((color) => (
                     <button
@@ -344,26 +354,26 @@ export default function FlyersPage() {
                   <p className="text-xs font-semibold">Open House Details</p>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-xs text-muted-foreground">Date</label>
-                      <input
+                      <Label className="text-xs text-muted-foreground">Date</Label>
+                      <Input
                         type="date"
                         value={formData.openHouseDate}
                         onChange={(e) =>
                           setFormData((prev) => ({ ...prev, openHouseDate: e.target.value }))
                         }
-                        className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+                        className="mt-1"
                       />
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground">Time</label>
-                      <input
+                      <Label className="text-xs text-muted-foreground">Time</Label>
+                      <Input
                         type="text"
                         value={formData.openHouseTime}
                         onChange={(e) =>
                           setFormData((prev) => ({ ...prev, openHouseTime: e.target.value }))
                         }
                         placeholder="1:00 PM - 4:00 PM"
-                        className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+                        className="mt-1"
                       />
                     </div>
                   </div>

@@ -1,8 +1,10 @@
 "use client";
 
 import { useQuery, useMutation } from "convex/react";
+import Link from "next/link";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -12,6 +14,7 @@ export default function FavoritesPage() {
   const toggleFavorite = useMutation(api.favorites.toggle);
 
   const handleRemove = async (listingId: string) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await toggleFavorite({ listingId: listingId as any });
   };
 
@@ -28,13 +31,13 @@ export default function FavoritesPage() {
 
       {/* Navigation */}
       <div className="mt-4 flex gap-4 border-b pb-2 text-sm">
-        <a href="/portal/account" className="pb-2 text-muted-foreground hover:underline">
+        <Link href="/portal/account" className="pb-2 text-muted-foreground hover:underline">
           Saved Searches
-        </a>
+        </Link>
         <span className="border-b-2 border-black pb-2 font-medium">Favorites</span>
-        <a href="/portal/account/showings" className="pb-2 text-muted-foreground hover:underline">
+        <Link href="/portal/account/showings" className="pb-2 text-muted-foreground hover:underline">
           Showing Requests
-        </a>
+        </Link>
       </div>
 
       <div className="mt-6">
@@ -52,15 +55,16 @@ export default function FavoritesPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               Click the heart icon on any listing to save it here.
             </p>
-            <a href="/portal/search">
+            <Link href="/portal/search">
               <Button className="mt-4" size="sm">
                 Browse Listings
               </Button>
-            </a>
+            </Link>
           </div>
         )}
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {favorites?.map((fav: any) => {
             const listing = fav.listing;
             if (!listing) return null;
@@ -70,13 +74,13 @@ export default function FavoritesPage() {
                 key={fav._id}
                 className="overflow-hidden rounded-lg border"
               >
-                <a href={`/portal/listings/${listing._id}`}>
+                <Link href={`/portal/listings/${listing._id}`}>
                   <div className="aspect-[4/3] flex items-center justify-center bg-gradient-to-br from-blue-100 to-blue-50 text-sm text-muted-foreground relative">
                     Photo placeholder
                     {listing.mlsStatus !== "active" && (
-                      <span className="absolute left-2 top-2 rounded bg-orange-600 px-2 py-0.5 text-xs font-medium text-white capitalize">
+                      <Badge className="absolute left-2 top-2 rounded bg-orange-600 text-white capitalize">
                         {listing.mlsStatus}
-                      </span>
+                      </Badge>
                     )}
                   </div>
                   <div className="p-3">
@@ -86,18 +90,18 @@ export default function FavoritesPage() {
                       {listing.city}, {listing.state} {listing.zip}
                     </p>
                     <div className="mt-2 flex gap-3 text-xs text-muted-foreground">
-                      {listing.beds != null && (
+                      {listing.beds !== undefined && (
                         <span>{listing.beds} bed{listing.beds !== 1 ? "s" : ""}</span>
                       )}
-                      {listing.baths != null && (
+                      {listing.baths !== undefined && (
                         <span>{listing.baths} bath{listing.baths !== 1 ? "s" : ""}</span>
                       )}
-                      {listing.sqft != null && listing.sqft > 0 && (
+                      {listing.sqft !== undefined && listing.sqft > 0 && (
                         <span>{listing.sqft.toLocaleString()} sqft</span>
                       )}
                     </div>
                   </div>
-                </a>
+                </Link>
                 <div className="border-t px-3 py-2">
                   <Button
                     size="sm"

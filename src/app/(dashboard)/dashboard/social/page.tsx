@@ -5,7 +5,12 @@ import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { PLATFORM_LIMITS, getCharacterCounts } from "@/lib/social";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -32,7 +37,7 @@ export default function SocialPage() {
   ]);
   const [scheduledDate, setScheduledDate] = useState("");
   const [scheduledTime, setScheduledTime] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
   const [view, setView] = useState<"list" | "calendar">("list");
 
   const charCounts = getCharacterCounts(content);
@@ -78,11 +83,9 @@ export default function SocialPage() {
       failed: "bg-red-100 text-red-700",
     };
     return (
-      <span
-        className={`rounded-full px-2 py-0.5 text-xs font-medium ${styles[status] ?? "bg-gray-100"}`}
-      >
+      <Badge className={styles[status] ?? "bg-gray-100"}>
         {status}
-      </span>
+      </Badge>
     );
   };
 
@@ -130,6 +133,7 @@ export default function SocialPage() {
         </h2>
         <div className="mt-2 flex flex-wrap gap-3">
           {accounts && accounts.length > 0 ? (
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             accounts.map((account: any) => (
               <div
                 key={account._id}
@@ -176,7 +180,7 @@ export default function SocialPage() {
           </div>
 
           {/* Content */}
-          <textarea
+          <Textarea
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder="What would you like to share?"
@@ -202,25 +206,25 @@ export default function SocialPage() {
           {/* Schedule */}
           <div className="mt-3 flex gap-3">
             <div>
-              <label className="mb-1 block text-xs text-muted-foreground">
+              <Label className="mb-1 text-xs text-muted-foreground">
                 Date (optional)
-              </label>
-              <input
-                type="date"
-                value={scheduledDate}
-                onChange={(e) => setScheduledDate(e.target.value)}
-                className="rounded-md border px-3 py-1.5 text-sm"
+              </Label>
+              <Input
+        type="date"
+        value={scheduledDate}
+        onChange={(e) => setScheduledDate(e.target.value)}
+        
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-muted-foreground">
+              <Label className="mb-1 text-xs text-muted-foreground">
                 Time
-              </label>
-              <input
-                type="time"
-                value={scheduledTime}
-                onChange={(e) => setScheduledTime(e.target.value)}
-                className="rounded-md border px-3 py-1.5 text-sm"
+              </Label>
+              <Input
+        type="time"
+        value={scheduledTime}
+        onChange={(e) => setScheduledTime(e.target.value)}
+        
               />
             </div>
           </div>
@@ -239,17 +243,18 @@ export default function SocialPage() {
 
       {/* Filters */}
       <div className="mt-4 flex gap-2">
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-md border px-3 py-2 text-sm"
-        >
-          <option value="">All statuses</option>
-          <option value="draft">Draft</option>
-          <option value="scheduled">Scheduled</option>
-          <option value="published">Published</option>
-          <option value="failed">Failed</option>
-        </select>
+        <Select value={statusFilter} onValueChange={(v) => v !== null && setStatusFilter(v)}>
+          <SelectTrigger>
+            <SelectValue placeholder="All statuses" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="draft">Draft</SelectItem>
+            <SelectItem value="scheduled">Scheduled</SelectItem>
+            <SelectItem value="published">Published</SelectItem>
+            <SelectItem value="failed">Failed</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Posts List or Calendar */}
@@ -260,7 +265,9 @@ export default function SocialPage() {
           )}
           {posts &&
             posts
-              .filter((p: any) => !statusFilter || p.status === statusFilter)
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              .filter((p: any) => statusFilter === "all" || p.status === statusFilter)
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
               .map((post: any) => (
                 <div
                   key={post._id}
@@ -272,12 +279,12 @@ export default function SocialPage() {
                         {getStatusBadge(post.status)}
                         <div className="flex gap-1">
                           {post.platforms.map((p: string) => (
-                            <span
+                            <Badge
                               key={p}
-                              className="rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium"
+                              className="rounded bg-gray-100 text-gray-700"
                             >
                               {PLATFORM_ICONS[p as Platform] ?? p}
-                            </span>
+                            </Badge>
                           ))}
                         </div>
                       </div>
@@ -362,6 +369,7 @@ export default function SocialPage() {
                   {date}
                 </h3>
                 <div className="space-y-2">
+                  {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                   {calendarData[date].map((post: any) => (
                     <div
                       key={post._id}
@@ -370,12 +378,12 @@ export default function SocialPage() {
                       {getStatusBadge(post.status)}
                       <div className="flex gap-1">
                         {post.platforms.map((p: string) => (
-                          <span
+                          <Badge
                             key={p}
-                            className="rounded bg-gray-100 px-1 py-0.5 text-xs"
+                            className="rounded bg-gray-100 text-gray-700"
                           >
                             {PLATFORM_ICONS[p as Platform] ?? p}
-                          </span>
+                          </Badge>
                         ))}
                       </div>
                       <span className="flex-1 truncate text-sm">

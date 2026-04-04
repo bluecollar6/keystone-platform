@@ -3,6 +3,7 @@
 import { useQuery } from "convex/react";
 import { useAuth, useOrganization, useUser } from "@clerk/nextjs";
 import { api as _api } from "../../../../../convex/_generated/api";
+import { logger } from "@/lib/logger";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -22,7 +23,7 @@ export default function DebugPage() {
       if (token) {
         // Decode JWT payload (base64)
         const payload = JSON.parse(atob(token.split(".")[1]));
-        console.log("Convex JWT payload:", payload);
+        logger.info("Convex JWT payload", payload);
         alert(
           `JWT decoded successfully!\n\niss: ${payload.iss}\nsub: ${payload.sub}\naud: ${payload.aud}\norg_id: ${payload.org_id ?? "NOT SET"}\n\nFull payload logged to console.`
         );
@@ -166,6 +167,7 @@ export default function DebugPage() {
 }
 
 function OrgCheck({ clerkOrgId }: { clerkOrgId: string }) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const org = useQuery((_api as any).organizations.getCurrent);
 
   if (org === undefined) {

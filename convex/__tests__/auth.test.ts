@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { createTestConvex, createTestOrg, makeIdentity } from "./helpers";
+import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 import { api } from "../_generated/api";
 
 describe("auth:getAuthenticatedOrg", () => {

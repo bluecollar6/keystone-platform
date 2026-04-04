@@ -24,7 +24,7 @@ export const processScheduledPosts = internalAction({
     for (const post of duePosts) {
       try {
         // Mark as publishing
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+         
         await ctx.runMutation(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).social.updatePostStatus,
@@ -48,7 +48,7 @@ export const processScheduledPosts = internalAction({
         }
 
         // Mark as published
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+         
         await ctx.runMutation(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).social.updatePostStatus,
@@ -63,7 +63,7 @@ export const processScheduledPosts = internalAction({
         published++;
       } catch (error) {
         // Mark as failed
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+         
         await ctx.runMutation(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).social.updatePostStatus,

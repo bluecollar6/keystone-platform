@@ -1,16 +1,27 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
 
-type StatusFilter = "" | "active" | "pending" | "closed" | "canceled";
-type TypeFilter = "" | "buyer" | "seller" | "dual";
+type StatusFilter = "all" | "active" | "pending" | "closed" | "canceled";
+type TypeFilter = "all" | "buyer" | "seller" | "dual";
 
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-blue-100 text-blue-700",
@@ -22,15 +33,15 @@ const STATUS_COLORS: Record<string, string> = {
 const PAGE_SIZE = 50;
 
 export default function TransactionsPage() {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("");
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [showCreate, setShowCreate] = useState(false);
 
   const transactions = useAuthedQuery(api.transactions.list, {
-    status: statusFilter || undefined,
-    type: typeFilter || undefined,
+    status: statusFilter !== "all" ? statusFilter : undefined,
+    type: typeFilter !== "all" ? typeFilter : undefined,
     search: search || undefined,
   });
 
@@ -49,10 +60,12 @@ export default function TransactionsPage() {
   const formatPrice = (price?: number) =>
     price ? `$${price.toLocaleString()}` : "--";
 
+  const [now] = useState(() => Date.now());
+
   const daysToClose = (closingDate?: number) => {
     if (!closingDate) return null;
     const days = Math.ceil(
-      (closingDate - Date.now()) / (1000 * 60 * 60 * 24)
+      (closingDate - now) / (1000 * 60 * 60 * 24)
     );
     if (days < 0) return `${Math.abs(days)}d overdue`;
     if (days === 0) return "Today";
@@ -79,7 +92,7 @@ export default function TransactionsPage() {
 
       {/* Filters */}
       <div className="mt-4 flex flex-wrap gap-2">
-        <input
+        <Input
           type="text"
           value={search}
           onChange={(e) => {
@@ -87,74 +100,71 @@ export default function TransactionsPage() {
             setPage(0);
           }}
           placeholder="Search by address..."
-          className="flex-1 min-w-[200px] rounded-md border px-3 py-2 text-sm"
+          className="flex-1 min-w-[200px]"
         />
-        <select
-          value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value as StatusFilter);
-            setPage(0);
-          }}
-          className="rounded-md border px-3 py-2 text-sm"
-        >
-          <option value="">All statuses</option>
-          <option value="active">Active</option>
-          <option value="pending">Pending</option>
-          <option value="closed">Closed</option>
-          <option value="canceled">Canceled</option>
-        </select>
-        <select
-          value={typeFilter}
-          onChange={(e) => {
-            setTypeFilter(e.target.value as TypeFilter);
-            setPage(0);
-          }}
-          className="rounded-md border px-3 py-2 text-sm"
-        >
-          <option value="">All types</option>
-          <option value="buyer">Buyer</option>
-          <option value="seller">Seller</option>
-          <option value="dual">Dual</option>
-        </select>
+        <Select value={statusFilter} onValueChange={(v) => { if (v === null) return; setStatusFilter(v as StatusFilter); setPage(0); }}>
+          <SelectTrigger>
+            <SelectValue placeholder="All statuses" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="closed">Closed</SelectItem>
+            <SelectItem value="canceled">Canceled</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={typeFilter} onValueChange={(v) => { if (v === null) return; setTypeFilter(v as TypeFilter); setPage(0); }}>
+          <SelectTrigger>
+            <SelectValue placeholder="All types" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All types</SelectItem>
+            <SelectItem value="buyer">Buyer</SelectItem>
+            <SelectItem value="seller">Seller</SelectItem>
+            <SelectItem value="dual">Dual</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Table */}
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left">
-              <th className="px-3 py-2">Address</th>
-              <th className="px-3 py-2">Contact</th>
-              <th className="px-3 py-2">Type</th>
-              <th className="px-3 py-2">Price</th>
-              <th className="px-3 py-2">Closing</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Progress</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="border-b text-left">
+              <TableHead className="px-3 py-2">Address</TableHead>
+              <TableHead className="px-3 py-2">Contact</TableHead>
+              <TableHead className="px-3 py-2">Type</TableHead>
+              <TableHead className="px-3 py-2">Price</TableHead>
+              <TableHead className="px-3 py-2">Closing</TableHead>
+              <TableHead className="px-3 py-2">Status</TableHead>
+              <TableHead className="px-3 py-2">Progress</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {paginated.items.map((txn: any) => (
-              <tr
+              <TableRow
                 key={txn._id}
                 className="border-b hover:bg-muted/40 cursor-pointer"
               >
-                <td className="px-3 py-2">
+                <TableCell className="px-3 py-2">
                   <a
                     href={`/dashboard/transactions/${txn._id}`}
                     className="font-medium hover:underline"
                   >
                     {txn.propertyAddress}
                   </a>
-                </td>
-                <td className="px-3 py-2">{txn.contactName}</td>
-                <td className="px-3 py-2 capitalize">{txn.type}</td>
-                <td className="px-3 py-2">{formatPrice(txn.price)}</td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">{txn.contactName}</TableCell>
+                <TableCell className="px-3 py-2 capitalize">{txn.type}</TableCell>
+                <TableCell className="px-3 py-2">{formatPrice(txn.price)}</TableCell>
+                <TableCell className="px-3 py-2">
                   <div>{formatDate(txn.closingDate)}</div>
                   {txn.closingDate && (
                     <div
                       className={`text-xs ${
-                        txn.closingDate < Date.now()
+                        txn.closingDate < now
                           ? "text-red-600 font-medium"
                           : "text-muted-foreground"
                       }`}
@@ -162,15 +172,15 @@ export default function TransactionsPage() {
                       {daysToClose(txn.closingDate)}
                     </div>
                   )}
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   <span
                     className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[txn.status] ?? ""}`}
                   >
                     {txn.status}
                   </span>
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   <div className="flex items-center gap-2">
                     <div className="h-2 w-20 rounded-full bg-gray-200 overflow-hidden">
                       <div
@@ -189,11 +199,11 @@ export default function TransactionsPage() {
                       </span>
                     )}
                   </div>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {paginated.items.length === 0 && (
           <p className="py-8 text-center text-muted-foreground">
             {transactions === undefined
@@ -249,7 +259,7 @@ function TransactionForm({
   const contacts = useAuthedQuery(api.contacts.list, {});
   const createTransaction = useMutation(api.transactions.create);
 
-  const [contactId, setContactId] = useState("");
+  const [contactId, setContactId] = useState("none");
   const [propertyAddress, setPropertyAddress] = useState("");
   const [price, setPrice] = useState("");
   const [closingDate, setClosingDate] = useState("");
@@ -263,7 +273,7 @@ function TransactionForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contactId || !propertyAddress) {
+    if (contactId === "none" || !propertyAddress) {
       setError("Contact and property address are required.");
       return;
     }
@@ -272,7 +282,8 @@ function TransactionForm({
     setError("");
     try {
       await createTransaction({
-        contactId: contactId as any,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        contactId: contactId as any, // "none" guard above ensures this is a real ID
         propertyAddress,
         price: price ? parseFloat(price) : undefined,
         closingDate: closingDate
@@ -283,6 +294,7 @@ function TransactionForm({
         notes: notes || undefined,
       });
       onSave();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (err: any) {
       setError(err.message ?? "Failed to create transaction");
     } finally {
@@ -301,32 +313,33 @@ function TransactionForm({
       )}
 
       <div>
-        <label className="block text-sm font-medium mb-1">Contact *</label>
-        <select
-          value={contactId}
-          onChange={(e) => setContactId(e.target.value)}
-          className="w-full rounded-md border px-3 py-2 text-sm"
-          required
-        >
-          <option value="">Select a contact...</option>
-          {contacts?.map((c: any) => (
-            <option key={c._id} value={c._id}>
-              {c.primaryName}
-              {c.primaryEmail ? ` (${c.primaryEmail})` : ""}
-            </option>
-          ))}
-        </select>
+        <Label className="mb-1">Contact *</Label>
+        <Select value={contactId} onValueChange={(v) => v !== null && setContactId(v)}>
+          <SelectTrigger className="w-full">
+            <SelectValue placeholder="Select a contact..." />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Select a contact...</SelectItem>
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+            {contacts?.map((c: any) => (
+              <SelectItem key={c._id} value={c._id}>
+                {c.primaryName}
+                {c.primaryEmail ? ` (${c.primaryEmail})` : ""}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">
+        <Label className="mb-1">
           Property Address *
-        </label>
-        <input
-          type="text"
-          value={propertyAddress}
-          onChange={(e) => setPropertyAddress(e.target.value)}
-          className="w-full rounded-md border px-3 py-2 text-sm"
+        </Label>
+        <Input
+     type="text"
+     value={propertyAddress}
+     onChange={(e) => setPropertyAddress(e.target.value)}
+     
           placeholder="123 Main St, City, State ZIP"
           required
         />
@@ -334,70 +347,74 @@ function TransactionForm({
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium mb-1">Price</label>
-          <input
-            type="number"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            className="w-full rounded-md border px-3 py-2 text-sm"
+          <Label className="mb-1">Price</Label>
+          <Input
+      type="number"
+      value={price}
+      onChange={(e) => setPrice(e.target.value)}
+      
             placeholder="350000"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             Closing Date
-          </label>
-          <input
-            type="date"
-            value={closingDate}
-            onChange={(e) => setClosingDate(e.target.value)}
-            className="w-full rounded-md border px-3 py-2 text-sm"
+          </Label>
+          <Input
+      type="date"
+      value={closingDate}
+      onChange={(e) => setClosingDate(e.target.value)}
+      
           />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             Transaction Type
-          </label>
-          <select
+          </Label>
+          <Select
             value={type}
-            onChange={(e) => {
-              const val = e.target.value as "buyer" | "seller" | "dual";
+            onValueChange={(v) => {
+              const val = v as "buyer" | "seller" | "dual";
               setType(val);
               setChecklistTemplate(val);
             }}
-            className="w-full rounded-md border px-3 py-2 text-sm"
           >
-            <option value="buyer">Buyer</option>
-            <option value="seller">Seller</option>
-            <option value="dual">Dual</option>
-          </select>
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="buyer">Buyer</SelectItem>
+              <SelectItem value="seller">Seller</SelectItem>
+              <SelectItem value="dual">Dual</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div>
-          <label className="block text-sm font-medium mb-1">
+          <Label className="mb-1">
             Checklist Template
-          </label>
-          <select
+          </Label>
+          <Select
             value={checklistTemplate}
-            onChange={(e) =>
-              setChecklistTemplate(
-                e.target.value as "buyer" | "seller" | "dual"
-              )
-            }
-            className="w-full rounded-md border px-3 py-2 text-sm"
+            onValueChange={(v) => v !== null && setChecklistTemplate(v as "buyer" | "seller" | "dual")}
           >
-            <option value="buyer">Buyer (20 items)</option>
-            <option value="seller">Seller (16 items)</option>
-            <option value="dual">Dual (combined)</option>
-          </select>
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="buyer">Buyer (20 items)</SelectItem>
+              <SelectItem value="seller">Seller (16 items)</SelectItem>
+              <SelectItem value="dual">Dual (combined)</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">Notes</label>
-        <textarea
+        <Label className="mb-1">Notes</Label>
+        <Textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           className="w-full rounded-md border px-3 py-2 text-sm"

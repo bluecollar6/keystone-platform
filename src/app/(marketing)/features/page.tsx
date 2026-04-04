@@ -1,4 +1,3 @@
-import { PLATFORM_NAME } from "@/lib/constants";
 
 const FEATURE_SECTIONS = [
   {

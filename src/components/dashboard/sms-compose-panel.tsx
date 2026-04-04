@@ -3,9 +3,12 @@
 import { useState, useMemo } from "react";
 import { useAction } from "convex/react";
 import { api as _api } from "../../../convex/_generated/api";
-import { Id } from "../../../convex/_generated/dataModel";
+import { type Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { estimateSegments } from "@/lib/twilio-utils";
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -67,21 +70,15 @@ export function SMSComposePanel({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-md rounded-lg bg-background p-6 shadow-lg">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Send Text</h2>
-          <button
-            onClick={onClose}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            &times;
-          </button>
-        </div>
+    <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Send Text</DialogTitle>
+        </DialogHeader>
 
-        <div className="mt-4 space-y-4">
+        <div className="space-y-4">
           <div>
-            <label className="text-sm font-medium">To</label>
+            <Label>To</Label>
             <div className="mt-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
               {contactName} ({contactPhone})
             </div>
@@ -100,8 +97,8 @@ export function SMSComposePanel({
           )}
 
           <div>
-            <label className="text-sm font-medium">Message</label>
-            <textarea
+            <Label>Message</Label>
+            <Textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
               className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
@@ -119,17 +116,17 @@ export function SMSComposePanel({
           </div>
 
           {error && <p className="text-sm text-red-600">{error}</p>}
-
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={onClose} disabled={sending}>
-              Cancel
-            </Button>
-            <Button onClick={handleSend} disabled={sending || !body.trim()}>
-              {sending ? "Sending..." : "Send Text"}
-            </Button>
-          </div>
         </div>
-      </div>
-    </div>
+
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose} disabled={sending}>
+            Cancel
+          </Button>
+          <Button onClick={handleSend} disabled={sending || !body.trim()}>
+            {sending ? "Sending..." : "Send Text"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

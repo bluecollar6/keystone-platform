@@ -3,9 +3,12 @@
 import { useState } from "react";
 import { useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { Id } from "../../../convex/_generated/dataModel";
+import { type Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { RichTextEditor } from "@/components/shared/rich-text-editor";
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
 interface EmailComposeModalProps {
   contactId: Id<"contacts">;
@@ -28,6 +31,7 @@ export function EmailComposeModal({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sendEmail = useAction(api.communicationActions.sendEmail as any);
 
   const handleSend = async () => {
@@ -58,21 +62,15 @@ export function EmailComposeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-2xl rounded-lg bg-background p-6 shadow-lg">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Send Email</h2>
-          <button
-            onClick={onClose}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            &times;
-          </button>
-        </div>
+    <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Send Email</DialogTitle>
+        </DialogHeader>
 
-        <div className="mt-4 space-y-4">
+        <div className="space-y-4">
           <div>
-            <label className="text-sm font-medium">To</label>
+            <Label>To</Label>
             <div className="mt-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
               {contactName} &lt;{contactEmail}&gt;
             </div>
@@ -91,18 +89,18 @@ export function EmailComposeModal({
           )}
 
           <div>
-            <label className="text-sm font-medium">Subject</label>
-            <input
+            <Label>Subject</Label>
+            <Input
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              className="mt-1"
               placeholder="Email subject"
             />
           </div>
 
           <div>
-            <label className="text-sm font-medium">Body</label>
+            <Label>Body</Label>
             <div className="mt-1">
               <RichTextEditor content={body} onChange={setBody} />
             </div>
@@ -111,17 +109,17 @@ export function EmailComposeModal({
           {error && (
             <p className="text-sm text-red-600">{error}</p>
           )}
-
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={onClose} disabled={sending}>
-              Cancel
-            </Button>
-            <Button onClick={handleSend} disabled={sending}>
-              {sending ? "Sending..." : "Send Email"}
-            </Button>
-          </div>
         </div>
-      </div>
-    </div>
+
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose} disabled={sending}>
+            Cancel
+          </Button>
+          <Button onClick={handleSend} disabled={sending}>
+            {sending ? "Sending..." : "Send Email"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

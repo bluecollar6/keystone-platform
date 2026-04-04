@@ -1,7 +1,7 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg } from "./auth";
-import { Id } from "./_generated/dataModel";
+
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

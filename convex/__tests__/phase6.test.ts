@@ -5,7 +5,7 @@ import {
   createTestOrg,
   createTestContact,
   makeIdentity,
-} from "./helpers";
+} from "./helpers.test";
 import { Id } from "../_generated/dataModel";
 
 // ─── transactions.create ───────────────────────────────────────────────────

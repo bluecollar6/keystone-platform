@@ -6,6 +6,8 @@ import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Input } from "@/components/ui/input"
 
 export default function TagManagerPage() {
   const tags = useAuthedQuery(api.tags.list);
@@ -15,7 +17,7 @@ export default function TagManagerPage() {
   const [editingTag, setEditingTag] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [deletingTag, setDeletingTag] = useState<string | null>(null);
-  const [reassignTo, setReassignTo] = useState("");
+  const [reassignTo, setReassignTo] = useState("none");
 
   const handleRename = async (oldName: string) => {
     if (!newName.trim() || newName === oldName) {
@@ -30,10 +32,10 @@ export default function TagManagerPage() {
   const handleDelete = async (tagName: string) => {
     await removeMutation({
       tagName,
-      reassignTo: reassignTo.trim() || undefined,
+      reassignTo: reassignTo !== "none" ? reassignTo : undefined,
     });
     setDeletingTag(null);
-    setReassignTo("");
+    setReassignTo("none");
   };
 
   if (!tags) {
@@ -68,11 +70,11 @@ export default function TagManagerPage() {
             <div className="flex gap-2">
               {editingTag === tag.name ? (
                 <div className="flex items-center gap-2">
-                  <input
+                  <Input
                     type="text"
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    className="rounded border px-2 py-1 text-sm"
+                    className="px-2 py-1"
                     placeholder="New name"
                     autoFocus
                     onKeyDown={(e) => {
@@ -96,20 +98,21 @@ export default function TagManagerPage() {
                 </div>
               ) : deletingTag === tag.name ? (
                 <div className="flex items-center gap-2">
-                  <select
-                    value={reassignTo}
-                    onChange={(e) => setReassignTo(e.target.value)}
-                    className="rounded border px-2 py-1 text-sm"
-                  >
-                    <option value="">No reassignment</option>
-                    {tags
-                      .filter((t: { name: string }) => t.name !== tag.name)
-                      .map((t: { name: string }) => (
-                        <option key={t.name} value={t.name}>
-                          {t.name}
-                        </option>
-                      ))}
-                  </select>
+                  <Select value={reassignTo} onValueChange={(v) => v !== null && setReassignTo(v)}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="No reassignment" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No reassignment</SelectItem>
+                      {tags
+                        .filter((t: { name: string }) => t.name !== tag.name)
+                        .map((t: { name: string }) => (
+                          <SelectItem key={t.name} value={t.name}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
                   <Button
                     size="sm"
                     variant="destructive"

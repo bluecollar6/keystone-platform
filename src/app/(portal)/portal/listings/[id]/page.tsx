@@ -1,10 +1,14 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useQuery, useMutation } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { use } from "react";
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -117,9 +121,9 @@ export default function ListingDetailPage({
           <p className="mt-2 text-muted-foreground">
             This listing may have been removed or is no longer available.
           </p>
-          <a href="/portal/search" className="mt-4 inline-block text-sm hover:underline">
+          <Link href="/portal/search" className="mt-4 inline-block text-sm hover:underline">
             Back to search
-          </a>
+          </Link>
         </div>
       </div>
     );
@@ -131,9 +135,9 @@ export default function ListingDetailPage({
     <div className="mx-auto max-w-7xl px-4 py-6">
       {/* Breadcrumb */}
       <nav className="mb-4 text-sm text-muted-foreground">
-        <a href="/portal/search" className="hover:underline">
+        <Link href="/portal/search" className="hover:underline">
           Search
-        </a>
+        </Link>
         <span className="mx-2">/</span>
         <span>{listing.address}</span>
       </nav>
@@ -194,25 +198,25 @@ export default function ListingDetailPage({
 
           {/* Key details */}
           <div className="mt-6 grid grid-cols-2 gap-4 rounded-lg border p-4 sm:grid-cols-4">
-            {listing.beds != null && (
+            {listing.beds !== undefined && (
               <div>
                 <p className="text-sm text-muted-foreground">Bedrooms</p>
                 <p className="text-lg font-semibold">{listing.beds}</p>
               </div>
             )}
-            {listing.baths != null && (
+            {listing.baths !== undefined && (
               <div>
                 <p className="text-sm text-muted-foreground">Bathrooms</p>
                 <p className="text-lg font-semibold">{listing.baths}</p>
               </div>
             )}
-            {listing.sqft != null && listing.sqft > 0 && (
+            {listing.sqft !== undefined && listing.sqft > 0 && (
               <div>
                 <p className="text-sm text-muted-foreground">Square Feet</p>
                 <p className="text-lg font-semibold">{listing.sqft.toLocaleString()}</p>
               </div>
             )}
-            {listing.yearBuilt != null && listing.yearBuilt > 0 && (
+            {listing.yearBuilt !== undefined && listing.yearBuilt > 0 && (
               <div>
                 <p className="text-sm text-muted-foreground">Year Built</p>
                 <p className="text-lg font-semibold">{listing.yearBuilt}</p>
@@ -226,7 +230,7 @@ export default function ListingDetailPage({
                 </p>
               </div>
             )}
-            {listing.lotSize != null && listing.lotSize > 0 && (
+            {listing.lotSize !== undefined && listing.lotSize > 0 && (
               <div>
                 <p className="text-sm text-muted-foreground">Lot Size</p>
                 <p className="text-lg font-semibold">{listing.lotSize} acres</p>
@@ -312,26 +316,26 @@ export default function ListingDetailPage({
             ) : (
               <div className="mt-3 space-y-3">
                 <div>
-                  <label className="mb-1 block text-sm font-medium">Preferred Date</label>
-                  <input
-                    type="date"
-                    value={preferredDate}
-                    onChange={(e) => setPreferredDate(e.target.value)}
-                    className="w-full rounded border px-3 py-2 text-sm"
+                  <Label className="mb-1">Preferred Date</Label>
+                  <Input
+          type="date"
+          value={preferredDate}
+          onChange={(e) => setPreferredDate(e.target.value)}
+          
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-sm font-medium">Preferred Time</label>
-                  <input
-                    type="time"
-                    value={preferredTime}
-                    onChange={(e) => setPreferredTime(e.target.value)}
-                    className="w-full rounded border px-3 py-2 text-sm"
+                  <Label className="mb-1">Preferred Time</Label>
+                  <Input
+          type="time"
+          value={preferredTime}
+          onChange={(e) => setPreferredTime(e.target.value)}
+          
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-sm font-medium">Notes (optional)</label>
-                  <textarea
+                  <Label className="mb-1">Notes (optional)</Label>
+                  <Textarea
                     value={showingNotes}
                     onChange={(e) => setShowingNotes(e.target.value)}
                     rows={3}
@@ -381,8 +385,9 @@ export default function ListingDetailPage({
         <div className="mt-12">
           <h2 className="text-xl font-bold">Similar Listings</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {similar.map((sl: any) => (
-              <a
+              <Link
                 key={sl._id}
                 href={`/portal/listings/${sl._id}`}
                 className="overflow-hidden rounded-lg border transition-shadow hover:shadow-md"
@@ -394,12 +399,12 @@ export default function ListingDetailPage({
                   <p className="font-bold">{formatPrice(sl.price)}</p>
                   <p className="mt-0.5 text-sm">{sl.address}</p>
                   <div className="mt-1 flex gap-2 text-xs text-muted-foreground">
-                    {sl.beds != null && <span>{sl.beds} bd</span>}
-                    {sl.baths != null && <span>{sl.baths} ba</span>}
-                    {sl.sqft != null && sl.sqft > 0 && <span>{sl.sqft.toLocaleString()} sqft</span>}
+                    {sl.beds !== undefined && <span>{sl.beds} bd</span>}
+                    {sl.baths !== undefined && <span>{sl.baths} ba</span>}
+                    {sl.sqft !== undefined && sl.sqft > 0 && <span>{sl.sqft.toLocaleString()} sqft</span>}
                   </div>
                 </div>
-              </a>
+              </Link>
             ))}
           </div>
         </div>

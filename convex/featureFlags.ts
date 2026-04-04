@@ -1,5 +1,5 @@
-import { QueryCtx } from "./_generated/server";
-import { Id, Doc } from "./_generated/dataModel";
+import { type QueryCtx } from "./_generated/server";
+import { type Id } from "./_generated/dataModel";
 
 /**
  * Check whether a feature flag is enabled for a given organization.

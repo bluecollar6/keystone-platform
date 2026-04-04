@@ -5,7 +5,7 @@ import {
   createTestOrg,
   createTestContact,
   makeIdentity,
-} from "./helpers";
+} from "./helpers.test";
 
 describe("contacts:create", () => {
   it("should create a contact and return it via list", async () => {

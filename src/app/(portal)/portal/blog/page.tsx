@@ -2,6 +2,7 @@
 
 import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
+import Image from "next/image";
 import { PLATFORM_NAME } from "@/lib/constants";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -45,9 +46,11 @@ export default function PortalBlogPage() {
               >
                 <div className="flex gap-6">
                   {post.featuredImageUrl && (
-                    <img
+                    <Image
                       src={post.featuredImageUrl}
                       alt={post.title}
+                      width={192}
+                      height={128}
                       className="h-32 w-48 shrink-0 rounded object-cover"
                     />
                   )}

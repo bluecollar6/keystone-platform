@@ -1,5 +1,5 @@
 import { query, mutation } from "./_generated/server";
-import { internal } from "./_generated/api";
+
 import { v } from "convex/values";
 import { SUBSCRIPTION_TIERS } from "../src/lib/constants";
 
@@ -9,6 +9,7 @@ import { SUBSCRIPTION_TIERS } from "../src/lib/constants";
  * For now, we check if the user is the org owner — refine with a
  * dedicated platform-admin Clerk org/role in production.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function requirePlatformAdmin(ctx: any) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) {
@@ -18,7 +19,9 @@ async function requirePlatformAdmin(ctx: any) {
   // Check for platform admin role in Clerk custom claims
   // The `platformAdmin` claim should be set in Clerk dashboard for admin users
   const isPlatformAdmin =
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (identity as any).platformAdmin === true ||
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (identity as any).publicMetadata?.platformAdmin === true;
 
   if (!isPlatformAdmin) {
@@ -247,7 +250,8 @@ export const flagUpdate = mutation({
     const flag = await ctx.db.get(args.id);
     if (!flag) throw new Error("Feature flag not found");
     if (args.name && args.name !== flag.name) {
-      const existing = await ctx.db.query("featureFlags").withIndex("by_name", (q) => q.eq("name", args.name!)).unique();
+      const name = args.name;
+      const existing = await ctx.db.query("featureFlags").withIndex("by_name", (q) => q.eq("name", name)).unique();
       if (existing) throw new Error(`Feature flag "${args.name}" already exists`);
     }
     const { id: _id, ...updates } = args;

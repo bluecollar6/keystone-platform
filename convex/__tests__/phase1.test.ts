@@ -5,7 +5,7 @@ import {
   createTestOrg,
   createTestContact,
   makeIdentity,
-} from "./helpers";
+} from "./helpers.test";
 
 describe("Phase 1: Contacts CRUD", () => {
   describe("contacts.create with all fields", () => {
