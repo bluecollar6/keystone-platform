@@ -1,0 +1,391 @@
+"use client";
+
+import { useState, useCallback } from "react";
+import { useMutation } from "convex/react";
+import { api as _api } from "../../../../../../convex/_generated/api";
+import { Button } from "@/components/ui/button";
+import Papa from "papaparse";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const api = _api as any;
+
+type Step = "upload" | "map" | "preview" | "importing" | "summary";
+
+const CONTACT_FIELDS = [
+  { value: "", label: "— Skip —" },
+  { value: "primaryName", label: "Primary Name" },
+  { value: "spouseName", label: "Spouse Name" },
+  { value: "primaryPhone", label: "Primary Phone" },
+  { value: "spousePhone", label: "Spouse Phone" },
+  { value: "primaryEmail", label: "Primary Email" },
+  { value: "spouseEmail", label: "Spouse Email" },
+  { value: "source", label: "Source" },
+  { value: "tags", label: "Tags" },
+  { value: "notes", label: "Notes" },
+] as const;
+
+// Auto-detect column mapping from common CSV header names
+const AUTO_MAP: Record<string, string> = {
+  name: "primaryName",
+  "first name": "primaryName",
+  "full name": "primaryName",
+  "primary name": "primaryName",
+  "spouse": "spouseName",
+  "spouse name": "spouseName",
+  phone: "primaryPhone",
+  "primary phone": "primaryPhone",
+  "phone number": "primaryPhone",
+  mobile: "primaryPhone",
+  "spouse phone": "spousePhone",
+  email: "primaryEmail",
+  "primary email": "primaryEmail",
+  "email address": "primaryEmail",
+  "spouse email": "spouseEmail",
+  source: "source",
+  tags: "tags",
+  notes: "notes",
+  comments: "notes",
+};
+
+const BATCH_SIZE = 25;
+
+export default function ImportContactsPage() {
+  const [step, setStep] = useState<Step>("upload");
+  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
+  const [csvRows, setCsvRows] = useState<string[][]>([]);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [duplicateAction, setDuplicateAction] = useState<
+    "skip" | "merge" | "overwrite"
+  >("skip");
+  const [progress, setProgress] = useState({ current: 0, total: 0 });
+  const [summary, setSummary] = useState({
+    created: 0,
+    skipped: 0,
+    merged: 0,
+    errors: [] as string[],
+  });
+
+  const importBatch = useMutation(api.contactImport.importBatch);
+
+  const handleFileUpload = useCallback(
+    (file: File) => {
+      Papa.parse(file, {
+        complete: (results) => {
+          const data = results.data as string[][];
+          if (data.length < 2) return;
+
+          const headers = data[0];
+          const rows = data.slice(1).filter((r) => r.some((c) => c.trim()));
+
+          setCsvHeaders(headers);
+          setCsvRows(rows);
+
+          // Auto-map headers
+          const autoMapping: Record<string, string> = {};
+          headers.forEach((h) => {
+            const normalized = h.toLowerCase().trim();
+            if (AUTO_MAP[normalized]) {
+              autoMapping[h] = AUTO_MAP[normalized];
+            }
+          });
+          setMapping(autoMapping);
+          setStep("map");
+        },
+      });
+    },
+    []
+  );
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      const file = e.dataTransfer.files[0];
+      if (file && file.name.endsWith(".csv")) {
+        handleFileUpload(file);
+      }
+    },
+    [handleFileUpload]
+  );
+
+  const mapRow = (row: string[]): Record<string, any> => {
+    const contact: Record<string, any> = {};
+    csvHeaders.forEach((header, i) => {
+      const field = mapping[header];
+      if (field && row[i]?.trim()) {
+        if (field === "tags") {
+          contact[field] = row[i]
+            .split(",")
+            .map((t) => t.trim())
+            .filter(Boolean);
+        } else {
+          contact[field] = row[i].trim();
+        }
+      }
+    });
+    return contact;
+  };
+
+  const previewRows = csvRows.slice(0, 10).map(mapRow);
+
+  const handleImport = async () => {
+    setStep("importing");
+    const total = csvRows.length;
+    setProgress({ current: 0, total });
+
+    let totalCreated = 0;
+    let totalSkipped = 0;
+    let totalMerged = 0;
+    const allErrors: string[] = [];
+
+    for (let i = 0; i < csvRows.length; i += BATCH_SIZE) {
+      const batch = csvRows.slice(i, i + BATCH_SIZE);
+      const mapped = batch
+        .map(mapRow)
+        .filter((c) => c.primaryName);
+
+      if (mapped.length > 0) {
+        const result = await importBatch({
+          contacts: mapped as any,
+          duplicateAction,
+        });
+        totalCreated += result.created;
+        totalSkipped += result.skipped;
+        totalMerged += result.merged;
+        allErrors.push(...result.errors);
+      }
+
+      setProgress({ current: Math.min(i + BATCH_SIZE, total), total });
+    }
+
+    setSummary({
+      created: totalCreated,
+      skipped: totalSkipped,
+      merged: totalMerged,
+      errors: allErrors,
+    });
+    setStep("summary");
+  };
+
+  return (
+    <div className="max-w-4xl">
+      <h1 className="text-2xl font-bold">Import Contacts</h1>
+
+      {/* Step 1: Upload */}
+      {step === "upload" && (
+        <div
+          onDrop={handleDrop}
+          onDragOver={(e) => e.preventDefault()}
+          className="mt-6 flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-12"
+        >
+          <p className="text-lg font-medium">
+            Drop a CSV file here or click to upload
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            File must have a header row
+          </p>
+          <input
+            type="file"
+            accept=".csv"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleFileUpload(file);
+            }}
+            className="mt-4"
+          />
+        </div>
+      )}
+
+      {/* Step 2: Map Fields */}
+      {step === "map" && (
+        <div className="mt-6 space-y-4">
+          <p className="text-sm text-muted-foreground">
+            {csvRows.length} rows found. Map CSV columns to contact fields:
+          </p>
+          <div className="space-y-2">
+            {csvHeaders.map((header) => (
+              <div key={header} className="flex items-center gap-4">
+                <span className="w-48 text-sm font-medium truncate">
+                  {header}
+                </span>
+                <span className="text-muted-foreground">→</span>
+                <select
+                  value={mapping[header] ?? ""}
+                  onChange={(e) =>
+                    setMapping({ ...mapping, [header]: e.target.value })
+                  }
+                  className="rounded-md border px-3 py-1 text-sm"
+                >
+                  {CONTACT_FIELDS.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <label className="text-sm font-medium">Duplicate Handling</label>
+            <select
+              value={duplicateAction}
+              onChange={(e) =>
+                setDuplicateAction(e.target.value as typeof duplicateAction)
+              }
+              className="mt-1 block rounded-md border px-3 py-2 text-sm"
+            >
+              <option value="skip">Skip duplicates</option>
+              <option value="merge">
+                Merge (fill empty fields only)
+              </option>
+              <option value="overwrite">Overwrite existing</option>
+            </select>
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              onClick={() => setStep("preview")}
+              disabled={!mapping[csvHeaders.find((h) => mapping[h] === "primaryName") ?? ""]}
+            >
+              Preview
+            </Button>
+            <Button variant="ghost" onClick={() => setStep("upload")}>
+              Back
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Step 3: Preview */}
+      {step === "preview" && (
+        <div className="mt-6 space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Preview of first {Math.min(10, csvRows.length)} rows:
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm border">
+              <thead>
+                <tr className="border-b bg-muted/40">
+                  {CONTACT_FIELDS.filter(
+                    (f) =>
+                      f.value &&
+                      Object.values(mapping).includes(f.value)
+                  ).map((f) => (
+                    <th key={f.value} className="px-3 py-2 text-left">
+                      {f.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {previewRows.map((row, i) => (
+                  <tr key={i} className="border-b">
+                    {CONTACT_FIELDS.filter(
+                      (f) =>
+                        f.value &&
+                        Object.values(mapping).includes(f.value)
+                    ).map((f) => (
+                      <td key={f.value} className="px-3 py-2">
+                        {Array.isArray(row[f.value])
+                          ? (row[f.value] as string[]).join(", ")
+                          : (row[f.value] as string) ?? ""}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex gap-2">
+            <Button onClick={handleImport}>
+              Import {csvRows.length} Contacts
+            </Button>
+            <Button variant="ghost" onClick={() => setStep("map")}>
+              Back
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Step 4: Importing */}
+      {step === "importing" && (
+        <div className="mt-6 space-y-4">
+          <p className="text-lg font-medium">Importing...</p>
+          <div className="h-3 w-full rounded-full bg-muted">
+            <div
+              className="h-3 rounded-full bg-primary transition-all"
+              style={{
+                width: `${progress.total ? (progress.current / progress.total) * 100 : 0}%`,
+              }}
+            />
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {progress.current} of {progress.total} rows processed
+          </p>
+        </div>
+      )}
+
+      {/* Step 5: Summary */}
+      {step === "summary" && (
+        <div className="mt-6 space-y-4">
+          <p className="text-lg font-medium">Import Complete</p>
+          <div className="grid grid-cols-3 gap-4">
+            <div className="rounded border p-4 text-center">
+              <p className="text-2xl font-bold text-green-600">
+                {summary.created}
+              </p>
+              <p className="text-sm text-muted-foreground">Created</p>
+            </div>
+            <div className="rounded border p-4 text-center">
+              <p className="text-2xl font-bold text-yellow-600">
+                {summary.skipped}
+              </p>
+              <p className="text-sm text-muted-foreground">Skipped</p>
+            </div>
+            <div className="rounded border p-4 text-center">
+              <p className="text-2xl font-bold text-blue-600">
+                {summary.merged}
+              </p>
+              <p className="text-sm text-muted-foreground">Merged</p>
+            </div>
+          </div>
+          {summary.errors.length > 0 && (
+            <div className="rounded border border-red-200 bg-red-50 p-4">
+              <p className="font-medium text-red-700">
+                {summary.errors.length} error
+                {summary.errors.length !== 1 ? "s" : ""}:
+              </p>
+              <ul className="mt-2 list-disc pl-5 text-sm text-red-600">
+                {summary.errors.slice(0, 20).map((err, i) => (
+                  <li key={i}>{err}</li>
+                ))}
+                {summary.errors.length > 20 && (
+                  <li>...and {summary.errors.length - 20} more</li>
+                )}
+              </ul>
+            </div>
+          )}
+          <div className="flex gap-2">
+            <Button
+              onClick={() => (window.location.href = "/dashboard/contacts")}
+            >
+              View Contacts
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setStep("upload");
+                setCsvHeaders([]);
+                setCsvRows([]);
+                setMapping({});
+              }}
+            >
+              Import Another
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
