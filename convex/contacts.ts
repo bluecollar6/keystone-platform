@@ -179,3 +179,39 @@ export const list = query({
     return contacts;
   },
 });
+
+/**
+ * Toggle unsubscribe status for a contact.
+ */
+export const toggleUnsubscribe = mutation({
+  args: { id: v.id("contacts") },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.id);
+    if (!contact || contact.organizationId !== org._id) {
+      throw new Error("Contact not found");
+    }
+    await ctx.db.patch(args.id, {
+      unsubscribed: !contact.unsubscribed,
+    });
+    return { unsubscribed: !contact.unsubscribed };
+  },
+});
+
+/**
+ * Update tags on a contact (replaces all tags).
+ */
+export const updateTags = mutation({
+  args: {
+    id: v.id("contacts"),
+    tags: v.array(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.id);
+    if (!contact || contact.organizationId !== org._id) {
+      throw new Error("Contact not found");
+    }
+    await ctx.db.patch(args.id, { tags: args.tags });
+  },
+});
