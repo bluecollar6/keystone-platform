@@ -55,14 +55,15 @@ async function createPortalContact(
   email: string,
   name?: string
 ): Promise<Id<"contacts">> {
-  const clerkUserId = `portal_${email}`;
+  // tokenIdentifier in convex-test is "issuer|subject"
+  const tokenIdentifier = `https://clerk.test|portal_${email}`;
   return await t.run(async (ctx) => {
     return await ctx.db.insert("contacts", {
       organizationId: orgId,
       primaryName: name ?? "Portal User",
       primaryEmail: email,
       portalLinked: true,
-      portalClerkUserId: clerkUserId,
+      portalClerkUserId: tokenIdentifier,
       source: "website",
       createdAt: Date.now(),
     });
