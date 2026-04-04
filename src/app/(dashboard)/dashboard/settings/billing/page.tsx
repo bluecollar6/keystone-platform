@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery, useAction } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { SUBSCRIPTION_TIERS } from "@/lib/constants";
+import { PlanSelection } from "@/components/dashboard/plan-selection";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -54,11 +56,6 @@ function UsageBar({
           Limit reached — sends blocked. Upgrade your plan.
         </p>
       )}
-      {isWarning && !isLimit && (
-        <p className="mt-1 text-xs text-yellow-600">
-          Approaching limit — consider upgrading.
-        </p>
-      )}
     </div>
   );
 }
@@ -66,16 +63,31 @@ function UsageBar({
 export default function BillingPage() {
   const usage = useQuery(api.usage.getCurrent);
   const org = useQuery(api.organizations.getCurrent);
+  const createCheckout = useAction(api.stripeActions.createCheckoutSession);
   const createPortalSession = useAction(api.stripeActions.createPortalSession);
+
+  const [showChangePlan, setShowChangePlan] = useState(false);
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
   const handleManageBilling = async () => {
     try {
       const result = await createPortalSession({});
-      if (result?.url) {
-        window.location.href = result.url;
-      }
+      if (result?.url) window.location.href = result.url;
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to open billing portal");
+    }
+  };
+
+  const handleSelectPlan = async (tier: string, isAnnual: boolean) => {
+    try {
+      // In production, you'd use real Stripe Price IDs from constants
+      const result = await createCheckout({
+        priceId: `price_${tier}_${isAnnual ? "annual" : "monthly"}`,
+        isAnnual,
+      });
+      if (result?.url) window.location.href = result.url;
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to start checkout");
     }
   };
 
@@ -91,8 +103,48 @@ export default function BillingPage() {
         : SUBSCRIPTION_TIERS.solo;
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <h1 className="text-2xl font-bold">Billing & Usage</h1>
+
+      {/* Payment Failed Banner */}
+      {org.status === "past_due" && (
+        <div className="rounded-lg bg-red-50 border border-red-200 p-4 text-red-700">
+          <p className="font-medium">Payment failed</p>
+          <p className="text-sm mt-1">
+            Please update your payment method to avoid service interruption.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2"
+            onClick={handleManageBilling}
+          >
+            Update Payment Method
+          </Button>
+        </div>
+      )}
+
+      {/* Trial Banner */}
+      {org.status === "trialing" && org.trialEndsAt && (
+        <div className="rounded-lg bg-blue-50 border border-blue-200 p-4 text-blue-700">
+          <p className="font-medium">Free Trial Active</p>
+          <p className="text-sm mt-1">
+            Your trial ends on{" "}
+            {new Date(org.trialEndsAt).toLocaleDateString()}. You have full
+            Team-tier access during your trial.
+          </p>
+        </div>
+      )}
+
+      {/* Cancellation Notice */}
+      {org.subscriptionCanceledAt && org.status === "active" && (
+        <div className="rounded-lg bg-yellow-50 border border-yellow-200 p-4 text-yellow-700">
+          <p className="font-medium">Cancellation Scheduled</p>
+          <p className="text-sm mt-1">
+            Your plan remains active until the end of the current billing period.
+          </p>
+        </div>
+      )}
 
       {/* Current Plan */}
       <div className="rounded-lg border p-4">
@@ -108,23 +160,79 @@ export default function BillingPage() {
                 ? "text-green-600"
                 : org.status === "past_due"
                   ? "text-red-600"
-                  : "text-muted-foreground"
+                  : org.status === "trialing"
+                    ? "text-blue-600"
+                    : "text-muted-foreground"
             }
           >
             {org.status}
           </span>
         </p>
-        {org.stripeCustomerId && (
+        <div className="mt-3 flex gap-2">
           <Button
             variant="outline"
             size="sm"
-            className="mt-3"
-            onClick={handleManageBilling}
+            onClick={() => setShowChangePlan(!showChangePlan)}
           >
-            Manage Billing
+            {showChangePlan ? "Hide Plans" : "Change Plan"}
           </Button>
-        )}
+          {org.stripeCustomerId && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleManageBilling}
+              >
+                Manage Payment
+              </Button>
+              {!org.subscriptionCanceledAt && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowCancelConfirm(true)}
+                >
+                  Cancel Plan
+                </Button>
+              )}
+            </>
+          )}
+        </div>
       </div>
+
+      {/* Plan Selection */}
+      {showChangePlan && (
+        <PlanSelection
+          currentTier={org.tier}
+          onSelect={handleSelectPlan}
+        />
+      )}
+
+      {/* Cancel Confirmation */}
+      {showCancelConfirm && (
+        <div className="rounded-lg border border-red-200 p-4 space-y-3">
+          <h3 className="font-semibold">Cancel Subscription?</h3>
+          <p className="text-sm text-muted-foreground">
+            Your plan will remain active until the end of the current billing
+            period. You can reactivate anytime.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleManageBilling}
+            >
+              Confirm Cancellation
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowCancelConfirm(false)}
+            >
+              Keep Plan
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Usage */}
       <div className="rounded-lg border p-4 space-y-4">
@@ -137,7 +245,6 @@ export default function BillingPage() {
             {new Date(usage.billingPeriodEnd).toLocaleDateString()}
           </span>
         </div>
-
         <UsageBar
           label="Emails"
           used={usage.emailsSent}
