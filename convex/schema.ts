@@ -41,6 +41,27 @@ export default defineSchema({
       })
     ),
 
+    // Cloudflare custom hostname
+    cloudflareHostnameId: v.optional(v.string()),
+
+    // Website builder settings
+    agentPhoto: v.optional(v.string()),
+    agentBio: v.optional(v.string()),
+    agentLicense: v.optional(v.string()),
+    agentBrokerage: v.optional(v.string()),
+    heroImageUrl: v.optional(v.string()),
+    heroHeadline: v.optional(v.string()),
+    heroSubheadline: v.optional(v.string()),
+    testimonials: v.optional(
+      v.array(
+        v.object({
+          name: v.string(),
+          text: v.string(),
+        })
+      )
+    ),
+    blogEnabled: v.optional(v.boolean()),
+
     // Integration status
     resendDomainId: v.optional(v.string()),
     resendDomainVerified: v.optional(v.boolean()),

@@ -13,16 +13,16 @@ export default function DashboardLayout({
           <a href="/dashboard" className="hover:underline">
             Dashboard
           </a>
-          <a href="/contacts" className="hover:underline">
+          <a href="/dashboard/contacts" className="hover:underline">
             Contacts
           </a>
-          <a href="/transactions" className="hover:underline">
+          <a href="/dashboard/transactions" className="hover:underline">
             Transactions
           </a>
-          <a href="/marketing" className="hover:underline">
+          <a href="/dashboard/campaigns" className="hover:underline">
             Marketing
           </a>
-          <a href="/settings" className="hover:underline">
+          <a href="/dashboard/settings" className="hover:underline">
             Settings
           </a>
         </nav>

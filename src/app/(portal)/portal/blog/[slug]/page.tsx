@@ -1,0 +1,101 @@
+"use client";
+
+import { useQuery } from "convex/react";
+import { useParams } from "next/navigation";
+import { api as _api } from "../../../../../../convex/_generated/api";
+import { Button } from "@/components/ui/button";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const api = _api as any;
+
+// TODO: orgId resolved by middleware in production
+const DEMO_ORG_ID: string | null = null;
+
+export default function PortalBlogPostPage() {
+  const params = useParams();
+  const slug = params?.slug as string;
+
+  const shouldQuery = Boolean(DEMO_ORG_ID && slug);
+  const post = useQuery(
+    api.blog.getBySlug,
+    shouldQuery
+      ? { organizationId: DEMO_ORG_ID as string, slug }
+      : "skip"
+  );
+
+  if (shouldQuery && post === undefined) {
+    return (
+      <div className="mx-auto max-w-3xl px-6 py-12">
+        <p className="text-muted-foreground">Loading...</p>
+      </div>
+    );
+  }
+
+  if (shouldQuery && post === null) {
+    return (
+      <div className="mx-auto max-w-3xl px-6 py-12 text-center">
+        <h1 className="text-2xl font-bold">Post Not Found</h1>
+        <p className="mt-2 text-muted-foreground">
+          This blog post does not exist or is not published.
+        </p>
+        <a href="/portal/blog">
+          <Button variant="outline" className="mt-4">
+            Back to Blog
+          </Button>
+        </a>
+      </div>
+    );
+  }
+
+  // When no org is configured, show a placeholder
+  if (!DEMO_ORG_ID) {
+    return (
+      <div className="mx-auto max-w-3xl px-6 py-12">
+        <a
+          href="/portal/blog"
+          className="text-sm text-muted-foreground hover:underline"
+        >
+          &larr; Back to Blog
+        </a>
+        <h1 className="mt-4 text-3xl font-bold">Blog Post: {slug}</h1>
+        <p className="mt-4 text-muted-foreground">
+          Blog post content will appear here once the organization is
+          configured and posts are published.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl px-6 py-12">
+      <a
+        href="/portal/blog"
+        className="text-sm text-muted-foreground hover:underline"
+      >
+        &larr; Back to Blog
+      </a>
+
+      {post?.featuredImageUrl && (
+        <img
+          src={post.featuredImageUrl}
+          alt={post.title}
+          className="mt-6 w-full rounded-lg object-cover"
+          style={{ maxHeight: 400 }}
+        />
+      )}
+
+      <h1 className="mt-6 text-3xl font-bold">{post?.title}</h1>
+
+      {post?.publishedAt && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Published {new Date(post.publishedAt).toLocaleDateString()}
+        </p>
+      )}
+
+      <div
+        className="prose prose-neutral mt-8 max-w-none dark:prose-invert"
+        dangerouslySetInnerHTML={{ __html: post?.content ?? "" }}
+      />
+    </div>
+  );
+}
