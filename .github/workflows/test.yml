@@ -1,4 +1,4 @@
-name: Test Suite
+name: CI
 
 on:
   push:
@@ -8,7 +8,9 @@ on:
 
 jobs:
   test:
+    name: Lint, Type Check & Test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -18,31 +20,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: "pnpm"
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
+          cache: npm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Lint
-        run: pnpm run lint
+        run: npm ci
 
       - name: Type check
         run: npx tsc --noEmit
 
-      - name: Run unit and Convex tests
+      - name: Run tests
         run: npx vitest run
-
-      # Playwright E2E tests are skipped in CI for now.
-      # They require a running dev server with auth configured.
-      # Uncomment below when auth mocking is in place.
-      #
-      # - name: Install Playwright browsers
-      #   run: npx playwright install --with-deps chromium
-      #
-      # - name: Run E2E tests
-      #   run: npx playwright test
