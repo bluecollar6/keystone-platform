@@ -524,6 +524,48 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_organizationId", ["organizationId"]),
 
+  // ─── Newsletters ────────────────────────────────────────────────────
+  newsletters: defineTable({
+    organizationId: v.id("organizations"),
+    name: v.string(),
+    subject: v.string(),
+    body: v.string(), // Rich text (HTML)
+    blocks: v.optional(
+      v.array(
+        v.object({
+          type: v.string(), // "featuredListings" | "marketStats" | "agentMessage" | "communitySpotlight" | "ctaButton" | "socialLinks" | "divider"
+          content: v.optional(v.any()),
+        })
+      )
+    ),
+    recipientFilter: v.optional(
+      v.union(v.literal("all"), v.literal("tags"), v.literal("manual"))
+    ),
+    recipientTags: v.optional(v.array(v.string())),
+    recipientContactIds: v.optional(v.array(v.id("contacts"))),
+    recipientCount: v.optional(v.number()),
+    status: v.union(
+      v.literal("draft"),
+      v.literal("scheduled"),
+      v.literal("sending"),
+      v.literal("sent"),
+      v.literal("failed")
+    ),
+    scheduledAt: v.optional(v.number()),
+    sentAt: v.optional(v.number()),
+    stats: v.optional(
+      v.object({
+        sent: v.number(),
+        opens: v.number(),
+        clicks: v.number(),
+        bounces: v.number(),
+      })
+    ),
+    createdAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_status", ["status"]),
+
   // ─── Feature Flags ─────────────────────────────────────────────────
   featureFlags: defineTable({
     name: v.string(),

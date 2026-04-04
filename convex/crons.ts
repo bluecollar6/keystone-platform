@@ -19,18 +19,28 @@ crons.interval(
   (internal as any).scoring.processRecentActivity
 );
 
-// TODO: Daily property alerts cron (Phase 5D)
-// crons.daily(
-//   "daily-property-alerts",
-//   { hourUTC: 13, minuteUTC: 0 }, // 9am ET
-//   (internal as any).alertEmails.sendDailyAlerts
-// );
+// Daily: check for new listing alerts matching saved searches
+crons.daily(
+  "new-listing-alerts",
+  { hourUTC: 13, minuteUTC: 0 }, // 9am ET
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (internal as any).alertEngineActions.processNewListingAlerts
+);
 
-// TODO: Friday open house digest (Phase 5D)
-// crons.weekly(
-//   "friday-open-house-digest",
-//   { dayOfWeek: "friday", hourUTC: 13, minuteUTC: 0 },
-//   (internal as any).alertEmails.sendOpenHouseDigest
-// );
+// Weekly: Friday digest summarizing the week's activity per org
+crons.weekly(
+  "friday-weekly-digest",
+  { dayOfWeek: "friday", hourUTC: 17, minuteUTC: 0 }, // 1pm ET / 5pm UTC
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (internal as any).alertEngineActions.sendWeeklyDigest
+);
+
+// Process scheduled newsletters every 5 minutes
+crons.interval(
+  "process-scheduled-newsletters",
+  { minutes: 5 },
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (internal as any).newsletterActions.processScheduledNewsletters
+);
 
 export default crons;

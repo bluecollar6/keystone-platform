@@ -1,0 +1,181 @@
+import { mutation, internalMutation } from "./_generated/server";
+import { v } from "convex/values";
+
+/**
+ * Register a visitor at an open house.
+ * This is a PUBLIC mutation — no auth required.
+ * The organizationId is resolved from the QR code.
+ */
+export const register = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    qrCodeId: v.optional(v.id("qrCodes")),
+    name: v.string(),
+    email: v.string(),
+    phone: v.string(),
+    buyingTimeline: v.optional(v.string()),
+    preApproved: v.optional(v.boolean()),
+    propertyAddress: v.optional(v.string()),
+    honeypot: v.optional(v.string()), // Hidden field — if filled, it's a bot
+  },
+  handler: async (ctx, args) => {
+    // Honeypot check
+    if (args.honeypot) {
+      // Silently ignore bot submissions
+      return { success: true };
+    }
+
+    // Basic email validation
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(args.email)) {
+      throw new Error("Invalid email format");
+    }
+
+    // Sanitize inputs (basic XSS prevention)
+    const sanitize = (s: string) =>
+      s.replace(/[<>]/g, "").trim().slice(0, 500);
+
+    const name = sanitize(args.name);
+    const email = args.email.toLowerCase().trim();
+    const phone = args.phone.replace(/[^\d+\-() ]/g, "").trim();
+
+    // Verify org exists
+    const org = await ctx.db.get(args.organizationId);
+    if (!org) {
+      throw new Error("Organization not found");
+    }
+
+    // Deduplicate: check by email first, then phone
+    let contact = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId_email", (q) =>
+        q.eq("organizationId", args.organizationId).eq("primaryEmail", email)
+      )
+      .first();
+
+    if (!contact) {
+      // Check by phone
+      const allContacts = await ctx.db
+        .query("contacts")
+        .withIndex("by_organizationId", (q) =>
+          q.eq("organizationId", args.organizationId)
+        )
+        .collect();
+      contact =
+        allContacts.find(
+          (c) => !c.deletedAt && c.primaryPhone === phone
+        ) ?? null;
+    }
+
+    const openHouseTag = "Open House";
+    const source = args.propertyAddress
+      ? `Open House: ${sanitize(args.propertyAddress)}`
+      : "Open House";
+
+    if (contact) {
+      // Update existing contact — add tag if not present
+      const tags = contact.tags ?? [];
+      if (!tags.includes(openHouseTag)) {
+        tags.push(openHouseTag);
+      }
+      await ctx.db.patch(contact._id, {
+        tags,
+        lastContactedAt: Date.now(),
+      });
+    } else {
+      // Create new contact
+      const contactId = await ctx.db.insert("contacts", {
+        organizationId: args.organizationId,
+        primaryName: name,
+        primaryEmail: email,
+        primaryPhone: phone,
+        source: "openHouse",
+        tags: [openHouseTag],
+        notes: args.buyingTimeline
+          ? `Buying timeline: ${sanitize(args.buyingTimeline)}${args.preApproved ? " (Pre-approved)" : ""}`
+          : undefined,
+        createdAt: Date.now(),
+      });
+      contact = await ctx.db.get(contactId);
+    }
+
+    if (contact) {
+      // Log activity
+      await ctx.db.insert("contactActivity", {
+        organizationId: args.organizationId,
+        contactId: contact._id,
+        activityType: "open_house_visit",
+        timestamp: Date.now(),
+        metadata: {
+          propertyAddress: args.propertyAddress,
+          buyingTimeline: args.buyingTimeline,
+          preApproved: args.preApproved,
+        },
+      });
+
+      // Create agent alert
+      await ctx.db.insert("alerts", {
+        organizationId: args.organizationId,
+        contactId: contact._id,
+        type: "activity",
+        message: `Open house visitor: ${name} (${email})${args.propertyAddress ? ` at ${args.propertyAddress}` : ""}`,
+        isRead: false,
+        createdAt: Date.now(),
+      });
+
+      // Increment QR scan count if linked
+      if (args.qrCodeId) {
+        const qr = await ctx.db.get(args.qrCodeId);
+        if (qr && qr.organizationId === args.organizationId) {
+          await ctx.db.patch(args.qrCodeId, {
+            scanCount: qr.scanCount + 1,
+          });
+        }
+      }
+
+      // Check for drip campaign with "Open House" trigger tag
+      const campaigns = await ctx.db
+        .query("dripCampaigns")
+        .withIndex("by_organizationId", (q) =>
+          q.eq("organizationId", args.organizationId)
+        )
+        .collect();
+
+      const matchingCampaign = campaigns.find(
+        (c) => c.isActive && c.triggerTag === openHouseTag
+      );
+
+      if (matchingCampaign) {
+        // Check if already enrolled
+        const existing = await ctx.db
+          .query("dripEnrollments")
+          .withIndex("by_contactId", (q) =>
+            q.eq("contactId", contact!._id)
+          )
+          .collect();
+
+        const alreadyEnrolled = existing.some(
+          (e) =>
+            e.campaignId === matchingCampaign._id &&
+            (e.status === "active" || e.status === "completed")
+        );
+
+        if (!alreadyEnrolled) {
+          await ctx.db.insert("dripEnrollments", {
+            organizationId: args.organizationId,
+            campaignId: matchingCampaign._id,
+            contactId: contact._id,
+            status: "active",
+            currentStep: 0,
+            nextActionAt:
+              Date.now() +
+              (matchingCampaign.steps[0]?.delayDays ?? 0) * 86400000,
+            enrolledAt: Date.now(),
+          });
+        }
+      }
+    }
+
+    return { success: true };
+  },
+});

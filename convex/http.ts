@@ -290,6 +290,139 @@ http.route({
   }),
 });
 
+// ─── QR Code Scan Handler ───────────────────────────────────────────
+http.route({
+  path: "/qr/:code",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const url = new URL(request.url);
+    const pathParts = url.pathname.split("/");
+    const code = pathParts[pathParts.length - 1];
+
+    if (!code) {
+      return new Response("Invalid QR code", { status: 400 });
+    }
+
+    // Rate limit: 30/min per IP (simple in-memory check)
+    // TODO: Use a proper rate limiter backed by Convex for production
+    const ip =
+      request.headers.get("x-forwarded-for") ??
+      request.headers.get("x-real-ip") ??
+      "unknown";
+    const rateLimitKey = `qr:${ip}`;
+    if (rateLimitStore.isRateLimited(rateLimitKey, 30, 60_000)) {
+      return new Response("Rate limit exceeded", { status: 429 });
+    }
+
+    // Look up and increment scan count
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const qr = await ctx.runMutation((internal as any).qrcodes.getByCode, {
+      code,
+    });
+
+    if (!qr) {
+      return new Response("QR code not found", { status: 404 });
+    }
+
+    // Redirect to destination
+    return new Response(null, {
+      status: 302,
+      headers: { Location: qr.destinationUrl },
+    });
+  }),
+});
+
+// ─── Open House QR Scan Handler ─────────────────────────────────────
+http.route({
+  path: "/qr/oh/:code",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const url = new URL(request.url);
+    const pathParts = url.pathname.split("/");
+    const code = pathParts[pathParts.length - 1];
+
+    if (!code) {
+      return new Response("Invalid QR code", { status: 400 });
+    }
+
+    const ip =
+      request.headers.get("x-forwarded-for") ??
+      request.headers.get("x-real-ip") ??
+      "unknown";
+    const rateLimitKey = `qr:${ip}`;
+    if (rateLimitStore.isRateLimited(rateLimitKey, 30, 60_000)) {
+      return new Response("Rate limit exceeded", { status: 429 });
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const qr = await ctx.runMutation((internal as any).qrcodes.getByCode, {
+      code,
+    });
+
+    if (!qr) {
+      return new Response("QR code not found", { status: 404 });
+    }
+
+    // Redirect to open house registration form
+    return new Response(null, {
+      status: 302,
+      headers: { Location: qr.destinationUrl },
+    });
+  }),
+});
+
+// ─── New Construction QR Scan Handler ───────────────────────────────
+http.route({
+  path: "/qr/nc/:code",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const url = new URL(request.url);
+    const pathParts = url.pathname.split("/");
+    const code = pathParts[pathParts.length - 1];
+
+    if (!code) {
+      return new Response("Invalid QR code", { status: 400 });
+    }
+
+    const ip =
+      request.headers.get("x-forwarded-for") ??
+      request.headers.get("x-real-ip") ??
+      "unknown";
+    const rateLimitKey = `qr:${ip}`;
+    if (rateLimitStore.isRateLimited(rateLimitKey, 30, 60_000)) {
+      return new Response("Rate limit exceeded", { status: 429 });
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const qr = await ctx.runMutation((internal as any).qrcodes.getByCode, {
+      code,
+    });
+
+    if (!qr) {
+      return new Response("QR code not found", { status: 404 });
+    }
+
+    return new Response(null, {
+      status: 302,
+      headers: { Location: qr.destinationUrl },
+    });
+  }),
+});
+
+// ─── Simple in-memory rate limiter ──────────────────────────────────
+const rateLimitStore = {
+  entries: new Map<string, number[]>(),
+
+  isRateLimited(key: string, maxRequests: number, windowMs: number): boolean {
+    const now = Date.now();
+    const timestamps = this.entries.get(key) ?? [];
+    const valid = timestamps.filter((t) => now - t < windowMs);
+    valid.push(now);
+    this.entries.set(key, valid);
+    return valid.length > maxRequests;
+  },
+};
+
 // Type definitions for webhook events
 type WebhookEvent = {
   type: string;
