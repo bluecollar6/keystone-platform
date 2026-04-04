@@ -1,0 +1,191 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery } from "convex/react";
+import { api as _api } from "../../../../../convex/_generated/api";
+import { Button } from "@/components/ui/button";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const api = _api as any;
+
+export default function MlsConnectionsPage() {
+  const connections = useQuery(api.admin.mlsConnections);
+  const [retriggeringAll, setRetriggeringAll] = useState(false);
+
+  const formatDate = (ts: number | null) =>
+    ts ? new Date(ts).toLocaleString() : "Never";
+
+  const timeSince = (ts: number | null) => {
+    if (!ts) return "Never synced";
+    const diffMs = Date.now() - ts;
+    const hours = Math.floor(diffMs / (1000 * 60 * 60));
+    const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+    if (hours > 24) {
+      const days = Math.floor(hours / 24);
+      return `${days}d ago`;
+    }
+    if (hours > 0) return `${hours}h ${minutes}m ago`;
+    return `${minutes}m ago`;
+  };
+
+  const syncStatusBadge = (lastSyncedAt: number | null) => {
+    if (!lastSyncedAt) {
+      return (
+        <span className="inline-block rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">
+          No data
+        </span>
+      );
+    }
+    const hoursSince = (Date.now() - lastSyncedAt) / (1000 * 60 * 60);
+    if (hoursSince < 4) {
+      return (
+        <span className="inline-block rounded bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
+          Healthy
+        </span>
+      );
+    }
+    if (hoursSince < 24) {
+      return (
+        <span className="inline-block rounded bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-800">
+          Stale
+        </span>
+      );
+    }
+    return (
+      <span className="inline-block rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">
+        Outdated
+      </span>
+    );
+  };
+
+  const handleRetryAll = () => {
+    setRetriggeringAll(true);
+    // TODO: Wire up to an internal action that re-triggers MLS sync for all orgs
+    setTimeout(() => {
+      setRetriggeringAll(false);
+      alert("Bulk re-sync triggered. This is a placeholder — wire up to the MLS sync action.");
+    }, 1000);
+  };
+
+  if (connections === undefined) {
+    return (
+      <div>
+        <h1 className="text-2xl font-bold">MLS Connections</h1>
+        <p className="mt-4 text-muted-foreground">Loading...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">MLS Connections</h1>
+          <p className="mt-1 text-muted-foreground">
+            All MLS connections across organizations
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleRetryAll}
+          disabled={retriggeringAll}
+        >
+          {retriggeringAll ? "Triggering..." : "Retry Failed Syncs"}
+        </Button>
+      </div>
+
+      {/* Summary */}
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-lg border p-4">
+          <p className="text-sm text-muted-foreground">Total Connections</p>
+          <p className="mt-1 text-2xl font-bold">{connections.length}</p>
+        </div>
+        <div className="rounded-lg border p-4">
+          <p className="text-sm text-muted-foreground">Total Listings</p>
+          <p className="mt-1 text-2xl font-bold">
+            {connections
+              .reduce((sum: number, c: any) => sum + c.listingCount, 0)
+              .toLocaleString()}
+          </p>
+        </div>
+        <div className="rounded-lg border p-4">
+          <p className="text-sm text-muted-foreground">Stale/Outdated</p>
+          <p className="mt-1 text-2xl font-bold">
+            {connections.filter((c: any) => {
+              if (!c.lastSyncedAt) return true;
+              return (Date.now() - c.lastSyncedAt) / (1000 * 60 * 60) > 4;
+            }).length}
+          </p>
+        </div>
+      </div>
+
+      {/* Connections Table */}
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left">
+              <th className="px-3 py-2">Organization</th>
+              <th className="px-3 py-2">Tier</th>
+              <th className="px-3 py-2">MLS Board(s)</th>
+              <th className="px-3 py-2">Listings</th>
+              <th className="px-3 py-2">Last Sync</th>
+              <th className="px-3 py-2">Sync Status</th>
+              <th className="px-3 py-2">Org Status</th>
+              <th className="px-3 py-2">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {connections.map((conn: any) => (
+              <tr key={conn.orgId} className="border-b hover:bg-muted/40">
+                <td className="px-3 py-2 font-medium">
+                  <a
+                    href={`/admin/organizations/${conn.orgId}`}
+                    className="hover:underline"
+                  >
+                    {conn.orgName}
+                  </a>
+                </td>
+                <td className="px-3 py-2 capitalize">{conn.tier}</td>
+                <td className="px-3 py-2">
+                  {conn.mlsConnections.join(", ")}
+                </td>
+                <td className="px-3 py-2">
+                  {conn.listingCount.toLocaleString()}
+                </td>
+                <td className="px-3 py-2 text-muted-foreground">
+                  <span title={formatDate(conn.lastSyncedAt)}>
+                    {timeSince(conn.lastSyncedAt)}
+                  </span>
+                </td>
+                <td className="px-3 py-2">
+                  {syncStatusBadge(conn.lastSyncedAt)}
+                </td>
+                <td className="px-3 py-2 capitalize">{conn.status}</td>
+                <td className="px-3 py-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      // TODO: Wire up per-org re-sync action
+                      alert(
+                        `Re-sync triggered for ${conn.orgName}. Placeholder — wire up to MLS sync action.`
+                      );
+                    }}
+                  >
+                    Re-sync
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {connections.length === 0 && (
+          <p className="py-8 text-center text-muted-foreground">
+            No MLS connections found across organizations.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -19,6 +19,9 @@ export default function AdminLayout({
           <a href="/admin/billing" className="hover:underline">
             Billing
           </a>
+          <a href="/admin/mls" className="hover:underline">
+            MLS Connections
+          </a>
           <a href="/admin/feature-flags" className="hover:underline">
             Feature Flags
           </a>

@@ -1,0 +1,446 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery, useMutation } from "convex/react";
+import { api as _api } from "../../../../../convex/_generated/api";
+import { Button } from "@/components/ui/button";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const api = _api as any;
+
+type FlagScope = "global" | "tier" | "org" | "percentage";
+type Tier = "solo" | "team" | "brokerage";
+
+interface FlagFormData {
+  name: string;
+  description: string;
+  isEnabled: boolean;
+  scope: FlagScope;
+  tiers: Tier[];
+  orgIds: string[];
+  percentage: number;
+}
+
+const EMPTY_FORM: FlagFormData = {
+  name: "",
+  description: "",
+  isEnabled: false,
+  scope: "global",
+  tiers: [],
+  orgIds: [],
+  percentage: 0,
+};
+
+function FlagForm({
+  initial,
+  onSubmit,
+  onCancel,
+  isEdit,
+}: {
+  initial: FlagFormData;
+  onSubmit: (data: FlagFormData) => void;
+  onCancel: () => void;
+  isEdit: boolean;
+}) {
+  const [form, setForm] = useState<FlagFormData>(initial);
+  const [orgIdInput, setOrgIdInput] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim()) return;
+    onSubmit(form);
+  };
+
+  const toggleTier = (tier: Tier) => {
+    setForm((prev) => ({
+      ...prev,
+      tiers: prev.tiers.includes(tier)
+        ? prev.tiers.filter((t) => t !== tier)
+        : [...prev.tiers, tier],
+    }));
+  };
+
+  const addOrgId = () => {
+    const trimmed = orgIdInput.trim();
+    if (trimmed && !form.orgIds.includes(trimmed)) {
+      setForm((prev) => ({ ...prev, orgIds: [...prev.orgIds, trimmed] }));
+      setOrgIdInput("");
+    }
+  };
+
+  const removeOrgId = (id: string) => {
+    setForm((prev) => ({
+      ...prev,
+      orgIds: prev.orgIds.filter((o) => o !== id),
+    }));
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4 max-w-lg">
+      <div>
+        <label className="block text-sm font-medium">Name</label>
+        <input
+          type="text"
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          placeholder="e.g. new_dashboard_v2"
+          required
+          disabled={isEdit}
+        />
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium">Description</label>
+        <textarea
+          value={form.description}
+          onChange={(e) => setForm({ ...form, description: e.target.value })}
+          className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          rows={2}
+          placeholder="What does this flag control?"
+        />
+      </div>
+
+      <div className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={form.isEnabled}
+          onChange={(e) => setForm({ ...form, isEnabled: e.target.checked })}
+          id="isEnabled"
+        />
+        <label htmlFor="isEnabled" className="text-sm">
+          Enabled
+        </label>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium">Scope</label>
+        <select
+          value={form.scope}
+          onChange={(e) =>
+            setForm({ ...form, scope: e.target.value as FlagScope })
+          }
+          className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+        >
+          <option value="global">Global (all orgs)</option>
+          <option value="tier">Tier (specific tiers)</option>
+          <option value="org">Org (specific organizations)</option>
+          <option value="percentage">Percentage rollout</option>
+        </select>
+      </div>
+
+      {/* Tier selector */}
+      {form.scope === "tier" && (
+        <div>
+          <label className="block text-sm font-medium">Tiers</label>
+          <div className="mt-1 flex gap-3">
+            {(["solo", "team", "brokerage"] as Tier[]).map((tier) => (
+              <label key={tier} className="flex items-center gap-1 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.tiers.includes(tier)}
+                  onChange={() => toggleTier(tier)}
+                />
+                <span className="capitalize">{tier}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Org IDs */}
+      {form.scope === "org" && (
+        <div>
+          <label className="block text-sm font-medium">Organization IDs</label>
+          <div className="mt-1 flex gap-2">
+            <input
+              type="text"
+              value={orgIdInput}
+              onChange={(e) => setOrgIdInput(e.target.value)}
+              className="flex-1 rounded-md border px-3 py-2 text-sm"
+              placeholder="Paste org ID"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addOrgId();
+                }
+              }}
+            />
+            <Button type="button" variant="outline" size="sm" onClick={addOrgId}>
+              Add
+            </Button>
+          </div>
+          {form.orgIds.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {form.orgIds.map((id) => (
+                <li
+                  key={id}
+                  className="flex items-center gap-2 text-xs text-muted-foreground"
+                >
+                  <code className="rounded bg-muted px-1 py-0.5">{id}</code>
+                  <button
+                    type="button"
+                    onClick={() => removeOrgId(id)}
+                    className="text-red-500 hover:underline"
+                  >
+                    remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Percentage */}
+      {form.scope === "percentage" && (
+        <div>
+          <label className="block text-sm font-medium">
+            Percentage (0-100)
+          </label>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={form.percentage}
+            onChange={(e) =>
+              setForm({ ...form, percentage: Number(e.target.value) })
+            }
+            className="mt-1 w-24 rounded-md border px-3 py-2 text-sm"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Uses a deterministic hash so the same org always gets the same
+            result.
+          </p>
+        </div>
+      )}
+
+      <div className="flex gap-2 pt-2">
+        <Button type="submit">{isEdit ? "Save Changes" : "Create Flag"}</Button>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export default function FeatureFlagsPage() {
+  const flags = useQuery(api.featureFlagsCrud.list);
+  const createFlag = useMutation(api.featureFlagsCrud.create);
+  const updateFlag = useMutation(api.featureFlagsCrud.update);
+  const toggleFlag = useMutation(api.featureFlagsCrud.toggle);
+  const removeFlag = useMutation(api.featureFlagsCrud.remove);
+
+  const [showCreate, setShowCreate] = useState(false);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [editingFlag, setEditingFlag] = useState<any>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+
+  const handleCreate = async (data: FlagFormData) => {
+    try {
+      await createFlag({
+        name: data.name,
+        description: data.description || undefined,
+        isEnabled: data.isEnabled,
+        scope: data.scope,
+        tiers: data.scope === "tier" ? data.tiers : undefined,
+        orgIds: data.scope === "org" ? data.orgIds : undefined,
+        percentage: data.scope === "percentage" ? data.percentage : undefined,
+      });
+      setShowCreate(false);
+    } catch (err: any) {
+      alert(err.message ?? "Failed to create flag");
+    }
+  };
+
+  const handleUpdate = async (data: FlagFormData) => {
+    if (!editingFlag) return;
+    try {
+      await updateFlag({
+        id: editingFlag._id,
+        description: data.description || undefined,
+        isEnabled: data.isEnabled,
+        scope: data.scope,
+        tiers: data.scope === "tier" ? data.tiers : undefined,
+        orgIds: data.scope === "org" ? data.orgIds : undefined,
+        percentage: data.scope === "percentage" ? data.percentage : undefined,
+      });
+      setEditingFlag(null);
+    } catch (err: any) {
+      alert(err.message ?? "Failed to update flag");
+    }
+  };
+
+  const handleToggle = async (id: string) => {
+    try {
+      await toggleFlag({ id });
+    } catch (err: any) {
+      alert(err.message ?? "Failed to toggle flag");
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await removeFlag({ id });
+      setDeleteConfirm(null);
+    } catch (err: any) {
+      alert(err.message ?? "Failed to delete flag");
+    }
+  };
+
+  const scopeLabel = (flag: any) => {
+    switch (flag.scope) {
+      case "global":
+        return "Global";
+      case "tier":
+        return `Tier: ${(flag.tiers ?? []).join(", ")}`;
+      case "org":
+        return `Org: ${(flag.orgIds ?? []).length} org(s)`;
+      case "percentage":
+        return `${flag.percentage ?? 0}% rollout`;
+      default:
+        return flag.scope;
+    }
+  };
+
+  if (showCreate) {
+    return (
+      <div>
+        <h1 className="text-2xl font-bold">Create Feature Flag</h1>
+        <div className="mt-4">
+          <FlagForm
+            initial={EMPTY_FORM}
+            onSubmit={handleCreate}
+            onCancel={() => setShowCreate(false)}
+            isEdit={false}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (editingFlag) {
+    return (
+      <div>
+        <h1 className="text-2xl font-bold">
+          Edit Flag: {editingFlag.name}
+        </h1>
+        <div className="mt-4">
+          <FlagForm
+            initial={{
+              name: editingFlag.name,
+              description: editingFlag.description ?? "",
+              isEnabled: editingFlag.isEnabled,
+              scope: editingFlag.scope,
+              tiers: editingFlag.tiers ?? [],
+              orgIds: editingFlag.orgIds ?? [],
+              percentage: editingFlag.percentage ?? 0,
+            }}
+            onSubmit={handleUpdate}
+            onCancel={() => setEditingFlag(null)}
+            isEdit={true}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Feature Flags</h1>
+          <p className="mt-1 text-muted-foreground">
+            Manage feature flags for the platform
+          </p>
+        </div>
+        <Button onClick={() => setShowCreate(true)}>Create Flag</Button>
+      </div>
+
+      {/* Flags Table */}
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left">
+              <th className="px-3 py-2">Name</th>
+              <th className="px-3 py-2">Description</th>
+              <th className="px-3 py-2">Scope</th>
+              <th className="px-3 py-2">Enabled</th>
+              <th className="px-3 py-2">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {flags?.map((flag: any) => (
+              <tr key={flag._id} className="border-b hover:bg-muted/40">
+                <td className="px-3 py-2 font-medium font-mono text-sm">
+                  {flag.name}
+                </td>
+                <td className="px-3 py-2 text-muted-foreground max-w-xs truncate">
+                  {flag.description || "—"}
+                </td>
+                <td className="px-3 py-2">{scopeLabel(flag)}</td>
+                <td className="px-3 py-2">
+                  <button
+                    onClick={() => handleToggle(flag._id)}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                      flag.isEnabled ? "bg-green-500" : "bg-gray-300"
+                    }`}
+                    title={flag.isEnabled ? "Click to disable" : "Click to enable"}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                        flag.isEnabled ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </td>
+                <td className="px-3 py-2">
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setEditingFlag(flag)}
+                      className="text-blue-600 hover:underline text-sm"
+                    >
+                      Edit
+                    </button>
+                    {deleteConfirm === flag._id ? (
+                      <span className="flex items-center gap-1">
+                        <button
+                          onClick={() => handleDelete(flag._id)}
+                          className="text-red-600 hover:underline text-sm font-medium"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          onClick={() => setDeleteConfirm(null)}
+                          className="text-muted-foreground hover:underline text-sm"
+                        >
+                          Cancel
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => setDeleteConfirm(flag._id)}
+                        className="text-red-600 hover:underline text-sm"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {flags !== undefined && flags.length === 0 && (
+          <p className="py-8 text-center text-muted-foreground">
+            No feature flags yet. Create one to get started.
+          </p>
+        )}
+        {flags === undefined && (
+          <p className="py-8 text-center text-muted-foreground">Loading...</p>
+        )}
+      </div>
+    </div>
+  );
+}
