@@ -48,6 +48,8 @@ export const createCheckoutSession = action({
       // For now, the frontend handles this
     }
 
+    const isEligibleForTrial = !org.stripeCustomerId && org.status === "trialing";
+
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       payment_method_types: ["card"],
@@ -55,7 +57,7 @@ export const createCheckoutSession = action({
       success_url: `${baseUrl}/dashboard/settings/billing?success=true`,
       cancel_url: `${baseUrl}/dashboard/settings/billing?canceled=true`,
       subscription_data: {
-        trial_period_days: 14,
+        ...(isEligibleForTrial ? { trial_period_days: 14 } : {}),
         metadata: {
           organizationId: org._id,
           clerkOrgId,

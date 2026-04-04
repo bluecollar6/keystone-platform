@@ -1,7 +1,8 @@
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg } from "./auth";
-import { Id } from "./_generated/dataModel";
+import { type Id } from "./_generated/dataModel";
+import { logger } from "./lib/logger";
 
 /**
  * Internal query to get an org by Clerk org ID.
@@ -91,11 +92,11 @@ export const updateStatus = internalMutation({
   handler: async (ctx, args) => {
     const comm = await ctx.db
       .query("communications")
-      .filter((q) => q.eq(q.field("externalId"), args.externalId))
+      .withIndex("by_externalId", (q) => q.eq("externalId", args.externalId))
       .first();
 
     if (!comm) {
-      console.error(
+      logger.error(
         `Communication not found for externalId: ${args.externalId}`
       );
       return null;
@@ -152,10 +153,9 @@ async function incrementUsage(
 
   const existing = await db
     .query("usageLedger")
-    .withIndex("by_organizationId", (q: any) =>
-      q.eq("organizationId", organizationId)
+    .withIndex("by_organizationId_billingPeriodStart", (q: any) =>
+      q.eq("organizationId", organizationId).gte("billingPeriodStart", periodStart)
     )
-    .filter((q: any) => q.gte(q.field("billingPeriodStart"), periodStart))
     .first();
 
   if (existing) {

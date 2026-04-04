@@ -2,6 +2,7 @@ import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { Webhook } from "svix";
+import { logger } from "./lib/logger";
 
 const http = httpRouter();
 
@@ -11,7 +12,7 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const webhookSecret = process.env.CLERK_WEBHOOK_SECRET;
     if (!webhookSecret) {
-      console.error("CLERK_WEBHOOK_SECRET is not set");
+      logger.error("CLERK_WEBHOOK_SECRET is not set");
       return new Response("Server configuration error", { status: 500 });
     }
 
@@ -35,7 +36,7 @@ http.route({
         "svix-signature": svixSignature,
       }) as WebhookEvent;
     } catch (err) {
-      console.error("Webhook signature verification failed:", err);
+      logger.error("Webhook signature verification failed", { err: String(err) });
       return new Response("Invalid signature", { status: 401 });
     }
 
@@ -67,6 +68,9 @@ http.route({
             clerkOrgId: event.data.organization.id,
             clerkUserId: event.data.public_user_data.user_id,
             role: event.data.role,
+            email: event.data.public_user_data.email_addresses?.[0]?.email_address,
+            name: `${event.data.public_user_data.first_name ?? ""} ${event.data.public_user_data.last_name ?? ""}`.trim() || undefined,
+            imageUrl: event.data.public_user_data.image_url,
           }
         );
         break;
@@ -82,7 +86,7 @@ http.route({
         break;
 
       default:
-        console.log(`Unhandled webhook event: ${event.type}`);
+        logger.info(`Unhandled webhook event: ${event.type}`);
     }
 
     return new Response("OK", { status: 200 });
@@ -96,7 +100,7 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const webhookSecret = process.env.RESEND_WEBHOOK_SECRET;
     if (!webhookSecret) {
-      console.error("RESEND_WEBHOOK_SECRET is not set");
+      logger.error("RESEND_WEBHOOK_SECRET is not set");
       return new Response("Server configuration error", { status: 500 });
     }
 
@@ -120,7 +124,7 @@ http.route({
         "svix-signature": svixSignature,
       }) as WebhookEvent;
     } catch (err) {
-      console.error("Resend webhook signature verification failed:", err);
+      logger.error("Resend webhook signature verification failed", { err: String(err) });
       return new Response("Invalid signature", { status: 401 });
     }
 
@@ -152,7 +156,7 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const authToken = process.env.TWILIO_AUTH_TOKEN;
     if (!authToken) {
-      console.error("TWILIO_AUTH_TOKEN is not set");
+      logger.error("TWILIO_AUTH_TOKEN is not set");
       return new Response("Server configuration error", { status: 500 });
     }
 
@@ -166,8 +170,34 @@ http.route({
     const bodyText = await request.text();
     const params = Object.fromEntries(new URLSearchParams(bodyText));
 
-    // TODO: Verify signature using twilio.validateRequest
-    // For now, process the webhook (signature verification requires the full URL)
+    // Verify Twilio signature using Web Crypto API
+    // Twilio signs against the public-facing webhook URL, not the internal Convex URL.
+    const siteUrl = process.env.CONVEX_SITE_URL;
+    const url = siteUrl ? `${siteUrl}/twilio-webhook` : request.url;
+    let dataStr = url;
+    const sortedKeys = Object.keys(params).sort();
+    for (const key of sortedKeys) {
+      dataStr += key + params[key];
+    }
+    const encoder = new TextEncoder();
+    const keyData = encoder.encode(authToken);
+    const msgData = encoder.encode(dataStr);
+    const cryptoKey = await globalThis.crypto.subtle.importKey(
+      "raw",
+      keyData,
+      { name: "HMAC", hash: "SHA-1" },
+      false,
+      ["sign"]
+    );
+    const sig = await globalThis.crypto.subtle.sign("HMAC", cryptoKey, msgData);
+    const expectedSignature = btoa(
+      String.fromCharCode(...new Uint8Array(sig))
+    );
+
+    if (signature !== expectedSignature) {
+      logger.error("Twilio webhook signature mismatch");
+      return new Response("Invalid signature", { status: 401 });
+    }
 
     if (params.Body && params.From && params.To) {
       await ctx.runMutation(
@@ -200,7 +230,7 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
     if (!webhookSecret) {
-      console.error("STRIPE_WEBHOOK_SECRET is not set");
+      logger.error("STRIPE_WEBHOOK_SECRET is not set");
       return new Response("Server configuration error", { status: 500 });
     }
 
@@ -211,14 +241,53 @@ http.route({
 
     const body = await request.text();
 
-    // Verify webhook using Stripe SDK
+    // Verify Stripe webhook signature using Web Crypto API
+    // Stripe signature header format: t=timestamp,v1=signature
     let event: any;
     try {
-      const Stripe = (await import("stripe")).default;
-      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
-      event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
+      const parts = signature.split(",");
+      const timestampPart = parts.find((p) => p.startsWith("t="));
+      const sigPart = parts.find((p) => p.startsWith("v1="));
+      if (!timestampPart || !sigPart) {
+        throw new Error("Invalid signature header format");
+      }
+      const timestamp = timestampPart.slice(2);
+      const expectedSig = sigPart.slice(3);
+
+      // Stripe signs: "timestamp.body"
+      const signedPayload = `${timestamp}.${body}`;
+      const encoder = new TextEncoder();
+      // Stripe webhook secrets start with "whsec_", the key is the full secret
+      const keyData = encoder.encode(webhookSecret);
+      const cryptoKey = await globalThis.crypto.subtle.importKey(
+        "raw",
+        keyData,
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      );
+      const sig = await globalThis.crypto.subtle.sign(
+        "HMAC",
+        cryptoKey,
+        encoder.encode(signedPayload)
+      );
+      const computedSig = Array.from(new Uint8Array(sig))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+
+      if (computedSig !== expectedSig) {
+        throw new Error("Signature mismatch");
+      }
+
+      // Verify timestamp is within tolerance (5 minutes)
+      const now = Math.floor(Date.now() / 1000);
+      if (Math.abs(now - parseInt(timestamp)) > 300) {
+        throw new Error("Timestamp outside tolerance");
+      }
+
+      event = JSON.parse(body);
     } catch (err) {
-      console.error("Stripe webhook signature verification failed:", err);
+      logger.error("Stripe webhook signature verification failed", { err: String(err) });
       return new Response("Invalid signature", { status: 401 });
     }
 
@@ -283,7 +352,7 @@ http.route({
       }
 
       default:
-        console.log(`Unhandled Stripe event: ${event.type}`);
+        logger.info(`Unhandled Stripe event: ${event.type}`);
     }
 
     return new Response("OK", { status: 200 });
@@ -303,14 +372,16 @@ http.route({
       return new Response("Invalid QR code", { status: 400 });
     }
 
-    // Rate limit: 30/min per IP (simple in-memory check)
-    // TODO: Use a proper rate limiter backed by Convex for production
     const ip =
       request.headers.get("x-forwarded-for") ??
       request.headers.get("x-real-ip") ??
       "unknown";
-    const rateLimitKey = `qr:${ip}`;
-    if (rateLimitStore.isRateLimited(rateLimitKey, 30, 60_000)) {
+    const allowed = await ctx.runMutation((internal as any).rateLimit.checkRateLimit, {
+      key: `qr:${ip}`,
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+    if (!allowed) {
       return new Response("Rate limit exceeded", { status: 429 });
     }
 
@@ -349,8 +420,12 @@ http.route({
       request.headers.get("x-forwarded-for") ??
       request.headers.get("x-real-ip") ??
       "unknown";
-    const rateLimitKey = `qr:${ip}`;
-    if (rateLimitStore.isRateLimited(rateLimitKey, 30, 60_000)) {
+    const allowed = await ctx.runMutation((internal as any).rateLimit.checkRateLimit, {
+      key: `qr:${ip}`,
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+    if (!allowed) {
       return new Response("Rate limit exceeded", { status: 429 });
     }
 
@@ -388,8 +463,12 @@ http.route({
       request.headers.get("x-forwarded-for") ??
       request.headers.get("x-real-ip") ??
       "unknown";
-    const rateLimitKey = `qr:${ip}`;
-    if (rateLimitStore.isRateLimited(rateLimitKey, 30, 60_000)) {
+    const allowed = await ctx.runMutation((internal as any).rateLimit.checkRateLimit, {
+      key: `qr:${ip}`,
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+    if (!allowed) {
       return new Response("Rate limit exceeded", { status: 429 });
     }
 
@@ -408,20 +487,6 @@ http.route({
     });
   }),
 });
-
-// ─── Simple in-memory rate limiter ──────────────────────────────────
-const rateLimitStore = {
-  entries: new Map<string, number[]>(),
-
-  isRateLimited(key: string, maxRequests: number, windowMs: number): boolean {
-    const now = Date.now();
-    const timestamps = this.entries.get(key) ?? [];
-    const valid = timestamps.filter((t) => now - t < windowMs);
-    valid.push(now);
-    this.entries.set(key, valid);
-    return valid.length > maxRequests;
-  },
-};
 
 // Type definitions for webhook events
 type WebhookEvent = {

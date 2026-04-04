@@ -10,14 +10,7 @@ export const getDueEnrollments = internalQuery({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
-    // Get all active enrollments
-    const allEnrollments = await ctx.db.query("dripEnrollments").collect();
-    return allEnrollments.filter(
-      (e) =>
-        e.status === "active" &&
-        e.nextActionAt !== undefined &&
-        e.nextActionAt <= now
-    );
+    return await ctx.db.query("dripEnrollments").withIndex("by_status_nextActionAt", (q) => q.eq("status", "active").lte("nextActionAt", now)).collect();
   },
 });
 

@@ -2,8 +2,9 @@
 
 import { useQuery, useMutation, useAction } from "convex/react";
 import { api as _api } from "../../../convex/_generated/api";
-import { Id } from "../../../convex/_generated/dataModel";
+import { type Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   getVerificationColor,
   getVerificationLabel,
@@ -44,6 +45,7 @@ export function VerificationBadges({
   const verifyPhone = useAction(api.verificationActions.verifyPhone);
 
   const getResult = (field: VerificationField) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     verifications?.find((v: any) => v.field === field);
 
   const handleVerify = async (field: VerificationField) => {
@@ -59,14 +61,12 @@ export function VerificationBadges({
       if (isEmail) {
         await verifyEmail({
           contactId,
-          organizationId: contact.organizationId,
           field: field as "primaryEmail" | "spouseEmail",
           email: result.value,
         });
       } else {
         await verifyPhone({
           contactId,
-          organizationId: contact.organizationId,
           field: field as "primaryPhone" | "spousePhone",
           phone: result.value,
         });
@@ -135,18 +135,16 @@ export function VerificationBadges({
                 {label}
               </span>
               <span className="text-xs">{value}</span>
-              <span
-                className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${colorClasses[color]}`}
-              >
+              <Badge className={`flex items-center gap-1 ${colorClasses[color]}`}>
                 <span
                   className={`inline-block h-1.5 w-1.5 rounded-full ${dotClasses[color]}`}
                 />
                 {statusLabel}
-              </span>
+              </Badge>
               {result?.lineType && isPhone && (
-                <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">
+                <Badge className="rounded bg-gray-100 text-gray-600">
                   {getLineTypeLabel(result.lineType)}
-                </span>
+                </Badge>
               )}
               {result?.carrier && (
                 <span className="text-xs text-muted-foreground">
@@ -154,9 +152,9 @@ export function VerificationBadges({
                 </span>
               )}
               {showSmsWarning && (
-                <span className="rounded bg-orange-100 px-1.5 py-0.5 text-xs text-orange-700">
+                <Badge className="rounded bg-orange-100 text-orange-700">
                   SMS won&apos;t work
-                </span>
+                </Badge>
               )}
               {(!result || result.status !== "pending") && (
                 <Button

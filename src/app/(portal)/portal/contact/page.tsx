@@ -57,6 +57,7 @@ export default function PortalContactPage() {
         email: email.trim(),
         phone: phone.trim() || undefined,
         message: message.trim() || undefined,
+        honeypot: website || undefined,
       });
       setSubmitted(true);
     } catch (err) {

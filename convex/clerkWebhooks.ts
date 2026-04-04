@@ -1,5 +1,6 @@
 import { internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import { logger } from "./lib/logger";
 
 /**
  * Handle organization.created webhook from Clerk.
@@ -20,7 +21,7 @@ export const handleOrganizationCreated = internalMutation({
       .unique();
 
     if (existing) {
-      console.log(`Organization ${args.clerkOrgId} already exists, skipping`);
+      logger.info(`Organization ${args.clerkOrgId} already exists, skipping`);
       return existing._id;
     }
 
@@ -62,7 +63,7 @@ export const handleUserCreated = internalMutation({
       .unique();
 
     if (existing) {
-      console.log(`User ${args.clerkUserId} already exists, skipping`);
+      logger.info(`User ${args.clerkUserId} already exists, skipping`);
       return existing._id;
     }
 
@@ -70,7 +71,7 @@ export const handleUserCreated = internalMutation({
     // We can't insert into users yet because organizationId is required.
     // Store in a temporary holding pattern — the membership event will create
     // the full user record.
-    console.log(
+    logger.info(
       `User ${args.clerkUserId} created, waiting for org membership`
     );
     return null;
@@ -86,16 +87,21 @@ export const handleMembershipCreated = internalMutation({
     clerkOrgId: v.string(),
     clerkUserId: v.string(),
     role: v.string(), // Clerk role string (e.g., "org:admin", "org:member")
+    email: v.optional(v.string()),
+    name: v.optional(v.string()),
+    imageUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     // Find the org
-    const org = await ctx.db
+    const orgResults = await ctx.db
       .query("organizations")
       .withIndex("by_clerkOrgId", (q) => q.eq("clerkOrgId", args.clerkOrgId))
-      .unique();
+      .collect();
+
+    const org = orgResults.find((o) => o.clerkOrgId === args.clerkOrgId);
 
     if (!org) {
-      console.error(
+      logger.error(
         `Organization ${args.clerkOrgId} not found for membership`
       );
       return null;
@@ -107,13 +113,14 @@ export const handleMembershipCreated = internalMutation({
       .withIndex("by_clerkUserId", (q) =>
         q.eq("clerkUserId", args.clerkUserId)
       )
-      .unique();
+      .collect();
 
-    if (existing) {
-      console.log(
+    const existingInOrg = existing.find((u) => u.organizationId === org._id);
+    if (existingInOrg) {
+      logger.info(
         `User ${args.clerkUserId} already linked to org, skipping`
       );
-      return existing._id;
+      return existingInOrg._id;
     }
 
     // Map Clerk role to our role system
@@ -123,8 +130,9 @@ export const handleMembershipCreated = internalMutation({
       clerkUserId: args.clerkUserId,
       organizationId: org._id,
       role,
-      email: "", // Will be updated from Clerk user data
-      name: "", // Will be updated from Clerk user data
+      email: args.email ?? "",
+      name: args.name ?? "",
+      agentPhoto: args.imageUrl,
       createdAt: Date.now(),
     });
 
@@ -150,7 +158,7 @@ export const handleMembershipDeleted = internalMutation({
       .unique();
 
     if (!user) {
-      console.log(`User ${args.clerkUserId} not found, skipping delete`);
+      logger.info(`User ${args.clerkUserId} not found, skipping delete`);
       return;
     }
 

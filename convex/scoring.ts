@@ -138,14 +138,13 @@ async function createAlertIfNew(
   // Check for existing unread alert with similar message
   const existingAlerts = await ctx.db
     .query("alerts")
-    .withIndex("by_organizationId", (q: any) => q.eq("organizationId", organizationId))
+    .withIndex("by_organizationId_isRead", (q: any) => q.eq("organizationId", organizationId).eq("isRead", false))
     .collect();
 
   const hasSimilar = existingAlerts.some(
     (a: any) =>
       a.contactId === contactId &&
       a.type === "behavioral" &&
-      !a.isRead &&
       a.message === message
   );
 
@@ -177,14 +176,10 @@ export const processRecentActivity = internalMutation({
 
     for (const org of orgs) {
       // Get recent activity for this org
-      const recentActivity = await ctx.db
+      const recent = await ctx.db
         .query("contactActivity")
-        .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-        .order("desc")
+        .withIndex("by_organizationId_timestamp", (q) => q.eq("organizationId", org._id).gte("timestamp", fifteenMinutesAgo))
         .collect();
-
-      // Filter to recent activities
-      const recent = recentActivity.filter((a) => a.timestamp >= fifteenMinutesAgo);
 
       // Get unique contact IDs
       const contactIds = [...new Set(recent.map((a) => a.contactId))];

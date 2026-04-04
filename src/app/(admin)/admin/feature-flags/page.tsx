@@ -4,6 +4,11 @@ import { useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -78,12 +83,12 @@ function FlagForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4 max-w-lg">
       <div>
-        <label className="block text-sm font-medium">Name</label>
-        <input
+        <Label>Name</Label>
+        <Input
           type="text"
           value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })}
-          className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          className="mt-1"
           placeholder="e.g. new_dashboard_v2"
           required
           disabled={isEdit}
@@ -91,11 +96,11 @@ function FlagForm({
       </div>
 
       <div>
-        <label className="block text-sm font-medium">Description</label>
-        <textarea
+        <Label>Description</Label>
+        <Textarea
           value={form.description}
           onChange={(e) => setForm({ ...form, description: e.target.value })}
-          className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          className="mt-1"
           rows={2}
           placeholder="What does this flag control?"
         />
@@ -114,25 +119,27 @@ function FlagForm({
       </div>
 
       <div>
-        <label className="block text-sm font-medium">Scope</label>
-        <select
+        <Label>Scope</Label>
+        <Select
           value={form.scope}
-          onChange={(e) =>
-            setForm({ ...form, scope: e.target.value as FlagScope })
-          }
-          className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          onValueChange={(v) => v !== null && setForm({ ...form, scope: v as FlagScope })}
         >
-          <option value="global">Global (all orgs)</option>
-          <option value="tier">Tier (specific tiers)</option>
-          <option value="org">Org (specific organizations)</option>
-          <option value="percentage">Percentage rollout</option>
-        </select>
+          <SelectTrigger className="mt-1 w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="global">Global (all orgs)</SelectItem>
+            <SelectItem value="tier">Tier (specific tiers)</SelectItem>
+            <SelectItem value="org">Org (specific organizations)</SelectItem>
+            <SelectItem value="percentage">Percentage rollout</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Tier selector */}
       {form.scope === "tier" && (
         <div>
-          <label className="block text-sm font-medium">Tiers</label>
+          <Label>Tiers</Label>
           <div className="mt-1 flex gap-3">
             {(["solo", "team", "brokerage"] as Tier[]).map((tier) => (
               <label key={tier} className="flex items-center gap-1 text-sm">
@@ -151,7 +158,7 @@ function FlagForm({
       {/* Org IDs */}
       {form.scope === "org" && (
         <div>
-          <label className="block text-sm font-medium">Organization IDs</label>
+          <Label>Organization IDs</Label>
           <div className="mt-1 flex gap-2">
             <input
               type="text"
@@ -195,9 +202,9 @@ function FlagForm({
       {/* Percentage */}
       {form.scope === "percentage" && (
         <div>
-          <label className="block text-sm font-medium">
+          <Label>
             Percentage (0-100)
-          </label>
+          </Label>
           <input
             type="number"
             min={0}
@@ -233,8 +240,7 @@ export default function FeatureFlagsPage() {
   const removeFlag = useMutation(api.featureFlagsCrud.remove);
 
   const [showCreate, setShowCreate] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [editingFlag, setEditingFlag] = useState<any>(null);
+  const [editingFlag, setEditingFlag] = useState<FlagFormData & { _id: string } | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
   const handleCreate = async (data: FlagFormData) => {
@@ -249,8 +255,8 @@ export default function FeatureFlagsPage() {
         percentage: data.scope === "percentage" ? data.percentage : undefined,
       });
       setShowCreate(false);
-    } catch (err: any) {
-      alert(err.message ?? "Failed to create flag");
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Failed to create flag");
     }
   };
 
@@ -267,16 +273,16 @@ export default function FeatureFlagsPage() {
         percentage: data.scope === "percentage" ? data.percentage : undefined,
       });
       setEditingFlag(null);
-    } catch (err: any) {
-      alert(err.message ?? "Failed to update flag");
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Failed to update flag");
     }
   };
 
   const handleToggle = async (id: string) => {
     try {
       await toggleFlag({ id });
-    } catch (err: any) {
-      alert(err.message ?? "Failed to toggle flag");
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Failed to toggle flag");
     }
   };
 
@@ -284,11 +290,12 @@ export default function FeatureFlagsPage() {
     try {
       await removeFlag({ id });
       setDeleteConfirm(null);
-    } catch (err: any) {
-      alert(err.message ?? "Failed to delete flag");
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Failed to delete flag");
     }
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const scopeLabel = (flag: any) => {
     switch (flag.scope) {
       case "global":
@@ -360,27 +367,28 @@ export default function FeatureFlagsPage() {
 
       {/* Flags Table */}
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left">
-              <th className="px-3 py-2">Name</th>
-              <th className="px-3 py-2">Description</th>
-              <th className="px-3 py-2">Scope</th>
-              <th className="px-3 py-2">Enabled</th>
-              <th className="px-3 py-2">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="border-b text-left">
+              <TableHead className="px-3 py-2">Name</TableHead>
+              <TableHead className="px-3 py-2">Description</TableHead>
+              <TableHead className="px-3 py-2">Scope</TableHead>
+              <TableHead className="px-3 py-2">Enabled</TableHead>
+              <TableHead className="px-3 py-2">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {flags?.map((flag: any) => (
-              <tr key={flag._id} className="border-b hover:bg-muted/40">
-                <td className="px-3 py-2 font-medium font-mono text-sm">
+              <TableRow key={flag._id} className="border-b hover:bg-muted/40">
+                <TableCell className="px-3 py-2 font-medium font-mono text-sm">
                   {flag.name}
-                </td>
-                <td className="px-3 py-2 text-muted-foreground max-w-xs truncate">
+                </TableCell>
+                <TableCell className="px-3 py-2 text-muted-foreground max-w-xs truncate">
                   {flag.description || "—"}
-                </td>
-                <td className="px-3 py-2">{scopeLabel(flag)}</td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">{scopeLabel(flag)}</TableCell>
+                <TableCell className="px-3 py-2">
                   <button
                     onClick={() => handleToggle(flag._id)}
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
@@ -394,8 +402,8 @@ export default function FeatureFlagsPage() {
                       }`}
                     />
                   </button>
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   <div className="flex gap-2">
                     <button
                       onClick={() => setEditingFlag(flag)}
@@ -427,11 +435,11 @@ export default function FeatureFlagsPage() {
                       </button>
                     )}
                   </div>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {flags !== undefined && flags.length === 0 && (
           <p className="py-8 text-center text-muted-foreground">
             No feature flags yet. Create one to get started.

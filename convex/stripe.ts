@@ -1,5 +1,6 @@
 import { internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import { logger } from "./lib/logger";
 
 /**
  * Handle successful checkout — update org with Stripe IDs and active status.
@@ -14,7 +15,7 @@ export const handleCheckoutCompleted = internalMutation({
   handler: async (ctx, args) => {
     const org = await ctx.db.get(args.organizationId);
     if (!org) {
-      console.error(`Organization ${args.organizationId} not found`);
+      logger.error(`Organization ${args.organizationId} not found`);
       return;
     }
 
@@ -40,9 +41,7 @@ export const handleInvoicePaid = internalMutation({
   handler: async (ctx, args) => {
     const org = await ctx.db
       .query("organizations")
-      .filter((q) =>
-        q.eq(q.field("stripeCustomerId"), args.stripeCustomerId)
-      )
+      .withIndex("by_stripeCustomerId", (q) => q.eq("stripeCustomerId", args.stripeCustomerId))
       .first();
 
     if (org && org.status !== "active") {
@@ -59,9 +58,7 @@ export const handlePaymentFailed = internalMutation({
   handler: async (ctx, args) => {
     const org = await ctx.db
       .query("organizations")
-      .filter((q) =>
-        q.eq(q.field("stripeCustomerId"), args.stripeCustomerId)
-      )
+      .withIndex("by_stripeCustomerId", (q) => q.eq("stripeCustomerId", args.stripeCustomerId))
       .first();
 
     if (!org) return;
@@ -91,12 +88,7 @@ export const handleSubscriptionUpdated = internalMutation({
   handler: async (ctx, args) => {
     const org = await ctx.db
       .query("organizations")
-      .filter((q) =>
-        q.eq(
-          q.field("stripeSubscriptionId"),
-          args.stripeSubscriptionId
-        )
-      )
+      .withIndex("by_stripeSubscriptionId", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
       .first();
 
     if (!org) return;
@@ -128,12 +120,7 @@ export const handleSubscriptionDeleted = internalMutation({
   handler: async (ctx, args) => {
     const org = await ctx.db
       .query("organizations")
-      .filter((q) =>
-        q.eq(
-          q.field("stripeSubscriptionId"),
-          args.stripeSubscriptionId
-        )
-      )
+      .withIndex("by_stripeSubscriptionId", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
       .first();
 
     if (org) {

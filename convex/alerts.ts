@@ -35,12 +35,12 @@ export const unreadCount = query({
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    const alerts = await ctx.db
+    const unreadAlerts = await ctx.db
       .query("alerts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", org._id).eq("isRead", false))
       .collect();
 
-    return alerts.filter((a) => !a.isRead).length;
+    return unreadAlerts.length;
   },
 });
 
@@ -68,12 +68,11 @@ export const markAllAsRead = mutation({
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    const alerts = await ctx.db
+    const unread = await ctx.db
       .query("alerts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", org._id).eq("isRead", false))
       .collect();
 
-    const unread = alerts.filter((a) => !a.isRead);
     for (const alert of unread) {
       await ctx.db.patch(alert._id, { isRead: true });
     }

@@ -4,6 +4,9 @@ import { useState, useMemo } from "react";
 import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -12,14 +15,14 @@ const PAGE_SIZE = 25;
 
 export default function OrganizationsPage() {
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [tierFilter, setTierFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [tierFilter, setTierFilter] = useState("all");
   const [page, setPage] = useState(0);
 
   const orgs = useQuery(api.admin.orgList, {
     search: search || undefined,
-    status: statusFilter || undefined,
-    tier: tierFilter || undefined,
+    status: statusFilter !== "all" ? statusFilter : undefined,
+    tier: tierFilter !== "all" ? tierFilter : undefined,
   });
 
   const paginated = useMemo(() => {
@@ -41,11 +44,9 @@ export default function OrganizationsPage() {
       canceled: "bg-red-100 text-red-800",
     };
     return (
-      <span
-        className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${colors[status] ?? "bg-gray-100 text-gray-800"}`}
-      >
+      <Badge className={`rounded ${colors[status] ?? "bg-gray-100 text-gray-800"}`}>
         {status}
-      </span>
+      </Badge>
     );
   };
 
@@ -56,11 +57,9 @@ export default function OrganizationsPage() {
       brokerage: "bg-pink-100 text-pink-800",
     };
     return (
-      <span
-        className={`inline-block rounded px-2 py-0.5 text-xs font-medium capitalize ${colors[tier] ?? "bg-gray-100 text-gray-800"}`}
-      >
+      <Badge className={`rounded capitalize ${colors[tier] ?? "bg-gray-100 text-gray-800"}`}>
         {tier}
-      </span>
+      </Badge>
     );
   };
 
@@ -83,90 +82,101 @@ export default function OrganizationsPage() {
           placeholder="Search by name, subdomain, domain..."
           className="flex-1 min-w-[200px] rounded-md border px-3 py-2 text-sm"
         />
-        <select
+        <Select
           value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
+          onValueChange={(v) => {
+            if (v === null) return;
+            setStatusFilter(v);
             setPage(0);
           }}
-          className="rounded-md border px-3 py-2 text-sm"
         >
-          <option value="">All statuses</option>
-          <option value="active">Active</option>
-          <option value="trialing">Trialing</option>
-          <option value="past_due">Past Due</option>
-          <option value="canceled">Canceled</option>
-        </select>
-        <select
+          <SelectTrigger>
+            <SelectValue placeholder="All statuses" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="trialing">Trialing</SelectItem>
+            <SelectItem value="past_due">Past Due</SelectItem>
+            <SelectItem value="canceled">Canceled</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
           value={tierFilter}
-          onChange={(e) => {
-            setTierFilter(e.target.value);
+          onValueChange={(v) => {
+            if (v === null) return;
+            setTierFilter(v);
             setPage(0);
           }}
-          className="rounded-md border px-3 py-2 text-sm"
         >
-          <option value="">All tiers</option>
-          <option value="solo">Solo</option>
-          <option value="team">Team</option>
-          <option value="brokerage">Brokerage</option>
-        </select>
+          <SelectTrigger>
+            <SelectValue placeholder="All tiers" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All tiers</SelectItem>
+            <SelectItem value="solo">Solo</SelectItem>
+            <SelectItem value="team">Team</SelectItem>
+            <SelectItem value="brokerage">Brokerage</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Table */}
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left">
-              <th className="px-3 py-2">Name</th>
-              <th className="px-3 py-2">Subdomain</th>
-              <th className="px-3 py-2">Tier</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Custom Domain</th>
-              <th className="px-3 py-2">MLS</th>
-              <th className="px-3 py-2">Created</th>
-              <th className="px-3 py-2">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="border-b text-left">
+              <TableHead className="px-3 py-2">Name</TableHead>
+              <TableHead className="px-3 py-2">Subdomain</TableHead>
+              <TableHead className="px-3 py-2">Tier</TableHead>
+              <TableHead className="px-3 py-2">Status</TableHead>
+              <TableHead className="px-3 py-2">Custom Domain</TableHead>
+              <TableHead className="px-3 py-2">MLS</TableHead>
+              <TableHead className="px-3 py-2">Created</TableHead>
+              <TableHead className="px-3 py-2">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {paginated.items.map((org: any) => (
-              <tr key={org._id} className="border-b hover:bg-muted/40">
-                <td className="px-3 py-2 font-medium">
+              <TableRow key={org._id} className="border-b hover:bg-muted/40">
+                <TableCell className="px-3 py-2 font-medium">
                   <a
                     href={`/admin/organizations/${org._id}`}
                     className="hover:underline"
                   >
                     {org.name}
                   </a>
-                </td>
-                <td className="px-3 py-2 text-muted-foreground">
+                </TableCell>
+                <TableCell className="px-3 py-2 text-muted-foreground">
                   {org.subdomain}
-                </td>
-                <td className="px-3 py-2">{tierBadge(org.tier)}</td>
-                <td className="px-3 py-2">{statusBadge(org.status)}</td>
-                <td className="px-3 py-2 text-muted-foreground">
+                </TableCell>
+                <TableCell className="px-3 py-2">{tierBadge(org.tier)}</TableCell>
+                <TableCell className="px-3 py-2">{statusBadge(org.status)}</TableCell>
+                <TableCell className="px-3 py-2 text-muted-foreground">
                   {org.customDomain ?? "—"}
                   {org.customDomain && org.customDomainVerified && (
                     <span className="ml-1 text-green-600" title="Verified">
                       verified
                     </span>
                   )}
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   {org.mlsConnections?.length ?? 0}
-                </td>
-                <td className="px-3 py-2">{formatDate(org.createdAt)}</td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">{formatDate(org.createdAt)}</TableCell>
+                <TableCell className="px-3 py-2">
                   <a
                     href={`/admin/organizations/${org._id}`}
                     className="text-sm text-blue-600 hover:underline"
                   >
                     View
                   </a>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {paginated.items.length === 0 && (
           <p className="py-8 text-center text-muted-foreground">
             {orgs === undefined ? "Loading..." : "No organizations found."}

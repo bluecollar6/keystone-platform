@@ -45,8 +45,11 @@ export const submitContactForm = mutation({
     email: v.string(),
     phone: v.optional(v.string()),
     message: v.optional(v.string()),
+    honeypot: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    if (args.honeypot) { return null; }
+
     // Validate the org exists
     const org = await ctx.db.get(args.organizationId);
     if (!org || org.status === "canceled") {

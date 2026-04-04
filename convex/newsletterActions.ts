@@ -3,6 +3,8 @@
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
+import { withRetry } from "./lib/withRetry";
+import { logger } from "./lib/logger";
 
 /**
  * Send a newsletter to all recipients via Resend.
@@ -22,24 +24,24 @@ export const sendNewsletter = internalAction({
     );
 
     if (!newsletter) {
-      console.error(`Newsletter ${args.newsletterId} not found`);
+      logger.error(`Newsletter ${args.newsletterId} not found`);
       return;
     }
 
     // Get the org
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const org = await ctx.runQuery(
       (internal as any).newsletters.getOrgInternal,
       { organizationId: newsletter.organizationId }
     );
 
     if (!org) {
-      console.error(`Org not found for newsletter ${args.newsletterId}`);
+      logger.error(`Org not found for newsletter ${args.newsletterId}`);
       return;
     }
 
     // Get recipients
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const recipients = await ctx.runQuery(
       (internal as any).newsletters.getRecipients,
       {
@@ -82,12 +84,12 @@ export const sendNewsletter = internalAction({
         );
 
         try {
-          await resend.batch.send(emails);
+          await withRetry(() => resend.batch.send(emails));
           sentCount += batch.length;
         } catch (error) {
-          console.error(
-            `Failed to send newsletter batch starting at ${i}:`,
-            error
+          logger.error(
+            `Failed to send newsletter batch starting at ${i}`,
+            { error: String(error) }
           );
         }
       }
@@ -98,7 +100,7 @@ export const sendNewsletter = internalAction({
         sentCount,
       });
     } catch (error) {
-      console.error(`Failed to send newsletter ${args.newsletterId}:`, error);
+      logger.error(`Failed to send newsletter ${args.newsletterId}`, { error: String(error) });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await ctx.runMutation((internal as any).newsletters.markFailed, {
         id: args.newsletterId,
@@ -113,7 +115,7 @@ export const sendNewsletter = internalAction({
 export const processScheduledNewsletters = internalAction({
   args: {},
   handler: async (ctx) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const due = await ctx.runQuery(
       (internal as any).newsletters.getDueNewsletters,
       {}

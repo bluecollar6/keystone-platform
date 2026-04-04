@@ -137,6 +137,7 @@ export const list = query({
     search: v.optional(v.string()),
     tag: v.optional(v.string()),
     source: sourceValidator,
+    limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
@@ -176,7 +177,8 @@ export const list = query({
     // Sort by name
     contacts.sort((a, b) => a.primaryName.localeCompare(b.primaryName));
 
-    return contacts;
+    const maxResults = args.limit ?? 500;
+    return contacts.slice(0, maxResults);
   },
 });
 

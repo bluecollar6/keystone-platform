@@ -1,4 +1,4 @@
-import { query } from "./_generated/server";
+import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { SUBSCRIPTION_TIERS } from "../src/lib/constants";
 
@@ -7,11 +7,13 @@ import { SUBSCRIPTION_TIERS } from "../src/lib/constants";
  *
  * These queries are NOT scoped to a single org — they read across all orgs.
  * Access control must be enforced at the API/middleware layer (Clerk platform admin role).
+ *
+ * internalQuery functions — only callable from server-side code
  */
 
 // ─── Platform Stats ─────────────────────────────────────────────────────────
 
-export const platformStats = query({
+export const platformStats = internalQuery({
   args: {},
   handler: async (ctx) => {
     const allOrgs = await ctx.db.query("organizations").collect();
@@ -101,7 +103,7 @@ export const platformStats = query({
 
 // ─── Org List ───────────────────────────────────────────────────────────────
 
-export const orgList = query({
+export const orgList = internalQuery({
   args: {
     search: v.optional(v.string()),
     status: v.optional(v.string()),
@@ -140,7 +142,7 @@ export const orgList = query({
 
 // ─── Single Org Detail ──────────────────────────────────────────────────────
 
-export const orgDetail = query({
+export const orgDetail = internalQuery({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, args) => {
     const org = await ctx.db.get(args.orgId);
@@ -179,10 +181,9 @@ export const orgDetail = query({
 
     const usage = await ctx.db
       .query("usageLedger")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", args.orgId)
+      .withIndex("by_organizationId_billingPeriodStart", (q) =>
+        q.eq("organizationId", args.orgId).gte("billingPeriodStart", monthStart)
       )
-      .filter((q) => q.gte(q.field("billingPeriodStart"), monthStart))
       .first();
 
     return {
@@ -207,7 +208,7 @@ export const orgDetail = query({
 
 // ─── MLS Connections (cross-org view) ───────────────────────────────────────
 
-export const mlsConnections = query({
+export const mlsConnections = internalQuery({
   args: {},
   handler: async (ctx) => {
     const allOrgs = await ctx.db.query("organizations").collect();

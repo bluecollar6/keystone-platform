@@ -1,9 +1,10 @@
-import { query, mutation } from "./_generated/server";
+import { internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 
 /**
  * Feature Flags CRUD — separate from the evaluation utility in featureFlags.ts.
  * Used by the platform admin UI to manage flags.
+ * All functions are internal — only callable from server-side code.
  */
 
 const scopeValidator = v.union(
@@ -21,7 +22,7 @@ const tierValidator = v.union(
 
 // ─── List all flags ─────────────────────────────────────────────────────────
 
-export const list = query({
+export const list = internalQuery({
   args: {},
   handler: async (ctx) => {
     const flags = await ctx.db.query("featureFlags").collect();
@@ -32,7 +33,7 @@ export const list = query({
 
 // ─── Get a single flag by ID ────────────────────────────────────────────────
 
-export const get = query({
+export const get = internalQuery({
   args: { id: v.id("featureFlags") },
   handler: async (ctx, args) => {
     return await ctx.db.get(args.id);
@@ -41,7 +42,7 @@ export const get = query({
 
 // ─── Create a flag ──────────────────────────────────────────────────────────
 
-export const create = mutation({
+export const create = internalMutation({
   args: {
     name: v.string(),
     description: v.optional(v.string()),
@@ -76,7 +77,7 @@ export const create = mutation({
 
 // ─── Update a flag ──────────────────────────────────────────────────────────
 
-export const update = mutation({
+export const update = internalMutation({
   args: {
     id: v.id("featureFlags"),
     name: v.optional(v.string()),
@@ -117,7 +118,7 @@ export const update = mutation({
 
 // ─── Toggle enabled/disabled ────────────────────────────────────────────────
 
-export const toggle = mutation({
+export const toggle = internalMutation({
   args: { id: v.id("featureFlags") },
   handler: async (ctx, args) => {
     const flag = await ctx.db.get(args.id);
@@ -128,7 +129,7 @@ export const toggle = mutation({
 
 // ─── Delete a flag ──────────────────────────────────────────────────────────
 
-export const remove = mutation({
+export const remove = internalMutation({
   args: { id: v.id("featureFlags") },
   handler: async (ctx, args) => {
     const flag = await ctx.db.get(args.id);

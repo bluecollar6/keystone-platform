@@ -9,6 +9,8 @@ import { use } from "react";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
 
+const DEMO_ORG_ID = process.env.NEXT_PUBLIC_DEMO_ORG_ID;
+
 export default function ListingDetailPage({
   params,
 }: {
@@ -23,9 +25,9 @@ export default function ListingDetailPage({
   const [selectedPhoto, setSelectedPhoto] = useState(0);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const listing = useQuery(api.listings.portalGet, { id: id as any });
+  const listing = useQuery(api.listings.portalGet, DEMO_ORG_ID ? { id: id as any, organizationId: DEMO_ORG_ID as any } : "skip");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const similar = useQuery(api.listings.getSimilar, { id: id as any, limit: 4 });
+  const similar = useQuery(api.listings.getSimilar, DEMO_ORG_ID ? { id: id as any, limit: 4, organizationId: DEMO_ORG_ID as any } : "skip");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const isFavorited = useQuery(api.favorites.isFavorited, { listingId: id as any });
 

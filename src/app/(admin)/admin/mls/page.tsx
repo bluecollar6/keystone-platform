@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -122,47 +123,47 @@ export default function MlsConnectionsPage() {
 
       {/* Connections Table */}
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left">
-              <th className="px-3 py-2">Organization</th>
-              <th className="px-3 py-2">Tier</th>
-              <th className="px-3 py-2">MLS Board(s)</th>
-              <th className="px-3 py-2">Listings</th>
-              <th className="px-3 py-2">Last Sync</th>
-              <th className="px-3 py-2">Sync Status</th>
-              <th className="px-3 py-2">Org Status</th>
-              <th className="px-3 py-2">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="border-b text-left">
+              <TableHead className="px-3 py-2">Organization</TableHead>
+              <TableHead className="px-3 py-2">Tier</TableHead>
+              <TableHead className="px-3 py-2">MLS Board(s)</TableHead>
+              <TableHead className="px-3 py-2">Listings</TableHead>
+              <TableHead className="px-3 py-2">Last Sync</TableHead>
+              <TableHead className="px-3 py-2">Sync Status</TableHead>
+              <TableHead className="px-3 py-2">Org Status</TableHead>
+              <TableHead className="px-3 py-2">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {connections.map((conn: any) => (
-              <tr key={conn.orgId} className="border-b hover:bg-muted/40">
-                <td className="px-3 py-2 font-medium">
+              <TableRow key={conn.orgId} className="border-b hover:bg-muted/40">
+                <TableCell className="px-3 py-2 font-medium">
                   <a
                     href={`/admin/organizations/${conn.orgId}`}
                     className="hover:underline"
                   >
                     {conn.orgName}
                   </a>
-                </td>
-                <td className="px-3 py-2 capitalize">{conn.tier}</td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2 capitalize">{conn.tier}</TableCell>
+                <TableCell className="px-3 py-2">
                   {conn.mlsConnections.join(", ")}
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   {conn.listingCount.toLocaleString()}
-                </td>
-                <td className="px-3 py-2 text-muted-foreground">
+                </TableCell>
+                <TableCell className="px-3 py-2 text-muted-foreground">
                   <span title={formatDate(conn.lastSyncedAt)}>
                     {timeSince(conn.lastSyncedAt)}
                   </span>
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   {syncStatusBadge(conn.lastSyncedAt)}
-                </td>
-                <td className="px-3 py-2 capitalize">{conn.status}</td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2 capitalize">{conn.status}</TableCell>
+                <TableCell className="px-3 py-2">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -175,11 +176,11 @@ export default function MlsConnectionsPage() {
                   >
                     Re-sync
                   </Button>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {connections.length === 0 && (
           <p className="py-8 text-center text-muted-foreground">
             No MLS connections found across organizations.

@@ -4,6 +4,7 @@ import { use } from "react";
 import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -227,26 +228,26 @@ export default function OrgDetailPage({
       {org.users && org.users.length > 0 && (
         <div className="mt-6">
           <h2 className="text-lg font-semibold">Team Members</h2>
-          <table className="mt-2 w-full max-w-xl text-sm">
-            <thead>
-              <tr className="border-b text-left">
-                <th className="px-3 py-2">Name</th>
-                <th className="px-3 py-2">Email</th>
-                <th className="px-3 py-2">Role</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="mt-2 w-full max-w-xl text-sm">
+            <TableHeader>
+              <TableRow className="border-b text-left">
+                <TableHead className="px-3 py-2">Name</TableHead>
+                <TableHead className="px-3 py-2">Email</TableHead>
+                <TableHead className="px-3 py-2">Role</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {org.users.map((user: any) => (
-                <tr key={user._id} className="border-b">
-                  <td className="px-3 py-2">{user.name}</td>
-                  <td className="px-3 py-2 text-muted-foreground">
+                <TableRow key={user._id} className="border-b">
+                  <TableCell className="px-3 py-2">{user.name}</TableCell>
+                  <TableCell className="px-3 py-2 text-muted-foreground">
                     {user.email}
-                  </td>
-                  <td className="px-3 py-2 capitalize">{user.role}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="px-3 py-2 capitalize">{user.role}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
 

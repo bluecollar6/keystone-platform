@@ -1,4 +1,4 @@
-import { QueryCtx, MutationCtx } from "./_generated/server";
+import { type QueryCtx, type MutationCtx } from "./_generated/server";
 
 /**
  * Authenticate the current user and resolve their organization.
@@ -43,14 +43,12 @@ export async function getAuthenticatedPortalClient(
     throw new Error("Not authenticated");
   }
 
-  // Portal clients are linked via their Clerk user ID stored in contacts
+  // Portal clients are linked via their Clerk token identifier stored in contacts
+  const tokenId = identity.tokenIdentifier;
   const contact = await ctx.db
     .query("contacts")
-    .filter((q) =>
-      q.and(
-        q.eq(q.field("portalLinked"), true),
-        q.eq(q.field("primaryEmail"), identity.email)
-      )
+    .withIndex("by_portalClerkUserId", (q) =>
+      q.eq("portalClerkUserId", tokenId)
     )
     .first();
 

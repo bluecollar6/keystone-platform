@@ -1,5 +1,6 @@
-import { query, mutation } from "./_generated/server";
+import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { type Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg } from "./auth";
 
 // ─── Checklist Templates ─────────────────────────────────────────────────────
@@ -50,39 +51,31 @@ function generateId(): string {
   return Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
 }
 
-function buildChecklist(
-  template: "buyer" | "seller" | "dual",
-  closingDate?: number
-) {
-  let items =
-    template === "buyer"
-      ? BUYER_CHECKLIST
-      : template === "seller"
-        ? SELLER_CHECKLIST
-        : [...BUYER_CHECKLIST, ...SELLER_CHECKLIST.filter(
-            (s) => !BUYER_CHECKLIST.some((b) => b.title === s.title)
-          )].map((item, idx) => ({ ...item, order: idx }));
-
-  return items.map((item) => ({
-    id: generateId(),
-    title: item.title,
-    dueDate: undefined as number | undefined,
-    completed: false,
-    completedAt: undefined as number | undefined,
-    order: item.order,
-  }));
+function getTemplateItems(template: "buyer" | "seller" | "dual") {
+  if (template === "buyer") return BUYER_CHECKLIST;
+  if (template === "seller") return SELLER_CHECKLIST;
+  // dual: merge, deduplicate by title, reindex
+  return [...BUYER_CHECKLIST, ...SELLER_CHECKLIST.filter(
+    (s) => !BUYER_CHECKLIST.some((b) => b.title === s.title)
+  )].map((item, idx) => ({ ...item, order: idx }));
 }
 
-function computeProgress(
-  checklist: Array<{ completed: boolean; dueDate?: number }>
-) {
-  if (!checklist || checklist.length === 0) {
+async function computeProgress(
+  ctx: QueryCtx | MutationCtx,
+  transactionId: Id<"transactions">
+): Promise<{ progressPercent: number; overdueCount: number }> {
+  const items = await ctx.db
+    .query("transactionChecklistItems")
+    .withIndex("by_transactionId", (q) => q.eq("transactionId", transactionId))
+    .collect();
+
+  if (!items || items.length === 0) {
     return { progressPercent: 0, overdueCount: 0 };
   }
-  const completed = checklist.filter((i) => i.completed).length;
-  const progressPercent = Math.round((completed / checklist.length) * 100);
+  const completed = items.filter((i) => i.completed).length;
+  const progressPercent = Math.round((completed / items.length) * 100);
   const now = Date.now();
-  const overdueCount = checklist.filter(
+  const overdueCount = items.filter(
     (i) => !i.completed && i.dueDate && i.dueDate < now
   ).length;
   return { progressPercent, overdueCount };
@@ -116,9 +109,9 @@ export const create = mutation({
     }
 
     const template = args.checklistTemplate ?? args.type;
-    const checklist = buildChecklist(template, args.closingDate);
-    const { progressPercent, overdueCount } = computeProgress(checklist);
+    const templateItems = getTemplateItems(template);
 
+    // Insert transaction without checklist/timeline arrays
     const id = await ctx.db.insert("transactions", {
       organizationId: org._id,
       contactId: args.contactId,
@@ -128,19 +121,38 @@ export const create = mutation({
       type: args.type,
       status: "active",
       checklistTemplate: template,
-      checklist,
       notes: args.notes,
-      progressPercent,
-      overdueCount,
-      timeline: [
-        {
-          action: "created",
-          timestamp: Date.now(),
-          details: `Transaction created as ${args.type}`,
-        },
-      ],
+      progressPercent: 0,
+      overdueCount: 0,
       createdAt: Date.now(),
     });
+
+    // Insert checklist items into child table
+    for (const item of templateItems) {
+      await ctx.db.insert("transactionChecklistItems", {
+        organizationId: org._id,
+        transactionId: id,
+        itemId: generateId(),
+        title: item.title,
+        dueDate: undefined,
+        completed: false,
+        completedAt: undefined,
+        order: item.order,
+      });
+    }
+
+    // Insert initial timeline event
+    await ctx.db.insert("transactionTimelineEvents", {
+      organizationId: org._id,
+      transactionId: id,
+      action: "created",
+      timestamp: Date.now(),
+      details: `Transaction created as ${args.type}`,
+    });
+
+    // Compute initial progress (all items incomplete, so 0/0 handled)
+    const { progressPercent, overdueCount } = await computeProgress(ctx, id);
+    await ctx.db.patch(id, { progressPercent, overdueCount });
 
     return id;
   },
@@ -209,14 +221,16 @@ export const updateStatus = mutation({
       );
     }
 
-    const timeline = txn.timeline ?? [];
-    timeline.push({
+    await ctx.db.patch(args.id, { status: args.status });
+
+    // Insert timeline event into child table
+    await ctx.db.insert("transactionTimelineEvents", {
+      organizationId: org._id,
+      transactionId: args.id,
       action: "status_change",
       timestamp: Date.now(),
       details: `Status changed from ${txn.status} to ${args.status}`,
     });
-
-    await ctx.db.patch(args.id, { status: args.status, timeline });
   },
 });
 
@@ -228,6 +242,25 @@ export const remove = mutation({
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");
     }
+
+    // Delete child checklist items
+    const checklistItems = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.id))
+      .collect();
+    for (const item of checklistItems) {
+      await ctx.db.delete(item._id);
+    }
+
+    // Delete child timeline events
+    const timelineEvents = await ctx.db
+      .query("transactionTimelineEvents")
+      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.id))
+      .collect();
+    for (const event of timelineEvents) {
+      await ctx.db.delete(event._id);
+    }
+
     await ctx.db.delete(args.id);
   },
 });
@@ -246,28 +279,38 @@ export const toggleChecklistItem = mutation({
       throw new Error("Transaction not found");
     }
 
-    const checklist = txn.checklist ?? [];
-    const item = checklist.find((i) => i.id === args.itemId);
-    if (!item) throw new Error("Checklist item not found");
+    // Find the row in the child table by transactionId + itemId
+    const items = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_transactionId", (q) =>
+        q.eq("transactionId", args.transactionId)
+      )
+      .collect();
 
-    item.completed = !item.completed;
-    item.completedAt = item.completed ? Date.now() : undefined;
+    const row = items.find((i) => i.itemId === args.itemId);
+    if (!row) throw new Error("Checklist item not found");
 
-    const { progressPercent, overdueCount } = computeProgress(checklist);
+    const nowCompleted = !row.completed;
+    await ctx.db.patch(row._id, {
+      completed: nowCompleted,
+      completedAt: nowCompleted ? Date.now() : undefined,
+    });
 
-    const timeline = txn.timeline ?? [];
-    timeline.push({
-      action: item.completed ? "item_completed" : "item_uncompleted",
+    // Insert timeline event
+    await ctx.db.insert("transactionTimelineEvents", {
+      organizationId: org._id,
+      transactionId: args.transactionId,
+      action: nowCompleted ? "item_completed" : "item_uncompleted",
       timestamp: Date.now(),
-      details: item.title,
+      details: row.title,
     });
 
-    await ctx.db.patch(args.transactionId, {
-      checklist,
-      progressPercent,
-      overdueCount,
-      timeline,
-    });
+    // Update progress on the transaction
+    const { progressPercent, overdueCount } = await computeProgress(
+      ctx,
+      args.transactionId
+    );
+    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
   },
 });
 
@@ -285,35 +328,61 @@ export const addChecklistItem = mutation({
       throw new Error("Transaction not found");
     }
 
-    const checklist = txn.checklist ?? [];
+    // Fetch existing items sorted by order
+    const existingItems = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_transactionId", (q) =>
+        q.eq("transactionId", args.transactionId)
+      )
+      .collect();
+    existingItems.sort((a, b) => a.order - b.order);
 
-    let insertOrder = checklist.length;
+    let insertOrder = existingItems.length;
     if (args.afterItemId) {
-      const afterIdx = checklist.findIndex((i) => i.id === args.afterItemId);
+      const afterIdx = existingItems.findIndex(
+        (i) => i.itemId === args.afterItemId
+      );
       if (afterIdx >= 0) insertOrder = afterIdx + 1;
     }
 
-    const newItem = {
-      id: generateId(),
+    // Shift orders of items that come after the insertion point
+    for (const item of existingItems) {
+      if (item.order >= insertOrder) {
+        await ctx.db.patch(item._id, { order: item.order + 1 });
+      }
+    }
+
+    // Insert the new item
+    await ctx.db.insert("transactionChecklistItems", {
+      organizationId: org._id,
+      transactionId: args.transactionId,
+      itemId: generateId(),
       title: args.title,
       dueDate: args.dueDate,
       completed: false,
-      completedAt: undefined as number | undefined,
+      completedAt: undefined,
       order: insertOrder,
-    };
-
-    checklist.splice(insertOrder, 0, newItem);
-    // Reindex order
-    checklist.forEach((item, idx) => {
-      item.order = idx;
     });
 
-    const { progressPercent, overdueCount } = computeProgress(checklist);
-    await ctx.db.patch(args.transactionId, {
-      checklist,
-      progressPercent,
-      overdueCount,
-    });
+    // Reindex all items to ensure clean sequential order
+    const allItems = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_transactionId", (q) =>
+        q.eq("transactionId", args.transactionId)
+      )
+      .collect();
+    allItems.sort((a, b) => a.order - b.order);
+    for (let idx = 0; idx < allItems.length; idx++) {
+      if (allItems[idx].order !== idx) {
+        await ctx.db.patch(allItems[idx]._id, { order: idx });
+      }
+    }
+
+    const { progressPercent, overdueCount } = await computeProgress(
+      ctx,
+      args.transactionId
+    );
+    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
   },
 });
 
@@ -329,17 +398,33 @@ export const removeChecklistItem = mutation({
       throw new Error("Transaction not found");
     }
 
-    let checklist = (txn.checklist ?? []).filter((i) => i.id !== args.itemId);
-    checklist.forEach((item, idx) => {
-      item.order = idx;
-    });
+    const items = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_transactionId", (q) =>
+        q.eq("transactionId", args.transactionId)
+      )
+      .collect();
 
-    const { progressPercent, overdueCount } = computeProgress(checklist);
-    await ctx.db.patch(args.transactionId, {
-      checklist,
-      progressPercent,
-      overdueCount,
-    });
+    const row = items.find((i) => i.itemId === args.itemId);
+    if (!row) throw new Error("Checklist item not found");
+
+    await ctx.db.delete(row._id);
+
+    // Reindex remaining items
+    const remaining = items
+      .filter((i) => i.itemId !== args.itemId)
+      .sort((a, b) => a.order - b.order);
+    for (let idx = 0; idx < remaining.length; idx++) {
+      if (remaining[idx].order !== idx) {
+        await ctx.db.patch(remaining[idx]._id, { order: idx });
+      }
+    }
+
+    const { progressPercent, overdueCount } = await computeProgress(
+      ctx,
+      args.transactionId
+    );
+    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
   },
 });
 
@@ -357,19 +442,26 @@ export const updateChecklistItem = mutation({
       throw new Error("Transaction not found");
     }
 
-    const checklist = txn.checklist ?? [];
-    const item = checklist.find((i) => i.id === args.itemId);
-    if (!item) throw new Error("Checklist item not found");
+    const items = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_transactionId", (q) =>
+        q.eq("transactionId", args.transactionId)
+      )
+      .collect();
 
-    if (args.title !== undefined) item.title = args.title;
-    if (args.dueDate !== undefined) item.dueDate = args.dueDate;
+    const row = items.find((i) => i.itemId === args.itemId);
+    if (!row) throw new Error("Checklist item not found");
 
-    const { progressPercent, overdueCount } = computeProgress(checklist);
-    await ctx.db.patch(args.transactionId, {
-      checklist,
-      progressPercent,
-      overdueCount,
-    });
+    const patch: Record<string, unknown> = {};
+    if (args.title !== undefined) patch.title = args.title;
+    if (args.dueDate !== undefined) patch.dueDate = args.dueDate;
+    await ctx.db.patch(row._id, patch);
+
+    const { progressPercent, overdueCount } = await computeProgress(
+      ctx,
+      args.transactionId
+    );
+    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
   },
 });
 
@@ -385,23 +477,27 @@ export const reorderChecklist = mutation({
       throw new Error("Transaction not found");
     }
 
-    const checklistMap = new Map(
-      (txn.checklist ?? []).map((i) => [i.id, i])
-    );
-    const reordered = args.itemIds
-      .map((id, idx) => {
-        const item = checklistMap.get(id);
-        if (item) return { ...item, order: idx };
-        return null;
-      })
-      .filter(Boolean) as NonNullable<typeof txn.checklist>;
+    const items = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_transactionId", (q) =>
+        q.eq("transactionId", args.transactionId)
+      )
+      .collect();
 
-    const { progressPercent, overdueCount } = computeProgress(reordered);
-    await ctx.db.patch(args.transactionId, {
-      checklist: reordered,
-      progressPercent,
-      overdueCount,
-    });
+    const rowMap = new Map(items.map((i) => [i.itemId, i]));
+
+    for (let idx = 0; idx < args.itemIds.length; idx++) {
+      const row = rowMap.get(args.itemIds[idx]);
+      if (row && row.order !== idx) {
+        await ctx.db.patch(row._id, { order: idx });
+      }
+    }
+
+    const { progressPercent, overdueCount } = await computeProgress(
+      ctx,
+      args.transactionId
+    );
+    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
   },
 });
 
@@ -418,27 +514,33 @@ export const shiftDeadlines = mutation({
     }
 
     const shiftMs = args.shiftDays * 24 * 60 * 60 * 1000;
-    const checklist = (txn.checklist ?? []).map((item) => {
+
+    const items = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_transactionId", (q) =>
+        q.eq("transactionId", args.transactionId)
+      )
+      .collect();
+
+    for (const item of items) {
       if (!item.completed && item.dueDate) {
-        return { ...item, dueDate: item.dueDate + shiftMs };
+        await ctx.db.patch(item._id, { dueDate: item.dueDate + shiftMs });
       }
-      return item;
-    });
+    }
 
-    const { progressPercent, overdueCount } = computeProgress(checklist);
+    const { progressPercent, overdueCount } = await computeProgress(
+      ctx,
+      args.transactionId
+    );
+    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
 
-    const timeline = txn.timeline ?? [];
-    timeline.push({
+    // Insert timeline event
+    await ctx.db.insert("transactionTimelineEvents", {
+      organizationId: org._id,
+      transactionId: args.transactionId,
       action: "deadlines_shifted",
       timestamp: Date.now(),
       details: `Deadlines shifted by ${args.shiftDays} days`,
-    });
-
-    await ctx.db.patch(args.transactionId, {
-      checklist,
-      progressPercent,
-      overdueCount,
-      timeline,
     });
   },
 });
@@ -525,11 +627,40 @@ export const get = query({
 
     const contact = await ctx.db.get(txn.contactId);
 
+    // Fetch checklist items from child table
+    const checklistRows = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.id))
+      .collect();
+    checklistRows.sort((a, b) => a.order - b.order);
+    const checklist = checklistRows.map((row) => ({
+      id: row.itemId,
+      title: row.title,
+      dueDate: row.dueDate,
+      completed: row.completed,
+      completedAt: row.completedAt,
+      order: row.order,
+    }));
+
+    // Fetch timeline events from child table
+    const timelineRows = await ctx.db
+      .query("transactionTimelineEvents")
+      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.id))
+      .collect();
+    timelineRows.sort((a, b) => a.timestamp - b.timestamp);
+    const timeline = timelineRows.map((row) => ({
+      action: row.action,
+      timestamp: row.timestamp,
+      details: row.details,
+    }));
+
     return {
       ...txn,
       contactName: contact?.primaryName ?? "Unknown",
       contactEmail: contact?.primaryEmail,
       contactPhone: contact?.primaryPhone,
+      checklist,
+      timeline,
     };
   },
 });

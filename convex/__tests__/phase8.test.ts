@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import {
   createTestConvex,
   createTestOrg,
@@ -47,7 +47,7 @@ describe("admin:platformStats", () => {
     });
 
     // platformStats is a public query (admin-only access enforced at API layer)
-    const stats = await t.query(api.admin.platformStats, {});
+    const stats = await t.query(internal.admin.platformStats, {});
 
     expect(stats.totalOrgs).toBe(3);
     expect(stats.activeOrgs).toBe(2);
@@ -91,25 +91,25 @@ describe("admin:orgList", () => {
     });
 
     // All orgs
-    const all = await t.query(api.admin.orgList, {});
+    const all = await t.query(internal.admin.orgList, {});
     expect(all).toHaveLength(3);
 
     // Filter by status
-    const active = await t.query(api.admin.orgList, { status: "active" });
+    const active = await t.query(internal.admin.orgList, { status: "active" });
     expect(active).toHaveLength(2);
 
     // Filter by tier
-    const soloOrgs = await t.query(api.admin.orgList, { tier: "solo" });
+    const soloOrgs = await t.query(internal.admin.orgList, { tier: "solo" });
     expect(soloOrgs).toHaveLength(1);
     expect(soloOrgs[0].name).toBe("Alpha Realty");
 
     // Search by name
-    const searched = await t.query(api.admin.orgList, { search: "beta" });
+    const searched = await t.query(internal.admin.orgList, { search: "beta" });
     expect(searched).toHaveLength(1);
     expect(searched[0].name).toBe("Beta Homes");
 
     // Search by subdomain
-    const bySubdomain = await t.query(api.admin.orgList, { search: "gamma" });
+    const bySubdomain = await t.query(internal.admin.orgList, { search: "gamma" });
     expect(bySubdomain).toHaveLength(1);
     expect(bySubdomain[0].name).toBe("Gamma Group");
   });
@@ -145,7 +145,7 @@ describe("admin:orgDetail", () => {
       deletedAt: Date.now(),
     });
 
-    const detail = await t.query(api.admin.orgDetail, { orgId });
+    const detail = await t.query(internal.admin.orgDetail, { orgId });
 
     expect(detail).not.toBeNull();
     expect(detail!.name).toBe("Detail Org");
@@ -161,7 +161,7 @@ describe("admin:orgDetail", () => {
       await ctx.db.delete(orgId);
     });
 
-    const detail = await t.query(api.admin.orgDetail, { orgId });
+    const detail = await t.query(internal.admin.orgDetail, { orgId });
     expect(detail).toBeNull();
   });
 });
@@ -172,7 +172,7 @@ describe("featureFlagsCrud:create/toggle/remove", () => {
   it("should create a feature flag and list it", async () => {
     const t = createTestConvex();
 
-    const flagId = await t.mutation(api.featureFlagsCrud.create, {
+    const flagId = await t.mutation(internal.featureFlagsCrud.create, {
       name: "new_search_ui",
       description: "New property search interface",
       isEnabled: true,
@@ -181,7 +181,7 @@ describe("featureFlagsCrud:create/toggle/remove", () => {
 
     expect(flagId).toBeDefined();
 
-    const flags = await t.query(api.featureFlagsCrud.list, {});
+    const flags = await t.query(internal.featureFlagsCrud.list, {});
     expect(flags).toHaveLength(1);
     expect(flags[0].name).toBe("new_search_ui");
     expect(flags[0].isEnabled).toBe(true);
@@ -191,35 +191,35 @@ describe("featureFlagsCrud:create/toggle/remove", () => {
   it("should toggle a feature flag on and off", async () => {
     const t = createTestConvex();
 
-    const flagId = await t.mutation(api.featureFlagsCrud.create, {
+    const flagId = await t.mutation(internal.featureFlagsCrud.create, {
       name: "beta_feature",
       isEnabled: true,
       scope: "global",
     });
 
     // Toggle off
-    await t.mutation(api.featureFlagsCrud.toggle, { id: flagId });
-    let flag = await t.query(api.featureFlagsCrud.get, { id: flagId });
+    await t.mutation(internal.featureFlagsCrud.toggle, { id: flagId });
+    let flag = await t.query(internal.featureFlagsCrud.get, { id: flagId });
     expect(flag!.isEnabled).toBe(false);
 
     // Toggle back on
-    await t.mutation(api.featureFlagsCrud.toggle, { id: flagId });
-    flag = await t.query(api.featureFlagsCrud.get, { id: flagId });
+    await t.mutation(internal.featureFlagsCrud.toggle, { id: flagId });
+    flag = await t.query(internal.featureFlagsCrud.get, { id: flagId });
     expect(flag!.isEnabled).toBe(true);
   });
 
   it("should remove a feature flag", async () => {
     const t = createTestConvex();
 
-    const flagId = await t.mutation(api.featureFlagsCrud.create, {
+    const flagId = await t.mutation(internal.featureFlagsCrud.create, {
       name: "temp_flag",
       isEnabled: false,
       scope: "global",
     });
 
-    await t.mutation(api.featureFlagsCrud.remove, { id: flagId });
+    await t.mutation(internal.featureFlagsCrud.remove, { id: flagId });
 
-    const flag = await t.query(api.featureFlagsCrud.get, { id: flagId });
+    const flag = await t.query(internal.featureFlagsCrud.get, { id: flagId });
     expect(flag).toBeNull();
   });
 });
@@ -228,14 +228,14 @@ describe("featureFlagsCrud:create prevents duplicate names", () => {
   it("should throw when creating a flag with an existing name", async () => {
     const t = createTestConvex();
 
-    await t.mutation(api.featureFlagsCrud.create, {
+    await t.mutation(internal.featureFlagsCrud.create, {
       name: "unique_flag",
       isEnabled: true,
       scope: "global",
     });
 
     await expect(
-      t.mutation(api.featureFlagsCrud.create, {
+      t.mutation(internal.featureFlagsCrud.create, {
         name: "unique_flag",
         isEnabled: false,
         scope: "tier",

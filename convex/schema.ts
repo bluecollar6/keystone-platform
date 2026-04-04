@@ -79,7 +79,9 @@ export default defineSchema({
   })
     .index("by_clerkOrgId", ["clerkOrgId"])
     .index("by_subdomain", ["subdomain"])
-    .index("by_customDomain", ["customDomain"]),
+    .index("by_customDomain", ["customDomain"])
+    .index("by_stripeCustomerId", ["stripeCustomerId"])
+    .index("by_stripeSubscriptionId", ["stripeSubscriptionId"]),
 
   // ─── Users (agents, admins within an org) ──────────────────────────
   users: defineTable({
@@ -143,12 +145,14 @@ export default defineSchema({
     unsubscribed: v.optional(v.boolean()),
     behavioralScore: v.optional(v.number()), // Rolling 30-day score
     portalLinked: v.optional(v.boolean()),
+    portalClerkUserId: v.optional(v.string()),
     lastContactedAt: v.optional(v.number()),
     deletedAt: v.optional(v.number()), // Soft delete timestamp
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_organizationId_email", ["organizationId", "primaryEmail"]),
+    .index("by_organizationId_email", ["organizationId", "primaryEmail"])
+    .index("by_portalClerkUserId", ["portalClerkUserId"]),
 
   // ─── Contact Activity (behavioral tracking) ────────────────────────
   contactActivity: defineTable({
@@ -171,7 +175,8 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_contactId", ["contactId"])
-    .index("by_contactId_timestamp", ["contactId", "timestamp"]),
+    .index("by_contactId_timestamp", ["contactId", "timestamp"])
+    .index("by_organizationId_timestamp", ["organizationId", "timestamp"]),
 
   // ─── Communications (email, SMS, calls, notes) ─────────────────────
   communications: defineTable({
@@ -202,7 +207,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_contactId", ["contactId"]),
+    .index("by_contactId", ["contactId"])
+    .index("by_externalId", ["externalId"]),
 
   // ─── Listings (MLS property data) ──────────────────────────────────
   listings: defineTable({
@@ -253,7 +259,7 @@ export default defineSchema({
     lastSyncedAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_mlsId", ["mlsId"])
+    .index("by_organizationId_mlsId", ["organizationId", "mlsId"])
     .index("by_organizationId_status", ["organizationId", "mlsStatus"]),
 
   // ─── Saved Searches ────────────────────────────────────────────────
@@ -340,35 +346,39 @@ export default defineSchema({
         v.literal("dual")
       )
     ),
-    checklist: v.optional(
-      v.array(
-        v.object({
-          id: v.string(),
-          title: v.string(),
-          dueDate: v.optional(v.number()),
-          completed: v.boolean(),
-          completedAt: v.optional(v.number()),
-          order: v.number(),
-        })
-      )
-    ),
     notes: v.optional(v.string()),
     progressPercent: v.optional(v.number()),
     overdueCount: v.optional(v.number()),
-    timeline: v.optional(
-      v.array(
-        v.object({
-          action: v.string(),
-          timestamp: v.number(),
-          details: v.optional(v.string()),
-        })
-      )
-    ),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_contactId", ["contactId"])
     .index("by_organizationId_status", ["organizationId", "status"]),
+
+  // ─── Transaction Checklist Items ──────────────────────────────────
+  transactionChecklistItems: defineTable({
+    organizationId: v.id("organizations"),
+    transactionId: v.id("transactions"),
+    itemId: v.string(),
+    title: v.string(),
+    dueDate: v.optional(v.number()),
+    completed: v.boolean(),
+    completedAt: v.optional(v.number()),
+    order: v.number(),
+  })
+    .index("by_transactionId", ["transactionId"])
+    .index("by_organizationId", ["organizationId"]),
+
+  // ─── Transaction Timeline Events ──────────────────────────────────
+  transactionTimelineEvents: defineTable({
+    organizationId: v.id("organizations"),
+    transactionId: v.id("transactions"),
+    action: v.string(),
+    timestamp: v.number(),
+    details: v.optional(v.string()),
+  })
+    .index("by_transactionId", ["transactionId"])
+    .index("by_organizationId", ["organizationId"]),
 
   // ─── Transaction Documents ─────────────────────────────────────────
   transactionDocuments: defineTable({
@@ -444,7 +454,8 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_contactId", ["contactId"])
-    .index("by_campaignId", ["campaignId"]),
+    .index("by_campaignId", ["campaignId"])
+    .index("by_status_nextActionAt", ["status", "nextActionAt"]),
 
   // ─── Alerts ────────────────────────────────────────────────────────
   alerts: defineTable({
@@ -458,7 +469,9 @@ export default defineSchema({
     message: v.string(),
     isRead: v.boolean(),
     createdAt: v.number(),
-  }).index("by_organizationId", ["organizationId"]),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_isRead", ["organizationId", "isRead"]),
 
   // ─── Usage Ledger ──────────────────────────────────────────────────
   usageLedger: defineTable({
@@ -469,7 +482,9 @@ export default defineSchema({
     emailsLimit: v.number(),
     smsSent: v.number(),
     smsLimit: v.number(),
-  }).index("by_organizationId", ["organizationId"]),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_billingPeriodStart", ["organizationId", "billingPeriodStart"]),
 
   // ─── QR Codes ──────────────────────────────────────────────────────
   qrCodes: defineTable({
@@ -502,7 +517,7 @@ export default defineSchema({
     updatedAt: v.optional(v.number()),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_slug", ["slug"]),
+    .index("by_organizationId_slug", ["organizationId", "slug"]),
 
   // ─── Tasks ─────────────────────────────────────────────────────────
   tasks: defineTable({
@@ -724,6 +739,13 @@ export default defineSchema({
     lastExportedAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_organizationId", ["organizationId"]),
+
+  // ─── Rate Limits ───────────────────────────────────────────────────
+  rateLimits: defineTable({
+    key: v.string(),
+    timestamps: v.array(v.number()),
+    expiresAt: v.number(),
+  }).index("by_key", ["key"]),
 
   // ─── Email Sync Accounts ──────────────────────────────────────────
   emailSyncAccounts: defineTable({

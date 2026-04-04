@@ -184,10 +184,10 @@ export const portalSearch = query({
  * Get a single listing for portal display (public).
  */
 export const portalGet = query({
-  args: { id: v.id("listings") },
+  args: { id: v.id("listings"), organizationId: v.id("organizations") },
   handler: async (ctx, args) => {
     const listing = await ctx.db.get(args.id);
-    if (!listing) return null;
+    if (!listing || listing.organizationId !== args.organizationId) return null;
     return listing;
   },
 });
@@ -196,10 +196,10 @@ export const portalGet = query({
  * Get similar listings based on a listing's attributes.
  */
 export const getSimilar = query({
-  args: { id: v.id("listings"), limit: v.optional(v.number()) },
+  args: { id: v.id("listings"), limit: v.optional(v.number()), organizationId: v.id("organizations") },
   handler: async (ctx, args) => {
     const listing = await ctx.db.get(args.id);
-    if (!listing) return [];
+    if (!listing || listing.organizationId !== args.organizationId) return [];
 
     const allListings = await ctx.db
       .query("listings")
@@ -343,10 +343,10 @@ export const upsertListing = internalMutation({
   handler: async (ctx, args) => {
     const existing = await ctx.db
       .query("listings")
-      .withIndex("by_mlsId", (q) => q.eq("mlsId", args.mlsId))
+      .withIndex("by_organizationId_mlsId", (q) => q.eq("organizationId", args.organizationId).eq("mlsId", args.mlsId))
       .first();
 
-    if (existing && existing.organizationId === args.organizationId) {
+    if (existing) {
       const { mlsId: _mlsId, organizationId: _orgId, ...updates } = args;
       await ctx.db.patch(existing._id, { ...updates, lastSyncedAt: Date.now() });
       return existing._id;

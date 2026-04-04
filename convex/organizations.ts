@@ -42,6 +42,7 @@ export const seed = internalMutation({
       status: "trialing",
       subdomain: args.subdomain,
       trialEndsAt: Date.now() + 14 * 24 * 60 * 60 * 1000, // 14 days
+      createdAt: Date.now(),
     });
   },
 });
