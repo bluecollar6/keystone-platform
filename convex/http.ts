@@ -193,6 +193,103 @@ http.route({
   }),
 });
 
+// ─── Stripe Webhook ──────────────────────────────────────────────────
+http.route({
+  path: "/stripe-webhook",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+      console.error("STRIPE_WEBHOOK_SECRET is not set");
+      return new Response("Server configuration error", { status: 500 });
+    }
+
+    const signature = request.headers.get("stripe-signature");
+    if (!signature) {
+      return new Response("Missing Stripe signature", { status: 400 });
+    }
+
+    const body = await request.text();
+
+    // Verify webhook using Stripe SDK
+    let event: any;
+    try {
+      const Stripe = (await import("stripe")).default;
+      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+      event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
+    } catch (err) {
+      console.error("Stripe webhook signature verification failed:", err);
+      return new Response("Invalid signature", { status: 401 });
+    }
+
+    switch (event.type) {
+      case "checkout.session.completed": {
+        const session = event.data.object;
+        const orgId = session.metadata?.organizationId;
+        if (orgId) {
+          // Determine tier from the price
+          const tier = session.metadata?.tier ?? "solo";
+          await ctx.runMutation(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (internal as any).stripe.handleCheckoutCompleted,
+            {
+              organizationId: orgId,
+              stripeCustomerId: session.customer,
+              stripeSubscriptionId: session.subscription,
+              tier,
+            }
+          );
+        }
+        break;
+      }
+
+      case "invoice.paid": {
+        const invoice = event.data.object;
+        await ctx.runMutation(
+          (internal as any).stripe.handleInvoicePaid,
+          { stripeCustomerId: invoice.customer }
+        );
+        break;
+      }
+
+      case "invoice.payment_failed": {
+        const invoice = event.data.object;
+        await ctx.runMutation(
+          (internal as any).stripe.handlePaymentFailed,
+          { stripeCustomerId: invoice.customer }
+        );
+        break;
+      }
+
+      case "customer.subscription.updated": {
+        const subscription = event.data.object;
+        await ctx.runMutation(
+          (internal as any).stripe.handleSubscriptionUpdated,
+          {
+            stripeSubscriptionId: subscription.id,
+            cancelAtPeriodEnd: subscription.cancel_at_period_end,
+          }
+        );
+        break;
+      }
+
+      case "customer.subscription.deleted": {
+        const subscription = event.data.object;
+        await ctx.runMutation(
+          (internal as any).stripe.handleSubscriptionDeleted,
+          { stripeSubscriptionId: subscription.id }
+        );
+        break;
+      }
+
+      default:
+        console.log(`Unhandled Stripe event: ${event.type}`);
+    }
+
+    return new Response("OK", { status: 200 });
+  }),
+});
+
 // Type definitions for webhook events
 type WebhookEvent = {
   type: string;
