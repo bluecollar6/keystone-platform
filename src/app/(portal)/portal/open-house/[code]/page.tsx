@@ -150,7 +150,7 @@ export default function OpenHouseRegistrationPage({
         </div>
 
         <div>
-          <label htmlFor="name" className="block text-sm font-medium">
+          <Label htmlFor="name">
             Full Name <span className="text-red-500">*</span>
           </label>
           <input
@@ -166,7 +166,7 @@ export default function OpenHouseRegistrationPage({
         </div>
 
         <div>
-          <label htmlFor="email" className="block text-sm font-medium">
+          <Label htmlFor="email">
             Email <span className="text-red-500">*</span>
           </label>
           <input
@@ -182,7 +182,7 @@ export default function OpenHouseRegistrationPage({
         </div>
 
         <div>
-          <label htmlFor="phone" className="block text-sm font-medium">
+          <Label htmlFor="phone">
             Phone <span className="text-red-500">*</span>
           </label>
           <input
@@ -198,7 +198,7 @@ export default function OpenHouseRegistrationPage({
         </div>
 
         <div>
-          <label htmlFor="buyingTimeline" className="block text-sm font-medium">
+          <Label htmlFor="buyingTimeline">
             Buying Timeline
           </label>
           <select
