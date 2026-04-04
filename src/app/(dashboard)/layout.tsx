@@ -16,6 +16,9 @@ export default function DashboardLayout({
           <a href="/dashboard/contacts" className="hover:underline">
             Contacts
           </a>
+          <a href="/dashboard/showings" className="hover:underline">
+            Showings
+          </a>
           <a href="/dashboard/transactions" className="hover:underline">
             Transactions
           </a>
@@ -24,6 +27,9 @@ export default function DashboardLayout({
           </a>
           <a href="/dashboard/campaigns" className="hover:underline">
             Marketing
+          </a>
+          <a href="/dashboard/alerts" className="hover:underline">
+            Alerts
           </a>
           <a href="/dashboard/settings" className="hover:underline">
             Settings

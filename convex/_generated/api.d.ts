@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as alerts from "../alerts.js";
 import type * as auth from "../auth.js";
 import type * as blog from "../blog.js";
 import type * as campaigns from "../campaigns.js";
@@ -33,6 +34,7 @@ import type * as listings from "../listings.js";
 import type * as mockListings from "../mockListings.js";
 import type * as organizations from "../organizations.js";
 import type * as portalData from "../portalData.js";
+import type * as scoring from "../scoring.js";
 import type * as searches from "../searches.js";
 import type * as showings from "../showings.js";
 import type * as sms from "../sms.js";
@@ -55,6 +57,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  alerts: typeof alerts;
   auth: typeof auth;
   blog: typeof blog;
   campaigns: typeof campaigns;
@@ -80,6 +83,7 @@ declare const fullApi: ApiFromModules<{
   mockListings: typeof mockListings;
   organizations: typeof organizations;
   portalData: typeof portalData;
+  scoring: typeof scoring;
   searches: typeof searches;
   showings: typeof showings;
   sms: typeof sms;
