@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
 import { ContactForm } from "@/components/dashboard/contact-form";
 import { CommunicationTimeline } from "@/components/dashboard/communication-timeline";
+import { VerificationBadges } from "@/components/dashboard/verification-badges";
 import { use } from "react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -150,6 +151,11 @@ export default function ContactDetailPage({
           </h3>
           <InfoRow label="Phone" value={contact.spousePhone} />
           <InfoRow label="Email" value={contact.spouseEmail} />
+        </div>
+
+        {/* Verification Status */}
+        <div className="col-span-2">
+          <VerificationBadges contactId={contactId} contact={contact} />
         </div>
         {contact.mailingAddress && (
           <div className="space-y-1">

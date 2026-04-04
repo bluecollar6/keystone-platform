@@ -589,4 +589,162 @@ export default defineSchema({
     orgIds: v.optional(v.array(v.id("organizations"))),
     percentage: v.optional(v.number()),
   }).index("by_name", ["name"]),
+
+  // ─── Verification Results ──────────────────────────────────────────
+  verificationResults: defineTable({
+    organizationId: v.id("organizations"),
+    contactId: v.id("contacts"),
+    field: v.union(
+      v.literal("primaryEmail"),
+      v.literal("spouseEmail"),
+      v.literal("primaryPhone"),
+      v.literal("spousePhone")
+    ),
+    value: v.string(), // The email or phone that was verified
+    provider: v.union(
+      v.literal("zerobounce"),
+      v.literal("numverify"),
+      v.literal("mock")
+    ),
+    status: v.union(
+      v.literal("valid"),
+      v.literal("invalid"),
+      v.literal("catch_all"),
+      v.literal("unknown"),
+      v.literal("spamtrap"),
+      v.literal("pending")
+    ),
+    lineType: v.optional(
+      v.union(
+        v.literal("mobile"),
+        v.literal("landline"),
+        v.literal("voip"),
+        v.literal("unknown")
+      )
+    ),
+    carrier: v.optional(v.string()),
+    rawResponse: v.optional(v.any()),
+    verifiedAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_contactId", ["contactId"])
+    .index("by_contactId_field", ["contactId", "field"]),
+
+  // ─── LEEPA Property Records ────────────────────────────────────────
+  propertyRecords: defineTable({
+    organizationId: v.id("organizations"),
+    parcelId: v.string(),
+    ownerName: v.optional(v.string()),
+    mailingAddress: v.optional(v.string()),
+    propertyAddress: v.string(),
+    subdivision: v.optional(v.string()),
+    assessedValue: v.optional(v.number()),
+    marketValue: v.optional(v.number()),
+    yearBuilt: v.optional(v.number()),
+    landUse: v.optional(v.string()),
+    acreage: v.optional(v.number()),
+    rawData: v.optional(v.any()),
+    lastFetchedAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_parcelId", ["parcelId"])
+    .index("by_subdivision", ["subdivision"]),
+
+  // ─── Social Posts ──────────────────────────────────────────────────
+  socialPosts: defineTable({
+    organizationId: v.id("organizations"),
+    content: v.string(),
+    platforms: v.array(
+      v.union(
+        v.literal("facebook"),
+        v.literal("instagram"),
+        v.literal("linkedin")
+      )
+    ),
+    imageUrls: v.optional(v.array(v.string())),
+    scheduledAt: v.optional(v.number()),
+    publishedAt: v.optional(v.number()),
+    status: v.union(
+      v.literal("draft"),
+      v.literal("scheduled"),
+      v.literal("publishing"),
+      v.literal("published"),
+      v.literal("failed")
+    ),
+    errorMessage: v.optional(v.string()),
+    platformResults: v.optional(v.any()), // Per-platform post IDs, errors
+    engagement: v.optional(
+      v.object({
+        likes: v.optional(v.number()),
+        comments: v.optional(v.number()),
+        shares: v.optional(v.number()),
+        clicks: v.optional(v.number()),
+      })
+    ),
+    createdAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_status", ["status"])
+    .index("by_scheduledAt", ["scheduledAt"]),
+
+  // ─── Social Account Connections ────────────────────────────────────
+  socialAccounts: defineTable({
+    organizationId: v.id("organizations"),
+    platform: v.union(
+      v.literal("facebook"),
+      v.literal("instagram"),
+      v.literal("linkedin")
+    ),
+    accountName: v.string(),
+    accountId: v.string(), // Platform-specific account/page ID
+    accessToken: v.optional(v.string()), // Encrypted in production
+    refreshToken: v.optional(v.string()),
+    tokenExpiresAt: v.optional(v.number()),
+    isConnected: v.boolean(),
+    connectedAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_platform", ["organizationId", "platform"]),
+
+  // ─── Audience Segments ─────────────────────────────────────────────
+  audienceSegments: defineTable({
+    organizationId: v.id("organizations"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    filters: v.object({
+      tags: v.optional(v.array(v.string())),
+      minScore: v.optional(v.number()),
+      maxScore: v.optional(v.number()),
+      sources: v.optional(v.array(v.string())),
+      lastActivityDays: v.optional(v.number()), // Active in last N days
+      hasEmail: v.optional(v.boolean()),
+      hasPhone: v.optional(v.boolean()),
+    }),
+    matchCount: v.optional(v.number()),
+    lastExportedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_organizationId", ["organizationId"]),
+
+  // ─── Email Sync Accounts ──────────────────────────────────────────
+  emailSyncAccounts: defineTable({
+    organizationId: v.id("organizations"),
+    userId: v.id("users"),
+    provider: v.union(v.literal("gmail"), v.literal("outlook")),
+    emailAddress: v.string(),
+    accessToken: v.optional(v.string()), // Encrypted in production
+    refreshToken: v.optional(v.string()),
+    tokenExpiresAt: v.optional(v.number()),
+    isConnected: v.boolean(),
+    syncEnabled: v.boolean(),
+    syncMode: v.union(
+      v.literal("all"),
+      v.literal("contacts_only")
+    ),
+    lastSyncAt: v.optional(v.number()),
+    lastSyncCursor: v.optional(v.string()), // Provider-specific sync token
+    connectedAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_userId", ["userId"])
+    .index("by_provider", ["provider"]),
 });

@@ -43,4 +43,28 @@ crons.interval(
   (internal as any).newsletterActions.processScheduledNewsletters
 );
 
+// Process scheduled social posts every minute
+crons.interval(
+  "process-social-posts",
+  { minutes: 1 },
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (internal as any).socialActions.processScheduledPosts
+);
+
+// Email sync: sync Gmail/Outlook accounts every 15 minutes
+crons.interval(
+  "email-sync",
+  { minutes: 15 },
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (internal as any).emailSyncActions.processEmailSync
+);
+
+// Quarterly re-verification of contacts (run on 1st of each month)
+crons.monthly(
+  "quarterly-reverify",
+  { day: 1, hourUTC: 6, minuteUTC: 0 },
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (internal as any).verificationActions.reVerifyStale
+);
+
 export default crons;
