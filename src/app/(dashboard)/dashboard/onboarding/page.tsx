@@ -9,6 +9,8 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 
 const STEPS = [
   { key: "welcome", title: "Welcome", description: "Tell us about yourself" },
@@ -42,8 +44,10 @@ function ProgressBar({ currentStep, totalSteps }: { currentStep: number; totalSt
       </div>
       <div className="mt-3 flex gap-1">
         {STEPS.map((step, i) => (
-          <button
+          <Button
             key={step.key}
+            variant="ghost"
+            size="sm"
             onClick={() => {}}
             className={`flex-1 rounded-sm py-1 text-center text-[10px] transition-colors ${
               i === currentStep
@@ -56,7 +60,7 @@ function ProgressBar({ currentStep, totalSteps }: { currentStep: number; totalSt
           >
             <span className="hidden sm:inline">{step.title}</span>
             <span className="sm:hidden">{i + 1}</span>
-          </button>
+          </Button>
         ))}
       </div>
     </div>
@@ -145,7 +149,7 @@ function PlanStep() {
   const handlePlanSelect = (tier: string, isAnnual: boolean) => {
     // TODO: Initiate Stripe Checkout session and redirect
     // After successful payment, Stripe webhook updates the org record
-    alert(`Selected ${tier} (${isAnnual ? "annual" : "monthly"}). Stripe Checkout integration pending.`);
+    toast.info(`Selected ${tier} (${isAnnual ? "annual" : "monthly"}). Stripe Checkout integration pending.`);
   };
 
   return (
@@ -227,8 +231,10 @@ function BrandingStep({
           <Label>Primary Color</Label>
           <div className="mt-2 flex gap-2">
             {["#1e40af", "#059669", "#dc2626", "#7c3aed", "#d97706", "#0f172a"].map((color) => (
-              <button
+              <Button
                 key={color}
+                variant="ghost"
+                size="icon-sm"
                 onClick={() => onChange("primaryColor", color)}
                 className={`h-10 w-10 rounded-full border-2 ${
                   data.primaryColor === color ? "border-foreground ring-2 ring-offset-2" : "border-transparent"
@@ -532,6 +538,7 @@ function CompletionStep() {
 }
 
 export default function OnboardingPage() {
+  const router = useRouter();
   const [currentStep, setCurrentStep] = useState(0);
   const [formData, setFormData] = useState<Record<string, string>>({});
   const [isComplete, setIsComplete] = useState(false);
@@ -566,7 +573,7 @@ export default function OnboardingPage() {
 
   const handleCompleteLater = () => {
     // TODO: Save current progress and redirect to dashboard
-    window.location.href = "/dashboard";
+    router.push("/dashboard");
   };
 
   if (isComplete) {

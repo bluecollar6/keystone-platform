@@ -14,6 +14,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -231,14 +232,14 @@ export default function SearchPage() {
               <Label className="mb-1">Property Type</Label>
               <div className="space-y-1">
                 {PROPERTY_TYPES.map((type) => (
-                  <label key={type.value} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
+                  <div key={type.value} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`type-${type.value}`}
                       checked={selectedTypes.includes(type.value)}
-                      onChange={() => togglePropertyType(type.value)}
+                      onCheckedChange={() => togglePropertyType(type.value)}
                     />
-                    {type.label}
-                  </label>
+                    <Label htmlFor={`type-${type.value}`} className="text-sm">{type.label}</Label>
+                  </div>
                 ))}
               </div>
             </div>
@@ -256,24 +257,22 @@ export default function SearchPage() {
             </div>
 
             {/* New construction toggle */}
-            <div className="mb-4">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={isNewConstruction}
-                  onChange={(e) => setIsNewConstruction(e.target.checked)}
-                />
-                New Construction Only
-              </label>
+            <div className="mb-4 flex items-center gap-2">
+              <Checkbox
+                id="newConstruction"
+                checked={isNewConstruction}
+                onCheckedChange={(checked) => setIsNewConstruction(checked === true)}
+              />
+              <Label htmlFor="newConstruction" className="text-sm">New Construction Only</Label>
             </div>
 
             <div className="flex gap-2">
               <Button size="sm" onClick={handleSearch}>
                 Search
               </Button>
-              <button onClick={resetFilters} className="text-sm text-muted-foreground hover:underline">
+              <Button variant="link" size="sm" onClick={resetFilters} className="text-muted-foreground">
                 Reset
-              </button>
+              </Button>
             </div>
           </Card>
         </aside>

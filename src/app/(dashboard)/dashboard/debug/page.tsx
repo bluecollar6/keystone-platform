@@ -4,6 +4,8 @@ import { useQuery } from "convex/react";
 import { useAuth, useOrganization, useUser } from "@clerk/nextjs";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { logger } from "@/lib/logger";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -24,17 +26,17 @@ export default function DebugPage() {
         // Decode JWT payload (base64)
         const payload = JSON.parse(atob(token.split(".")[1]));
         logger.info("Convex JWT payload", payload);
-        alert(
-          `JWT decoded successfully!\n\niss: ${payload.iss}\nsub: ${payload.sub}\naud: ${payload.aud}\norg_id: ${payload.org_id ?? "NOT SET"}\n\nFull payload logged to console.`
+        toast.success(
+          `JWT decoded successfully! iss: ${payload.iss} | org_id: ${payload.org_id ?? "NOT SET"} — Full payload logged to console.`
         );
       } else {
-        alert(
-          'No token returned for template "convex".\n\nYou need to create a JWT Template named "convex" in the Clerk Dashboard:\n1. Go to clerk.com → your app → JWT Templates\n2. Click "New Template" → Convex\n3. Save it'
+        toast.error(
+          'No token returned for template "convex". Create a JWT Template named "convex" in the Clerk Dashboard → JWT Templates.'
         );
       }
     } catch (err) {
-      alert(
-        `Token error: ${err instanceof Error ? err.message : String(err)}\n\nThis usually means the "convex" JWT template doesn't exist in Clerk.`
+      toast.error(
+        `Token error: ${err instanceof Error ? err.message : String(err)} — This usually means the "convex" JWT template doesn't exist in Clerk.`
       );
     }
   };
@@ -89,12 +91,9 @@ export default function DebugPage() {
 
       {/* Step 4: JWT Token */}
       <Section title='4. Clerk JWT Token (template: "convex")'>
-        <button
-          onClick={handleCheckToken}
-          className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground"
-        >
+        <Button size="sm" onClick={handleCheckToken}>
           Check Token
-        </button>
+        </Button>
         <p className="mt-2 text-xs text-muted-foreground">
           Clicks above will attempt to get a JWT with template=&quot;convex&quot;.
           If this fails, you need to create the Convex JWT template in

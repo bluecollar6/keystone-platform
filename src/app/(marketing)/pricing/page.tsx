@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { SUBSCRIPTION_TIERS } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
 import { buttonVariants } from "@/components/ui/button";
@@ -77,9 +78,10 @@ function CellValue({ value }: { value: boolean | string }) {
 }
 
 export default function PricingPage() {
+  const router = useRouter();
   const handlePlanSelect = (_tier: string, _isAnnual: boolean) => {
     // TODO: Redirect to Stripe Checkout or onboarding
-    window.location.href = "/dashboard/onboarding";
+    router.push("/dashboard/onboarding");
   };
 
   return (

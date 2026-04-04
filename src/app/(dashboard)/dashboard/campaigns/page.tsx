@@ -194,26 +194,32 @@ export default function CampaignsPage() {
                   </Select>
 
                   <div className="flex gap-1">
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() => moveStep(index, "up")}
                       disabled={index === 0}
-                      className="text-xs disabled:opacity-30"
+                      className="text-xs"
                     >
                       Up
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() => moveStep(index, "down")}
                       disabled={index === steps.length - 1}
-                      className="text-xs disabled:opacity-30"
+                      className="text-xs"
                     >
                       Dn
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() => removeStep(index)}
                       className="text-xs text-red-500"
                     >
                       X
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))}

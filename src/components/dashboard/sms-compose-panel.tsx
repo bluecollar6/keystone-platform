@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { estimateSegments } from "@/lib/twilio-utils";
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -85,15 +86,14 @@ export function SMSComposePanel({
           </div>
 
           {spousePhone && (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="sendToSpouse"
                 checked={sendToSpouse}
-                onChange={(e) => setSendToSpouse(e.target.checked)}
-                className="rounded"
+                onCheckedChange={(checked) => setSendToSpouse(checked === true)}
               />
-              Also send to spouse ({spousePhone})
-            </label>
+              <Label htmlFor="sendToSpouse" className="text-sm">Also send to spouse ({spousePhone})</Label>
+            </div>
           )}
 
           <div>

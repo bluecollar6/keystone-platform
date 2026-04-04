@@ -230,12 +230,14 @@ export default function QRCodesPage() {
                   className="h-24 w-24"
                 />
               ) : (
-                <button
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => generatePreview(qr.code, qr.type)}
-                  className="flex h-24 w-24 items-center justify-center rounded border-2 border-dashed text-xs text-muted-foreground hover:border-primary hover:text-primary"
+                  className="flex h-24 w-24 items-center justify-center border-2 border-dashed text-xs text-muted-foreground hover:border-primary hover:text-primary"
                 >
                   Show QR
-                </button>
+                </Button>
               )}
             </div>
 

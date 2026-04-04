@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { toast } from "sonner";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -58,7 +60,7 @@ export default function IntegrationsPage() {
   };
 
   const handleSeedData = () => {
-    alert(
+    toast.info(
       "Mock listing seed would be triggered here. In production, this syncs from the MLS."
     );
   };
@@ -241,14 +243,14 @@ export default function IntegrationsPage() {
                 </Select>
               </div>
 
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="leepaEnabled"
                   checked={leepaEnabled}
-                  onChange={(e) => setLeepaEnabled(e.target.checked)}
+                  onCheckedChange={(checked) => setLeepaEnabled(checked === true)}
                 />
-                Enable property appraiser lookups
-              </label>
+                <Label htmlFor="leepaEnabled" className="text-sm">Enable property appraiser lookups</Label>
+              </div>
 
               <div className="rounded-lg bg-muted/40 p-3 text-sm">
                 <p className="font-medium">Current Status: Mock Data</p>
@@ -294,7 +296,7 @@ export default function IntegrationsPage() {
                 )}
                 onConnect={() => {
                   // TODO: Trigger Meta OAuth flow
-                  alert(
+                  toast.info(
                     "Meta OAuth not yet configured. Set META_APP_ID and META_APP_SECRET environment variables."
                   );
                 }}
@@ -310,7 +312,7 @@ export default function IntegrationsPage() {
                   (a: any) => a.platform === "instagram"
                 )}
                 onConnect={() => {
-                  alert(
+                  toast.info(
                     "Instagram connects through Meta Graph API. Connect Facebook first."
                   );
                 }}
@@ -326,7 +328,7 @@ export default function IntegrationsPage() {
                   (a: any) => a.platform === "linkedin"
                 )}
                 onConnect={() => {
-                  alert(
+                  toast.info(
                     "LinkedIn OAuth not yet configured. Set LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET environment variables."
                   );
                 }}
@@ -366,7 +368,7 @@ export default function IntegrationsPage() {
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    alert(
+                    toast.info(
                       "Gmail OAuth not yet configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables."
                     );
                   }}
@@ -392,7 +394,7 @@ export default function IntegrationsPage() {
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    alert(
+                    toast.info(
                       "Outlook OAuth not yet configured. Set MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET environment variables."
                     );
                   }}

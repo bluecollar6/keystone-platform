@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
@@ -12,6 +13,7 @@ import { CommunicationTimeline } from "@/components/dashboard/communication-time
 import { VerificationBadges } from "@/components/dashboard/verification-badges";
 import { use } from "react";
 import { Input } from "@/components/ui/input"
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -24,6 +26,7 @@ export default function ContactDetailPage({
   const { id } = use(params);
   const contactId = id as Id<"contacts">;
 
+  const router = useRouter();
   const contact = useAuthedQuery(api.contacts.get, { id: contactId });
   const toggleUnsubscribe = useMutation(api.contacts.toggleUnsubscribe);
   const updateTags = useMutation(api.contacts.updateTags);
@@ -80,7 +83,7 @@ export default function ContactDetailPage({
 
   const handleDelete = async () => {
     await removeContact({ id: contactId });
-    window.location.href = "/dashboard/contacts";
+    router.push("/dashboard/contacts");
   };
 
   return (
@@ -204,14 +207,19 @@ export default function ContactDetailPage({
         </h2>
         <div className="mt-2 flex flex-wrap gap-1">
           {contact.tags?.map((tag: string) => (
-            <button
-              key={tag}
-              onClick={() => handleRemoveTag(tag)}
-              title="Click to remove"
-              className="group"
-            >
-              <TagBadge name={tag} />
-            </button>
+            <Tooltip key={tag}>
+              <TooltipTrigger>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleRemoveTag(tag)}
+                  className="group p-0 h-auto"
+                >
+                  <TagBadge name={tag} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Click to remove</TooltipContent>
+            </Tooltip>
           ))}
           {(!contact.tags || contact.tags.length === 0) && (
             <span className="text-sm text-muted-foreground">No tags</span>

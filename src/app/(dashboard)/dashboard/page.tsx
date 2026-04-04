@@ -10,6 +10,8 @@ import {
   Mail,
   MessageSquare,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 /* ─── Mock data (will be replaced with Convex queries) ─── */
 
@@ -201,27 +203,27 @@ export default function DashboardHome() {
           </div>
 
           <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-soft">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="bg-surface-container-low">
-                  <th className="px-6 py-4 text-label text-on-surface-variant font-medium">
+            <Table className="w-full text-left">
+              <TableHeader>
+                <TableRow className="bg-surface-container-low">
+                  <TableHead className="px-6 py-4 text-label text-on-surface-variant font-medium">
                     Lead Name
-                  </th>
-                  <th className="px-6 py-4 text-label text-on-surface-variant font-medium">
+                  </TableHead>
+                  <TableHead className="px-6 py-4 text-label text-on-surface-variant font-medium">
                     Interest
-                  </th>
-                  <th className="px-6 py-4 text-label text-on-surface-variant font-medium">
+                  </TableHead>
+                  <TableHead className="px-6 py-4 text-label text-on-surface-variant font-medium">
                     Activity
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-container-low">
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-surface-container-low">
                 {HOT_LEADS.map((lead) => (
-                  <tr
+                  <TableRow
                     key={lead.name}
                     className="transition-colors hover:bg-surface-container-low"
                   >
-                    <td className="px-6 py-5">
+                    <TableCell className="px-6 py-5">
                       <div className="flex items-center gap-3">
                         <div
                           className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${lead.avatarBg}`}
@@ -232,21 +234,21 @@ export default function DashboardHome() {
                           {lead.name}
                         </span>
                       </div>
-                    </td>
-                    <td className="px-6 py-5">
+                    </TableCell>
+                    <TableCell className="px-6 py-5">
                       <span
                         className={`rounded-full px-3 py-1 text-xs font-bold ${lead.interestColor}`}
                       >
                         {lead.interest}
                       </span>
-                    </td>
-                    <td className="px-6 py-5 text-sm text-on-surface-variant">
+                    </TableCell>
+                    <TableCell className="px-6 py-5 text-sm text-on-surface-variant">
                       {lead.activity}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         </div>
       </section>
@@ -269,13 +271,14 @@ export default function DashboardHome() {
               Demand for 4-bedroom family homes in your area has risen by 12%
               this month. Time to reach out to your passive sellers.
             </p>
-            <button
+            <Button
               type="button"
+              variant="ghost"
               className="mt-6 flex items-center gap-2 rounded-full bg-surface-container-lowest px-8 py-3 font-bold text-secondary-purple transition-transform hover:scale-105"
             >
               Generate Report
               <Sparkles className="h-4 w-4" strokeWidth={2} />
-            </button>
+            </Button>
           </div>
         </div>
 

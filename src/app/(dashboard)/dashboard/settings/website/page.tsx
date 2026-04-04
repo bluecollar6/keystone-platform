@@ -9,6 +9,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { toast } from "sonner"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -57,7 +58,7 @@ function BrandingTab() {
         agentBrokerage: agentBrokerage || undefined,
       });
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to save");
+      toast.error(err instanceof Error ? err.message : "Failed to save");
     } finally {
       setSaving(false);
     }
@@ -205,7 +206,7 @@ function HomepageTab() {
         testimonials,
       });
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to save");
+      toast.error(err instanceof Error ? err.message : "Failed to save");
     } finally {
       setSaving(false);
     }
@@ -327,7 +328,7 @@ function BlogTab() {
     try {
       await toggleBlog({ enabled: !settings.blogEnabled });
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to toggle blog");
+      toast.error(err instanceof Error ? err.message : "Failed to toggle blog");
     } finally {
       setToggling(false);
     }

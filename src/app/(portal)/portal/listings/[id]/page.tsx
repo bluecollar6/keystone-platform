@@ -9,6 +9,7 @@ import { use } from "react";
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { toast } from "sonner"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -63,7 +64,7 @@ export default function ListingDetailPage({
       }).catch(() => {});
     } catch {
       // User may not be logged in
-      alert("Please sign in to save favorites.");
+      toast.error("Please sign in to save favorites.");
     }
   };
 
@@ -86,9 +87,9 @@ export default function ListingDetailPage({
       setPreferredDate("");
       setPreferredTime("");
       setShowingNotes("");
-      alert("Showing request submitted! The agent will confirm shortly.");
+      toast.success("Showing request submitted! The agent will confirm shortly.");
     } catch {
-      alert("Please sign in to request a showing.");
+      toast.error("Please sign in to request a showing.");
     }
   };
 
@@ -155,15 +156,16 @@ export default function ListingDetailPage({
         {photos.length > 1 && (
           <div className="flex gap-2 overflow-x-auto p-2">
             {photos.map((_: string, i: number) => (
-              <button
+              <Button
                 key={i}
+                variant="ghost"
                 onClick={() => setSelectedPhoto(i)}
-                className={`h-16 w-20 shrink-0 rounded border-2 bg-gradient-to-br from-gray-100 to-gray-50 text-xs ${
+                className={`h-16 w-20 shrink-0 border-2 bg-gradient-to-br from-gray-100 to-gray-50 text-xs ${
                   i === selectedPhoto ? "border-blue-500" : "border-transparent"
                 }`}
               >
                 {i + 1}
-              </button>
+              </Button>
             ))}
           </div>
         )}

@@ -10,6 +10,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -297,14 +298,19 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
         <Label>Tags</Label>
         <div className="mt-1 flex flex-wrap gap-1">
           {tags.map((tag) => (
-            <button
-              key={tag}
-              onClick={() => handleRemoveTag(tag)}
-              className="group"
-              title="Click to remove"
-            >
-              <TagBadge name={tag} />
-            </button>
+            <Tooltip key={tag}>
+              <TooltipTrigger>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleRemoveTag(tag)}
+                  className="group p-0 h-auto"
+                >
+                  <TagBadge name={tag} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Click to remove</TooltipContent>
+            </Tooltip>
           ))}
         </div>
         <div className="mt-2 flex gap-2">

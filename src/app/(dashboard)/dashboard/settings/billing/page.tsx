@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { SUBSCRIPTION_TIERS } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
 import { Card } from "@/components/ui/card";
+import { toast } from "sonner";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -76,7 +77,7 @@ export default function BillingPage() {
       const result = await createPortalSession({});
       if (result?.url) window.location.href = result.url;
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to open billing portal");
+      toast.error(err instanceof Error ? err.message : "Failed to open billing portal");
     }
   };
 
@@ -89,7 +90,7 @@ export default function BillingPage() {
       });
       if (result?.url) window.location.href = result.url;
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to start checkout");
+      toast.error(err instanceof Error ? err.message : "Failed to start checkout");
     }
   };
 

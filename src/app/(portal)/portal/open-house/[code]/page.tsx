@@ -6,6 +6,7 @@ import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 
@@ -222,16 +223,14 @@ export default function OpenHouseRegistrationPage({
         </div>
 
         <div className="flex items-center gap-2">
-          <input
-            type="checkbox"
+          <Checkbox
             id="preApproved"
             checked={preApproved}
-            onChange={(e) => setPreApproved(e.target.checked)}
-            className="rounded border"
+            onCheckedChange={(checked) => setPreApproved(checked === true)}
           />
-          <label htmlFor="preApproved" className="text-sm">
+          <Label htmlFor="preApproved" className="text-sm">
             I am pre-approved for a mortgage
-          </label>
+          </Label>
         </div>
 
         {error && (

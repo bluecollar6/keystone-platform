@@ -7,6 +7,7 @@ import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -182,13 +183,15 @@ export default function AudiencesPage() {
               <Label className="mb-1">Tags (match any)</Label>
               <div className="flex flex-wrap gap-1 mb-1">
                 {filters.tags?.map((tag) => (
-                  <button
+                  <Button
                     key={tag}
+                    variant="ghost"
+                    size="sm"
                     onClick={() => handleRemoveTag(tag)}
                     className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 hover:bg-blue-200"
                   >
                     {tag} x
-                  </button>
+                  </Button>
                 ))}
               </div>
               <div className="flex gap-2">
@@ -268,32 +271,32 @@ export default function AudiencesPage() {
 
             {/* Has contact info */}
             <div className="flex gap-4">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="hasEmail"
                   checked={filters.hasEmail ?? false}
-                  onChange={(e) =>
+                  onCheckedChange={(checked) =>
                     setFilters((f) => ({
                       ...f,
-                      hasEmail: e.target.checked || undefined,
+                      hasEmail: checked === true || undefined,
                     }))
                   }
                 />
-                Has email
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+                <Label htmlFor="hasEmail" className="text-sm">Has email</Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="hasPhone"
                   checked={filters.hasPhone ?? false}
-                  onChange={(e) =>
+                  onCheckedChange={(checked) =>
                     setFilters((f) => ({
                       ...f,
-                      hasPhone: e.target.checked || undefined,
+                      hasPhone: checked === true || undefined,
                     }))
                   }
                 />
-                Has phone
-              </label>
+                <Label htmlFor="hasPhone" className="text-sm">Has phone</Label>
+              </div>
             </div>
           </div>
 

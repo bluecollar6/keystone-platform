@@ -6,6 +6,7 @@ import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { toast } from "sonner";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -95,7 +96,7 @@ export default function OrgDetailPage({
     if (typeof window !== "undefined") {
       sessionStorage.setItem("admin_impersonation_orgId", id);
       sessionStorage.setItem("admin_impersonation_orgName", org.name);
-      alert(
+      toast.info(
         `Impersonation mode set for "${org.name}". Full implementation pending — this stores the org ID in session for the dashboard to read.`
       );
     }

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Inter, Newsreader } from "next/font/google";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { ConvexClientProvider } from "@/components/providers/convex-client-provider";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 const inter = Inter({
@@ -37,7 +39,10 @@ export default function RootLayout({
         <a href="#main-content" className="skip-to-content">
           Skip to content
         </a>
-        <ConvexClientProvider>{children}</ConvexClientProvider>
+        <TooltipProvider>
+          <ConvexClientProvider>{children}</ConvexClientProvider>
+          <Toaster />
+        </TooltipProvider>
       </body>
     </html>
   );

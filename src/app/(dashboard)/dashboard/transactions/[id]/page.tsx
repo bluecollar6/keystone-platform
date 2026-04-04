@@ -2,6 +2,7 @@
 
 import { useState, use } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
@@ -14,6 +15,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -56,6 +59,7 @@ export default function TransactionDetailPage({
     transactionId,
   });
 
+  const router = useRouter();
   const updateStatus = useMutation(api.transactions.updateStatus);
   const updateTransaction = useMutation(api.transactions.update);
   const removeTransaction = useMutation(api.transactions.remove);
@@ -128,7 +132,7 @@ export default function TransactionDetailPage({
 
   const handleDelete = async () => {
     await removeTransaction({ id: transactionId });
-    window.location.href = "/dashboard/transactions";
+    router.push("/dashboard/transactions");
   };
 
   const handleAddItem = async () => {
@@ -330,13 +334,13 @@ export default function TransactionDetailPage({
                 key={item.id}
                 className="flex items-center gap-3 rounded border px-3 py-2"
               >
-                <input
-                  type="checkbox"
+                <Checkbox
+                  id={`checklist-${item.id}`}
                   checked={item.completed}
-                  onChange={() =>
+                  onCheckedChange={() =>
                     toggleItem({ transactionId, itemId: item.id })
                   }
-                  className="h-4 w-4 shrink-0"
+                  className="shrink-0"
                 />
                 <div className={`flex-1 text-sm ${getItemStyle(item)}`}>
                   {item.title}
@@ -374,15 +378,21 @@ export default function TransactionDetailPage({
                   }}
                   className="text-xs px-1 py-0.5 w-28"
                 />
-                <button
-                  onClick={() =>
-                    removeItem({ transactionId, itemId: item.id })
-                  }
-                  className="text-xs text-red-500 hover:text-red-700"
-                  title="Remove item"
-                >
-                  Remove
-                </button>
+                <Tooltip>
+                  <TooltipTrigger>
+                    <Button
+                      variant="link"
+                      size="sm"
+                      onClick={() =>
+                        removeItem({ transactionId, itemId: item.id })
+                      }
+                      className="text-red-500"
+                    >
+                      Remove
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Remove item</TooltipContent>
+                </Tooltip>
               </div>
             ))}
 
@@ -551,12 +561,14 @@ export default function TransactionDetailPage({
                             Sign
                           </a>
                         )}
-                        <button
+                        <Button
+                          variant="link"
+                          size="sm"
                           onClick={() => removeDocument({ id: doc._id })}
-                          className="text-xs text-red-500 hover:text-red-700"
+                          className="text-red-500"
                         >
                           Delete
-                        </button>
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>

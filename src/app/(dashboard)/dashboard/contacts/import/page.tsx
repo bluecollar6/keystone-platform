@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,7 @@ const AUTO_MAP: Record<string, string> = {
 const BATCH_SIZE = 25;
 
 export default function ImportContactsPage() {
+  const router = useRouter();
   const [step, setStep] = useState<Step>("upload");
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
   const [csvRows, setCsvRows] = useState<string[][]>([]);
@@ -382,7 +384,7 @@ export default function ImportContactsPage() {
           )}
           <div className="flex gap-2">
             <Button
-              onClick={() => (window.location.href = "/dashboard/contacts")}
+              onClick={() => router.push("/dashboard/contacts")}
             >
               View Contacts
             </Button>

@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { toast } from "sonner";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -107,15 +109,14 @@ function FlagForm({
       </div>
 
       <div className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={form.isEnabled}
-          onChange={(e) => setForm({ ...form, isEnabled: e.target.checked })}
+        <Checkbox
           id="isEnabled"
+          checked={form.isEnabled}
+          onCheckedChange={(checked) => setForm({ ...form, isEnabled: checked === true })}
         />
-        <label htmlFor="isEnabled" className="text-sm">
+        <Label htmlFor="isEnabled" className="text-sm">
           Enabled
-        </label>
+        </Label>
       </div>
 
       <div>
@@ -142,14 +143,14 @@ function FlagForm({
           <Label>Tiers</Label>
           <div className="mt-1 flex gap-3">
             {(["solo", "team", "brokerage"] as Tier[]).map((tier) => (
-              <label key={tier} className="flex items-center gap-1 text-sm">
-                <input
-                  type="checkbox"
+              <div key={tier} className="flex items-center gap-1">
+                <Checkbox
+                  id={`tier-${tier}`}
                   checked={form.tiers.includes(tier)}
-                  onChange={() => toggleTier(tier)}
+                  onCheckedChange={() => toggleTier(tier)}
                 />
-                <span className="capitalize">{tier}</span>
-              </label>
+                <Label htmlFor={`tier-${tier}`} className="text-sm capitalize">{tier}</Label>
+              </div>
             ))}
           </div>
         </div>
@@ -185,13 +186,15 @@ function FlagForm({
                   className="flex items-center gap-2 text-xs text-muted-foreground"
                 >
                   <code className="rounded bg-muted px-1 py-0.5">{id}</code>
-                  <button
+                  <Button
                     type="button"
+                    variant="link"
+                    size="sm"
                     onClick={() => removeOrgId(id)}
-                    className="text-red-500 hover:underline"
+                    className="text-red-500"
                   >
                     remove
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -256,7 +259,7 @@ export default function FeatureFlagsPage() {
       });
       setShowCreate(false);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to create flag");
+      toast.error(err instanceof Error ? err.message : "Failed to create flag");
     }
   };
 
@@ -274,7 +277,7 @@ export default function FeatureFlagsPage() {
       });
       setEditingFlag(null);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to update flag");
+      toast.error(err instanceof Error ? err.message : "Failed to update flag");
     }
   };
 
@@ -282,7 +285,7 @@ export default function FeatureFlagsPage() {
     try {
       await toggleFlag({ id });
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to toggle flag");
+      toast.error(err instanceof Error ? err.message : "Failed to toggle flag");
     }
   };
 
@@ -291,7 +294,7 @@ export default function FeatureFlagsPage() {
       await removeFlag({ id });
       setDeleteConfirm(null);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to delete flag");
+      toast.error(err instanceof Error ? err.message : "Failed to delete flag");
     }
   };
 
@@ -389,50 +392,64 @@ export default function FeatureFlagsPage() {
                 </TableCell>
                 <TableCell className="px-3 py-2">{scopeLabel(flag)}</TableCell>
                 <TableCell className="px-3 py-2">
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => handleToggle(flag._id)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                      flag.isEnabled ? "bg-green-500" : "bg-gray-300"
-                    }`}
                     title={flag.isEnabled ? "Click to disable" : "Click to enable"}
+                    className="p-0 h-auto"
                   >
                     <span
-                      className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                        flag.isEnabled ? "translate-x-6" : "translate-x-1"
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                        flag.isEnabled ? "bg-green-500" : "bg-gray-300"
                       }`}
-                    />
-                  </button>
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                          flag.isEnabled ? "translate-x-6" : "translate-x-1"
+                        }`}
+                      />
+                    </span>
+                  </Button>
                 </TableCell>
                 <TableCell className="px-3 py-2">
                   <div className="flex gap-2">
-                    <button
+                    <Button
+                      variant="link"
+                      size="sm"
                       onClick={() => setEditingFlag(flag)}
-                      className="text-blue-600 hover:underline text-sm"
+                      className="text-blue-600"
                     >
                       Edit
-                    </button>
+                    </Button>
                     {deleteConfirm === flag._id ? (
                       <span className="flex items-center gap-1">
-                        <button
+                        <Button
+                          variant="link"
+                          size="sm"
                           onClick={() => handleDelete(flag._id)}
-                          className="text-red-600 hover:underline text-sm font-medium"
+                          className="text-red-600 font-medium"
                         >
                           Confirm
-                        </button>
-                        <button
+                        </Button>
+                        <Button
+                          variant="link"
+                          size="sm"
                           onClick={() => setDeleteConfirm(null)}
-                          className="text-muted-foreground hover:underline text-sm"
+                          className="text-muted-foreground"
                         >
                           Cancel
-                        </button>
+                        </Button>
                       </span>
                     ) : (
-                      <button
+                      <Button
+                        variant="link"
+                        size="sm"
                         onClick={() => setDeleteConfirm(flag._id)}
-                        className="text-red-600 hover:underline text-sm"
+                        className="text-red-600"
                       >
                         Delete
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </TableCell>

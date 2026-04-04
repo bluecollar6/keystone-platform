@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Input } from "@/components/ui/input"
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -157,9 +158,14 @@ export default function OrganizationsPage() {
                 <TableCell className="px-3 py-2 text-muted-foreground">
                   {org.customDomain ?? "—"}
                   {org.customDomain && org.customDomainVerified && (
-                    <span className="ml-1 text-green-600" title="Verified">
-                      verified
-                    </span>
+                    <Tooltip>
+                      <TooltipTrigger>
+                        <span className="ml-1 text-green-600">
+                          verified
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>Verified</TooltipContent>
+                    </Tooltip>
                   )}
                 </TableCell>
                 <TableCell className="px-3 py-2">

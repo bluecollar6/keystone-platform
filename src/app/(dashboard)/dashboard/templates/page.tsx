@@ -12,6 +12,7 @@ import { TEMPLATE_VARIABLES } from "../../../../../convex/templates";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { toast } from "sonner"
 
 type Category = "drip" | "newsletter" | "alert" | "general";
 const CATEGORIES: Category[] = ["drip", "newsletter", "alert", "general"];
@@ -78,7 +79,7 @@ export default function TemplatesPage() {
     try {
       await removeTemplate({ id });
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to delete");
+      toast.error(err instanceof Error ? err.message : "Failed to delete");
     }
   };
 

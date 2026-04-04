@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { toast } from "sonner"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -135,14 +137,14 @@ export default function NewslettersPage() {
 
   const handleSchedule = async (id: Id<"newsletters">) => {
     if (!scheduleDate || !scheduleTime) {
-      alert("Please select a date and time.");
+      toast.error("Please select a date and time.");
       return;
     }
     const scheduledAt = new Date(
       `${scheduleDate}T${scheduleTime}`
     ).getTime();
     if (scheduledAt <= Date.now()) {
-      alert("Scheduled time must be in the future.");
+      toast.error("Scheduled time must be in the future.");
       return;
     }
     await scheduleNewsletter({ id, scheduledAt });
@@ -231,28 +233,20 @@ export default function NewslettersPage() {
           <div className="rounded-lg border p-4 space-y-3">
             <h3 className="font-medium">Recipients</h3>
 
-            <div className="flex gap-4">
-              <label className="flex items-center gap-1.5 text-sm">
-                <input
-                  type="radio"
-                  name="recipientFilter"
-                  value="all"
-                  checked={recipientFilter === "all"}
-                  onChange={() => setRecipientFilter("all")}
-                />
-                All contacts
-              </label>
-              <label className="flex items-center gap-1.5 text-sm">
-                <input
-                  type="radio"
-                  name="recipientFilter"
-                  value="tags"
-                  checked={recipientFilter === "tags"}
-                  onChange={() => setRecipientFilter("tags")}
-                />
-                By tags
-              </label>
-            </div>
+            <RadioGroup
+              value={recipientFilter}
+              onValueChange={(v) => v !== null && setRecipientFilter(v as "all" | "tags" | "manual")}
+              className="flex gap-4"
+            >
+              <div className="flex items-center gap-1.5">
+                <RadioGroupItem value="all" id="rf-all" />
+                <Label htmlFor="rf-all" className="text-sm">All contacts</Label>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <RadioGroupItem value="tags" id="rf-tags" />
+                <Label htmlFor="rf-tags" className="text-sm">By tags</Label>
+              </div>
+            </RadioGroup>
 
             {recipientFilter === "tags" && (
               <div>

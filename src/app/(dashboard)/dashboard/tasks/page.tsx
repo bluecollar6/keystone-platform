@@ -16,6 +16,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -132,17 +133,16 @@ export default function TasksPage() {
             }`}
           >
             {/* Completion checkbox */}
-            <input
-              type="checkbox"
+            <Checkbox
+              id={`task-${task._id}`}
               checked={task.status === "completed"}
-              onChange={() =>
+              onCheckedChange={(checked) =>
                 updateTask({
                   id: task._id,
-                  status:
-                    task.status === "completed" ? "pending" : "completed",
+                  status: checked === true ? "completed" : "pending",
                 })
               }
-              className="h-4 w-4 shrink-0"
+              className="shrink-0"
             />
 
             {/* Task content */}
@@ -222,12 +222,14 @@ export default function TasksPage() {
             )}
 
             {/* Delete */}
-            <button
+            <Button
+              variant="link"
+              size="sm"
               onClick={() => removeTask({ id: task._id })}
-              className="text-xs text-red-500 hover:text-red-700 shrink-0"
+              className="text-red-500 shrink-0"
             >
               Delete
-            </button>
+            </Button>
           </div>
         ))}
 

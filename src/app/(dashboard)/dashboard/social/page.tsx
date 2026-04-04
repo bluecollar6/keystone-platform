@@ -165,17 +165,19 @@ export default function SocialPage() {
           {/* Platform selection */}
           <div className="mt-3 flex gap-2">
             {(Object.keys(PLATFORM_LIMITS) as Platform[]).map((platform) => (
-              <button
+              <Button
                 key={platform}
+                variant={selectedPlatforms.includes(platform) ? "outline" : "ghost"}
+                size="sm"
                 onClick={() => togglePlatform(platform)}
-                className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={
                   selectedPlatforms.includes(platform)
                     ? "border-blue-500 bg-blue-50 text-blue-700"
                     : "border-gray-200 text-gray-500 hover:bg-gray-50"
-                }`}
+                }
               >
                 {PLATFORM_LIMITS[platform].name}
-              </button>
+              </Button>
             ))}
           </div>
 

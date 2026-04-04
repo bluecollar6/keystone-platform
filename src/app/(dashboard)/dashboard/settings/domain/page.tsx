@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input"
+import { toast } from "sonner"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -157,7 +158,7 @@ export default function DomainSettingsPage() {
         verified: false,
       });
     } catch (err) {
-      alert(
+      toast.error(
         err instanceof Error ? err.message : "Failed to add email domain"
       );
     } finally {
@@ -171,7 +172,7 @@ export default function DomainSettingsPage() {
       // In production, this calls a Convex action that checks Resend domain status.
       await updateEmailDomainStatus({ verified: true });
     } catch (err) {
-      alert(
+      toast.error(
         err instanceof Error ? err.message : "Email verification failed"
       );
     } finally {

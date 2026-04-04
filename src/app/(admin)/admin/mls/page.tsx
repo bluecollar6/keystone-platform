@@ -5,6 +5,7 @@ import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { toast } from "sonner";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -65,7 +66,7 @@ export default function MlsConnectionsPage() {
     // TODO: Wire up to an internal action that re-triggers MLS sync for all orgs
     setTimeout(() => {
       setRetriggeringAll(false);
-      alert("Bulk re-sync triggered. This is a placeholder — wire up to the MLS sync action.");
+      toast.info("Bulk re-sync triggered. This is a placeholder — wire up to the MLS sync action.");
     }, 1000);
   };
 
@@ -173,7 +174,7 @@ export default function MlsConnectionsPage() {
                     size="sm"
                     onClick={() => {
                       // TODO: Wire up per-org re-sync action
-                      alert(
+                      toast.info(
                         `Re-sync triggered for ${conn.orgName}. Placeholder — wire up to MLS sync action.`
                       );
                     }}

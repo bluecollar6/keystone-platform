@@ -67,14 +67,16 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
         >
           Monthly
         </span>
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => setIsAnnual(!isAnnual)}
-          className={`relative h-6 w-11 rounded-full transition-colors ${isAnnual ? "bg-primary" : "bg-muted"}`}
+          className={`relative h-6 w-11 rounded-full p-0 transition-colors ${isAnnual ? "bg-primary" : "bg-muted"}`}
         >
           <span
             className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-background transition-transform ${isAnnual ? "translate-x-5" : ""}`}
           />
-        </button>
+        </Button>
         <span
           className={`text-sm ${isAnnual ? "font-bold" : "text-muted-foreground"}`}
         >

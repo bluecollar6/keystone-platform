@@ -9,6 +9,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { toast } from "sonner"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -237,7 +238,7 @@ export default function FlyersPage() {
     // TODO: Implement PDF generation with @react-pdf/renderer
     // This will render the flyer template to a downloadable PDF in both Letter (8.5x11) and A4 formats.
     // See: https://react-pdf.org/
-    alert(
+    toast.info(
       "PDF generation coming soon. This will use @react-pdf/renderer to create a print-ready PDF."
     );
   };
@@ -258,19 +259,22 @@ export default function FlyersPage() {
         <h2 className="text-sm font-semibold">1. Choose a Template</h2>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {TEMPLATES.map((tmpl) => (
-            <button
+            <Button
               key={tmpl.key}
+              variant="ghost"
               onClick={() => handleTemplateSelect(tmpl.key)}
-              className={`rounded-lg border p-4 text-left transition-all hover:shadow-md ${
+              className={`h-auto rounded-lg border p-4 text-left transition-all hover:shadow-md ${
                 selectedTemplate === tmpl.key
                   ? "border-primary ring-2 ring-primary"
                   : "border-border"
               }`}
             >
-              <div className={`mb-2 h-2 w-12 rounded ${tmpl.accentColor}`} />
-              <h3 className="text-sm font-semibold">{tmpl.name}</h3>
-              <p className="mt-1 text-xs text-muted-foreground">{tmpl.description}</p>
-            </button>
+              <div>
+                <div className={`mb-2 h-2 w-12 rounded ${tmpl.accentColor}`} />
+                <h3 className="text-sm font-semibold">{tmpl.name}</h3>
+                <p className="mt-1 text-xs text-muted-foreground">{tmpl.description}</p>
+              </div>
+            </Button>
           ))}
         </div>
       </div>
@@ -332,8 +336,10 @@ export default function FlyersPage() {
                 <Label className="text-xs text-muted-foreground">Color Scheme</Label>
                 <div className="mt-2 flex gap-2">
                   {COLOR_SCHEMES.map((color) => (
-                    <button
+                    <Button
                       key={color.value}
+                      variant="ghost"
+                      size="icon-sm"
                       onClick={() =>
                         setFormData((prev) => ({ ...prev, colorScheme: color.value }))
                       }

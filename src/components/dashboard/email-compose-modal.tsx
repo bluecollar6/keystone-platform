@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { RichTextEditor } from "@/components/shared/rich-text-editor";
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
 
 interface EmailComposeModalProps {
   contactId: Id<"contacts">;
@@ -77,15 +78,14 @@ export function EmailComposeModal({
           </div>
 
           {spouseEmail && (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="ccSpouse"
                 checked={ccSpouse}
-                onChange={(e) => setCcSpouse(e.target.checked)}
-                className="rounded"
+                onCheckedChange={(checked) => setCcSpouse(checked === true)}
               />
-              CC spouse ({spouseEmail})
-            </label>
+              <Label htmlFor="ccSpouse" className="text-sm">CC spouse ({spouseEmail})</Label>
+            </div>
           )}
 
           <div>

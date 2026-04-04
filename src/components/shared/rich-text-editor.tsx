@@ -3,6 +3,7 @@
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
+import { Button } from "@/components/ui/button";
 
 interface RichTextEditorProps {
   content: string;
@@ -37,38 +38,46 @@ export function RichTextEditor({
   return (
     <div className="space-y-2">
       <div className="flex gap-1 rounded-md border p-1">
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
           onClick={() => editor.chain().focus().toggleBold().run()}
-          className={`rounded px-2 py-1 text-xs ${editor.isActive("bold") ? "bg-muted" : ""}`}
+          className={editor.isActive("bold") ? "bg-muted" : ""}
         >
           Bold
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
           onClick={() => editor.chain().focus().toggleItalic().run()}
-          className={`rounded px-2 py-1 text-xs ${editor.isActive("italic") ? "bg-muted" : ""}`}
+          className={editor.isActive("italic") ? "bg-muted" : ""}
         >
           Italic
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
           onClick={() =>
             editor.chain().focus().toggleBulletList().run()
           }
-          className={`rounded px-2 py-1 text-xs ${editor.isActive("bulletList") ? "bg-muted" : ""}`}
+          className={editor.isActive("bulletList") ? "bg-muted" : ""}
         >
           List
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
           onClick={() =>
             editor.chain().focus().toggleOrderedList().run()
           }
-          className={`rounded px-2 py-1 text-xs ${editor.isActive("orderedList") ? "bg-muted" : ""}`}
+          className={editor.isActive("orderedList") ? "bg-muted" : ""}
         >
           Numbered
-        </button>
+        </Button>
       </div>
       <EditorContent editor={editor} />
     </div>
