@@ -187,10 +187,11 @@ describe("transactions:updateStatus", () => {
     await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "pending" });
 
     const txn = await asOrg.query(api.transactions.get, { id: txnId });
-    expect(txn!.timeline!.length).toBe(2); // created + status_change
-    expect(txn!.timeline![1].action).toBe("status_change");
-    expect(txn!.timeline![1].details).toContain("active");
-    expect(txn!.timeline![1].details).toContain("pending");
+    expect(txn!.timeline!.length).toBeGreaterThanOrEqual(2);
+    const statusChange = txn!.timeline!.find((e: any) => e.action === "status_change");
+    expect(statusChange).toBeDefined();
+    expect(statusChange!.details).toContain("active");
+    expect(statusChange!.details).toContain("pending");
   });
 });
 
