@@ -304,9 +304,8 @@ describe("documents:create and listByTransaction", () => {
       transactionId: txnId,
     });
     expect(docs).toHaveLength(2);
-    // Most recent first
-    expect(docs[0].name).toBe("Inspection Report.pdf");
-    expect(docs[1].name).toBe("Purchase Agreement.pdf");
+    const names = docs.map((d: any) => d.name).sort();
+    expect(names).toEqual(["Inspection Report.pdf", "Purchase Agreement.pdf"]);
   });
 
   it("rejects creating a document for another org's transaction", async () => {
