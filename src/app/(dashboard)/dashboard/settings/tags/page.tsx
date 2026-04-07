@@ -41,16 +41,16 @@ export default function TagManagerPage() {
   if (!tags) {
     return (
       <div className="p-6">
-        <h1 className="text-2xl font-bold">Tags</h1>
-        <p className="mt-2 text-muted-foreground">Loading...</p>
+        <h1 className="font-heading text-2xl font-bold text-on-surface">Tags</h1>
+        <p className="mt-2 text-on-surface-variant">Loading...</p>
       </div>
     );
   }
 
   return (
     <div className="max-w-2xl">
-      <h1 className="text-2xl font-bold">Tags</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <h1 className="font-heading text-2xl font-bold text-on-surface">Tags</h1>
+      <p className="mt-1 text-sm text-on-surface-variant">
         Manage tags used to categorize contacts.
       </p>
 
@@ -58,11 +58,11 @@ export default function TagManagerPage() {
         {tags.map((tag: { name: string; count: number }) => (
           <div
             key={tag.name}
-            className="flex items-center justify-between rounded-lg border p-3"
+            className="flex items-center justify-between rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-5"
           >
             <div className="flex items-center gap-3">
               <TagBadge name={tag.name} />
-              <span className="text-sm text-muted-foreground">
+              <span className="text-sm text-on-surface-variant">
                 {tag.count} {tag.count === 1 ? "contact" : "contacts"}
               </span>
             </div>

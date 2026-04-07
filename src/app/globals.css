@@ -4,12 +4,13 @@
 
 /*
  * RealPlatform Design System
- * Warm, professional, approachable — inspired by Filko (Halo UI/UX)
- * Light mode only. Cream + gold + purple palette with earth-tone accents.
+ * Warm editorial luxury — M3-inspired surface layering
+ * Primary: #F5A623 (gold) / Secondary: #542C73 (purple) / Tertiary: #FF8003 (orange)
+ * Neutral: #F8EFD8 (cream) / Surface: #fff9ee
  */
 
 @theme inline {
-  /* Core semantic colors */
+  /* Core semantic */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
 
@@ -18,7 +19,7 @@
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-newsreader);
 
-  /* Sidebar */
+  /* shadcn semantic mapping */
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -27,15 +28,11 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
-
-  /* Charts */
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
-
-  /* Semantic mapping */
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -53,7 +50,7 @@
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
 
-  /* Border radius scale */
+  /* Border radius */
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -62,90 +59,124 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 
-  /* Extended palette — available as Tailwind utilities */
-  --color-warm-cream: #F8EFD8;
-  --color-near-black: #1A1A1A;
-  --color-warm-gold: #F5A623;
-  --color-warm-gold-light: #FDF4E3;
-  --color-deep-purple: #542C73;
-  --color-deep-purple-light: #F0E8F5;
-  --color-soft-beige: #DCCEA8;
-  --color-muted-sage: #AFA699;
-  --color-dark-mauve: #54434A;
-  --color-tan: #AC9773;
-  --color-accent-orange: #FF8003;
-  --color-success: #4CAF50;
-  --color-success-light: #E8F5E9;
-  --color-warning: #FF9800;
-  --color-warning-light: #FFF3E0;
-  --color-danger: #E53935;
-  --color-danger-light: #FFEBEE;
-  --color-info: #2196F3;
-  --color-info-light: #E3F2FD;
+  /* ─── M3-inspired extended palette ─── */
 
-  /* Warm shadow palette */
-  --shadow-sm: 0 1px 3px rgba(172, 151, 115, 0.08);
-  --shadow-md: 0 4px 12px rgba(172, 151, 115, 0.12);
-  --shadow-lg: 0 8px 24px rgba(172, 151, 115, 0.16);
-  --shadow-xl: 0 16px 48px rgba(26, 26, 26, 0.20);
+  /* Primary (gold family) */
+  --color-primary-gold: #835500;
+  --color-primary-container: #f5a623;
+  --color-on-primary: #ffffff;
+  --color-on-primary-container: #644000;
+  --color-primary-fixed: #ffddb4;
+  --color-primary-fixed-dim: #ffb955;
+
+  /* Secondary (purple family) */
+  --color-secondary-purple: #764c95;
+  --color-secondary-container: #dbacfd;
+  --color-on-secondary-container: #633b82;
+  --color-secondary-fixed: #f2daff;
+
+  /* Tertiary (orange family) */
+  --color-tertiary: #964900;
+  --color-tertiary-container: #ff9f5c;
+  --color-on-tertiary: #ffffff;
+  --color-on-tertiary-container: #743600;
+  --color-tertiary-fixed: #ffdcc7;
+
+  /* Surface system — layered depth */
+  --color-surface: #fff9ee;
+  --color-surface-dim: #e2dac3;
+  --color-surface-bright: #fff9ee;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #fcf3dc;
+  --color-surface-container: #f6edd6;
+  --color-surface-container-high: #f0e8d1;
+  --color-surface-container-highest: #ebe2cb;
+  --color-on-surface: #1f1b0e;
+  --color-on-surface-variant: #524534;
+
+  /* Outline */
+  --color-outline: #857462;
+  --color-outline-variant: #d7c3ae;
+
+  /* Inverse */
+  --color-inverse-surface: #353021;
+  --color-inverse-on-surface: #f9f0d9;
+  --color-inverse-primary: #ffb955;
+
+  /* Status */
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error: #ffffff;
+  --color-on-error-container: #93000a;
+  --color-success: #4caf50;
+  --color-success-container: #e8f5e9;
+  --color-warning: #ff9800;
+  --color-warning-container: #fff3e0;
+  --color-info: #2196f3;
+  --color-info-container: #e3f2fd;
+
+  /* Warm shadows */
+  --shadow-soft: 0 32px 64px rgba(82, 69, 52, 0.06);
+  --shadow-sm: 0 1px 3px rgba(82, 69, 52, 0.08);
+  --shadow-md: 0 4px 16px rgba(82, 69, 52, 0.08);
+  --shadow-lg: 0 8px 32px rgba(82, 69, 52, 0.10);
+  --shadow-xl: 0 16px 48px rgba(82, 69, 52, 0.14);
 }
 
 :root {
-  /* Warm cream as the global background */
-  --background: #F8EFD8;
-  --foreground: #1A1A1A;
+  /* Map to shadcn semantic tokens */
+  --background: #fff9ee;
+  --foreground: #1f1b0e;
 
-  /* Cards float on white */
-  --card: #FFFFFF;
-  --card-foreground: #1A1A1A;
+  --card: #ffffff;
+  --card-foreground: #1f1b0e;
 
-  /* Popovers/dropdowns on white */
-  --popover: #FFFFFF;
-  --popover-foreground: #1A1A1A;
+  --popover: #ffffff;
+  --popover-foreground: #1f1b0e;
 
-  /* Primary: Warm Gold — CTAs, active states, focus rings */
-  --primary: #F5A623;
-  --primary-foreground: #1A1A1A;
+  /* Primary = dark gold for text/filled buttons */
+  --primary: #835500;
+  --primary-foreground: #ffffff;
 
-  /* Secondary: Deep Purple — feature accents, premium */
+  /* Secondary = deep purple */
   --secondary: #542C73;
-  --secondary-foreground: #FFFFFF;
+  --secondary-foreground: #ffffff;
 
-  /* Muted: Soft Beige for subtle backgrounds */
-  --muted: #F5F0E4;
-  --muted-foreground: #AFA699;
+  /* Muted = surface container */
+  --muted: #f6edd6;
+  --muted-foreground: #524534;
 
-  /* Accent: light cream tint for hover states */
-  --accent: #F5F0E4;
-  --accent-foreground: #1A1A1A;
+  /* Accent = surface container low */
+  --accent: #fcf3dc;
+  --accent-foreground: #1f1b0e;
 
-  /* Destructive: danger red */
-  --destructive: #E53935;
+  /* Destructive */
+  --destructive: #ba1a1a;
 
-  /* Borders and inputs: Tan */
-  --border: #DCCEA8;
-  --input: #AC9773;
-  --ring: #F5A623;
+  /* Borders */
+  --border: #d7c3ae;
+  --input: #857462;
+  --ring: #835500;
 
-  /* Border radius: 8px base — friendly, modern */
-  --radius: 0.5rem;
+  /* Radius — generous rounding */
+  --radius: 1rem;
 
-  /* Chart colors using our palette */
-  --chart-1: #F5A623;
+  /* Charts */
+  --chart-1: #f5a623;
   --chart-2: #542C73;
   --chart-3: #FF8003;
-  --chart-4: #4CAF50;
-  --chart-5: #2196F3;
+  --chart-4: #4caf50;
+  --chart-5: #2196f3;
 
-  /* Sidebar: white with beige accents */
-  --sidebar: #FFFFFF;
-  --sidebar-foreground: #1A1A1A;
-  --sidebar-primary: #F5A623;
-  --sidebar-primary-foreground: #1A1A1A;
-  --sidebar-accent: #F8EFD8;
-  --sidebar-accent-foreground: #1A1A1A;
-  --sidebar-border: #DCCEA8;
-  --sidebar-ring: #F5A623;
+  /* Sidebar */
+  --sidebar: #fcf3dc;
+  --sidebar-foreground: #1f1b0e;
+  --sidebar-primary: #835500;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f6edd6;
+  --sidebar-accent-foreground: #1f1b0e;
+  --sidebar-border: #d7c3ae;
+  --sidebar-ring: #835500;
 }
 
 @layer base {
@@ -159,22 +190,26 @@
     @apply font-sans;
   }
 
-  /* Warm gold focus ring for accessibility */
+  /* Gold focus ring for accessibility */
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
-  /* Skip to content link */
   .skip-to-content {
     @apply sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100]
-      focus:rounded-lg focus:bg-warm-gold focus:px-4 focus:py-2 focus:text-near-black
+      focus:rounded-full focus:bg-primary-container focus:px-4 focus:py-2 focus:text-on-primary-container
       focus:font-medium focus:shadow-lg;
   }
 }
 
-/* Typography utilities for the design system type scale */
 @layer utilities {
+  /* Gold leaf gradient — signature brand element */
+  .gold-leaf-gradient {
+    background: linear-gradient(135deg, #835500 0%, #f5a623 100%);
+  }
+
+  /* Typography scale — editorial luxury */
   .text-display-xl {
     font-family: var(--font-newsreader);
     font-size: 2.25rem;
@@ -196,6 +231,30 @@
     font-weight: 600;
   }
 
+  /* Label style — uppercase tracked */
+  .text-label {
+    font-family: var(--font-inter);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .text-label-lg {
+    font-family: var(--font-inter);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* Serif numbers for metrics */
+  .font-metric {
+    font-family: var(--font-newsreader);
+    font-weight: 700;
+  }
+
   @media (min-width: 640px) {
     .text-display-xl {
       font-size: 3rem;
@@ -206,7 +265,6 @@
       line-height: 2.5rem;
     }
   }
-
   @media (min-width: 1024px) {
     .text-display-xl {
       font-size: 3.75rem;
@@ -219,7 +277,7 @@
   }
 }
 
-/* Reduced motion: disable all animations */
+/* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

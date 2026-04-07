@@ -1,15 +1,14 @@
 import Link from "next/link";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
-import { Input } from "@/components/ui/input";
 import {
   Bell,
   Settings,
-  Search,
   Plus,
   Home,
 } from "lucide-react";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
+import { DashboardSearch } from "@/components/dashboard/dashboard-search";
 
 export default function DashboardLayout({
   children,
@@ -71,14 +70,7 @@ export default function DashboardLayout({
         {/* Top Bar */}
         <header className="sticky top-0 z-30 flex items-center justify-between bg-surface/80 px-8 py-4 backdrop-blur-md">
           {/* Search */}
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-variant" strokeWidth={1.5} />
-            <Input
-              type="text"
-              placeholder="Search contacts, properties, or leads..."
-              className="w-80 rounded-full border-none bg-surface-container-low py-2.5 pl-10 pr-6 text-on-surface placeholder:text-on-surface-variant/60 focus:ring-2 focus:ring-primary-gold"
-            />
-          </div>
+          <DashboardSearch />
 
           {/* Right actions */}
           <div className="flex items-center gap-3">

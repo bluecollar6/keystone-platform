@@ -22,6 +22,7 @@ export function RichTextEditor({
       Link.configure({ openOnClick: false }),
     ],
     content,
+    immediatelyRender: false,
     onUpdate: ({ editor }) => {
       onChange(editor.getHTML());
     },

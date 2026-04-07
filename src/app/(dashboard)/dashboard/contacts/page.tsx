@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { ContactForm } from "@/components/dashboard/contact-form";
@@ -69,7 +70,8 @@ export default function ContactsPage() {
   const [sortField, setSortField] = useState<SortField>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [page, setPage] = useState(0);
-  const [showCreate, setShowCreate] = useState(false);
+  const searchParams = useSearchParams();
+  const [showCreate, setShowCreate] = useState(searchParams.get("new") === "true");
 
   const contacts = useAuthedQuery(api.contacts.list, {
     search: search || undefined,
@@ -171,9 +173,9 @@ export default function ContactsPage() {
       {/* ─── Filter Bar ─── */}
       <div className="grid grid-cols-12 gap-6">
         {/* Filters */}
-        <div className="col-span-8 flex items-center gap-8 rounded-xl bg-surface-container-low p-6">
+        <div className="col-span-8 flex flex-col gap-4 rounded-xl bg-surface-container-low p-6">
           {/* Search */}
-          <div className="relative flex-1">
+          <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-variant" strokeWidth={1.5} />
             <Input
               type="text"
@@ -183,17 +185,14 @@ export default function ContactsPage() {
                 setPage(0);
               }}
               placeholder="Search contacts..."
-              className="rounded-full border-none bg-surface-container-lowest py-2.5 pl-10 pr-4 focus:ring-2 focus:ring-primary-gold"
+              className="w-full rounded-full border-none bg-surface-container-lowest py-2.5 pl-10 pr-4 focus:ring-2 focus:ring-primary-gold"
             />
           </div>
 
-          {/* Divider */}
-          <div className="h-12 w-px bg-outline-variant/30" />
-
-          {/* Source filter */}
+          {/* Source filter pills */}
           <div>
             <p className="text-label mb-2 text-on-surface-variant">Source</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {SOURCES.map((s) => (
                 <Button
                   key={s.value}

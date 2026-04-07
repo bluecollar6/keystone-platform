@@ -16,10 +16,10 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@
 /* ─── Mock data (will be replaced with Convex queries) ─── */
 
 const STATS = [
-  { label: "Today's Showings", value: "4", icon: Clock },
-  { label: "Active Listings", value: "12", icon: Building2 },
-  { label: "Pending Transactions", value: "$1.2M", icon: DollarSign },
-  { label: "New Leads", value: "8", icon: UserPlus },
+  { label: "Today's Showings", value: "4", icon: Clock, href: "/dashboard/showings" },
+  { label: "Active Listings", value: "12", icon: Building2, href: "/dashboard/transactions" },
+  { label: "Pending Transactions", value: "$1.2M", icon: DollarSign, href: "/dashboard/transactions" },
+  { label: "New Leads", value: "8", icon: UserPlus, href: "/dashboard/contacts" },
 ];
 
 const SHOWINGS = [
@@ -115,9 +115,10 @@ export default function DashboardHome() {
         {STATS.map((stat) => {
           const Icon = stat.icon;
           return (
-            <div
+            <Link
               key={stat.label}
-              className="group cursor-pointer rounded-xl border-b-2 border-transparent bg-surface-container-low p-8 shadow-soft transition-all duration-300 hover:border-primary-gold hover:bg-surface-container-highest"
+              href={stat.href}
+              className="group block rounded-xl border-b-2 border-transparent bg-surface-container-low p-8 shadow-soft transition-all duration-300 hover:border-primary-gold hover:bg-surface-container-highest"
             >
               <p className="text-label text-on-surface-variant">{stat.label}</p>
               <div className="mt-4 flex items-baseline gap-2">
@@ -129,7 +130,7 @@ export default function DashboardHome() {
                   strokeWidth={1.5}
                 />
               </div>
-            </div>
+            </Link>
           );
         })}
       </section>

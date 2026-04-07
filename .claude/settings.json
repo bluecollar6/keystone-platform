@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "COUNT_FILE=/tmp/claude-edit-count; count=$(cat \"$COUNT_FILE\" 2>/dev/null || echo 0); count=$((count + 1)); echo \"$count\" > \"$COUNT_FILE\"; if [ $((count % 5)) -eq 0 ]; then cd /Users/jimgibbs/Code/keystone-platform && errors=$(npx tsc --noEmit --pretty 2>&1 | grep 'error TS' | wc -l | tr -d ' '); if [ \"$errors\" != \"0\" ]; then echo \"{\\\"systemMessage\\\": \\\"TypeScript check: $errors error(s) found. Run npx tsc --noEmit to see details.\\\"}\"; fi; fi",
+            "timeout": 30,
+            "statusMessage": "Type checking..."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -33,29 +33,29 @@ function UsageBar({
         <span
           className={
             isLimit
-              ? "text-red-600 font-bold"
+              ? "text-error font-bold"
               : isWarning
-                ? "text-yellow-600"
-                : "text-muted-foreground"
+                ? "text-warning"
+                : "text-on-surface-variant"
           }
         >
           {used.toLocaleString()} / {limit.toLocaleString()}
         </span>
       </div>
-      <div className="mt-1 h-3 w-full rounded-full bg-muted">
+      <div className="mt-1 h-3 w-full rounded-full bg-surface-container-low">
         <div
           className={`h-3 rounded-full transition-all ${
             isLimit
-              ? "bg-red-500"
+              ? "bg-error-container0"
               : isWarning
-                ? "bg-yellow-500"
+                ? "bg-warning"
                 : "bg-primary"
           }`}
           style={{ width: `${pct}%` }}
         />
       </div>
       {isLimit && (
-        <p className="mt-1 text-xs text-red-600">
+        <p className="mt-1 text-xs text-error">
           Limit reached — sends blocked. Upgrade your plan.
         </p>
       )}
@@ -95,7 +95,7 @@ export default function BillingPage() {
   };
 
   if (!usage || !org) {
-    return <p className="text-muted-foreground">Loading...</p>;
+    return <p className="text-on-surface-variant">Loading...</p>;
   }
 
   const tierInfo =
@@ -107,11 +107,11 @@ export default function BillingPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <h1 className="text-2xl font-bold">Billing & Usage</h1>
+      <h1 className="font-heading text-2xl font-bold text-on-surface">Billing & Usage</h1>
 
       {/* Payment Failed Banner */}
       {org.status === "past_due" && (
-        <div className="rounded-lg bg-red-50 border border-red-200 p-4 text-red-700">
+        <div className="rounded-lg bg-error-container border border-error/30 p-4 text-error">
           <p className="font-medium">Payment failed</p>
           <p className="text-sm mt-1">
             Please update your payment method to avoid service interruption.
@@ -129,7 +129,7 @@ export default function BillingPage() {
 
       {/* Trial Banner */}
       {org.status === "trialing" && org.trialEndsAt && (
-        <div className="rounded-lg bg-blue-50 border border-blue-200 p-4 text-blue-700">
+        <div className="rounded-lg bg-blue-50 border border-blue-200 p-4 text-info">
           <p className="font-medium">Free Trial Active</p>
           <p className="text-sm mt-1">
             Your trial ends on{" "}
@@ -141,7 +141,7 @@ export default function BillingPage() {
 
       {/* Cancellation Notice */}
       {org.subscriptionCanceledAt && org.status === "active" && (
-        <div className="rounded-lg bg-yellow-50 border border-yellow-200 p-4 text-yellow-700">
+        <div className="rounded-lg bg-warning-container border border-yellow-200 p-4 text-warning">
           <p className="font-medium">Cancellation Scheduled</p>
           <p className="text-sm mt-1">
             Your plan remains active until the end of the current billing period.
@@ -151,21 +151,21 @@ export default function BillingPage() {
 
       {/* Current Plan */}
       <Card className="p-4">
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase">
+        <h2 className="text-label text-on-surface-variant">
           Current Plan
         </h2>
         <p className="mt-1 text-lg font-bold capitalize">{tierInfo.name}</p>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-on-surface-variant">
           Status:{" "}
           <span
             className={
               org.status === "active"
-                ? "text-green-600"
+                ? "text-success"
                 : org.status === "past_due"
-                  ? "text-red-600"
+                  ? "text-error"
                   : org.status === "trialing"
-                    ? "text-blue-600"
-                    : "text-muted-foreground"
+                    ? "text-info"
+                    : "text-on-surface-variant"
             }
           >
             {org.status}
@@ -212,9 +212,9 @@ export default function BillingPage() {
 
       {/* Cancel Confirmation */}
       {showCancelConfirm && (
-        <Card className="border-red-200 p-4 space-y-3">
+        <Card className="border-error/30 p-4 space-y-3">
           <h3 className="font-semibold">Cancel Subscription?</h3>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-on-surface-variant">
             Your plan will remain active until the end of the current billing
             period. You can reactivate anytime.
           </p>
@@ -240,10 +240,10 @@ export default function BillingPage() {
       {/* Usage */}
       <Card className="p-4 space-y-4">
         <div className="flex justify-between items-center">
-          <h2 className="text-sm font-semibold text-muted-foreground uppercase">
+          <h2 className="text-label text-on-surface-variant">
             Usage This Period
           </h2>
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs text-on-surface-variant">
             {new Date(usage.billingPeriodStart).toLocaleDateString()} —{" "}
             {new Date(usage.billingPeriodEnd).toLocaleDateString()}
           </span>

@@ -6,8 +6,8 @@ import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { type Id } from "../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -15,10 +15,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import {
+  Plus,
+  ArrowLeft,
+  ArrowUp,
+  ArrowDown,
+  Trash2,
+  Megaphone,
+  Zap,
+  Tag,
+} from "lucide-react";
 
-// Cast until `npx convex dev` regenerates types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
 
@@ -41,249 +48,176 @@ export default function CampaignsPage() {
 
   const addStep = () => {
     if (!templates || templates.length === 0) return;
-    setSteps([
-      ...steps,
-      {
-        delayDays: steps.length === 0 ? 0 : 1,
-        templateId: templates[0]._id,
-        channel: "email",
-      },
-    ]);
+    setSteps([...steps, { delayDays: steps.length === 0 ? 0 : 1, templateId: templates[0]._id, channel: "email" }]);
   };
 
-  const removeStep = (index: number) => {
-    setSteps(steps.filter((_, i) => i !== index));
-  };
+  const removeStep = (index: number) => setSteps(steps.filter((_, i) => i !== index));
 
   const updateStep = (index: number, updates: Partial<Step>) => {
-    setSteps(
-      steps.map((s, i) => (i === index ? { ...s, ...updates } : s))
-    );
+    setSteps(steps.map((s, i) => (i === index ? { ...s, ...updates } : s)));
   };
 
   const moveStep = (index: number, direction: "up" | "down") => {
     const newIndex = direction === "up" ? index - 1 : index + 1;
     if (newIndex < 0 || newIndex >= steps.length) return;
     const newSteps = [...steps];
-    [newSteps[index], newSteps[newIndex]] = [
-      newSteps[newIndex],
-      newSteps[index],
-    ];
+    [newSteps[index], newSteps[newIndex]] = [newSteps[newIndex], newSteps[index]];
     setSteps(newSteps);
   };
 
   const handleCreate = async () => {
     if (!name.trim() || steps.length === 0) return;
-    await createCampaign({
-      name,
-      triggerTag: triggerTag.trim() || undefined,
-      steps,
-    });
-    setName("");
-    setTriggerTag("");
-    setSteps([]);
-    setShowCreate(false);
+    await createCampaign({ name, triggerTag: triggerTag.trim() || undefined, steps });
+    setName(""); setTriggerTag(""); setSteps([]); setShowCreate(false);
   };
 
-  return (
-    <div className="max-w-4xl">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Drip Campaigns</h1>
-        <Button onClick={() => setShowCreate(true)}>New Campaign</Button>
-      </div>
+  if (showCreate) {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <button type="button" onClick={() => setShowCreate(false)} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary-gold">
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Campaigns
+        </button>
 
-      {/* Create Form */}
-      {showCreate && (
-        <Card className="mt-6 p-4 space-y-4">
-          <h2 className="text-lg font-semibold">New Campaign</h2>
+        <h1 className="font-heading text-3xl font-bold italic text-primary-gold">New Campaign</h1>
 
+        <div className="mt-6 space-y-6">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label>Campaign Name</Label>
-              <Input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="mt-1"
-              />
+              <Label className="text-label text-on-surface-variant mb-2 block">Campaign Name</Label>
+              <Input type="text" value={name} onChange={(e) => setName(e.target.value)} className="rounded-xl border-outline-variant/30" placeholder="Welcome Series" />
             </div>
             <div>
-              <Label>
-                Trigger Tag (optional)
-              </Label>
-              <Input
-                type="text"
-                value={triggerTag}
-                onChange={(e) => setTriggerTag(e.target.value)}
-                className="mt-1"
-                placeholder="Auto-enroll when this tag is added"
-              />
+              <Label className="text-label text-on-surface-variant mb-2 block">Trigger Tag (optional)</Label>
+              <Input type="text" value={triggerTag} onChange={(e) => setTriggerTag(e.target.value)} className="rounded-xl border-outline-variant/30" placeholder="Auto-enroll when tag added" />
             </div>
           </div>
 
+          {/* Steps */}
           <div>
-            <div className="flex items-center justify-between">
-              <Label>Steps</Label>
-              <Button size="sm" variant="outline" onClick={addStep}>
-                Add Step
+            <div className="flex items-center justify-between mb-4">
+              <p className="text-label text-on-surface-variant">Steps</p>
+              <Button size="sm" variant="ghost" onClick={addStep} className="rounded-full gap-1 text-primary-gold">
+                <Plus className="h-4 w-4" strokeWidth={1.5} /> Add Step
               </Button>
             </div>
 
-            <div className="mt-2 space-y-2">
+            <div className="space-y-3">
               {steps.map((step, index) => (
-                <div
-                  key={index}
-                  className="flex items-center gap-3 rounded border p-3"
-                >
-                  <span className="text-sm font-medium text-muted-foreground">
-                    #{index + 1}
+                <div key={index} className="flex items-center gap-3 rounded-xl border border-outline-variant/15 bg-surface-container-lowest px-5 py-4">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-container text-on-primary-container text-xs font-bold">
+                    {index + 1}
                   </span>
 
-                  <div className="flex items-center gap-1">
-                    <Label className="text-xs">Delay:</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={step.delayDays}
-                      onChange={(e) =>
-                        updateStep(index, {
-                          delayDays: parseInt(e.target.value) || 0,
-                        })
-                      }
-                      className="w-16 px-2 py-1"
-                    />
-                    <span className="text-xs">days</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-label text-on-surface-variant">Wait</span>
+                    <Input type="number" min="0" value={step.delayDays} onChange={(e) => updateStep(index, { delayDays: parseInt(e.target.value) || 0 })} className="w-16 rounded-lg border-outline-variant/20 text-center text-sm" />
+                    <span className="text-xs text-on-surface-variant">days</span>
                   </div>
 
-                  <Select
-                    value={step.templateId}
-                    onValueChange={(v) =>
-                      updateStep(index, {
-                        templateId: v as Id<"emailTemplates">,
-                      })
-                    }
-                  >
-                    <SelectTrigger className="flex-1">
-                      <SelectValue />
-                    </SelectTrigger>
+                  <Select value={step.templateId} onValueChange={(v) => updateStep(index, { templateId: v as Id<"emailTemplates"> })}>
+                    <SelectTrigger className="flex-1 rounded-xl border-outline-variant/20"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                      {templates?.map((t: any) => (
-                        <SelectItem key={t._id} value={t._id}>
-                          {t.name}
-                        </SelectItem>
-                      ))}
+                      {templates?.map((t: any) => <SelectItem key={t._id} value={t._id}>{t.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
 
-                  <Select
-                    value={step.channel}
-                    onValueChange={(v) =>
-                      updateStep(index, {
-                        channel: v as "email" | "sms",
-                      })
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
+                  <Select value={step.channel} onValueChange={(v) => updateStep(index, { channel: v as "email" | "sms" })}>
+                    <SelectTrigger className="w-24 rounded-xl border-outline-variant/20"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="email">Email</SelectItem>
                       <SelectItem value="sms">SMS</SelectItem>
                     </SelectContent>
                   </Select>
 
-                  <div className="flex gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => moveStep(index, "up")}
-                      disabled={index === 0}
-                      className="text-xs"
-                    >
-                      Up
+                  <div className="flex gap-0.5">
+                    <Button variant="ghost" size="sm" onClick={() => moveStep(index, "up")} disabled={index === 0} className="rounded-full p-1.5 text-on-surface-variant">
+                      <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => moveStep(index, "down")}
-                      disabled={index === steps.length - 1}
-                      className="text-xs"
-                    >
-                      Dn
+                    <Button variant="ghost" size="sm" onClick={() => moveStep(index, "down")} disabled={index === steps.length - 1} className="rounded-full p-1.5 text-on-surface-variant">
+                      <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => removeStep(index)}
-                      className="text-xs text-red-500"
-                    >
-                      X
+                    <Button variant="ghost" size="sm" onClick={() => removeStep(index)} className="rounded-full p-1.5 text-error/60 hover:text-error">
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </Button>
                   </div>
                 </div>
               ))}
               {steps.length === 0 && (
-                <p className="py-4 text-center text-sm text-muted-foreground">
+                <div className="py-8 text-center text-on-surface-variant rounded-xl border border-dashed border-outline-variant/30">
                   Add at least one step to create a campaign.
-                </p>
+                </div>
               )}
             </div>
           </div>
 
-          <div className="flex gap-2">
-            <Button onClick={handleCreate} disabled={!name || steps.length === 0}>
+          <div className="flex gap-3">
+            <Button onClick={handleCreate} disabled={!name || steps.length === 0} className="rounded-full gold-leaf-gradient px-8 py-3 text-on-primary shadow-lg">
               Create Campaign
             </Button>
-            <Button variant="ghost" onClick={() => setShowCreate(false)}>
-              Cancel
-            </Button>
+            <Button variant="ghost" onClick={() => setShowCreate(false)} className="rounded-full px-6 py-3">Cancel</Button>
           </div>
-        </Card>
-      )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-10">
+      {/* Header */}
+      <div className="flex items-end justify-between">
+        <div>
+          <h2 className="font-heading text-5xl font-bold italic text-primary-gold">Campaigns</h2>
+          <p className="mt-1 text-on-surface-variant">Automated drip email and SMS sequences for lead nurturing.</p>
+        </div>
+        <Button onClick={() => setShowCreate(true)} className="rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg gap-2">
+          <Plus className="h-4 w-4" strokeWidth={2} /> New Campaign
+        </Button>
+      </div>
 
       {/* Campaign List */}
-      <div className="mt-6 space-y-2">
+      <div className="space-y-4">
         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {campaigns?.map((campaign: any) => (
-          <Card
-            key={campaign._id}
-            className="flex items-center justify-between p-4"
-          >
-            <div>
-              <div className="flex items-center gap-2">
-                <p className="font-medium">{campaign.name}</p>
-                <Badge
-                  className={
-                    campaign.isActive
-                      ? "bg-green-100 text-green-700"
-                      : "bg-gray-100 text-gray-600"
-                  }
-                >
-                  {campaign.isActive ? "Active" : "Inactive"}
-                </Badge>
+          <div key={campaign._id} className="flex items-center justify-between rounded-xl bg-surface-container-lowest px-8 py-6 shadow-soft">
+            <div className="flex items-center gap-5">
+              <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${campaign.isActive ? "bg-success-container text-success" : "bg-surface-container-highest text-on-surface-variant"}`}>
+                <Zap className="h-5 w-5" strokeWidth={1.5} />
               </div>
-              <p className="text-sm text-muted-foreground">
-                {campaign.steps.length} step
-                {campaign.steps.length !== 1 ? "s" : ""}
-                {campaign.triggerTag && (
-                  <> &middot; Trigger: {campaign.triggerTag}</>
-                )}
-              </p>
+              <div>
+                <div className="flex items-center gap-3">
+                  <p className="font-heading text-lg font-bold text-on-surface">{campaign.name}</p>
+                  <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest ${campaign.isActive ? "bg-success-container text-success" : "bg-surface-container-highest text-on-surface-variant"}`}>
+                    {campaign.isActive ? "Active" : "Inactive"}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center gap-3 text-sm text-on-surface-variant">
+                  <span>{campaign.steps.length} step{campaign.steps.length !== 1 ? "s" : ""}</span>
+                  {campaign.triggerTag && (
+                    <span className="flex items-center gap-1">
+                      <Tag className="h-3 w-3" strokeWidth={1.5} /> {campaign.triggerTag}
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
             <Button
               size="sm"
-              variant={campaign.isActive ? "destructive" : "default"}
+              variant="ghost"
               onClick={() => toggleActive({ id: campaign._id })}
+              className={`rounded-full px-5 py-2 text-xs font-bold uppercase tracking-widest ${campaign.isActive ? "text-error hover:bg-error-container" : "text-success hover:bg-success-container"}`}
             >
               {campaign.isActive ? "Deactivate" : "Activate"}
             </Button>
-          </Card>
+          </div>
         ))}
+
         {campaigns?.length === 0 && (
-          <p className="py-8 text-center text-muted-foreground">
-            No campaigns yet. Create your first drip campaign above.
-          </p>
+          <div className="flex flex-col items-center py-20 text-center">
+            <Megaphone className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
+            <h3 className="font-heading text-2xl font-bold text-primary-gold">No Campaigns Yet</h3>
+            <p className="mt-2 text-on-surface-variant">Create your first drip campaign to automate follow-ups.</p>
+          </div>
         )}
       </div>
     </div>

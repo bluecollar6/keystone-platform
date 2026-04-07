@@ -8,24 +8,48 @@ import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { type Id } from "../../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
-import { Label } from "@/components/ui/label"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogClose,
+} from "@/components/ui/dialog";
+import {
+  ArrowLeft,
+  Phone,
+  Calendar,
+  FileText,
+  Clock,
+  Edit3,
+  Trash2,
+  Plus,
+  Download,
+  ExternalLink,
+  ArrowRight,
+  AlertCircle,
+} from "lucide-react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
 
-const STATUS_COLORS: Record<string, string> = {
-  active: "bg-blue-100 text-blue-700",
-  pending: "bg-yellow-100 text-yellow-700",
-  closed: "bg-green-100 text-green-700",
-  canceled: "bg-gray-100 text-gray-500",
+const STATUS_STYLES: Record<string, string> = {
+  active: "bg-info-container text-info",
+  pending: "bg-warning-container text-warning",
+  closed: "bg-success-container text-success",
+  canceled: "bg-surface-container-highest text-on-surface-variant",
 };
 
 const NEXT_STATUS: Record<string, string | null> = {
@@ -46,6 +70,18 @@ const CATEGORY_LABELS: Record<string, string> = {
   other: "Other",
 };
 
+type Tab = "checklist" | "documents" | "timeline" | "notes";
+
+function formatDate(ts?: number) {
+  return ts ? new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—";
+}
+
+function formatPrice(price?: number) {
+  if (!price) return "—";
+  if (price >= 1000000) return `$${(price / 1000000).toFixed(2)}M`;
+  return `$${price.toLocaleString()}`;
+}
+
 export default function TransactionDetailPage({
   params,
 }: {
@@ -55,9 +91,7 @@ export default function TransactionDetailPage({
   const transactionId = id as Id<"transactions">;
 
   const txn = useAuthedQuery(api.transactions.get, { id: transactionId });
-  const documents = useAuthedQuery(api.documents.listByTransaction, {
-    transactionId,
-  });
+  const documents = useAuthedQuery(api.documents.listByTransaction, { transactionId });
 
   const router = useRouter();
   const updateStatus = useMutation(api.transactions.updateStatus);
@@ -71,51 +105,34 @@ export default function TransactionDetailPage({
   const createDocument = useMutation(api.documents.create);
   const removeDocument = useMutation(api.documents.remove);
 
+  const [activeTab, setActiveTab] = useState<Tab>("checklist");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [newItemTitle, setNewItemTitle] = useState("");
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesValue, setNotesValue] = useState("");
-
-  // Document upload state
   const [docName, setDocName] = useState("");
   const [docUrl, setDocUrl] = useState("");
-  const [docCategory, setDocCategory] = useState<string>("other");
+  const [docCategory, setDocCategory] = useState("other");
   const [docSignUrl, setDocSignUrl] = useState("");
   const [showDocForm, setShowDocForm] = useState(false);
+  const [showShiftDialog, setShowShiftDialog] = useState(false);
+  const [shiftDaysValue, setShiftDaysValue] = useState("");
   const [now] = useState(() => Date.now());
 
-  if (txn === undefined) {
-    return <p className="p-6 text-muted-foreground">Loading...</p>;
-  }
+  if (txn === undefined) return <p className="py-20 text-center text-on-surface-variant">Loading...</p>;
 
   if (txn === null) {
     return (
-      <div className="p-6">
-        <h1 className="text-2xl font-bold">Transaction Not Found</h1>
-        <p className="mt-2 text-muted-foreground">
-          This transaction does not exist or belongs to a different
-          organization.
-        </p>
+      <div className="mx-auto max-w-2xl py-20 text-center">
+        <h1 className="font-heading text-3xl font-bold text-on-surface">Transaction Not Found</h1>
+        <Link href="/dashboard/transactions" className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary-gold">
+          <ArrowLeft className="h-4 w-4" /> Back to Transactions
+        </Link>
       </div>
     );
   }
 
-  const formatDate = (ts?: number) =>
-    ts ? new Date(ts).toLocaleDateString() : "--";
-
-  const formatDateTime = (ts: number) =>
-    new Date(ts).toLocaleString();
-
-  const formatPrice = (price?: number) =>
-    price ? `$${price.toLocaleString()}` : "--";
-
-  const closingDays = (() => {
-    if (!txn.closingDate) return null;
-    return Math.ceil(
-      (txn.closingDate - now) / (1000 * 60 * 60 * 24)
-    );
-  })();
-
+  const closingDays = txn.closingDate ? Math.ceil((txn.closingDate - now) / 86400000) : null;
   const checklist = txn.checklist ?? [];
 
   const handleStatusAdvance = async () => {
@@ -150,569 +167,356 @@ export default function TransactionDetailPage({
   const handleAddDocument = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!docName || !docUrl) return;
-    await createDocument({
-      transactionId,
-      name: docName,
-      url: docUrl,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      category: docCategory as any,
-      externalSignUrl: docSignUrl || undefined,
-    });
-    setDocName("");
-    setDocUrl("");
-    setDocCategory("other");
-    setDocSignUrl("");
-    setShowDocForm(false);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await createDocument({ transactionId, name: docName, url: docUrl, category: docCategory as any, externalSignUrl: docSignUrl || undefined });
+    setDocName(""); setDocUrl(""); setDocCategory("other"); setDocSignUrl(""); setShowDocForm(false);
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const getItemStyle = (item: any) => {
-    if (item.completed) return "line-through text-muted-foreground";
-    if (item.dueDate && item.dueDate < now) return "text-red-600 font-medium";
-    if (
-      item.dueDate &&
-      item.dueDate < now + 3 * 24 * 60 * 60 * 1000
-    )
-      return "text-yellow-600";
-    return "";
+    if (item.completed) return "line-through text-on-surface-variant/50";
+    if (item.dueDate && item.dueDate < now) return "text-error font-medium";
+    if (item.dueDate && item.dueDate < now + 3 * 86400000) return "text-warning";
+    return "text-on-surface";
   };
 
+  const tabs: { key: Tab; label: string; count?: number }[] = [
+    { key: "checklist", label: "Checklist", count: checklist.length },
+    { key: "documents", label: "Documents", count: documents?.length ?? 0 },
+    { key: "timeline", label: "Timeline" },
+    { key: "notes", label: "Notes" },
+  ];
 
   return (
-    <div className="max-w-4xl space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold">{txn.propertyAddress}</h1>
-            <Badge className={`rounded ${STATUS_COLORS[txn.status] ?? ""}`}>
-              {txn.status}
-            </Badge>
-          </div>
-          <p className="text-muted-foreground capitalize">
-            {txn.type} transaction
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link href="/dashboard/transactions">
-            <Button variant="outline" size="sm">
-              Back
-            </Button>
-          </Link>
-          {NEXT_STATUS[txn.status] && (
-            <Button size="sm" onClick={handleStatusAdvance}>
-              Move to {NEXT_STATUS[txn.status]}
-            </Button>
-          )}
-          {txn.status !== "closed" && txn.status !== "canceled" && (
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={handleCancel}
-            >
-              Cancel
-            </Button>
-          )}
-        </div>
-      </div>
+    <div className="mx-auto max-w-7xl">
+      {/* Back nav */}
+      <Link href="/dashboard/transactions" className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-primary-gold">
+        <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Transactions
+      </Link>
 
-      {/* Quick Stats */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <StatCard label="Price" value={formatPrice(txn.price)} />
-        <StatCard
-          label="Closing Date"
-          value={formatDate(txn.closingDate)}
-          subtext={
-            closingDays !== null
-              ? closingDays < 0
-                ? `${Math.abs(closingDays)} days overdue`
-                : closingDays === 0
-                  ? "Today"
-                  : `${closingDays} days remaining`
-              : undefined
-          }
-          subtextClass={
-            closingDays !== null && closingDays < 0
-              ? "text-red-600"
-              : undefined
-          }
-        />
-        <StatCard
-          label="Progress"
-          value={`${txn.progressPercent ?? 0}%`}
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          subtext={`${checklist.filter((i: any) => i.completed).length}/${checklist.length} items`}
-        />
-        <StatCard
-          label="Overdue"
-          value={String(txn.overdueCount ?? 0)}
-          subtextClass={
-            (txn.overdueCount ?? 0) > 0 ? "text-red-600" : undefined
-          }
-        />
-      </div>
-
-      {/* Contact Card */}
-      <div className="rounded-lg border p-4">
-        <h3 className="text-sm font-semibold text-muted-foreground uppercase">
-          Contact
-        </h3>
-        <div className="mt-2 flex items-center justify-between">
+      <div className="grid grid-cols-12 gap-8">
+        {/* ─── Left Column ─── */}
+        <div className="col-span-8 space-y-8">
+          {/* Header */}
           <div>
-            <a
-              href={`/dashboard/contacts/${txn.contactId}`}
-              className="font-medium hover:underline"
-            >
-              {txn.contactName}
-            </a>
-            <div className="text-sm text-muted-foreground">
-              {txn.contactEmail && <span>{txn.contactEmail}</span>}
-              {txn.contactPhone && (
-                <span className="ml-3">{txn.contactPhone}</span>
+            <div className="flex items-center gap-3 mb-2">
+              <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest ${STATUS_STYLES[txn.status] ?? ""}`}>
+                {txn.status}
+              </span>
+              <span className="text-label text-on-surface-variant capitalize">{txn.type} Transaction</span>
+            </div>
+            <h1 className="font-heading text-4xl font-bold text-on-surface">{txn.propertyAddress}</h1>
+            <div className="mt-2 font-metric text-5xl font-bold text-primary-gold">{formatPrice(txn.price)}</div>
+          </div>
+
+          {/* Stats row */}
+          <div className="grid grid-cols-3 gap-6">
+            <div className="rounded-xl bg-surface-container-low p-6">
+              <p className="text-label text-on-surface-variant">Closing</p>
+              <p className={`mt-2 font-metric text-3xl font-bold ${closingDays !== null && closingDays < 7 ? "text-error" : closingDays !== null && closingDays < 30 ? "text-warning" : "text-on-surface"}`}>
+                {closingDays !== null ? (closingDays < 0 ? `${Math.abs(closingDays)}d Overdue` : closingDays === 0 ? "Today" : `${closingDays} Days`) : "—"}
+              </p>
+              <p className="mt-1 text-xs text-on-surface-variant">{formatDate(txn.closingDate)}</p>
+            </div>
+            <div className="rounded-xl bg-surface-container-low p-6">
+              <p className="text-label text-on-surface-variant">Progress</p>
+              <p className="mt-2 font-metric text-3xl font-bold text-primary-gold">{txn.progressPercent ?? 0}%</p>
+              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+              <p className="mt-1 text-xs text-on-surface-variant">{checklist.filter((i: any) => i.completed).length}/{checklist.length} items</p>
+            </div>
+            <div className="rounded-xl bg-surface-container-low p-6">
+              <p className="text-label text-on-surface-variant">Overdue Items</p>
+              <p className={`mt-2 font-metric text-3xl font-bold ${(txn.overdueCount ?? 0) > 0 ? "text-error" : "text-on-surface"}`}>{txn.overdueCount ?? 0}</p>
+            </div>
+          </div>
+
+          {/* Progress bar */}
+          <div>
+            <div className="flex items-center justify-between text-sm mb-2">
+              <span className="text-label text-on-surface-variant">Completion</span>
+              <span className="font-bold text-primary-gold">{txn.progressPercent ?? 0}%</span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-surface-container-high">
+              <div className="h-full rounded-full gold-leaf-gradient transition-all" style={{ width: `${txn.progressPercent ?? 0}%` }} />
+            </div>
+          </div>
+
+          {/* Tab nav */}
+          <div className="flex gap-8 border-b border-outline-variant/15">
+            {tabs.map((tab) => (
+              <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)}
+                className={`pb-4 text-sm font-medium tracking-wide transition-colors ${activeTab === tab.key ? "border-b-2 border-primary-gold font-bold text-primary-gold" : "text-on-surface-variant hover:text-primary-gold"}`}>
+                {tab.label}{tab.count !== undefined ? ` (${tab.count})` : ""}
+              </button>
+            ))}
+          </div>
+
+          {/* ─── Checklist Tab ─── */}
+          {activeTab === "checklist" && (
+            <div className="space-y-3">
+              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+              {txn.closingDate && checklist.some((i: any) => i.dueDate) && (
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => setShowShiftDialog(true)} className="rounded-full text-xs text-primary-gold gap-1">
+                    <Calendar className="h-3.5 w-3.5" strokeWidth={1.5} /> Shift Deadlines
+                  </Button>
+                  <Dialog open={showShiftDialog} onOpenChange={setShowShiftDialog}>
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>Shift Deadlines</DialogTitle>
+                      </DialogHeader>
+                      <div className="space-y-4 py-4">
+                        <p className="text-sm text-on-surface-variant">
+                          Enter the number of days to shift all uncompleted deadlines. Use a negative number to shift earlier.
+                        </p>
+                        <Input
+                          type="number"
+                          value={shiftDaysValue}
+                          onChange={(e) => setShiftDaysValue(e.target.value)}
+                          placeholder="e.g. 7 or -3"
+                          className="rounded-xl border-outline-variant/30"
+                        />
+                      </div>
+                      <DialogFooter>
+                        <DialogClose>
+                          <Button variant="ghost" className="rounded-full">Cancel</Button>
+                        </DialogClose>
+                        <Button
+                          onClick={() => {
+                            const days = parseInt(shiftDaysValue);
+                            if (!isNaN(days)) {
+                              shiftDeadlines({ transactionId, shiftDays: days });
+                            }
+                            setShiftDaysValue("");
+                            setShowShiftDialog(false);
+                          }}
+                          disabled={!shiftDaysValue || isNaN(parseInt(shiftDaysValue))}
+                          className="rounded-full gold-leaf-gradient text-on-primary"
+                        >
+                          Shift Deadlines
+                        </Button>
+                      </DialogFooter>
+                    </DialogContent>
+                  </Dialog>
+                </>
+              )}
+
+              {checklist
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                .sort((a: any, b: any) => a.order - b.order)
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                .map((item: any) => (
+                  <div key={item.id} className="flex items-center gap-3 rounded-xl border border-outline-variant/15 bg-surface-container-lowest px-5 py-4 transition-colors hover:bg-surface-container-low/50">
+                    <Checkbox
+                      id={`cl-${item.id}`}
+                      checked={item.completed}
+                      onCheckedChange={() => toggleItem({ transactionId, itemId: item.id })}
+                      className="shrink-0"
+                    />
+                    <span className={`flex-1 text-sm ${getItemStyle(item)}`}>{item.title}</span>
+                    {item.dueDate && (
+                      <span className={`text-label ${!item.completed && item.dueDate < now ? "text-error" : !item.completed && item.dueDate < now + 3 * 86400000 ? "text-warning" : "text-on-surface-variant/60"}`}>
+                        {formatDate(item.dueDate)}
+                      </span>
+                    )}
+                    <Input type="date" value={item.dueDate ? new Date(item.dueDate).toISOString().split("T")[0] : ""}
+                      onChange={(e) => updateItem({ transactionId, itemId: item.id, dueDate: e.target.value ? new Date(e.target.value).getTime() : undefined })}
+                      className="w-28 rounded-lg border-outline-variant/20 bg-surface-container-low text-xs" />
+                    <Button variant="ghost" size="sm" onClick={() => removeItem({ transactionId, itemId: item.id })} className="text-error/60 hover:text-error">
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </Button>
+                  </div>
+                ))}
+
+              <div className="flex gap-2 mt-4">
+                <Input type="text" value={newItemTitle} onChange={(e) => setNewItemTitle(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddItem(); } }}
+                  placeholder="Add checklist item..." className="flex-1 rounded-xl border-outline-variant/30 bg-surface-container-lowest" />
+                <Button size="sm" variant="ghost" onClick={handleAddItem} className="rounded-xl text-primary-gold gap-1">
+                  <Plus className="h-4 w-4" strokeWidth={1.5} /> Add
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* ─── Documents Tab ─── */}
+          {activeTab === "documents" && (
+            <div className="space-y-4">
+              {!showDocForm ? (
+                <Button size="sm" variant="ghost" onClick={() => setShowDocForm(true)} className="rounded-full gap-1 text-primary-gold">
+                  <Plus className="h-4 w-4" strokeWidth={1.5} /> Add Document
+                </Button>
+              ) : (
+                <form onSubmit={handleAddDocument} className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-6 space-y-4">
+                  <p className="text-label text-on-surface-variant">Add Document</p>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><Label className="text-label text-on-surface-variant mb-1 block">Name *</Label><Input type="text" value={docName} onChange={(e) => setDocName(e.target.value)} required className="rounded-xl border-outline-variant/30" /></div>
+                    <div><Label className="text-label text-on-surface-variant mb-1 block">Category</Label>
+                      <Select value={docCategory} onValueChange={(v) => v !== null && setDocCategory(v)}>
+                        <SelectTrigger className="rounded-xl border-outline-variant/30"><SelectValue /></SelectTrigger>
+                        <SelectContent>{Object.entries(CATEGORY_LABELS).map(([val, label]) => <SelectItem key={val} value={val}>{label}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div><Label className="text-label text-on-surface-variant mb-1 block">URL *</Label><Input type="url" value={docUrl} onChange={(e) => setDocUrl(e.target.value)} required placeholder="https://..." className="rounded-xl border-outline-variant/30" /></div>
+                  <div><Label className="text-label text-on-surface-variant mb-1 block">Signing URL (optional)</Label><Input type="url" value={docSignUrl} onChange={(e) => setDocSignUrl(e.target.value)} placeholder="DocuSign link..." className="rounded-xl border-outline-variant/30" /></div>
+                  <div className="flex gap-2">
+                    <Button type="submit" size="sm" className="rounded-full gold-leaf-gradient text-on-primary">Save</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setShowDocForm(false)} className="rounded-full">Cancel</Button>
+                  </div>
+                </form>
+              )}
+
+              {documents && documents.length > 0 ? (
+                <div className="space-y-2">
+                  {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                  {documents.map((doc: any) => (
+                    <div key={doc._id} className="flex items-center justify-between rounded-xl border border-outline-variant/15 bg-surface-container-lowest px-5 py-4">
+                      <div className="flex items-center gap-3">
+                        <FileText className="h-5 w-5 text-primary-gold" strokeWidth={1.5} />
+                        <div>
+                          <p className="text-sm font-semibold text-on-surface">{doc.name}</p>
+                          <p className="text-label text-on-surface-variant">{CATEGORY_LABELS[doc.category] ?? doc.category} · {formatDate(doc.uploadedAt)}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <a href={doc.url} target="_blank" rel="noopener noreferrer" className="rounded-full p-2 text-primary-gold hover:bg-surface-container-high"><Download className="h-4 w-4" strokeWidth={1.5} /></a>
+                        {doc.externalSignUrl && <a href={doc.externalSignUrl} target="_blank" rel="noopener noreferrer" className="rounded-full p-2 text-success hover:bg-surface-container-high"><ExternalLink className="h-4 w-4" strokeWidth={1.5} /></a>}
+                        <Button variant="ghost" size="sm" onClick={() => removeDocument({ id: doc._id })} className="rounded-full p-2 text-error/60 hover:text-error"><Trash2 className="h-4 w-4" strokeWidth={1.5} /></Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="py-8 text-center text-sm text-on-surface-variant">No documents uploaded yet.</p>
               )}
             </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Progress Bar */}
-      <div>
-        <div className="flex items-center justify-between text-sm mb-1">
-          <span className="text-muted-foreground">Completion</span>
-          <span className="font-medium">{txn.progressPercent ?? 0}%</span>
-        </div>
-        <div className="h-3 w-full rounded-full bg-gray-200 overflow-hidden">
-          <div
-            className="h-full rounded-full bg-blue-500 transition-all"
-            style={{ width: `${txn.progressPercent ?? 0}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <Tabs defaultValue="checklist">
-        <TabsList>
-          <TabsTrigger value="checklist">Checklist ({checklist.length})</TabsTrigger>
-          <TabsTrigger value="documents">Documents ({documents?.length ?? 0})</TabsTrigger>
-          <TabsTrigger value="timeline">Timeline</TabsTrigger>
-          <TabsTrigger value="notes">Notes</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="checklist">
-        <div className="space-y-3">
-          {/* Shift deadlines button */}
-          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-          {txn.closingDate && checklist.some((i: any) => i.dueDate) && (
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  const days = prompt(
-                    "Shift all uncompleted deadlines by how many days? (negative to shift earlier)"
-                  );
-                  if (days !== null && !isNaN(parseInt(days))) {
-                    shiftDeadlines({
-                      transactionId,
-                      shiftDays: parseInt(days),
-                    });
-                  }
-                }}
-              >
-                Shift Deadlines
-              </Button>
-            </div>
           )}
 
-          {/* Checklist items */}
-          {checklist
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            .sort((a: any, b: any) => a.order - b.order)
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            .map((item: any) => (
-              <div
-                key={item.id}
-                className="flex items-center gap-3 rounded border px-3 py-2"
-              >
-                <Checkbox
-                  id={`checklist-${item.id}`}
-                  checked={item.completed}
-                  onCheckedChange={() =>
-                    toggleItem({ transactionId, itemId: item.id })
-                  }
-                  className="shrink-0"
-                />
-                <div className={`flex-1 text-sm ${getItemStyle(item)}`}>
-                  {item.title}
-                </div>
-                {item.dueDate && (
-                  <span
-                    className={`text-xs ${
-                      !item.completed && item.dueDate < now
-                        ? "text-red-600 font-medium"
-                        : !item.completed &&
-                            item.dueDate < now + 3 * 24 * 60 * 60 * 1000
-                          ? "text-yellow-600"
-                          : "text-muted-foreground"
-                    }`}
-                  >
-                    {formatDate(item.dueDate)}
-                  </span>
-                )}
-                <Input
-                  type="date"
-                  value={
-                    item.dueDate
-                      ? new Date(item.dueDate).toISOString().split("T")[0]
-                      : ""
-                  }
-                  onChange={(e) => {
-                    const date = e.target.value
-                      ? new Date(e.target.value).getTime()
-                      : undefined;
-                    updateItem({
-                      transactionId,
-                      itemId: item.id,
-                      dueDate: date,
-                    });
-                  }}
-                  className="text-xs px-1 py-0.5 w-28"
-                />
-                <Tooltip>
-                  <TooltipTrigger>
-                    <Button
-                      variant="link"
-                      size="sm"
-                      onClick={() =>
-                        removeItem({ transactionId, itemId: item.id })
-                      }
-                      className="text-red-500"
-                    >
-                      Remove
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Remove item</TooltipContent>
-                </Tooltip>
-              </div>
-            ))}
-
-          {/* Add item */}
-          <div className="flex gap-2">
-            <Input
-              type="text"
-              value={newItemTitle}
-              onChange={(e) => setNewItemTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleAddItem();
-                }
-              }}
-              className="flex-1"
-              placeholder="Add checklist item..."
-            />
-            <Button size="sm" variant="outline" onClick={handleAddItem}>
-              Add
-            </Button>
-          </div>
-        </div>
-        </TabsContent>
-
-        <TabsContent value="documents">
-        <div className="space-y-4">
-          {!showDocForm ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setShowDocForm(true)}
-            >
-              Add Document
-            </Button>
-          ) : (
-            <form
-              onSubmit={handleAddDocument}
-              className="rounded-lg border p-4 space-y-3"
-            >
-              <h3 className="text-sm font-semibold">Add Document</h3>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label className="mb-1 text-xs">
-                    Name *
-                  </Label>
-                  <Input
-          type="text"
-          value={docName}
-          onChange={(e) => setDocName(e.target.value)}
-          
-                    required
-                  />
-                </div>
-                <div>
-                  <Label className="mb-1 text-xs">
-                    Category
-                  </Label>
-                  <Select value={docCategory} onValueChange={(v) => v !== null && setDocCategory(v)}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.entries(CATEGORY_LABELS).map(([val, label]) => (
-                        <SelectItem key={val} value={val}>
-                          {label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div>
-                <Label className="mb-1 text-xs">
-                  Document URL *
-                </Label>
-                <Input
-         type="url"
-         value={docUrl}
-         onChange={(e) => setDocUrl(e.target.value)}
-         
-                  placeholder="https://..."
-                  required
-                />
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Upload to Convex file storage integration coming soon.
-                  For now, paste an external URL.
-                </p>
-              </div>
-              <div>
-                <Label className="mb-1 text-xs">
-                  External Signing URL (optional)
-                </Label>
-                <Input
-         type="url"
-         value={docSignUrl}
-         onChange={(e) => setDocSignUrl(e.target.value)}
-         
-                  placeholder="DocuSign or Form Simplicity link..."
-                />
-              </div>
-              <div className="flex gap-2">
-                <Button size="sm" type="submit">
-                  Save Document
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  type="button"
-                  onClick={() => setShowDocForm(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          )}
-
-          {/* Document list */}
-          {documents && documents.length > 0 ? (
-            <Table className="w-full text-sm">
-              <TableHeader>
-                <TableRow className="border-b text-left">
-                  <TableHead className="px-3 py-2">Name</TableHead>
-                  <TableHead className="px-3 py-2">Category</TableHead>
-                  <TableHead className="px-3 py-2">Uploaded</TableHead>
-                  <TableHead className="px-3 py-2">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                {documents.map((doc: any) => (
-                  <TableRow key={doc._id} className="border-b">
-                    <TableCell className="px-3 py-2">
-                      <a
-                        href={doc.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-blue-600 hover:underline"
-                      >
-                        {doc.name}
-                      </a>
-                    </TableCell>
-                    <TableCell className="px-3 py-2 capitalize">
-                      {CATEGORY_LABELS[doc.category] ?? doc.category}
-                    </TableCell>
-                    <TableCell className="px-3 py-2">
-                      {formatDate(doc.uploadedAt)}
-                    </TableCell>
-                    <TableCell className="px-3 py-2">
-                      <div className="flex gap-2">
-                        <a
-                          href={doc.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs text-blue-600 hover:underline"
-                        >
-                          Download
-                        </a>
-                        {doc.externalSignUrl && (
-                          <a
-                            href={doc.externalSignUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-xs text-green-600 hover:underline"
-                          >
-                            Sign
-                          </a>
-                        )}
-                        <Button
-                          variant="link"
-                          size="sm"
-                          onClick={() => removeDocument({ id: doc._id })}
-                          className="text-red-500"
-                        >
-                          Delete
-                        </Button>
+          {/* ─── Timeline Tab ─── */}
+          {activeTab === "timeline" && (
+            <div className="relative space-y-0 before:absolute before:left-[1.125rem] before:top-4 before:bottom-4 before:w-px before:bg-outline-variant/30">
+              {(txn.timeline ?? []).slice().reverse().map(
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                (entry: any, idx: number) => (
+                  <div key={idx} className="relative flex gap-6 pb-6 items-start">
+                    <div className="z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-container-highest text-primary-gold shadow-sm">
+                      <Clock className="h-4 w-4" strokeWidth={1.5} />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-semibold text-on-surface capitalize">{entry.action.replace(/_/g, " ")}</p>
+                        <span className="text-label text-on-surface-variant">{new Date(entry.timestamp).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
                       </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No documents uploaded yet.
-            </p>
+                      {entry.details && <p className="mt-1 text-xs text-on-surface-variant">{entry.details}</p>}
+                    </div>
+                  </div>
+                )
+              )}
+              {(!txn.timeline || txn.timeline.length === 0) && (
+                <p className="py-8 text-center text-sm text-on-surface-variant">No timeline events yet.</p>
+              )}
+            </div>
+          )}
+
+          {/* ─── Notes Tab ─── */}
+          {activeTab === "notes" && (
+            <div>
+              {editingNotes ? (
+                <div className="space-y-3">
+                  <Textarea value={notesValue} onChange={(e) => setNotesValue(e.target.value)} rows={6} className="rounded-xl border-outline-variant/30 bg-surface-container-lowest" />
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={handleSaveNotes} className="rounded-full gold-leaf-gradient text-on-primary">Save</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditingNotes(false)} className="rounded-full">Cancel</Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-outline-variant/15 bg-surface-container-lowest p-6">
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap text-on-surface">
+                    {txn.notes || <span className="text-on-surface-variant italic">No notes yet.</span>}
+                  </p>
+                  <Button size="sm" variant="ghost" className="mt-4 rounded-full gap-1 text-primary-gold"
+                    onClick={() => { setNotesValue(txn.notes ?? ""); setEditingNotes(true); }}>
+                    <Edit3 className="h-3.5 w-3.5" strokeWidth={1.5} /> Edit Notes
+                  </Button>
+                </div>
+              )}
+            </div>
           )}
         </div>
-        </TabsContent>
 
-        <TabsContent value="timeline">
-        <div className="space-y-3">
-          {(txn.timeline ?? [])
-            .slice()
-            .reverse()
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            .map((entry: any, idx: number) => (
-              <div key={idx} className="flex gap-3 text-sm">
-                <span className="text-xs text-muted-foreground shrink-0 w-36">
-                  {formatDateTime(entry.timestamp)}
-                </span>
-                <div>
-                  <span className="font-medium capitalize">
-                    {entry.action.replace(/_/g, " ")}
-                  </span>
-                  {entry.details && (
-                    <span className="text-muted-foreground ml-1">
-                      -- {entry.details}
-                    </span>
-                  )}
+        {/* ─── Right Sidebar ─── */}
+        <div className="col-span-4 space-y-6">
+          {/* Contact */}
+          <div className="rounded-xl bg-surface-container p-6 shadow-soft">
+            <p className="text-label text-on-surface-variant mb-4">Client</p>
+            <Link href={`/dashboard/contacts/${txn.contactId}`} className="flex items-center gap-3 group">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-surface-container-high text-sm font-bold text-on-surface-variant">
+                {txn.contactName?.split(" ").map((w: string) => w[0]).join("").slice(0, 2)}
+              </div>
+              <div>
+                <p className="font-semibold text-on-surface group-hover:text-primary-gold transition-colors">{txn.contactName}</p>
+                <p className="text-xs text-on-surface-variant">{txn.contactEmail}</p>
+              </div>
+            </Link>
+            {txn.contactPhone && (
+              <div className="mt-3 flex items-center gap-2 text-on-surface-variant">
+                <Phone className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span className="text-sm">{txn.contactPhone}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Status Actions */}
+          <div className="rounded-xl bg-surface-container-low p-6 space-y-3">
+            <p className="text-label text-on-surface-variant mb-2">Actions</p>
+            {NEXT_STATUS[txn.status] && (
+              <Button onClick={handleStatusAdvance} className="w-full rounded-full gold-leaf-gradient text-on-primary gap-2">
+                Move to {NEXT_STATUS[txn.status]} <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
+              </Button>
+            )}
+            {txn.status !== "closed" && txn.status !== "canceled" && (
+              <Button variant="ghost" onClick={handleCancel} className="w-full rounded-full text-error gap-2">
+                <AlertCircle className="h-4 w-4" strokeWidth={1.5} /> Cancel Transaction
+              </Button>
+            )}
+          </div>
+
+          {/* Quick info */}
+          <div className="rounded-xl bg-surface-container-low p-6 space-y-4">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Type</p>
+              <p className="text-sm font-heading italic text-primary-gold capitalize">{txn.type}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Closing Date</p>
+              <p className="text-sm font-medium">{txn.closingDate ? new Date(txn.closingDate).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "—"}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Created</p>
+              <p className="text-sm font-medium">{new Date(txn.createdAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</p>
+            </div>
+          </div>
+
+          {/* Delete */}
+          <div className="rounded-xl border border-outline-variant/20 p-6">
+            <p className="text-label text-on-surface-variant mb-3">Danger Zone</p>
+            {!showDeleteConfirm ? (
+              <Button variant="ghost" size="sm" onClick={() => setShowDeleteConfirm(true)} className="w-full justify-start gap-2 rounded-lg text-sm text-error">
+                <Trash2 className="h-4 w-4" strokeWidth={1.5} /> Delete Transaction
+              </Button>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-xs text-error">This cannot be undone.</p>
+                <div className="flex gap-2">
+                  <Button variant="destructive" size="sm" onClick={handleDelete} className="flex-1 rounded-lg">Confirm</Button>
+                  <Button variant="ghost" size="sm" onClick={() => setShowDeleteConfirm(false)} className="flex-1 rounded-lg">Cancel</Button>
                 </div>
               </div>
-            ))}
-          {(!txn.timeline || txn.timeline.length === 0) && (
-            <p className="text-sm text-muted-foreground">
-              No timeline events yet.
-            </p>
-          )}
-        </div>
-        </TabsContent>
-
-        <TabsContent value="notes">
-        <div>
-          {editingNotes ? (
-            <div className="space-y-3">
-              <Textarea
-                value={notesValue}
-                onChange={(e) => setNotesValue(e.target.value)}
-                className="w-full rounded-md border px-3 py-2 text-sm"
-                rows={6}
-              />
-              <div className="flex gap-2">
-                <Button size="sm" onClick={handleSaveNotes}>
-                  Save
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setEditingNotes(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div>
-              <p className="text-sm whitespace-pre-wrap">
-                {txn.notes || (
-                  <span className="text-muted-foreground">No notes yet.</span>
-                )}
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                className="mt-3"
-                onClick={() => {
-                  setNotesValue(txn.notes ?? "");
-                  setEditingNotes(true);
-                }}
-              >
-                Edit Notes
-              </Button>
-            </div>
-          )}
-        </div>
-        </TabsContent>
-      </Tabs>
-
-      {/* Delete transaction */}
-      <div className="border-t pt-4">
-        {!showDeleteConfirm ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowDeleteConfirm(true)}
-          >
-            Delete Transaction
-          </Button>
-        ) : (
-          <div className="flex gap-2 items-center">
-            <span className="text-sm text-red-600">
-              Are you sure? This cannot be undone.
-            </span>
-            <Button variant="destructive" size="sm" onClick={handleDelete}>
-              Confirm Delete
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowDeleteConfirm(false)}
-            >
-              Cancel
-            </Button>
+            )}
           </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  subtext,
-  subtextClass,
-}: {
-  label: string;
-  value: string;
-  subtext?: string;
-  subtextClass?: string;
-}) {
-  return (
-    <div className="rounded-lg border p-3">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="text-lg font-semibold">{value}</div>
-      {subtext && (
-        <div className={`text-xs ${subtextClass ?? "text-muted-foreground"}`}>
-          {subtext}
         </div>
-      )}
+      </div>
     </div>
   );
 }

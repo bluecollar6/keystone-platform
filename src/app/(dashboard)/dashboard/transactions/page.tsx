@@ -1,10 +1,14 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import Link from "next/link";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -12,29 +16,64 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
-import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
-import { Label } from "@/components/ui/label"
+import {
+  Search,
+  Plus,
+  Building2,
+  MapPin,
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  ArrowLeft,
+} from "lucide-react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
 
-type StatusFilter = "all" | "active" | "pending" | "closed" | "canceled";
-type TypeFilter = "all" | "buyer" | "seller" | "dual";
+const STATUS_FILTERS = [
+  { value: "all", label: "All Status" },
+  { value: "active", label: "Active" },
+  { value: "pending", label: "Pending" },
+  { value: "closed", label: "Closed" },
+  { value: "canceled", label: "Canceled" },
+];
 
-const STATUS_COLORS: Record<string, string> = {
-  active: "bg-blue-100 text-blue-700",
-  pending: "bg-yellow-100 text-yellow-700",
-  closed: "bg-green-100 text-green-700",
-  canceled: "bg-gray-100 text-gray-500",
+const STATUS_STYLES: Record<string, string> = {
+  active: "bg-info-container text-info",
+  pending: "bg-warning-container text-warning",
+  closed: "bg-success-container text-success",
+  canceled: "bg-surface-container-highest text-on-surface-variant",
 };
 
-const PAGE_SIZE = 50;
+function formatPrice(price?: number) {
+  if (!price) return "—";
+  if (price >= 1000000) return `$${(price / 1000000).toFixed(2)}M`;
+  return `$${price.toLocaleString()}`;
+}
+
+function getDaysToClose(closingDate?: number): { text: string; color: string } {
+  if (!closingDate) return { text: "—", color: "text-on-surface-variant" };
+  const days = Math.ceil((closingDate - Date.now()) / 86400000);
+  if (days < 0) return { text: `${Math.abs(days)}d Overdue`, color: "text-error" };
+  if (days === 0) return { text: "Today", color: "text-error" };
+  if (days <= 7) return { text: `${days} Days`, color: "text-error" };
+  if (days <= 30) return { text: `${days} Days`, color: "text-warning" };
+  return { text: `${days} Days`, color: "text-on-surface" };
+}
+
+function extractShortAddress(address: string): { street: string; location: string } {
+  const parts = address.split(",");
+  return {
+    street: parts[0]?.trim() ?? address,
+    location: parts.slice(1).join(",").trim(),
+  };
+}
+
+const PAGE_SIZE = 25;
 
 export default function TransactionsPage() {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [typeFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [showCreate, setShowCreate] = useState(false);
@@ -54,27 +93,19 @@ export default function TransactionsPage() {
 
   const totalPages = Math.ceil(paginated.total / PAGE_SIZE);
 
-  const formatDate = (ts?: number) =>
-    ts ? new Date(ts).toLocaleDateString() : "--";
-
-  const formatPrice = (price?: number) =>
-    price ? `$${price.toLocaleString()}` : "--";
-
-  const [now] = useState(() => Date.now());
-
-  const daysToClose = (closingDate?: number) => {
-    if (!closingDate) return null;
-    const days = Math.ceil(
-      (closingDate - now) / (1000 * 60 * 60 * 24)
-    );
-    if (days < 0) return `${Math.abs(days)}d overdue`;
-    if (days === 0) return "Today";
-    return `${days}d`;
-  };
+  // Calculate total volume
+  const totalVolume = useMemo(() => {
+    if (!transactions) return 0;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return transactions.reduce((sum: number, t: any) => sum + (t.price ?? 0), 0);
+  }, [transactions]);
 
   if (showCreate) {
     return (
-      <div className="max-w-2xl">
+      <div className="mx-auto max-w-2xl">
+        <button type="button" onClick={() => setShowCreate(false)} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary-gold">
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Transactions
+        </button>
         <TransactionForm
           onSave={() => setShowCreate(false)}
           onCancel={() => setShowCreate(false)}
@@ -84,162 +115,196 @@ export default function TransactionsPage() {
   }
 
   return (
-    <div>
+    <div className="mx-auto max-w-7xl space-y-10">
+      {/* Page Header */}
+      <div className="flex items-end justify-between">
+        <div>
+          <h2 className="font-heading text-5xl font-bold italic text-primary-gold">
+            Transactions
+          </h2>
+          <p className="mt-1 text-on-surface-variant">
+            {transactions ? `Overseeing ${transactions.length} active closings across your portfolio.` : "Loading..."}
+          </p>
+        </div>
+        <div className="flex items-center gap-4">
+          {/* Search */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" strokeWidth={1.5} />
+            <Input
+              type="text"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(0); }}
+              placeholder="Search address..."
+              className="w-64 rounded-full bg-surface-container-high border-none pl-10 pr-4 py-2.5 text-sm focus:ring-2 focus:ring-primary-gold"
+            />
+          </div>
+          <Button
+            onClick={() => setShowCreate(true)}
+            className="rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg gap-2"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2} /> Create Transaction
+          </Button>
+        </div>
+      </div>
+
+      {/* Filter bar */}
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Transactions</h1>
-        <Button onClick={() => setShowCreate(true)}>New Transaction</Button>
+        <div className="flex gap-3">
+          {STATUS_FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              onClick={() => { setStatusFilter(f.value); setPage(0); }}
+              className={`rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${
+                statusFilter === f.value
+                  ? "bg-primary text-on-primary shadow-md"
+                  : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Filters */}
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Input
-          type="text"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(0);
-          }}
-          placeholder="Search by address..."
-          className="flex-1 min-w-[200px]"
-        />
-        <Select value={statusFilter} onValueChange={(v) => { if (v === null) return; setStatusFilter(v as StatusFilter); setPage(0); }}>
-          <SelectTrigger>
-            <SelectValue placeholder="All statuses" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="closed">Closed</SelectItem>
-            <SelectItem value="canceled">Canceled</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={typeFilter} onValueChange={(v) => { if (v === null) return; setTypeFilter(v as TypeFilter); setPage(0); }}>
-          <SelectTrigger>
-            <SelectValue placeholder="All types" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All types</SelectItem>
-            <SelectItem value="buyer">Buyer</SelectItem>
-            <SelectItem value="seller">Seller</SelectItem>
-            <SelectItem value="dual">Dual</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      {/* Transaction Cards */}
+      {paginated.items.length > 0 ? (
+        <div className="grid grid-cols-12 gap-6">
+          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+          {paginated.items.map((txn: any, i: number) => {
+            const { street, location } = extractShortAddress(txn.propertyAddress);
+            const closing = getDaysToClose(txn.closingDate);
+            const isFirst = i === 0;
 
-      {/* Table */}
-      <div className="mt-4 overflow-x-auto">
-        <Table className="w-full text-sm">
-          <TableHeader>
-            <TableRow className="border-b text-left">
-              <TableHead className="px-3 py-2">Address</TableHead>
-              <TableHead className="px-3 py-2">Contact</TableHead>
-              <TableHead className="px-3 py-2">Type</TableHead>
-              <TableHead className="px-3 py-2">Price</TableHead>
-              <TableHead className="px-3 py-2">Closing</TableHead>
-              <TableHead className="px-3 py-2">Status</TableHead>
-              <TableHead className="px-3 py-2">Progress</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-            {paginated.items.map((txn: any) => (
-              <TableRow
-                key={txn._id}
-                className="border-b hover:bg-muted/40 cursor-pointer"
-              >
-                <TableCell className="px-3 py-2">
-                  <a
-                    href={`/dashboard/transactions/${txn._id}`}
-                    className="font-medium hover:underline"
-                  >
-                    {txn.propertyAddress}
-                  </a>
-                </TableCell>
-                <TableCell className="px-3 py-2">{txn.contactName}</TableCell>
-                <TableCell className="px-3 py-2 capitalize">{txn.type}</TableCell>
-                <TableCell className="px-3 py-2">{formatPrice(txn.price)}</TableCell>
-                <TableCell className="px-3 py-2">
-                  <div>{formatDate(txn.closingDate)}</div>
-                  {txn.closingDate && (
-                    <div
-                      className={`text-xs ${
-                        txn.closingDate < now
-                          ? "text-red-600 font-medium"
-                          : "text-muted-foreground"
-                      }`}
-                    >
-                      {daysToClose(txn.closingDate)}
+            if (isFirst) {
+              // Featured card — spans 8 columns
+              return (
+                <Link
+                  key={txn._id}
+                  href={`/dashboard/transactions/${txn._id}`}
+                  className="col-span-12 lg:col-span-8 group relative flex overflow-hidden rounded-xl bg-surface-container-lowest shadow-soft"
+                >
+                  {/* Left content */}
+                  <div className="flex-1 p-10 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center gap-2 text-primary-gold mb-3">
+                        <MapPin className="h-4 w-4" strokeWidth={1.5} />
+                        <span className="text-label">{location || "—"}</span>
+                      </div>
+                      <h3 className="font-heading text-3xl font-bold leading-tight text-on-surface">
+                        {street}
+                      </h3>
+                      <p className="mt-1 font-heading text-lg italic text-primary-gold/60 capitalize">{txn.type} — {txn.contactName}</p>
+                      <div className="mt-6 font-metric text-5xl font-bold text-primary-gold">
+                        {formatPrice(txn.price)}
+                      </div>
                     </div>
-                  )}
-                </TableCell>
-                <TableCell className="px-3 py-2">
-                  <span
-                    className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[txn.status] ?? ""}`}
-                  >
+                    <div className="mt-8 space-y-4">
+                      <div className="flex items-end justify-between">
+                        <div>
+                          <p className="text-label text-outline mb-1">Closing Countdown</p>
+                          <p className={`font-metric text-3xl font-bold ${closing.color}`}>{closing.text}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-label text-outline mb-1">Checklist</p>
+                          <p className="font-bold text-primary-gold">{txn.progressPercent ?? 0}%</p>
+                        </div>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high">
+                        <div className="h-full rounded-full gold-leaf-gradient" style={{ width: `${txn.progressPercent ?? 0}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                  {/* Right side — visual */}
+                  <div className="hidden w-1/3 items-center justify-center bg-surface-container-high lg:flex">
+                    <Building2 className="h-20 w-20 text-on-surface-variant/10" strokeWidth={0.5} />
+                  </div>
+                </Link>
+              );
+            }
+
+            // Standard cards
+            return (
+              <Link
+                key={txn._id}
+                href={`/dashboard/transactions/${txn._id}`}
+                className="col-span-12 sm:col-span-6 lg:col-span-4 flex flex-col rounded-xl bg-surface-container-lowest p-8 shadow-sm hover:shadow-md transition-shadow"
+              >
+                <div className="flex items-center justify-between mb-4">
+                  <Building2 className="h-5 w-5 text-primary-container" strokeWidth={1.5} />
+                  <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest ${STATUS_STYLES[txn.status] ?? ""}`}>
                     {txn.status}
                   </span>
-                </TableCell>
-                <TableCell className="px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <div className="h-2 w-20 rounded-full bg-gray-200 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-blue-500"
-                        style={{
-                          width: `${txn.progressPercent ?? 0}%`,
-                        }}
-                      />
-                    </div>
-                    <span className="text-xs text-muted-foreground">
-                      {txn.progressPercent ?? 0}%
-                    </span>
-                    {(txn.overdueCount ?? 0) > 0 && (
-                      <span className="text-xs text-red-600 font-medium">
-                        {txn.overdueCount} overdue
-                      </span>
-                    )}
+                </div>
+                <h3 className="font-heading text-xl font-bold text-on-surface mb-1">{street}</h3>
+                <p className="text-sm text-on-surface-variant mb-1">{location}</p>
+                <p className="text-sm text-on-surface-variant mb-4 capitalize">{txn.contactName}</p>
+                <div className="font-metric text-2xl font-bold text-primary-gold mb-6">
+                  {formatPrice(txn.price)}
+                </div>
+                {(txn.overdueCount ?? 0) > 0 && (
+                  <div className="flex items-center gap-2 text-sm text-error font-medium italic mb-4">
+                    <AlertCircle className="h-4 w-4" strokeWidth={1.5} />
+                    {txn.overdueCount} item{txn.overdueCount > 1 ? "s" : ""} overdue
                   </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        {paginated.items.length === 0 && (
-          <p className="py-8 text-center text-muted-foreground">
-            {transactions === undefined
-              ? "Loading..."
-              : "No transactions found."}
-          </p>
-        )}
-      </div>
+                )}
+                <div className="mt-auto pt-4 border-t border-outline-variant/15">
+                  <div className="flex justify-between text-label text-outline mb-2">
+                    <span>Checklist</span>
+                    <span>{txn.progressPercent ?? 0}%</span>
+                  </div>
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-surface-container-highest">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${txn.progressPercent ?? 0}%` }} />
+                  </div>
+                </div>
+              </Link>
+            );
+          })}
+
+          {/* Volume metric card */}
+          <div className="col-span-12 sm:col-span-6 lg:col-span-4 relative flex flex-col items-center justify-center overflow-hidden rounded-xl bg-primary p-10 text-center text-on-primary shadow-xl">
+            <div className="absolute -mr-16 -mt-16 right-0 top-0 h-32 w-32 rounded-full bg-white/5" />
+            <div className="absolute -mb-12 -ml-12 bottom-0 left-0 h-24 w-24 rounded-full bg-white/5" />
+            <p className="text-label tracking-[0.3em] opacity-80 mb-4">Total Volume</p>
+            <div className="font-metric text-5xl font-bold">{formatPrice(totalVolume)}</div>
+            <p className="mt-4 text-xs font-medium italic opacity-90">Active Portfolio Value</p>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col items-center py-20 text-center">
+          {transactions === undefined ? (
+            <p className="text-on-surface-variant">Loading...</p>
+          ) : (
+            <>
+              <Building2 className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
+              <h3 className="font-heading text-2xl font-bold text-primary-gold">No Transactions</h3>
+              <p className="mt-2 text-on-surface-variant">Create your first transaction to start tracking deals.</p>
+              <Button onClick={() => setShowCreate(true)} className="mt-6 rounded-full gold-leaf-gradient px-8 py-3 text-on-primary shadow-lg">
+                Create Transaction
+              </Button>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between">
-          <span className="text-sm text-muted-foreground">
-            {paginated.total} transaction
-            {paginated.total !== 1 ? "s" : ""}
-          </span>
+        <div className="flex items-center justify-between border-t border-outline-variant/20 pt-8">
+          <p className="text-xs text-on-surface-variant">
+            Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, paginated.total)} of {paginated.total} transactions
+          </p>
           <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page === 0}
-              onClick={() => setPage(page - 1)}
-            >
-              Previous
-            </Button>
-            <span className="flex items-center text-sm">
-              Page {page + 1} of {totalPages}
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page >= totalPages - 1}
-              onClick={() => setPage(page + 1)}
-            >
-              Next
-            </Button>
+            <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-container-high transition-all hover:bg-primary hover:text-on-primary disabled:opacity-30">
+              <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
+            </button>
+            {Array.from({ length: Math.min(totalPages, 5) }).map((_, i) => (
+              <button key={i} type="button" onClick={() => setPage(i)} className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-bold transition-all ${page === i ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-primary hover:text-on-primary"}`}>
+                {i + 1}
+              </button>
+            ))}
+            <button type="button" disabled={page >= totalPages - 1} onClick={() => setPage(page + 1)} className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-container-high transition-all hover:bg-primary hover:text-on-primary disabled:opacity-30">
+              <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
+            </button>
           </div>
         </div>
       )}
@@ -247,15 +312,9 @@ export default function TransactionsPage() {
   );
 }
 
-// ─── Inline Transaction Creation Form ─────────────────────────────────────────
+// ─── Inline Transaction Creation Form ─────────────────────────
 
-function TransactionForm({
-  onSave,
-  onCancel,
-}: {
-  onSave: () => void;
-  onCancel: () => void;
-}) {
+function TransactionForm({ onSave, onCancel }: { onSave: () => void; onCancel: () => void }) {
   const contacts = useAuthedQuery(api.contacts.list, {});
   const createTransaction = useMutation(api.transactions.create);
 
@@ -264,9 +323,7 @@ function TransactionForm({
   const [price, setPrice] = useState("");
   const [closingDate, setClosingDate] = useState("");
   const [type, setType] = useState<"buyer" | "seller" | "dual">("buyer");
-  const [checklistTemplate, setChecklistTemplate] = useState<
-    "buyer" | "seller" | "dual"
-  >("buyer");
+  const [checklistTemplate, setChecklistTemplate] = useState<"buyer" | "seller" | "dual">("buyer");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -277,18 +334,15 @@ function TransactionForm({
       setError("Contact and property address are required.");
       return;
     }
-
     setSaving(true);
     setError("");
     try {
       await createTransaction({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        contactId: contactId as any, // "none" guard above ensures this is a real ID
+        contactId: contactId as any,
         propertyAddress,
         price: price ? parseFloat(price) : undefined,
-        closingDate: closingDate
-          ? new Date(closingDate).getTime()
-          : undefined,
+        closingDate: closingDate ? new Date(closingDate).getTime() : undefined,
         type,
         checklistTemplate,
         notes: notes || undefined,
@@ -303,19 +357,19 @@ function TransactionForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <h1 className="text-2xl font-bold">New Transaction</h1>
+    <form onSubmit={handleSubmit} className="space-y-6">
+      <h1 className="font-heading text-3xl font-bold italic text-primary-gold">New Transaction</h1>
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="rounded-xl border-l-4 border-error bg-error-container p-4 text-sm text-on-error-container">
           {error}
         </div>
       )}
 
       <div>
-        <Label className="mb-1">Contact *</Label>
+        <Label className="text-label text-on-surface-variant mb-2 block">Contact *</Label>
         <Select value={contactId} onValueChange={(v) => v !== null && setContactId(v)}>
-          <SelectTrigger className="w-full">
+          <SelectTrigger className="w-full rounded-xl border-outline-variant/30">
             <SelectValue placeholder="Select a contact..." />
           </SelectTrigger>
           <SelectContent>
@@ -323,8 +377,7 @@ function TransactionForm({
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {contacts?.map((c: any) => (
               <SelectItem key={c._id} value={c._id}>
-                {c.primaryName}
-                {c.primaryEmail ? ` (${c.primaryEmail})` : ""}
+                {c.primaryName}{c.primaryEmail ? ` (${c.primaryEmail})` : ""}
               </SelectItem>
             ))}
           </SelectContent>
@@ -332,59 +385,26 @@ function TransactionForm({
       </div>
 
       <div>
-        <Label className="mb-1">
-          Property Address *
-        </Label>
-        <Input
-     type="text"
-     value={propertyAddress}
-     onChange={(e) => setPropertyAddress(e.target.value)}
-     
-          placeholder="123 Main St, City, State ZIP"
-          required
-        />
+        <Label className="text-label text-on-surface-variant mb-2 block">Property Address *</Label>
+        <Input type="text" value={propertyAddress} onChange={(e) => setPropertyAddress(e.target.value)} placeholder="123 Main St, City, State ZIP" required className="rounded-xl border-outline-variant/30" />
       </div>
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <Label className="mb-1">Price</Label>
-          <Input
-      type="number"
-      value={price}
-      onChange={(e) => setPrice(e.target.value)}
-      
-            placeholder="350000"
-          />
+          <Label className="text-label text-on-surface-variant mb-2 block">Price</Label>
+          <Input type="number" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="350000" className="rounded-xl border-outline-variant/30" />
         </div>
         <div>
-          <Label className="mb-1">
-            Closing Date
-          </Label>
-          <Input
-      type="date"
-      value={closingDate}
-      onChange={(e) => setClosingDate(e.target.value)}
-      
-          />
+          <Label className="text-label text-on-surface-variant mb-2 block">Closing Date</Label>
+          <Input type="date" value={closingDate} onChange={(e) => setClosingDate(e.target.value)} className="rounded-xl border-outline-variant/30" />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <Label className="mb-1">
-            Transaction Type
-          </Label>
-          <Select
-            value={type}
-            onValueChange={(v) => {
-              const val = v as "buyer" | "seller" | "dual";
-              setType(val);
-              setChecklistTemplate(val);
-            }}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
+          <Label className="text-label text-on-surface-variant mb-2 block">Type</Label>
+          <Select value={type} onValueChange={(v) => { const val = v as "buyer" | "seller" | "dual"; setType(val); setChecklistTemplate(val); }}>
+            <SelectTrigger className="w-full rounded-xl border-outline-variant/30"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="buyer">Buyer</SelectItem>
               <SelectItem value="seller">Seller</SelectItem>
@@ -393,16 +413,9 @@ function TransactionForm({
           </Select>
         </div>
         <div>
-          <Label className="mb-1">
-            Checklist Template
-          </Label>
-          <Select
-            value={checklistTemplate}
-            onValueChange={(v) => v !== null && setChecklistTemplate(v as "buyer" | "seller" | "dual")}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
+          <Label className="text-label text-on-surface-variant mb-2 block">Checklist</Label>
+          <Select value={checklistTemplate} onValueChange={(v) => v !== null && setChecklistTemplate(v as "buyer" | "seller" | "dual")}>
+            <SelectTrigger className="w-full rounded-xl border-outline-variant/30"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="buyer">Buyer (20 items)</SelectItem>
               <SelectItem value="seller">Seller (16 items)</SelectItem>
@@ -413,21 +426,15 @@ function TransactionForm({
       </div>
 
       <div>
-        <Label className="mb-1">Notes</Label>
-        <Textarea
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          className="w-full rounded-md border px-3 py-2 text-sm"
-          rows={3}
-          placeholder="Optional notes..."
-        />
+        <Label className="text-label text-on-surface-variant mb-2 block">Notes</Label>
+        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Optional notes..." className="rounded-xl border-outline-variant/30" />
       </div>
 
-      <div className="flex gap-2">
-        <Button type="submit" disabled={saving}>
+      <div className="flex gap-3">
+        <Button type="submit" disabled={saving} className="rounded-full gold-leaf-gradient px-8 py-3 text-on-primary shadow-lg">
           {saving ? "Creating..." : "Create Transaction"}
         </Button>
-        <Button type="button" variant="outline" onClick={onCancel}>
+        <Button type="button" variant="ghost" onClick={onCancel} className="rounded-full px-6 py-3">
           Cancel
         </Button>
       </div>

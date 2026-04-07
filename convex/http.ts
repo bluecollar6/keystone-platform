@@ -497,10 +497,10 @@ http.route({
   }),
 });
 
-// Type definitions for webhook events
+
 type WebhookEvent = {
   type: string;
-  data: Record<string, unknown>;
+  data: any;
 };
 
 export default http;

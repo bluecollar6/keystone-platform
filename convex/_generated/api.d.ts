@@ -51,6 +51,7 @@ import type * as qrcodes from "../qrcodes.js";
 import type * as rateLimit from "../rateLimit.js";
 import type * as scoring from "../scoring.js";
 import type * as searches from "../searches.js";
+import type * as seedTestData from "../seedTestData.js";
 import type * as showings from "../showings.js";
 import type * as sms from "../sms.js";
 import type * as smsActions from "../smsActions.js";
@@ -119,6 +120,7 @@ declare const fullApi: ApiFromModules<{
   rateLimit: typeof rateLimit;
   scoring: typeof scoring;
   searches: typeof searches;
+  seedTestData: typeof seedTestData;
   showings: typeof showings;
   sms: typeof sms;
   smsActions: typeof smsActions;

@@ -32,7 +32,7 @@ function BrandingTab() {
   const [agentBrokerage, setAgentBrokerage] = useState("");
   const [initialized, setInitialized] = useState(false);
 
-  if (!settings) return <p className="text-muted-foreground">Loading...</p>;
+  if (!settings) return <p className="text-on-surface-variant">Loading...</p>;
 
   if (!initialized) {
     setLogoUrl(settings.logoUrl ?? "");
@@ -76,7 +76,7 @@ function BrandingTab() {
             placeholder="https://..."
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
           />
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-xs text-on-surface-variant">
             Upload your logo elsewhere and paste the URL here.
           </p>
         </div>
@@ -186,7 +186,7 @@ function HomepageTab() {
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [initialized, setInitialized] = useState(false);
 
-  if (!settings) return <p className="text-muted-foreground">Loading...</p>;
+  if (!settings) return <p className="text-on-surface-variant">Loading...</p>;
 
   if (!initialized) {
     setHeroImageUrl(settings.heroImageUrl ?? "");
@@ -275,13 +275,13 @@ function HomepageTab() {
           </Button>
         </div>
         {testimonials.length === 0 && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-on-surface-variant">
             No testimonials yet. Add one to display on your homepage.
           </p>
         )}
         <div className="space-y-3">
           {testimonials.map((t, i) => (
-            <div key={i} className="rounded border p-3 space-y-2">
+            <div key={i} className="rounded-xl border border-outline-variant/20 p-4 space-y-2">
               <Input
         type="text"
         value={t.name}
@@ -321,7 +321,7 @@ function BlogTab() {
   const blogPosts = useAuthedQuery(api.blog.list);
   const [toggling, setToggling] = useState(false);
 
-  if (!settings) return <p className="text-muted-foreground">Loading...</p>;
+  if (!settings) return <p className="text-on-surface-variant">Loading...</p>;
 
   const handleToggle = async () => {
     setToggling(true);
@@ -339,7 +339,7 @@ function BlogTab() {
       <div className="flex items-center justify-between rounded border p-4">
         <div>
           <p className="font-medium">Blog</p>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-on-surface-variant">
             Show a blog section on your agent website.
           </p>
         </div>
@@ -359,7 +359,7 @@ function BlogTab() {
             {/* TODO: Link to blog post editor */}
           </div>
           {!blogPosts || blogPosts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-on-surface-variant">
               No blog posts yet. Create your first post to engage visitors.
             </p>
           ) : (
@@ -378,7 +378,7 @@ function BlogTab() {
                   >
                     <div>
                       <p className="font-medium text-sm">{post.title}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-on-surface-variant">
                         /{post.slug} &middot;{" "}
                         {new Date(post.createdAt).toLocaleDateString()}
                       </p>
@@ -386,8 +386,8 @@ function BlogTab() {
                     <span
                       className={`text-xs font-medium ${
                         post.isPublished
-                          ? "text-green-600"
-                          : "text-muted-foreground"
+                          ? "text-success"
+                          : "text-on-surface-variant"
                       }`}
                     >
                       {post.isPublished ? "Published" : "Draft"}
@@ -406,8 +406,8 @@ function BlogTab() {
 export default function WebsiteSettingsPage() {
   return (
     <div className="max-w-4xl space-y-6">
-      <h1 className="text-2xl font-bold">Website Builder</h1>
-      <p className="text-sm text-muted-foreground">
+      <h1 className="font-heading text-2xl font-bold text-on-surface">Website Builder</h1>
+      <p className="text-sm text-on-surface-variant">
         Customize your agent website branding, homepage, and blog.
       </p>
 
