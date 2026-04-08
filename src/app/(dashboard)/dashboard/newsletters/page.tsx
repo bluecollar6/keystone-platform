@@ -222,6 +222,18 @@ export default function NewslettersPage() {
         </Button>
       </div>
 
+      {/* Filter Bar */}
+      <div className="rounded-xl bg-surface-container-low p-6">
+        <div className="flex flex-wrap gap-2">
+          {(["all", "draft", "scheduled", "sent"] as const).map((s) => (
+            <button key={s} type="button" onClick={() => {/* status filter TBD */}}
+              className="rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest">
+              {s === "all" ? "All" : s.charAt(0).toUpperCase() + s.slice(1)}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="space-y-4">
         {newsletters?.map((nl: Newsletter) => (
           <div key={nl._id} className="rounded-xl bg-surface-container-lowest px-8 py-6 shadow-soft">

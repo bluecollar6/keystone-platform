@@ -181,7 +181,12 @@ export default function FlyersPage() {
           <div>
             <p className="text-label text-on-surface-variant mb-3">2. Select a Listing</p>
             <Select value={selectedListing} onValueChange={(v) => v !== null && handleListingSelect(v)}>
-              <SelectTrigger className="rounded-xl border-outline-variant/30"><SelectValue placeholder="Choose a listing..." /></SelectTrigger>
+              <SelectTrigger className="rounded-xl border-outline-variant/30">
+                {currentListing
+                  ? <span>{currentListing.address} — ${currentListing.price?.toLocaleString()}</span>
+                  : <SelectValue placeholder="Choose a listing..." />
+                }
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Choose a listing...</SelectItem>
                 {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}

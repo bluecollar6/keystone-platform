@@ -30,13 +30,13 @@ function ProgressBar({ currentStep, totalSteps }: { currentStep: number; totalSt
   const progress = ((currentStep + 1) / totalSteps) * 100;
   return (
     <div className="w-full">
-      <div className="mb-2 flex justify-between text-xs text-muted-foreground">
+      <div className="mb-2 flex justify-between text-xs text-on-surface-variant">
         <span>
           Step {currentStep + 1} of {totalSteps}
         </span>
         <span>{Math.round(progress)}% complete</span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-container-high">
         <div
           className="h-full rounded-full bg-primary transition-all duration-300"
           style={{ width: `${progress}%` }}
@@ -54,7 +54,7 @@ function ProgressBar({ currentStep, totalSteps }: { currentStep: number; totalSt
                 ? "bg-primary text-primary-foreground font-medium"
                 : i < currentStep
                   ? "bg-primary/20 text-primary"
-                  : "bg-muted text-muted-foreground"
+                  : "bg-surface-container-high text-on-surface-variant"
             }`}
             title={step.title}
           >
@@ -78,7 +78,7 @@ function WelcomeStep({
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-2xl font-bold">Welcome to {PLATFORM_NAME}!</h2>
-        <p className="mt-2 text-muted-foreground">
+        <p className="mt-2 text-on-surface-variant">
           Let&apos;s get your account set up. This takes about 10 minutes, and you can always come
           back to finish later.
         </p>
@@ -128,13 +128,13 @@ function WelcomeStep({
         <div>
           <Label>Profile Photo</Label>
           <div className="mt-1 flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-muted-foreground text-xl">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-surface-container-high text-on-surface-variant text-xl">
               {data.agentName ? data.agentName.charAt(0).toUpperCase() : "?"}
             </div>
             <Button variant="outline" size="sm" disabled>
               Upload Photo
             </Button>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-on-surface-variant">
               {/* TODO: Integrate Convex file storage for photo upload */}
               Coming soon
             </span>
@@ -156,7 +156,7 @@ function PlanStep() {
     <div className="space-y-4">
       <div className="text-center">
         <h2 className="text-xl font-bold">Choose Your Plan</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-on-surface-variant">
           All plans include a 14-day free trial. No credit card required to start.
         </p>
       </div>
@@ -180,7 +180,7 @@ function SubdomainStep({
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-xl font-bold">Choose Your Subdomain</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-on-surface-variant">
           This will be your website URL. You can add a custom domain later.
         </p>
       </div>
@@ -194,7 +194,7 @@ function SubdomainStep({
             placeholder="yourname"
             className="w-full rounded-l-md border px-3 py-2 text-sm"
           />
-          <span className="rounded-r-md border border-l-0 bg-muted px-3 py-2 text-sm text-muted-foreground">
+          <span className="rounded-r-md border border-l-0 bg-surface-container-high px-3 py-2 text-sm text-on-surface-variant">
             .realplatform.com
           </span>
         </div>
@@ -221,7 +221,7 @@ function BrandingStep({
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-xl font-bold">Brand Your Platform</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-on-surface-variant">
           Customize colors and branding. You can always change these later in Settings.
         </p>
       </div>
@@ -249,8 +249,8 @@ function BrandingStep({
           <Label>Logo</Label>
           <div className="mt-1 flex h-24 items-center justify-center rounded-md border-2 border-dashed">
             <div className="text-center">
-              <p className="text-sm text-muted-foreground">Drag and drop or click to upload</p>
-              <p className="text-xs text-muted-foreground">PNG, JPG, or SVG (max 2MB)</p>
+              <p className="text-sm text-on-surface-variant">Drag and drop or click to upload</p>
+              <p className="text-xs text-on-surface-variant">PNG, JPG, or SVG (max 2MB)</p>
               {/* TODO: Implement file upload with Convex file storage */}
             </div>
           </div>
@@ -279,7 +279,7 @@ function MlsStep() {
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-xl font-bold">Connect Your MLS</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-on-surface-variant">
           Link your MLS board to enable IDX search and listing sync.
         </p>
       </div>
@@ -308,7 +308,7 @@ function MlsStep() {
           />
         </div>
 
-        <div className="rounded-md border bg-muted/30 p-4 text-center text-sm text-muted-foreground">
+        <div className="rounded-md border bg-surface-container-high/30 p-4 text-center text-sm text-on-surface-variant">
           MLS connection requires API credentials. Contact support if you need help setting this up.
           {/* TODO: Implement MLS credential testing and connection flow */}
         </div>
@@ -322,7 +322,7 @@ function EmailDomainStep() {
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-xl font-bold">Email Domain Verification</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-on-surface-variant">
           Verify a sending domain to deliver emails from your own address.
         </p>
       </div>
@@ -337,7 +337,7 @@ function EmailDomainStep() {
           />
         </div>
 
-        <div className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
+        <div className="rounded-md border bg-surface-container-high/30 p-4 text-sm text-on-surface-variant">
           <p className="font-medium text-foreground">How it works:</p>
           <ol className="mt-2 list-inside list-decimal space-y-1">
             <li>Enter your domain above</li>
@@ -359,7 +359,7 @@ function SmsSetupStep() {
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-xl font-bold">SMS Phone Number</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-on-surface-variant">
           Provision a local phone number for sending and receiving SMS messages.
         </p>
       </div>
@@ -373,12 +373,12 @@ function SmsSetupStep() {
             maxLength={3}
             className="mt-1"
           />
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-xs text-on-surface-variant">
             We&apos;ll find an available number with this area code.
           </p>
         </div>
 
-        <div className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
+        <div className="rounded-md border bg-surface-container-high/30 p-4 text-sm text-on-surface-variant">
           {/* TODO: Implement Twilio phone number provisioning */}
           Phone number provisioning requires Twilio sub-account setup and 10DLC registration.
           This will be completed after your account is active.
@@ -393,7 +393,7 @@ function ImportContactsStep() {
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-xl font-bold">Import Your Contacts</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-on-surface-variant">
           Bring your existing contacts into {PLATFORM_NAME} via CSV upload.
         </p>
       </div>
@@ -402,7 +402,7 @@ function ImportContactsStep() {
         <div className="flex h-32 items-center justify-center rounded-md border-2 border-dashed">
           <div className="text-center">
             <svg
-              className="mx-auto h-8 w-8 text-muted-foreground/40"
+              className="mx-auto h-8 w-8 text-on-surface-variant/40"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -414,10 +414,10 @@ function ImportContactsStep() {
                 d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"
               />
             </svg>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-sm text-on-surface-variant">
               Drag and drop a CSV file, or click to browse
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-on-surface-variant">
               Supports exports from Follow Up Boss, kvCORE, Realvolve, and generic CSV
             </p>
           </div>
@@ -444,7 +444,7 @@ function WebsiteContentStep({
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-xl font-bold">Your Website Content</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-on-surface-variant">
           Set up your agent website headline and bio. You can customize everything later.
         </p>
       </div>
@@ -475,7 +475,7 @@ function WebsiteContentStep({
         <div>
           <Label>Hero Image</Label>
           <div className="mt-1 flex h-24 items-center justify-center rounded-md border-2 border-dashed">
-            <p className="text-sm text-muted-foreground">Upload a hero image for your website</p>
+            <p className="text-sm text-on-surface-variant">Upload a hero image for your website</p>
             {/* TODO: Implement hero image upload */}
           </div>
         </div>
@@ -504,7 +504,7 @@ function CompletionStep() {
         &#10003;
       </div>
       <h2 className="text-2xl font-bold">You&apos;re All Set!</h2>
-      <p className="mx-auto max-w-md text-muted-foreground">
+      <p className="mx-auto max-w-md text-on-surface-variant">
         Your {PLATFORM_NAME} account is ready. Here are some suggested first actions:
       </p>
 
@@ -518,7 +518,7 @@ function CompletionStep() {
           <Link
             key={action.title}
             href={action.href}
-            className="flex items-center gap-3 rounded-md border p-3 hover:bg-muted/50 transition-colors"
+            className="flex items-center gap-3 rounded-md border p-3 hover:bg-surface-container-high/50 transition-colors"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded bg-primary/10 text-primary text-sm">
               {action.icon}

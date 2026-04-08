@@ -166,14 +166,16 @@ export default function SocialPage() {
         </div>
       )}
 
-      {/* Status filter pills */}
-      <div className="flex gap-3">
-        {["all", "draft", "scheduled", "published", "failed"].map((s) => (
-          <button key={s} type="button" onClick={() => setStatusFilter(s)}
-            className={`rounded-full px-5 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${statusFilter === s ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}>
-            {s === "all" ? "All" : s}
-          </button>
-        ))}
+      {/* Filter Bar */}
+      <div className="rounded-xl bg-surface-container-low p-6">
+        <div className="flex flex-wrap gap-2">
+          {["all", "draft", "scheduled", "published", "failed"].map((s) => (
+            <button key={s} type="button" onClick={() => setStatusFilter(s)}
+              className={`rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${statusFilter === s ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}>
+              {s === "all" ? "All" : s.charAt(0).toUpperCase() + s.slice(1)}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Posts */}

@@ -117,7 +117,7 @@ export default function TasksPage() {
             <span className="text-label text-on-surface-variant mr-1 self-center">Status</span>
             {STATUS_FILTERS.map((f) => (
               <button key={f.value} type="button" onClick={() => setStatusFilter(f.value)}
-                className={`rounded-full px-5 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${statusFilter === f.value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-highest text-on-surface-variant hover:bg-surface-container-high"}`}>
+                className={`rounded-full px-5 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${statusFilter === f.value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}>
                 {f.label}
               </button>
             ))}
@@ -128,7 +128,7 @@ export default function TasksPage() {
             <span className="text-label text-on-surface-variant mr-1 self-center">Priority</span>
             {PRIORITY_FILTERS.map((f) => (
               <button key={f.value} type="button" onClick={() => setPriorityFilter(f.value)}
-                className={`rounded-full px-5 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${priorityFilter === f.value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-highest text-on-surface-variant hover:bg-surface-container-high"}`}>
+                className={`rounded-full px-5 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${priorityFilter === f.value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}>
                 {f.label}
               </button>
             ))}

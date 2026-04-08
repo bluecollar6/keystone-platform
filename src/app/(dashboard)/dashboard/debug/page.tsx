@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useState } from "react";
+import { useQuery, useMutation } from "convex/react";
 import { useAuth, useOrganization, useUser } from "@clerk/nextjs";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { logger } from "@/lib/logger";
@@ -44,7 +45,7 @@ export default function DebugPage() {
   return (
     <div className="max-w-2xl space-y-6">
       <h1 className="text-2xl font-bold">Auth Debug</h1>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-on-surface-variant">
         This page diagnoses Clerk → Convex authentication.
       </p>
 
@@ -94,7 +95,7 @@ export default function DebugPage() {
         <Button size="sm" onClick={handleCheckToken}>
           Check Token
         </Button>
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-2 text-xs text-on-surface-variant">
           Clicks above will attempt to get a JWT with template=&quot;convex&quot;.
           If this fails, you need to create the Convex JWT template in
           Clerk Dashboard → JWT Templates.
@@ -104,7 +105,7 @@ export default function DebugPage() {
       {/* Step 5: Convex sees identity? */}
       <Section title="5. Convex Server Identity">
         {convexAuth === undefined ? (
-          <p className="text-muted-foreground">Loading query...</p>
+          <p className="text-on-surface-variant">Loading query...</p>
         ) : (
           <>
             <Status
@@ -156,12 +157,54 @@ export default function DebugPage() {
         {convexAuth?.orgId ? (
           <OrgCheck clerkOrgId={convexAuth.orgId} />
         ) : (
-          <p className="text-muted-foreground">
+          <p className="text-on-surface-variant">
             Skipped — need Convex identity with orgId first.
           </p>
         )}
       </Section>
+
+      {/* TODO: Remove this section before go-to-market launch */}
+      <Section title="7. Seed Data">
+        <p className="text-sm text-on-surface-variant mb-3">
+          Wipe all org data and re-seed with fresh demo data. This deletes
+          contacts, transactions, showings, listings, tasks, and all other
+          org-scoped records, then creates a clean set.
+        </p>
+        <ResetAndSeedButton />
+      </Section>
     </div>
+  );
+}
+
+// TODO: Remove ResetAndSeedButton before go-to-market launch
+function ResetAndSeedButton() {
+  const resetAndSeed = useMutation((_api as any).seedTestData.resetAndSeed);
+  const [isRunning, setIsRunning] = useState(false);
+
+  const handleReset = async () => {
+    if (!confirm("This will DELETE all org data and re-seed. Are you sure?")) return;
+    setIsRunning(true);
+    try {
+      const result = await resetAndSeed();
+      toast.success(
+        `Reset complete! Deleted ${result.deleted} rows, re-seeded ${Object.values(result.seeded).filter((v): v is number => typeof v === "number").reduce((a, b) => a + b, 0)} records.`
+      );
+    } catch (err) {
+      toast.error(`Reset failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  return (
+    <Button
+      size="sm"
+      variant="destructive"
+      onClick={handleReset}
+      disabled={isRunning}
+    >
+      {isRunning ? "Resetting..." : "Reset & Re-seed All Data"}
+    </Button>
   );
 }
 
@@ -170,7 +213,7 @@ function OrgCheck({ clerkOrgId }: { clerkOrgId: string }) {
   const org = useQuery((_api as any).organizations.getCurrent);
 
   if (org === undefined) {
-    return <p className="text-muted-foreground">Loading org query...</p>;
+    return <p className="text-on-surface-variant">Loading org query...</p>;
   }
 
   if (org === null) {
@@ -179,7 +222,7 @@ function OrgCheck({ clerkOrgId }: { clerkOrgId: string }) {
         <Status ok={false} label={`No org found for clerkOrgId: ${clerkOrgId}`} />
         <p className="mt-2 text-sm text-red-600">
           Fix: Run the seed command:
-          <code className="ml-1 rounded bg-muted px-1 text-xs">
+          <code className="ml-1 rounded bg-surface-container-high px-1 text-xs">
             npx convex run organizations:seed {`'{"clerkOrgId":"${clerkOrgId}",...}'`}
           </code>
         </p>
@@ -205,7 +248,7 @@ function Section({
 }) {
   return (
     <div className="rounded-lg border p-4">
-      <h2 className="text-sm font-semibold text-muted-foreground uppercase">
+      <h2 className="text-sm font-semibold text-on-surface-variant uppercase">
         {title}
       </h2>
       <div className="mt-2">{children}</div>
@@ -227,8 +270,8 @@ function Status({ ok, label }: { ok: boolean; label: string }) {
 function Detail({ label, value }: { label: string; value?: string | null }) {
   return (
     <div className="mt-1 text-sm">
-      <span className="text-muted-foreground">{label}:</span>{" "}
-      <code className="rounded bg-muted px-1 text-xs">{value ?? "null"}</code>
+      <span className="text-on-surface-variant">{label}:</span>{" "}
+      <code className="rounded bg-surface-container-high px-1 text-xs">{value ?? "null"}</code>
     </div>
   );
 }

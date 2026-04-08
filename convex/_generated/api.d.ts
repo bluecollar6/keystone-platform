@@ -25,6 +25,7 @@ import type * as contactActivity from "../contactActivity.js";
 import type * as contactImport from "../contactImport.js";
 import type * as contacts from "../contacts.js";
 import type * as crons from "../crons.js";
+import type * as dashboardStats from "../dashboardStats.js";
 import type * as documents from "../documents.js";
 import type * as domains from "../domains.js";
 import type * as dripProcessor from "../dripProcessor.js";
@@ -94,6 +95,7 @@ declare const fullApi: ApiFromModules<{
   contactImport: typeof contactImport;
   contacts: typeof contacts;
   crons: typeof crons;
+  dashboardStats: typeof dashboardStats;
   documents: typeof documents;
   domains: typeof domains;
   dripProcessor: typeof dripProcessor;

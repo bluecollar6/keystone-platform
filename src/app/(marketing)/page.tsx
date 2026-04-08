@@ -270,7 +270,7 @@ export default function MarketingHome() {
           <AnimateStagger className="mt-8 grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-3">
             {[
               { label: "Active Agents", value: "500+", bg: "bg-primary-container text-on-primary-container" },
-              { label: "Leads Captured", value: "120K+", bg: "bg-secondary text-on-secondary" },
+              { label: "Leads Captured", value: "120K+", bg: "bg-secondary text-inverse-on-surface" },
               { label: "Deals Closed", value: "$2.1B+", bg: "bg-inverse-surface text-inverse-on-surface" },
             ].map((stat) => (
               <AnimateStaggerItem key={stat.label}>
@@ -411,7 +411,7 @@ export default function MarketingHome() {
             {/* Team — highlighted */}
             <AnimateStaggerItem>
               <div className="relative flex h-full flex-col rounded-xl border-2 border-secondary bg-surface-container-lowest p-8 shadow-lg">
-                <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-secondary px-4 py-1 text-xs font-semibold text-on-secondary">
+                <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-secondary px-4 py-1 text-xs font-semibold text-white">
                   Most Popular
                 </span>
                 <h3 className="font-heading text-lg font-bold text-on-surface">
@@ -436,7 +436,7 @@ export default function MarketingHome() {
                 </ul>
                 <Link
                   href="/dashboard/onboarding"
-                  className="mt-8 flex h-11 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-on-secondary transition-all hover:bg-secondary/90 hover:shadow-lg active:scale-[0.98]"
+                  className="mt-8 flex h-11 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-white transition-all hover:bg-secondary/90 hover:shadow-lg active:scale-[0.98]"
                 >
                   Start Free Trial
                 </Link>

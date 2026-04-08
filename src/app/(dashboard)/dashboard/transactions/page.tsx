@@ -123,7 +123,7 @@ export default function TransactionsPage() {
             Transactions
           </h2>
           <p className="mt-1 text-on-surface-variant">
-            {transactions ? `Overseeing ${transactions.length} active closings across your portfolio.` : "Loading..."}
+            {transactions ? `Overseeing ${transactions.length} transaction${transactions.length !== 1 ? "s" : ""} across your portfolio.` : "Loading..."}
           </p>
         </div>
         <div className="flex items-center gap-4">

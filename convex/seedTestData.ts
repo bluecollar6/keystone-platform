@@ -1,5 +1,8 @@
 import { mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getAuthenticatedOrg } from "./auth";
+
+// TODO: Remove seedTestData.ts (and the Debug > Reset & Seed UI) before go-to-market launch.
 
 /**
  * Comprehensive seed for development — populates ALL UI-visible tables.
@@ -9,11 +12,86 @@ import { v } from "convex/values";
  *
  * TODO: Convert to internalMutation before production launch.
  */
+
+// All org-scoped tables that the seed populates (used by reset)
+const SEEDED_TABLES = [
+  "contacts",
+  "contactActivity",
+  "communications",
+  "listings",
+  "savedSearches",
+  "favorites",
+  "showingRequests",
+  "transactions",
+  "transactionChecklistItems",
+  "transactionTimelineEvents",
+  "transactionDocuments",
+  "emailTemplates",
+  "dripCampaigns",
+  "dripEnrollments",
+  "alerts",
+  "usageLedger",
+  "qrCodes",
+  "blogPosts",
+  "newsletters",
+  "tasks",
+  "verificationResults",
+  "propertyRecords",
+  "socialPosts",
+  "audienceSegments",
+] as const;
+
+/**
+ * Wipe all org-scoped seed data then re-seed fresh.
+ * Callable from the Debug page UI.
+ */
+export const resetAndSeed = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const orgId = org._id;
+
+    // Delete all rows in each seeded table for this org
+    let totalDeleted = 0;
+    for (const table of SEEDED_TABLES) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rows = await (ctx.db as any)
+        .query(table)
+        .withIndex("by_organizationId", (q: any) => q.eq("organizationId", orgId))
+        .collect();
+      for (const row of rows) {
+        await ctx.db.delete(row._id);
+        totalDeleted++;
+      }
+    }
+
+    // Also delete featureFlags that have no org scope (global rows)
+    const globalFlags = await ctx.db.query("featureFlags").collect();
+    for (const flag of globalFlags) {
+      await ctx.db.delete(flag._id);
+      totalDeleted++;
+    }
+
+    // Now re-seed by calling the seed handler logic directly
+    // We inline the call to avoid circular references
+    const seedResult = await seedHandler(ctx, { organizationId: orgId });
+
+    return {
+      deleted: totalDeleted,
+      seeded: seedResult.seeded,
+    };
+  },
+});
 export const seed = mutation({
   args: {
     organizationId: v.id("organizations"),
   },
-  handler: async (ctx, args) => {
+  handler: (ctx, args) => seedHandler(ctx, args),
+});
+
+// Shared seed logic used by both `seed` and `resetAndSeed`
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function seedHandler(ctx: any, args: { organizationId: any }) {
     const orgId = args.organizationId;
     const now = Date.now();
     const day = 86400000;
@@ -626,5 +704,4 @@ export const seed = mutation({
         rateLimits: "runtime-only",
       },
     };
-  },
-});
+}

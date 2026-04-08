@@ -134,14 +134,16 @@ export default function QRCodesPage() {
         </div>
       )}
 
-      {/* Filter pills */}
-      <div className="flex gap-3">
-        {(["all", "contact", "openHouse", "newConstruction"] as const).map((t) => (
-          <button key={t} type="button" onClick={() => setTypeFilter(t)}
-            className={`rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${typeFilter === t ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}>
-            {t === "all" ? "All Types" : QR_TYPE_LABELS[t]}
-          </button>
-        ))}
+      {/* Filter Bar */}
+      <div className="rounded-xl bg-surface-container-low p-6">
+        <div className="flex flex-wrap gap-2">
+          {(["all", "contact", "openHouse", "newConstruction"] as const).map((t) => (
+            <button key={t} type="button" onClick={() => setTypeFilter(t)}
+              className={`rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${typeFilter === t ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}>
+              {t === "all" ? "All Types" : QR_TYPE_LABELS[t]}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* QR Code Grid */}

@@ -192,7 +192,7 @@ export default function ImportContactsPage() {
           <p className="text-lg font-medium">
             Drop a CSV file here or click to upload
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-on-surface-variant">
             File must have a header row
           </p>
           <input
@@ -210,7 +210,7 @@ export default function ImportContactsPage() {
       {/* Step 2: Map Fields */}
       {step === "map" && (
         <div className="mt-6 space-y-4">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-on-surface-variant">
             {csvRows.length} rows found. Map CSV columns to contact fields:
           </p>
           <div className="space-y-2">
@@ -219,7 +219,7 @@ export default function ImportContactsPage() {
                 <span className="w-48 text-sm font-medium truncate">
                   {header}
                 </span>
-                <span className="text-muted-foreground">→</span>
+                <span className="text-on-surface-variant">→</span>
                 <Select
                   value={mapping[header] ?? "__skip__"}
                   onValueChange={(v) =>
@@ -275,13 +275,13 @@ export default function ImportContactsPage() {
       {/* Step 3: Preview */}
       {step === "preview" && (
         <div className="mt-6 space-y-4">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-on-surface-variant">
             Preview of first {Math.min(10, csvRows.length)} rows:
           </p>
           <div className="overflow-x-auto">
             <Table className="w-full text-sm border">
               <TableHeader>
-                <TableRow className="border-b bg-muted/40">
+                <TableRow className="border-b bg-surface-container-high/40">
                   {CONTACT_FIELDS.filter(
                     (f) =>
                       f.value &&
@@ -328,7 +328,7 @@ export default function ImportContactsPage() {
       {step === "importing" && (
         <div className="mt-6 space-y-4">
           <p className="text-lg font-medium">Importing...</p>
-          <div className="h-3 w-full rounded-full bg-muted">
+          <div className="h-3 w-full rounded-full bg-surface-container-high">
             <div
               className="h-3 rounded-full bg-primary transition-all"
               style={{
@@ -336,7 +336,7 @@ export default function ImportContactsPage() {
               }}
             />
           </div>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-on-surface-variant">
             {progress.current} of {progress.total} rows processed
           </p>
         </div>
@@ -351,19 +351,19 @@ export default function ImportContactsPage() {
               <p className="text-2xl font-bold text-green-600">
                 {summary.created}
               </p>
-              <p className="text-sm text-muted-foreground">Created</p>
+              <p className="text-sm text-on-surface-variant">Created</p>
             </div>
             <div className="rounded border p-4 text-center">
               <p className="text-2xl font-bold text-yellow-600">
                 {summary.skipped}
               </p>
-              <p className="text-sm text-muted-foreground">Skipped</p>
+              <p className="text-sm text-on-surface-variant">Skipped</p>
             </div>
             <div className="rounded border p-4 text-center">
               <p className="text-2xl font-bold text-blue-600">
                 {summary.merged}
               </p>
-              <p className="text-sm text-muted-foreground">Merged</p>
+              <p className="text-sm text-on-surface-variant">Merged</p>
             </div>
           </div>
           {summary.errors.length > 0 && (

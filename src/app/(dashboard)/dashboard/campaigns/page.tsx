@@ -175,6 +175,15 @@ export default function CampaignsPage() {
         </Button>
       </div>
 
+      {/* Filter Bar */}
+      <div className="rounded-xl bg-surface-container-low p-6">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest bg-primary text-on-primary shadow-md transition-colors">All</button>
+          <button type="button" className="rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest transition-colors">Active</button>
+          <button type="button" className="rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest transition-colors">Inactive</button>
+        </div>
+      </div>
+
       {/* Campaign List */}
       <div className="space-y-4">
         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
