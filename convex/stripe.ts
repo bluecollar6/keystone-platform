@@ -3,6 +3,68 @@ import { v } from "convex/values";
 import { logger } from "./lib/logger";
 
 /**
+ * Set the stripeSetupInProgress mutex flag.
+ */
+export const setStripeSetupInProgress = internalMutation({
+  args: {
+    organizationId: v.id("organizations"),
+    inProgress: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.organizationId, {
+      stripeSetupInProgress: args.inProgress,
+    });
+  },
+});
+
+/**
+ * Complete lazy Stripe init — store customer ID and clear mutex.
+ */
+export const handleLazyStripeInit = internalMutation({
+  args: {
+    organizationId: v.id("organizations"),
+    stripeCustomerId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.organizationId, {
+      stripeCustomerId: args.stripeCustomerId,
+      stripeSetupInProgress: false,
+    });
+  },
+});
+
+/**
+ * Bypass Stripe — activate an org without real Stripe integration.
+ * Used during development/demo before legal and accounting are set up.
+ * Sets placeholder IDs so the billing UI works correctly.
+ */
+export const bypassStripeActivation = internalMutation({
+  args: {
+    organizationId: v.id("organizations"),
+    tier: v.union(v.literal("solo"), v.literal("team"), v.literal("brokerage")),
+  },
+  handler: async (ctx, args) => {
+    const org = await ctx.db.get(args.organizationId);
+    if (!org) {
+      logger.error(`Organization ${args.organizationId} not found for bypass`);
+      return;
+    }
+
+    await ctx.db.patch(args.organizationId, {
+      stripeCustomerId: `bypass_cus_${args.organizationId}`,
+      stripeSubscriptionId: `bypass_sub_${args.organizationId}`,
+      tier: args.tier,
+      status: "active",
+      stripeSetupInProgress: false,
+    });
+
+    logger.info(
+      `Stripe bypassed for org ${args.organizationId}, set to ${args.tier}/active`
+    );
+  },
+});
+
+/**
  * Handle successful checkout — update org with Stripe IDs and active status.
  */
 export const handleCheckoutCompleted = internalMutation({
@@ -62,7 +124,12 @@ export const handlePaymentFailed = internalMutation({
       .withIndex("by_stripeCustomerId", (q) => q.eq("stripeCustomerId", args.stripeCustomerId))
       .first();
 
-    if (!org) return;
+    if (!org) {
+      logger.error(
+        `Stripe payment_failed webhook for unknown customer ${args.stripeCustomerId} — orphaned subscription?`
+      );
+      return;
+    }
 
     await ctx.db.patch(org._id, { status: "past_due" });
 
@@ -92,7 +159,12 @@ export const handleSubscriptionUpdated = internalMutation({
       .withIndex("by_stripeSubscriptionId", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
       .first();
 
-    if (!org) return;
+    if (!org) {
+      logger.error(
+        `Stripe subscription_updated webhook for unknown subscription ${args.stripeSubscriptionId} — orphaned subscription?`
+      );
+      return;
+    }
 
     const patch: Record<string, unknown> = {};
 

@@ -24,7 +24,13 @@ export const SUBSCRIPTION_TIERS = {
   },
 } as const;
 
+// Stripe bypass mode — set to false when Stripe products/prices are created
+// and legal/accounting is ready. When true, billing actions show a confirmation
+// dialog instead of redirecting to Stripe Checkout.
+export const STRIPE_BYPASS_MODE = true;
+
 // Stripe Price IDs — set these after creating products in Stripe Dashboard
+// These are ignored when STRIPE_BYPASS_MODE is true.
 export const STRIPE_PRICES = {
   solo_monthly: "",
   solo_annual: "",

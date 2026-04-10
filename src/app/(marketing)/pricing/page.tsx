@@ -81,7 +81,7 @@ export default function PricingPage() {
   const router = useRouter();
   const handlePlanSelect = (_tier: string, _isAnnual: boolean) => {
     // TODO: Redirect to Stripe Checkout or onboarding
-    router.push("/dashboard/onboarding");
+    router.push("/sign-up");
   };
 
   return (
@@ -168,7 +168,7 @@ export default function PricingPage() {
             Start your 14-day free trial today. No credit card required.
           </p>
           <div className="mt-6">
-            <Link href="/dashboard/onboarding" className={buttonVariants({ size: "lg", variant: "secondary" })}>
+            <Link href="/sign-up" className={buttonVariants({ size: "lg", variant: "secondary" })}>
               Start Free Trial
             </Link>
           </div>

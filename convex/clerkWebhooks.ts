@@ -25,11 +25,24 @@ export const handleOrganizationCreated = internalMutation({
       return existing._id;
     }
 
+    // Guard: max 3 orgs per Clerk user to prevent trial abuse
+    const existingOrgs = await ctx.db
+      .query("organizations")
+      .filter((q) => q.eq(q.field("ownerId"), args.createdBy))
+      .collect();
+
+    if (existingOrgs.length >= 3) {
+      logger.error(
+        `User ${args.createdBy} already owns ${existingOrgs.length} orgs, rejecting org creation`
+      );
+      return null;
+    }
+
     const orgId = await ctx.db.insert("organizations", {
       clerkOrgId: args.clerkOrgId,
       name: args.name,
       ownerId: args.createdBy,
-      tier: "solo", // Default tier, upgraded after Stripe checkout
+      tier: "solo",
       status: "trialing",
       subdomain: args.slug,
       trialEndsAt: Date.now() + 14 * 24 * 60 * 60 * 1000, // 14-day trial

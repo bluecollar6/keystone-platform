@@ -67,4 +67,20 @@ crons.monthly(
   (internal as any).verificationActions.reVerifyStale
 );
 
+// Trial expiration: check daily for expired trials
+crons.daily(
+  "check-trial-expirations",
+  { hourUTC: 0, minuteUTC: 0 }, // Midnight UTC
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (internal as any).trialManager.checkExpiredTrials
+);
+
+// Weekly intelligence report: Monday 8am UTC
+crons.weekly(
+  "weekly-intelligence-report",
+  { dayOfWeek: "monday", hourUTC: 8, minuteUTC: 0 },
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (internal as any).weeklyReportActions.sendWeeklyReports
+);
+
 export default crons;

@@ -134,6 +134,11 @@ export default function ListingDetailPage({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6">
+      {/* MLS Coming Soon Banner */}
+      <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-center text-sm text-blue-700">
+        Sample listing — live MLS data from FGCMLS coming soon.
+      </div>
+
       {/* Breadcrumb */}
       <nav className="mb-4 text-sm text-muted-foreground">
         <Link href="/portal/search" className="hover:underline">

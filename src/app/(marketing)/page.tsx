@@ -114,26 +114,8 @@ const STEPS = [
   },
 ];
 
-const TESTIMONIALS = [
-  {
-    quote:
-      "This platform replaced three different tools I was paying for. My clients love the property search portal.",
-    name: "Sarah Mitchell",
-    title: "Top Producer, ABC Realty",
-  },
-  {
-    quote:
-      "The drip campaigns and behavioral alerts helped me close 40% more deals in my first year.",
-    name: "David Chen",
-    title: "Team Lead, Coastal Properties",
-  },
-  {
-    quote:
-      "Setting up my branded website took 15 minutes. My clients think I hired a developer.",
-    name: "Maria Rodriguez",
-    title: "Solo Agent, Sunshine Real Estate",
-  },
-];
+// TODO: Replace with real customer testimonials before go-to-market launch
+const TESTIMONIALS: { quote: string; name: string; title: string }[] = [];
 
 const FAQ_ITEMS = [
   {
@@ -251,7 +233,7 @@ export default function MarketingHome() {
           <AnimateIn delay={0.3}>
             <div className="flex flex-wrap justify-center gap-4">
               <Link
-                href="/dashboard/onboarding"
+                href="/sign-up"
                 className="group inline-flex h-12 items-center gap-2 rounded-full gold-leaf-gradient px-7 text-base font-semibold text-on-primary shadow-md transition-all hover:shadow-lg active:scale-[0.98]"
               >
                 Start Your Free Trial
@@ -266,12 +248,12 @@ export default function MarketingHome() {
             </div>
           </AnimateIn>
 
-          {/* Hero stat cards */}
+          {/* Hero value props */}
           <AnimateStagger className="mt-8 grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-3">
             {[
-              { label: "Active Agents", value: "500+", bg: "bg-primary-container text-on-primary-container" },
-              { label: "Leads Captured", value: "120K+", bg: "bg-secondary text-inverse-on-surface" },
-              { label: "Deals Closed", value: "$2.1B+", bg: "bg-inverse-surface text-inverse-on-surface" },
+              { label: "Replace 5+ Tools", value: "All-in-One", bg: "bg-primary-container text-on-primary-container" },
+              { label: "Setup Time", value: "30 min", bg: "bg-secondary text-inverse-on-surface" },
+              { label: "Free Trial", value: "14 days", bg: "bg-inverse-surface text-inverse-on-surface" },
             ].map((stat) => (
               <AnimateStaggerItem key={stat.label}>
                 <div className={`flex flex-col items-center gap-1 rounded-2xl px-6 py-5 shadow-md ${stat.bg}`}>
@@ -400,7 +382,7 @@ export default function MarketingHome() {
                   ))}
                 </ul>
                 <Link
-                  href="/dashboard/onboarding"
+                  href="/sign-up"
                   className="mt-8 flex h-11 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-sm font-semibold text-on-surface transition-all hover:bg-surface-container-high hover:shadow-md"
                 >
                   Start Free Trial
@@ -435,7 +417,7 @@ export default function MarketingHome() {
                   ))}
                 </ul>
                 <Link
-                  href="/dashboard/onboarding"
+                  href="/sign-up"
                   className="mt-8 flex h-11 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-white transition-all hover:bg-secondary/90 hover:shadow-lg active:scale-[0.98]"
                 >
                   Start Free Trial
@@ -467,7 +449,7 @@ export default function MarketingHome() {
                   ))}
                 </ul>
                 <Link
-                  href="/dashboard/onboarding"
+                  href="/sign-up"
                   className="mt-8 flex h-11 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-sm font-semibold text-on-surface transition-all hover:bg-surface-container-high hover:shadow-md"
                 >
                   Start Free Trial
@@ -490,42 +472,44 @@ export default function MarketingHome() {
         </div>
       </section>
 
-      {/* ─── Testimonials ─── */}
-      <section className="border-y border-outline-variant bg-surface py-24">
-        <div className="mx-auto max-w-5xl px-6">
-          <AnimateIn>
-            <h2 className="text-center text-display-lg text-on-surface">
-              What Agents Are Saying
-            </h2>
-          </AnimateIn>
+      {/* ─── Testimonials (hidden until real testimonials are added) ─── */}
+      {TESTIMONIALS.length > 0 && (
+        <section className="border-y border-outline-variant bg-surface py-24">
+          <div className="mx-auto max-w-5xl px-6">
+            <AnimateIn>
+              <h2 className="text-center text-display-lg text-on-surface">
+                What Agents Are Saying
+              </h2>
+            </AnimateIn>
 
-          <AnimateStagger className="mt-14 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {TESTIMONIALS.map((t) => (
-              <AnimateStaggerItem key={t.name}>
-                <div className="flex h-full flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-sm">
-                  <div className="flex gap-0.5">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <Star key={i} className="h-4 w-4 fill-primary-container text-primary-container" />
-                    ))}
-                  </div>
-                  <p className="mt-4 flex-1 text-sm italic leading-relaxed text-on-surface-variant">
-                    &ldquo;{t.quote}&rdquo;
-                  </p>
-                  <div className="mt-5 flex items-center gap-3 border-t border-outline-variant pt-4">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary-fixed font-heading text-sm font-bold text-secondary-purple">
-                      {t.name.split(" ").map((n) => n[0]).join("")}
+            <AnimateStagger className="mt-14 grid grid-cols-1 gap-6 md:grid-cols-3">
+              {TESTIMONIALS.map((t) => (
+                <AnimateStaggerItem key={t.name}>
+                  <div className="flex h-full flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-sm">
+                    <div className="flex gap-0.5">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <Star key={i} className="h-4 w-4 fill-primary-container text-primary-container" />
+                      ))}
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold text-on-surface">{t.name}</p>
-                      <p className="text-xs text-on-surface-variant">{t.title}</p>
+                    <p className="mt-4 flex-1 text-sm italic leading-relaxed text-on-surface-variant">
+                      &ldquo;{t.quote}&rdquo;
+                    </p>
+                    <div className="mt-5 flex items-center gap-3 border-t border-outline-variant pt-4">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary-fixed font-heading text-sm font-bold text-secondary-purple">
+                        {t.name.split(" ").map((n) => n[0]).join("")}
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-on-surface">{t.name}</p>
+                        <p className="text-xs text-on-surface-variant">{t.title}</p>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </AnimateStaggerItem>
-            ))}
-          </AnimateStagger>
-        </div>
-      </section>
+                </AnimateStaggerItem>
+              ))}
+            </AnimateStagger>
+          </div>
+        </section>
+      )}
 
       {/* ─── FAQ ─── */}
       <section id="faq" className="bg-surface-container-lowest py-24">
@@ -569,12 +553,12 @@ export default function MarketingHome() {
               Ready to Grow Your Business?
             </h2>
             <p className="mt-4 text-lg text-on-primary-container/70">
-              Join hundreds of agents who have simplified their business with{" "}
+              Simplify your entire real estate business with{" "}
               {PLATFORM_NAME}. Start your free trial today.
             </p>
             <div className="mt-8 flex flex-wrap justify-center gap-4">
               <Link
-                href="/dashboard/onboarding"
+                href="/sign-up"
                 className="group inline-flex h-12 items-center gap-2 rounded-full bg-inverse-surface px-7 text-base font-semibold text-inverse-on-surface shadow-lg transition-all hover:shadow-xl active:scale-[0.98]"
               >
                 Start Your 14-Day Free Trial

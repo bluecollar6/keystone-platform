@@ -111,6 +111,17 @@ export default function SearchPage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6">
+      {/* MLS Coming Soon Banner */}
+      <div className="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4 text-center">
+        <p className="font-medium text-blue-900">
+          Live MLS Data Coming Soon
+        </p>
+        <p className="mt-1 text-sm text-blue-700">
+          We&apos;re connecting to the Florida Gulf Coast MLS (FGCMLS). Browse
+          sample listings below to preview the experience.
+        </p>
+      </div>
+
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Property Search</h1>
         <div className="flex gap-2">

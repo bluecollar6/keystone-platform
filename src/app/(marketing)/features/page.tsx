@@ -177,7 +177,7 @@ export default function FeaturesPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-4">
             <a
-              href="/dashboard/onboarding"
+              href="/sign-up"
               className="inline-flex h-9 items-center justify-center rounded-lg bg-secondary px-2.5 text-sm font-medium text-secondary-foreground hover:bg-secondary/80"
             >
               Start Free Trial

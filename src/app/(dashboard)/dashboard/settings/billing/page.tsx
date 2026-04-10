@@ -5,7 +5,7 @@ import { useAction } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
-import { SUBSCRIPTION_TIERS } from "@/lib/constants";
+import { SUBSCRIPTION_TIERS, STRIPE_BYPASS_MODE, STRIPE_PRICES } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
@@ -68,11 +68,20 @@ export default function BillingPage() {
   const org = useAuthedQuery(api.organizations.getCurrent);
   const createCheckout = useAction(api.stripeActions.createCheckoutSession);
   const createPortalSession = useAction(api.stripeActions.createPortalSession);
+  const bypassActivation = useAction(api.stripeActions.bypassActivation);
 
   const [showChangePlan, setShowChangePlan] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [bypassDialog, setBypassDialog] = useState<{
+    tier: string;
+    isAnnual: boolean;
+  } | null>(null);
 
   const handleManageBilling = async () => {
+    if (STRIPE_BYPASS_MODE) {
+      toast.info("Stripe is in bypass mode. Billing portal is not available yet.");
+      return;
+    }
     try {
       const result = await createPortalSession({});
       if (result?.url) window.location.href = result.url;
@@ -82,15 +91,37 @@ export default function BillingPage() {
   };
 
   const handleSelectPlan = async (tier: string, isAnnual: boolean) => {
+    if (STRIPE_BYPASS_MODE) {
+      setBypassDialog({ tier, isAnnual });
+      return;
+    }
     try {
-      // In production, you'd use real Stripe Price IDs from constants
+      const priceKey = `${tier}_${isAnnual ? "annual" : "monthly"}` as keyof typeof STRIPE_PRICES;
+      const priceId = STRIPE_PRICES[priceKey];
+      if (!priceId) {
+        toast.error(`No Stripe price configured for ${tier} ${isAnnual ? "annual" : "monthly"}`);
+        return;
+      }
       const result = await createCheckout({
-        priceId: `price_${tier}_${isAnnual ? "annual" : "monthly"}`,
+        priceId,
         isAnnual,
       });
       if (result?.url) window.location.href = result.url;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to start checkout");
+    }
+  };
+
+  const handleBypassConfirm = async () => {
+    if (!bypassDialog) return;
+    const validTier = bypassDialog.tier as "solo" | "team" | "brokerage";
+    try {
+      await bypassActivation({ tier: validTier });
+      toast.success(`Plan activated: ${SUBSCRIPTION_TIERS[validTier]?.name ?? validTier}. Stripe billing will be connected later.`);
+      setBypassDialog(null);
+      setShowChangePlan(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to activate plan");
     }
   };
 
@@ -259,6 +290,47 @@ export default function BillingPage() {
           limit={usage.smsLimit}
         />
       </Card>
+
+      {/* Stripe Bypass Mode Banner */}
+      {STRIPE_BYPASS_MODE && (
+        <div className="rounded-lg bg-yellow-50 border border-yellow-200 p-3 text-sm text-yellow-800">
+          Stripe is in bypass mode. Plan changes take effect immediately without payment processing. Connect Stripe when ready.
+        </div>
+      )}
+
+      {/* Stripe Bypass Confirmation Dialog */}
+      {bypassDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <Card className="mx-4 max-w-md p-6 space-y-4">
+            <h3 className="font-heading text-lg font-semibold">
+              Activate {
+                SUBSCRIPTION_TIERS[bypassDialog.tier as keyof typeof SUBSCRIPTION_TIERS]?.name
+                ?? bypassDialog.tier
+              } Plan
+            </h3>
+            <p className="text-sm text-on-surface-variant">
+              Stripe billing is not connected yet. This will activate the plan
+              immediately without payment processing.
+            </p>
+            <p className="text-sm text-on-surface-variant">
+              When Stripe is connected later, you can migrate to real billing.
+              No charges will be made until then.
+            </p>
+            <div className="flex gap-2 justify-end">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setBypassDialog(null)}
+              >
+                Cancel
+              </Button>
+              <Button size="sm" onClick={handleBypassConfirm}>
+                Activate Plan
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

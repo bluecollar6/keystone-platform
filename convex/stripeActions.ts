@@ -76,6 +76,110 @@ export const createCheckoutSession = action({
 });
 
 /**
+ * Bypass Stripe activation — used when STRIPE_BYPASS_MODE is true.
+ * Simulates a successful checkout by setting placeholder Stripe IDs
+ * and activating the org at the selected tier.
+ */
+export const bypassActivation = action({
+  args: {
+    tier: v.union(v.literal("solo"), v.literal("team"), v.literal("brokerage")),
+  },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Not authenticated");
+
+    const clerkOrgId = identity.orgId as string | undefined;
+    if (!clerkOrgId) throw new Error("No organization selected");
+
+    const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
+      clerkOrgId,
+    });
+    if (!org) throw new Error("Organization not found");
+
+    await ctx.runMutation(internal.stripe.bypassStripeActivation, {
+      organizationId: org._id,
+      tier: args.tier,
+    });
+
+    return { status: "activated" as const };
+  },
+});
+
+/**
+ * Lazy Stripe initialization — creates a Stripe customer and trial subscription
+ * on first dashboard load if the org doesn't have a stripeCustomerId yet.
+ * Uses stripeSetupInProgress as a mutex to prevent race conditions (two tabs).
+ */
+export const ensureStripeCustomer = action({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Not authenticated");
+
+    const clerkOrgId = identity.orgId as string | undefined;
+    if (!clerkOrgId) return { status: "no_org" as const };
+
+    const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
+      clerkOrgId,
+    });
+    if (!org) return { status: "org_not_ready" as const };
+
+    // Already set up
+    if (org.stripeCustomerId) return { status: "already_setup" as const };
+
+    // Mutex: another tab/request is already setting this up
+    if (org.stripeSetupInProgress) return { status: "in_progress" as const };
+
+    // Set mutex flag
+    await ctx.runMutation(internal.stripe.setStripeSetupInProgress, {
+      organizationId: org._id,
+      inProgress: true,
+    });
+
+    try {
+      // Check if Stripe is configured — if no secret key, use bypass mode
+      const secretKey = process.env.STRIPE_SECRET_KEY;
+      if (!secretKey) {
+        // Bypass mode: set placeholder customer ID without calling Stripe
+        await ctx.runMutation(internal.stripe.bypassStripeActivation, {
+          organizationId: org._id,
+          tier: org.tier ?? "solo",
+        });
+        return { status: "bypassed" as const };
+      }
+
+      const Stripe = (await import("stripe")).default;
+      const stripe = new Stripe(secretKey);
+
+      // Create Stripe customer
+      const customer = await stripe.customers.create({
+        email: identity.email ?? undefined,
+        name: org.name,
+        metadata: {
+          organizationId: org._id,
+          clerkOrgId,
+        },
+      });
+
+      // Update org with Stripe customer ID (clear mutex)
+      await ctx.runMutation(internal.stripe.handleLazyStripeInit, {
+        organizationId: org._id,
+        stripeCustomerId: customer.id,
+      });
+
+      return { status: "created" as const };
+    } catch (error) {
+      // Clear mutex on failure so retry is possible
+      await ctx.runMutation(internal.stripe.setStripeSetupInProgress, {
+        organizationId: org._id,
+        inProgress: false,
+      });
+      throw error;
+    }
+  },
+});
+
+/**
  * Create a Stripe Customer Portal session for managing billing.
  */
 export const createPortalSession = action({

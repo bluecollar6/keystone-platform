@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { ActivationCard } from "@/components/dashboard/activation-card";
+import { QRNotificationPrompt } from "@/components/dashboard/qr-notification-prompt";
 import { api as _api } from "../../../../convex/_generated/api";
 import type { LucideIcon } from "lucide-react";
 
@@ -232,6 +234,7 @@ export default function DashboardHome() {
     todayStart: todayStart.getTime(),
     todayEnd: todayEnd.getTime(),
   });
+  const org = useAuthedQuery(api.organizations.getCurrent);
 
   const STAT_CARDS = [
     {
@@ -275,6 +278,17 @@ export default function DashboardHome() {
           Here is the heartbeat of your business today.
         </p>
       </section>
+
+      {/* ─── Activation Card (first week) ─── */}
+      {org && (
+        <ActivationCard
+          progress={org.onboardingProgress}
+          orgCreatedAt={org.createdAt}
+        />
+      )}
+
+      {/* ─── QR Notification Pre-Prompt ─── */}
+      <QRNotificationPrompt />
 
       {/* ─── 4-Column Stat Cards ─── */}
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">

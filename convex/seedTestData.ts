@@ -82,6 +82,33 @@ export const resetAndSeed = mutation({
     };
   },
 });
+/**
+ * Clear all org-scoped data without re-seeding.
+ * Used by the demo mode "Clear Data" button.
+ */
+export const clearOrgData = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const orgId = org._id;
+
+    let totalDeleted = 0;
+    for (const table of SEEDED_TABLES) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rows = await (ctx.db as any)
+        .query(table)
+        .withIndex("by_organizationId", (q: any) => q.eq("organizationId", orgId))
+        .collect();
+      for (const row of rows) {
+        await ctx.db.delete(row._id);
+        totalDeleted++;
+      }
+    }
+
+    return { deleted: totalDeleted };
+  },
+});
+
 export const seed = mutation({
   args: {
     organizationId: v.id("organizations"),
@@ -107,7 +134,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-0101",
         source: "referral" as const,
         tags: ["VIP Buyer", "Pre-Approved"],
-        behavioralScore: 94,
         notes: "Looking for 4BR+ in Pelican Bay. Budget $2-3.5M. Prefers modern finishes.",
         lastContactedAt: now - 2 * hour,
         mailingAddress: { street: "1200 Fifth Ave S", city: "Naples", state: "FL", zip: "34102" },
@@ -121,7 +147,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         spousePhone: "(239) 555-0203",
         source: "website" as const,
         tags: ["Investor", "High Value"],
-        behavioralScore: 87,
         notes: "Interested in multi-family investment properties. Cash buyer.",
         lastContactedAt: now - day,
         mailingAddress: { street: "8800 Tamiami Trail N", city: "Naples", state: "FL", zip: "34108" },
@@ -132,7 +157,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-0303",
         source: "openHouse" as const,
         tags: ["First-time Buyer"],
-        behavioralScore: 72,
         notes: "Attended open house at Ridge Crest. Very interested in the community.",
         lastContactedAt: now - 3 * day,
       },
@@ -142,7 +166,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-0404",
         source: "website" as const,
         tags: ["Luxury", "Pre-Approved"],
-        behavioralScore: 98,
         notes: "Requested private tour. Extremely motivated buyer. Pre-approved $5M.",
         lastContactedAt: now - 4 * hour,
       },
@@ -152,7 +175,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-0505",
         source: "socialMedia" as const,
         tags: ["Follow-up"],
-        behavioralScore: 45,
         notes: "Connected via Instagram. Early-stage interest in Fort Myers area.",
         lastContactedAt: now - 14 * day,
       },
@@ -164,7 +186,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         spouseEmail: "pat.king@gmail.com",
         source: "referral" as const,
         tags: ["Seller", "High Value"],
-        behavioralScore: 81,
         notes: "Considering listing their Bonita Springs home. Wants CMA before deciding.",
         lastContactedAt: now - 2 * day,
         mailingAddress: { street: "26180 Woodlyn Dr", city: "Bonita Springs", state: "FL", zip: "34134" },
@@ -175,7 +196,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-0707",
         source: "website" as const,
         tags: ["First-time Buyer"],
-        behavioralScore: 58,
         notes: "Browsing portal regularly. Needs follow-up on her saved searches.",
         lastContactedAt: now - 7 * day,
         portalLinked: true,
@@ -186,7 +206,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-0808",
         source: "website" as const,
         tags: ["Relocation"],
-        behavioralScore: 65,
         notes: "Relocating from Chicago. Timeline: 3-6 months. Interested in Naples.",
         lastContactedAt: now - 5 * day,
       },
@@ -198,7 +217,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         spousePhone: "(239) 555-0910",
         source: "openHouse" as const,
         tags: ["Pre-Approved", "Luxury"],
-        behavioralScore: 76,
         notes: "Looking for waterfront in Marco Island. Budget $3-5M.",
         lastContactedAt: now - 3 * day,
       },
@@ -208,7 +226,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-1010",
         source: "referral" as const,
         tags: ["Investor", "Repeat Client"],
-        behavioralScore: 91,
         notes: "Previous client. Closed 3 deals together. Looking for 4th investment property.",
         lastContactedAt: now - day,
         mailingAddress: { street: "4001 Gulf Shore Blvd N", city: "Naples", state: "FL", zip: "34103" },
@@ -219,7 +236,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-1111",
         source: "manual" as const,
         tags: ["Seller"],
-        behavioralScore: 33,
         notes: "Cold lead from networking event. May list in spring.",
         lastContactedAt: now - 30 * day,
         unsubscribed: true,
@@ -230,7 +246,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-1212",
         source: "website" as const,
         tags: ["Pre-Approved"],
-        behavioralScore: 69,
         lastContactedAt: now - 6 * day,
       },
       {
@@ -239,7 +254,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-1313",
         source: "referral" as const,
         tags: ["Luxury", "Relocation", "VIP Buyer"],
-        behavioralScore: 88,
         notes: "CEO relocating from SF. Wants gated community, pool, home office. Budget $4M+.",
         lastContactedAt: now - 8 * hour,
         mailingAddress: { street: "200 Market St", city: "San Francisco", state: "CA", zip: "94105" },
@@ -250,7 +264,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         primaryPhone: "(239) 555-1414",
         source: "openHouse" as const,
         tags: ["First-time Buyer", "Follow-up"],
-        behavioralScore: 52,
         notes: "Young professional, looking for condo under $400K in downtown Fort Myers.",
         lastContactedAt: now - 10 * day,
       },
@@ -262,7 +275,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         spouseEmail: "r.blackwell@attorney.com",
         source: "referral" as const,
         tags: ["Seller", "Repeat Client", "High Value"],
-        behavioralScore: 85,
         notes: "Attorneys. Listing their Bay Colony estate. Second transaction with us.",
         lastContactedAt: now - day,
         mailingAddress: { street: "8751 Bay Colony Dr", city: "Naples", state: "FL", zip: "34108" },
@@ -664,6 +676,33 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
     await ctx.db.insert("featureFlags", { name: "custom_domain", description: "Custom domain support", isEnabled: true, scope: "tier", tiers: ["team", "brokerage"] });
     await ctx.db.insert("featureFlags", { name: "newsletter_builder", description: "Drag-and-drop newsletter builder", isEnabled: true, scope: "global" });
     await ctx.db.insert("featureFlags", { name: "beta_ai_insights", description: "AI-generated market insights (beta)", isEnabled: true, scope: "percentage", percentage: 25 });
+
+    // ═══════════════════════════════════════════════════════
+    // 21. RECALCULATE BEHAVIORAL SCORES FROM SEEDED ACTIVITY
+    // ═══════════════════════════════════════════════════════
+    const scoreWeights: Record<string, number> = {
+      listing_view: 1, search: 1, favorite: 3, showing_request: 10,
+      saved_search_created: 5, return_visit: 2, email_open: 1,
+      email_click: 2, page_view: 0, open_house_visit: 5, qr_scan: 1,
+    };
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    const since = now - thirtyDaysMs;
+    for (const contactId of contactIds) {
+      const contactActivities = await ctx.db
+        .query("contactActivity")
+        .withIndex("by_contactId_timestamp", (q: any) =>
+          q.eq("contactId", contactId).gte("timestamp", since)
+        )
+        .collect();
+
+      let score = 0;
+      for (const activity of contactActivities) {
+        score += scoreWeights[activity.activityType] ?? 0;
+      }
+      if (score > 0) {
+        await ctx.db.patch(contactId, { behavioralScore: score });
+      }
+    }
 
     // ═══════════════════════════════════════════════════════
     // Summary

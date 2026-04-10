@@ -1,6 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { useMutation } from "convex/react";
+import { api as _api } from "../../../../../convex/_generated/api";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { toast } from "sonner";
 import {
   CreditCard,
   Tag,
@@ -8,7 +14,13 @@ import {
   Paintbrush,
   Plug,
   ChevronRight,
+  Database,
+  Loader2,
+  AlertTriangle,
 } from "lucide-react";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const api = _api as any;
 
 const SETTINGS_SECTIONS = [
   {
@@ -48,6 +60,37 @@ const SETTINGS_SECTIONS = [
 ];
 
 export default function SettingsPage() {
+  const [confirmAction, setConfirmAction] = useState<"seed" | "clear" | null>(null);
+  const [loading, setLoading] = useState(false);
+  const resetAndSeed = useMutation(api.seedTestData.resetAndSeed);
+  const clearOrgData = useMutation(api.seedTestData.clearOrgData);
+
+  const handleSeed = async () => {
+    setLoading(true);
+    try {
+      const result = await resetAndSeed({});
+      toast.success(`Demo data loaded: ${result.seeded} records created.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load demo data");
+    } finally {
+      setLoading(false);
+      setConfirmAction(null);
+    }
+  };
+
+  const handleClear = async () => {
+    setLoading(true);
+    try {
+      const result = await clearOrgData({});
+      toast.success(`Cleared ${result.deleted} records.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to clear data");
+    } finally {
+      setLoading(false);
+      setConfirmAction(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {SETTINGS_SECTIONS.map((section) => {
@@ -73,6 +116,87 @@ export default function SettingsPage() {
           </Link>
         );
       })}
+
+      {/* Demo Data Card */}
+      <div className="pt-4">
+        <Card className="border-dashed border-outline-variant/50 p-6">
+          <div className="flex items-start gap-4">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-warning/10 text-warning">
+              <Database className="h-5 w-5" strokeWidth={1.5} />
+            </div>
+            <div className="flex-1">
+              <h3 className="font-heading text-base font-semibold text-on-surface">
+                Demo Data
+              </h3>
+              <p className="mt-0.5 text-sm text-on-surface-variant">
+                Load sample contacts, transactions, QR codes, and activity data to
+                explore the platform. Clearing removes all data from your account.
+              </p>
+              <div className="mt-4 flex gap-3">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setConfirmAction("seed")}
+                  disabled={loading}
+                  className="rounded-full px-5"
+                >
+                  {loading && confirmAction === "seed" ? (
+                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                  ) : null}
+                  Load Demo Data
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setConfirmAction("clear")}
+                  disabled={loading}
+                  className="rounded-full px-5 text-error/70 hover:text-error"
+                >
+                  {loading && confirmAction === "clear" ? (
+                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                  ) : null}
+                  Clear All Data
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* Confirmation Dialog */}
+      {confirmAction && !loading && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <Card className="mx-4 max-w-sm p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className={`h-5 w-5 ${confirmAction === "clear" ? "text-error" : "text-warning"}`} strokeWidth={1.5} />
+              <h3 className="font-heading text-lg font-semibold">
+                {confirmAction === "seed" ? "Load Demo Data?" : "Clear All Data?"}
+              </h3>
+            </div>
+            <p className="text-sm text-on-surface-variant">
+              {confirmAction === "seed"
+                ? "This will replace all existing data with sample demo data. Any current contacts, transactions, and other records will be removed first."
+                : "This will permanently delete all contacts, transactions, QR codes, templates, campaigns, and other data in your account. This cannot be undone."}
+            </p>
+            <div className="flex gap-2 justify-end">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setConfirmAction(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant={confirmAction === "clear" ? "destructive" : "default"}
+                onClick={confirmAction === "seed" ? handleSeed : handleClear}
+              >
+                {confirmAction === "seed" ? "Load Demo Data" : "Clear All Data"}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

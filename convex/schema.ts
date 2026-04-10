@@ -75,6 +75,19 @@ export default defineSchema({
     ),
     mlsConnections: v.optional(v.array(v.string())),
 
+    // Onboarding
+    onboardingProgress: v.optional(
+      v.object({
+        contactsImported: v.optional(v.boolean()),
+        qrCodeCreated: v.optional(v.boolean()),
+        firstEmailSent: v.optional(v.boolean()),
+        websiteConfigured: v.optional(v.boolean()),
+      })
+    ),
+
+    // Stripe lazy init mutex
+    stripeSetupInProgress: v.optional(v.boolean()),
+
     createdAt: v.number(),
   })
     .index("by_clerkOrgId", ["clerkOrgId"])

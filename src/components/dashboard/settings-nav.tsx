@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 
 const SETTINGS_TABS = [
   { href: "/dashboard/settings", label: "Overview" },
+  { href: "/dashboard/settings/team", label: "Team" },
   { href: "/dashboard/settings/billing", label: "Billing" },
   { href: "/dashboard/settings/tags", label: "Tags" },
   { href: "/dashboard/settings/domain", label: "Domain" },

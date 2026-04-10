@@ -2,9 +2,15 @@
 
 import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import {
+  Cake,
+  AlertCircle,
+  TrendingUp,
+  PartyPopper,
+} from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -77,6 +83,13 @@ export default function ImportContactsPage() {
   });
 
   const importBatch = useMutation(api.contactImport.importBatch);
+  const updateOnboarding = useMutation(api.organizations.updateOnboardingProgress);
+  // Load insights after import is complete
+  const { isAuthenticated } = useConvexAuth();
+  const insights = useQuery(
+    api.contacts.getImportInsights,
+    isAuthenticated && step === "summary" ? {} : "skip"
+  );
 
   const handleFileUpload = useCallback(
     (file: File) => {
@@ -176,6 +189,13 @@ export default function ImportContactsPage() {
       errors: allErrors,
     });
     setStep("summary");
+
+    // Mark onboarding step complete
+    if (totalCreated > 0) {
+      try {
+        await updateOnboarding({ step: "contactsImported" });
+      } catch { /* non-critical */ }
+    }
   };
 
   return (
@@ -342,37 +362,102 @@ export default function ImportContactsPage() {
         </div>
       )}
 
-      {/* Step 5: Summary */}
+      {/* Step 5: Summary + Celebration */}
       {step === "summary" && (
-        <div className="mt-6 space-y-4">
-          <p className="text-lg font-medium">Import Complete</p>
+        <div className="mt-6 space-y-6">
+          {/* Celebration Header */}
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl gold-leaf-gradient">
+              <PartyPopper className="h-6 w-6 text-on-primary" strokeWidth={1.5} />
+            </div>
+            <div>
+              <h2 className="font-heading text-2xl font-bold text-on-surface">
+                Import Complete!
+              </h2>
+              <p className="text-sm text-on-surface-variant">
+                Your CRM just got a lot more powerful.
+              </p>
+            </div>
+          </div>
+
+          {/* Stats */}
           <div className="grid grid-cols-3 gap-4">
-            <div className="rounded border p-4 text-center">
-              <p className="text-2xl font-bold text-green-600">
+            <div className="rounded-xl bg-success/10 p-4 text-center">
+              <p className="font-metric text-3xl font-bold text-success">
                 {summary.created}
               </p>
               <p className="text-sm text-on-surface-variant">Created</p>
             </div>
-            <div className="rounded border p-4 text-center">
-              <p className="text-2xl font-bold text-yellow-600">
+            <div className="rounded-xl bg-warning/10 p-4 text-center">
+              <p className="font-metric text-3xl font-bold text-warning">
                 {summary.skipped}
               </p>
               <p className="text-sm text-on-surface-variant">Skipped</p>
             </div>
-            <div className="rounded border p-4 text-center">
-              <p className="text-2xl font-bold text-blue-600">
+            <div className="rounded-xl bg-info/10 p-4 text-center">
+              <p className="font-metric text-3xl font-bold text-info">
                 {summary.merged}
               </p>
               <p className="text-sm text-on-surface-variant">Merged</p>
             </div>
           </div>
+
+          {/* Insights Card */}
+          {insights && (
+            <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-soft space-y-4">
+              <h3 className="font-heading text-lg font-semibold text-on-surface">
+                Quick Insights
+              </h3>
+              <div className="space-y-3">
+                {insights.birthdaysThisWeek > 0 && (
+                  <div className="flex items-center gap-3 text-sm">
+                    <Cake className="h-5 w-5 text-tertiary" strokeWidth={1.5} />
+                    <span>
+                      <strong>{insights.birthdaysThisWeek}</strong> contact
+                      {insights.birthdaysThisWeek !== 1 ? "s have" : " has"} a
+                      birthday this week
+                    </span>
+                  </div>
+                )}
+                {insights.notContactedIn90Days > 0 && (
+                  <div className="flex items-center gap-3 text-sm">
+                    <AlertCircle className="h-5 w-5 text-warning" strokeWidth={1.5} />
+                    <span>
+                      <strong>{insights.notContactedIn90Days}</strong> contact
+                      {insights.notContactedIn90Days !== 1 ? "s haven't" : " hasn't"}{" "}
+                      been reached in 90+ days
+                    </span>
+                  </div>
+                )}
+                {insights.topScoredContact && (
+                  <div className="flex items-center gap-3 text-sm">
+                    <TrendingUp className="h-5 w-5 text-primary-gold" strokeWidth={1.5} />
+                    <span>
+                      <strong>{insights.topScoredContact.name}</strong> has the
+                      highest behavioral score ({insights.topScoredContact.score})
+                    </span>
+                  </div>
+                )}
+                {!insights.birthdaysThisWeek &&
+                  !insights.notContactedIn90Days &&
+                  !insights.topScoredContact && (
+                    <p className="text-sm text-on-surface-variant">
+                      Insights will appear here as your contacts engage with your
+                      portal and communications.
+                    </p>
+                  )}
+              </div>
+            </div>
+          )}
+
+          {/* Errors */}
           {summary.errors.length > 0 && (
-            <div className="rounded border border-red-200 bg-red-50 p-4">
-              <p className="font-medium text-red-700">
+            <div className="rounded-xl border border-error/20 bg-error-container/30 p-4">
+              <p className="font-medium text-error">
                 {summary.errors.length} error
                 {summary.errors.length !== 1 ? "s" : ""}:
               </p>
-              <ul className="mt-2 list-disc pl-5 text-sm text-red-600">
+              <ul className="mt-2 list-disc pl-5 text-sm text-error/80">
                 {summary.errors.slice(0, 20).map((err, i) => (
                   <li key={i}>{err}</li>
                 ))}
@@ -382,14 +467,18 @@ export default function ImportContactsPage() {
               </ul>
             </div>
           )}
-          <div className="flex gap-2">
+
+          {/* Actions */}
+          <div className="flex gap-3">
             <Button
               onClick={() => router.push("/dashboard/contacts")}
+              className="rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg"
             >
               View Contacts
             </Button>
             <Button
               variant="outline"
+              className="rounded-full px-6 py-3"
               onClick={() => {
                 setStep("upload");
                 setCsvHeaders([]);

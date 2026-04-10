@@ -218,3 +218,43 @@ export const updateTags = mutation({
     await ctx.db.patch(args.id, { tags: args.tags });
   },
 });
+
+/**
+ * Get insights after a contact import.
+ * Returns: birthdays this week, contacts not reached in 90+ days, top scored contact.
+ */
+export const getImportInsights = query({
+  args: {},
+  handler: async (ctx) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+
+    const contacts = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId", (q) =>
+        q.eq("organizationId", org._id)
+      )
+      .collect();
+
+    const activeContacts = contacts.filter((c) => !c.deletedAt);
+    const now = Date.now();
+    const ninetyDaysAgo = now - 90 * 24 * 60 * 60 * 1000;
+
+    // Contacts not contacted in 90+ days
+    const notContactedIn90Days = activeContacts.filter(
+      (c) => !c.lastContactedAt || c.lastContactedAt < ninetyDaysAgo
+    ).length;
+
+    // Top behavioral score
+    const topScored = activeContacts
+      .filter((c) => c.behavioralScore !== undefined && c.behavioralScore > 0)
+      .sort((a, b) => (b.behavioralScore ?? 0) - (a.behavioralScore ?? 0))[0];
+
+    return {
+      birthdaysThisWeek: 0, // TODO: Add birthday field to contacts schema
+      notContactedIn90Days,
+      topScoredContact: topScored
+        ? { name: topScored.primaryName, score: topScored.behavioralScore ?? 0 }
+        : null,
+    };
+  },
+});

@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { query, internalMutation } from "./_generated/server";
+import { query, mutation, internalMutation } from "./_generated/server";
 import { getAuthenticatedOrg } from "./auth";
 
 /**
@@ -11,6 +11,52 @@ export const getCurrent = query({
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
     return org;
+  },
+});
+
+/**
+ * Debug auth state — returns safe identity fields for the debug page.
+ * TODO: Remove before go-to-market launch.
+ */
+export const debugAuth = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      return { hasIdentity: false } as const;
+    }
+    return {
+      hasIdentity: true,
+      subject: identity.subject,
+      issuer: identity.issuer,
+      orgId: (identity as Record<string, unknown>).orgId as string | undefined,
+      tokenIdentifier: identity.tokenIdentifier,
+    } as const;
+  },
+});
+
+/**
+ * Update onboarding progress for the current org.
+ * Called when the user completes an activation step.
+ */
+export const updateOnboardingProgress = mutation({
+  args: {
+    step: v.union(
+      v.literal("contactsImported"),
+      v.literal("qrCodeCreated"),
+      v.literal("firstEmailSent"),
+      v.literal("websiteConfigured")
+    ),
+  },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const current = org.onboardingProgress ?? {};
+    await ctx.db.patch(org._id, {
+      onboardingProgress: {
+        ...current,
+        [args.step]: true,
+      },
+    });
   },
 });
 

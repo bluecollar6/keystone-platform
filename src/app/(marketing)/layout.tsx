@@ -57,7 +57,7 @@ export default function MarketingLayout({
               Sign In
             </Link>
             <Link
-              href="/dashboard/onboarding"
+              href="/sign-up"
               className="rounded-full gold-leaf-gradient px-5 py-2 text-sm font-semibold text-on-primary shadow-sm transition-all hover:shadow-md active:scale-[0.98]"
             >
               Start Free Trial

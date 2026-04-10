@@ -22,6 +22,7 @@ import {
   Trash2,
   Eye,
 } from "lucide-react";
+import { QRPrintableButton } from "@/components/dashboard/qr-printable";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -189,6 +190,18 @@ export default function QRCodesPage() {
               <Button size="sm" variant="ghost" onClick={() => downloadQR(qr.code, qr.type, "svg")} className="rounded-full gap-1 text-xs text-primary-gold">
                 <Download className="h-3.5 w-3.5" strokeWidth={1.5} /> SVG
               </Button>
+              {org && (
+                <QRPrintableButton
+                  code={qr.code}
+                  qrType={qr.type}
+                  destinationUrl={qr.destinationUrl}
+                  orgName={org.name}
+                  orgLogo={org.logoUrl}
+                  orgSubdomain={org.subdomain}
+                  orgCustomDomain={org.customDomain}
+                  orgCustomDomainVerified={org.customDomainVerified}
+                />
+              )}
               <Button size="sm" variant="ghost" onClick={() => removeQR({ id: qr._id })} className="rounded-full p-2 text-error/60 hover:text-error">
                 <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
               </Button>

@@ -4,6 +4,7 @@ import { useState, useCallback } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { PLATFORM_NAME } from "@/lib/constants";
+import { UserPlus, Search, Mail, Paintbrush, CheckCircle } from "lucide-react";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Input } from "@/components/ui/input"
@@ -500,37 +501,43 @@ function WebsiteContentStep({
 function CompletionStep() {
   return (
     <div className="space-y-6 text-center">
-      <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-green-100 text-4xl">
-        &#10003;
+      <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-success/10">
+        <CheckCircle className="h-10 w-10 text-success" strokeWidth={1.5} />
       </div>
-      <h2 className="text-2xl font-bold">You&apos;re All Set!</h2>
+      <h2 className="font-heading text-2xl font-bold text-on-surface">You&apos;re All Set!</h2>
       <p className="mx-auto max-w-md text-on-surface-variant">
         Your {PLATFORM_NAME} account is ready. Here are some suggested first actions:
       </p>
 
       <div className="mx-auto grid max-w-lg grid-cols-1 gap-3 text-left sm:grid-cols-2">
         {[
-          { title: "Add your first contact", href: "/dashboard/contacts", icon: "+" },
-          { title: "Explore property search", href: "/dashboard", icon: "&#8962;" },
-          { title: "Set up a drip campaign", href: "/dashboard/campaigns", icon: "&#9993;" },
-          { title: "Customize your website", href: "/dashboard/settings/website", icon: "&#9998;" },
-        ].map((action) => (
-          <Link
-            key={action.title}
-            href={action.href}
-            className="flex items-center gap-3 rounded-md border p-3 hover:bg-surface-container-high/50 transition-colors"
-          >
-            <span className="flex h-8 w-8 items-center justify-center rounded bg-primary/10 text-primary text-sm">
-              {action.icon}
-            </span>
-            <span className="text-sm font-medium">{action.title}</span>
-          </Link>
-        ))}
+          { title: "Add your first contact", href: "/dashboard/contacts", icon: UserPlus },
+          { title: "Explore property search", href: "/dashboard", icon: Search },
+          { title: "Set up a drip campaign", href: "/dashboard/campaigns", icon: Mail },
+          { title: "Customize your website", href: "/dashboard/settings/website", icon: Paintbrush },
+        ].map((action) => {
+          const Icon = action.icon;
+          return (
+            <Link
+              key={action.title}
+              href={action.href}
+              className="flex items-center gap-3 rounded-xl border border-outline-variant/30 p-4 hover:bg-surface-container-high/50 transition-colors"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-fixed text-primary-gold">
+                <Icon className="h-4 w-4" strokeWidth={1.5} />
+              </span>
+              <span className="text-sm font-medium text-on-surface">{action.title}</span>
+            </Link>
+          );
+        })}
       </div>
 
       <div className="pt-4">
-        <Link href="/dashboard">
-          <Button>Go to Dashboard</Button>
+        <Link
+          href="/dashboard"
+          className="inline-flex h-11 items-center justify-center rounded-full gold-leaf-gradient px-8 text-sm font-semibold text-on-primary shadow-md transition-all hover:shadow-lg active:scale-[0.98]"
+        >
+          Go to Dashboard
         </Link>
       </div>
     </div>

@@ -65,11 +65,14 @@ import type * as tags from "../tags.js";
 import type * as tasksCrud from "../tasksCrud.js";
 import type * as templates from "../templates.js";
 import type * as transactions from "../transactions.js";
+import type * as trialManager from "../trialManager.js";
 import type * as usage from "../usage.js";
 import type * as users from "../users.js";
 import type * as verification from "../verification.js";
 import type * as verificationActions from "../verificationActions.js";
 import type * as websiteSettings from "../websiteSettings.js";
+import type * as weeklyReport from "../weeklyReport.js";
+import type * as weeklyReportActions from "../weeklyReportActions.js";
 
 import type {
   ApiFromModules,
@@ -135,11 +138,14 @@ declare const fullApi: ApiFromModules<{
   tasksCrud: typeof tasksCrud;
   templates: typeof templates;
   transactions: typeof transactions;
+  trialManager: typeof trialManager;
   usage: typeof usage;
   users: typeof users;
   verification: typeof verification;
   verificationActions: typeof verificationActions;
   websiteSettings: typeof websiteSettings;
+  weeklyReport: typeof weeklyReport;
+  weeklyReportActions: typeof weeklyReportActions;
 }>;
 
 /**
