@@ -7,6 +7,8 @@ const PLATFORM_DOMAIN = "realplatform.com";
 // Routes that require authentication
 const isDashboardRoute = createRouteMatcher(["/dashboard(.*)"]);
 const isAdminRoute = createRouteMatcher(["/admin(.*)"]);
+// Public auth routes — never protect these
+const isAuthRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
 
 /**
  * Determine the route type based on the hostname.
@@ -25,8 +27,12 @@ function getRouteType(
   // Strip port for local development
   const host = hostname.replace(/:\d+$/, "");
 
-  // Local development — treat as marketing/dashboard based on path
-  if (host === "localhost" || host === "127.0.0.1") {
+  // Local development and Vercel preview — treat as marketing/dashboard based on path
+  if (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host.endsWith(".vercel.app")
+  ) {
     return "marketing"; // Path-based routing handles dashboard/admin/portal
   }
 
@@ -51,6 +57,11 @@ function getRouteType(
 export default clerkMiddleware(async (auth, request: NextRequest) => {
   const hostname = request.headers.get("host") || "localhost";
   const routeType = getRouteType(hostname);
+
+  // Never protect auth routes
+  if (isAuthRoute(request)) {
+    return NextResponse.next();
+  }
 
   // Protect dashboard routes
   if (isDashboardRoute(request) || routeType === "dashboard") {
