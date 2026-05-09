@@ -1,0 +1,44 @@
+"use client";
+
+import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useConvexAuth, useQuery } from "convex/react";
+import { api } from "../../../convex/_generated/api";
+
+const ONBOARDING_PATH = "/dashboard/onboarding";
+
+/**
+ * Gate the dashboard tree on a fully-bootstrapped tenant. Holds
+ * rendering until the org query resolves, then redirects to
+ * /dashboard/onboarding when the Convex org row is missing so
+ * `bootstrapFromIdentity` can run before any tenant query fires.
+ * Onboarding completion is not enforced here — once a row exists,
+ * the user has dashboard access.
+ */
+export function DashboardGuard({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const org = useQuery(
+    api.organizations.getCurrentOrNull,
+    isAuthenticated ? {} : "skip"
+  );
+
+  const onboardingActive = pathname === ONBOARDING_PATH;
+  const orgResolved = org !== undefined;
+  const needsOnboarding = isAuthenticated && orgResolved && org === null;
+
+  useEffect(() => {
+    if (needsOnboarding && !onboardingActive) {
+      router.replace(ONBOARDING_PATH);
+    }
+  }, [needsOnboarding, onboardingActive, router]);
+
+  const blocked =
+    isLoading ||
+    (isAuthenticated && !orgResolved && !onboardingActive) ||
+    (needsOnboarding && !onboardingActive);
+  if (blocked) return null;
+
+  return children;
+}

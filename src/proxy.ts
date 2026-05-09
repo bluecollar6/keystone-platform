@@ -40,6 +40,8 @@ function getRouteType(
   if (host.endsWith(`.${PLATFORM_DOMAIN}`) || host === PLATFORM_DOMAIN) {
     const subdomain = host.replace(`.${PLATFORM_DOMAIN}`, "");
 
+    // Reserved subdomains. Tenant subdomain claims must reject these:
+    // see `convex/lib/subdomains.ts` (RESERVED_SUBDOMAINS) — keep in sync.
     if (host === PLATFORM_DOMAIN || subdomain === "www") return "marketing";
     if (subdomain === "app") return "dashboard";
     if (subdomain === "admin") return "admin";

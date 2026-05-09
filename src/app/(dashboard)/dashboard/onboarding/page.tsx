@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { PLATFORM_NAME } from "@/lib/constants";
@@ -12,6 +12,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
+import {
+  useOrganization,
+  useOrganizationList,
+  useUser,
+} from "@clerk/nextjs";
+import { useMutation, useQuery, useConvexAuth } from "convex/react";
+import { api } from "../../../../../convex/_generated/api";
 
 const STEPS = [
   { key: "welcome", title: "Welcome", description: "Tell us about yourself" },
@@ -546,25 +553,148 @@ function CompletionStep() {
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const { isLoaded: userLoaded, isSignedIn } = useUser();
+  const { organization: clerkOrg, isLoaded: clerkOrgLoaded } = useOrganization();
+  const orgList = useOrganizationList();
+  const { isAuthenticated } = useConvexAuth();
+
+  const convexOrg = useQuery(
+    api.organizations.getCurrentOrNull,
+    isAuthenticated ? {} : "skip"
+  );
+
+  const bootstrap = useMutation(api.organizations.bootstrapFromIdentity);
+  const saveProfile = useMutation(api.organizations.saveOnboardingProfile);
+  const saveSubdomain = useMutation(api.organizations.saveSubdomain);
+  const saveBranding = useMutation(api.organizations.saveBranding);
+  const saveWebsiteContent = useMutation(api.organizations.saveWebsiteContent);
+  const setStep = useMutation(api.organizations.setOnboardingStep);
+  const markComplete = useMutation(api.organizations.markOnboardingComplete);
+
   const [currentStep, setCurrentStep] = useState(0);
   const [formData, setFormData] = useState<Record<string, string>>({});
   const [isComplete, setIsComplete] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  // TODO: Load onboarding state from Convex org record to resume from last step
-  // const org = useQuery(api.organizations.getCurrent, {});
-  // useEffect(() => { if (org?.onboardingStep) setCurrentStep(org.onboardingStep); }, [org]);
+  // Backfill when a Clerk org exists but the Convex row doesn't (e.g.
+  // the org.created webhook hasn't been delivered yet, or never wired).
+  const backfilledRef = useRef(false);
+  useEffect(() => {
+    if (backfilledRef.current) return;
+    if (!isAuthenticated) return;
+    if (convexOrg !== null) return; // undefined = loading; truthy = already exists
+    if (!clerkOrg) return; // welcome step will create one
+    backfilledRef.current = true;
+    bootstrap({ name: clerkOrg.name }).catch((err) => {
+      backfilledRef.current = false;
+      toast.error(
+        `Couldn't initialize your workspace: ${err instanceof Error ? err.message : String(err)}`
+      );
+    });
+  }, [isAuthenticated, convexOrg, clerkOrg, bootstrap]);
+
+  // Resume: hydrate form + jump to saved step the first time the org loads.
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (resumedRef.current) return;
+    if (!convexOrg) return;
+    resumedRef.current = true;
+    if (convexOrg.onboardingCompletedAt) {
+      setIsComplete(true);
+      return;
+    }
+    if (convexOrg.onboardingStep) {
+      const idx = STEPS.findIndex((s) => s.key === convexOrg.onboardingStep);
+      if (idx > 0) setCurrentStep(idx);
+    }
+    setFormData((prev) => ({
+      subdomain: convexOrg.subdomain ?? "",
+      primaryColor: convexOrg.primaryColor ?? "",
+      websiteHeadline: convexOrg.heroHeadline ?? "",
+      websiteBio: convexOrg.agentBio ?? "",
+      brokerage: convexOrg.agentBrokerage ?? "",
+      licenseNumber: convexOrg.agentLicense ?? "",
+      ...prev,
+    }));
+  }, [convexOrg]);
 
   const updateField = useCallback((field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   }, []);
 
-  const handleNext = () => {
-    // TODO: Save current step data to org record via Convex mutation
-    // await saveOnboardingStep({ step: STEPS[currentStep].key, data: formData });
-    if (currentStep < STEPS.length - 1) {
-      setCurrentStep(currentStep + 1);
-    } else {
-      setIsComplete(true);
+  const ensureClerkOrg = async (orgName: string) => {
+    if (clerkOrg) return;
+    if (!orgList.isLoaded || !orgList.createOrganization || !orgList.setActive) {
+      throw new Error("Account not ready yet — please try again in a moment.");
+    }
+    const created = await orgList.createOrganization({ name: orgName });
+    await orgList.setActive({ organization: created.id });
+  };
+
+  const handleNext = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const stepKey = STEPS[currentStep].key;
+      switch (stepKey) {
+        case "welcome": {
+          const name = (formData.agentName ?? "").trim();
+          if (!name) {
+            toast.error("Please enter your name");
+            return;
+          }
+          const orgName = `${name}'s Real Estate`;
+          await ensureClerkOrg(orgName);
+          await bootstrap({ name: orgName });
+          await saveProfile({
+            agentName: name,
+            licenseNumber: formData.licenseNumber || undefined,
+            brokerage: formData.brokerage || undefined,
+            phone: formData.phone || undefined,
+          });
+          break;
+        }
+        case "subdomain": {
+          const sub = (formData.subdomain ?? "").trim();
+          if (!sub) {
+            toast.error("Pick a subdomain to continue");
+            return;
+          }
+          await saveSubdomain({ subdomain: sub });
+          break;
+        }
+        case "branding": {
+          await saveBranding({
+            primaryColor: formData.primaryColor || undefined,
+          });
+          break;
+        }
+        case "website": {
+          await saveWebsiteContent({
+            heroHeadline: formData.websiteHeadline || undefined,
+            bio: formData.websiteBio || undefined,
+          });
+          break;
+        }
+        // plan / mls / email / sms / import: integrations land in later phases.
+      }
+
+      if (currentStep < STEPS.length - 1) {
+        const nextKey = STEPS[currentStep + 1].key;
+        try {
+          await setStep({ step: nextKey });
+        } catch {
+          // Non-fatal — resume convenience only.
+        }
+        setCurrentStep(currentStep + 1);
+      } else {
+        await markComplete({});
+        setIsComplete(true);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -578,10 +708,31 @@ export default function OnboardingPage() {
     handleNext();
   };
 
-  const handleCompleteLater = () => {
-    // TODO: Save current progress and redirect to dashboard
+  const handleCompleteLater = async () => {
+    try {
+      // Mark complete so the dashboard guard lets them in. They can revisit
+      // remaining steps from Settings later.
+      if (convexOrg) {
+        await markComplete({});
+      }
+    } catch {
+      // Non-fatal — guard only blocks on missing Convex row, not completion.
+    }
     router.push("/dashboard");
   };
+
+  if (!userLoaded || !clerkOrgLoaded) {
+    return (
+      <div className="mx-auto max-w-2xl py-12 text-center text-on-surface-variant">
+        Loading...
+      </div>
+    );
+  }
+
+  if (!isSignedIn) {
+    router.replace("/sign-in");
+    return null;
+  }
 
   if (isComplete) {
     return (
@@ -627,24 +778,33 @@ export default function OnboardingPage() {
 
       <div className="mt-8 flex items-center justify-between border-t pt-6">
         <div className="flex gap-2">
-          <Button variant="ghost" size="sm" onClick={handleCompleteLater}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleCompleteLater}
+            disabled={busy}
+          >
             Complete Later
           </Button>
         </div>
 
         <div className="flex gap-2">
           {currentStep > 0 && (
-            <Button variant="outline" onClick={handleBack}>
+            <Button variant="outline" onClick={handleBack} disabled={busy}>
               Back
             </Button>
           )}
           {canSkip && (
-            <Button variant="ghost" onClick={handleSkip}>
+            <Button variant="ghost" onClick={handleSkip} disabled={busy}>
               Skip
             </Button>
           )}
-          <Button onClick={handleNext}>
-            {currentStep === STEPS.length - 1 ? "Finish Setup" : "Continue"}
+          <Button onClick={handleNext} disabled={busy}>
+            {busy
+              ? "Saving..."
+              : currentStep === STEPS.length - 1
+                ? "Finish Setup"
+                : "Continue"}
           </Button>
         </div>
       </div>

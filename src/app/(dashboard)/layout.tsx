@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { DashboardSearch } from "@/components/dashboard/dashboard-search";
+import { DashboardGuard } from "@/components/dashboard/dashboard-guard";
 
 export default function DashboardLayout({
   children,
@@ -102,7 +103,7 @@ export default function DashboardLayout({
 
         {/* Page Content */}
         <main id="main-content" className="flex-1 p-8">
-          {children}
+          <DashboardGuard>{children}</DashboardGuard>
         </main>
       </div>
     </div>

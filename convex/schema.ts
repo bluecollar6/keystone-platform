@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { onboardingStepValidator } from "./lib/onboarding";
 
 export default defineSchema({
   // ─── Organizations (tenants) ───────────────────────────────────────
@@ -84,6 +85,8 @@ export default defineSchema({
         websiteConfigured: v.optional(v.boolean()),
       })
     ),
+    onboardingCompletedAt: v.optional(v.number()),
+    onboardingStep: v.optional(onboardingStepValidator),
 
     // Stripe lazy init mutex
     stripeSetupInProgress: v.optional(v.boolean()),
@@ -93,6 +96,7 @@ export default defineSchema({
     .index("by_clerkOrgId", ["clerkOrgId"])
     .index("by_subdomain", ["subdomain"])
     .index("by_customDomain", ["customDomain"])
+    .index("by_ownerId", ["ownerId"])
     .index("by_stripeCustomerId", ["stripeCustomerId"])
     .index("by_stripeSubscriptionId", ["stripeSubscriptionId"]),
 
