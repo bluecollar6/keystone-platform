@@ -63,7 +63,7 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
       {/* Monthly/Annual Toggle */}
       <div className="flex items-center justify-center gap-3">
         <span
-          className={`text-sm ${!isAnnual ? "font-bold" : "text-muted-foreground"}`}
+          className={`text-sm ${!isAnnual ? "font-semibold" : "text-muted-foreground"}`}
         >
           Monthly
         </span>
@@ -71,17 +71,17 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
           variant="ghost"
           size="sm"
           onClick={() => setIsAnnual(!isAnnual)}
-          className={`relative h-6 w-11 rounded-full p-0 transition-colors ${isAnnual ? "bg-primary" : "bg-muted"}`}
+          className={`relative h-6 w-11 rounded-md p-0 transition-colors ${isAnnual ? "bg-primary" : "bg-muted"}`}
         >
           <span
-            className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-background transition-transform ${isAnnual ? "translate-x-5" : ""}`}
+            className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-md bg-background transition-transform ${isAnnual ? "translate-x-5" : ""}`}
           />
         </Button>
         <span
-          className={`text-sm ${isAnnual ? "font-bold" : "text-muted-foreground"}`}
+          className={`text-sm ${isAnnual ? "font-semibold" : "text-muted-foreground"}`}
         >
           Annual{" "}
-          <span className="text-green-600 text-xs">(2 months free)</span>
+          <span className="text-success text-xs">(2 months free)</span>
         </span>
       </div>
 
@@ -102,14 +102,14 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
               }`}
             >
               {plan.popular && (
-                <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-primary px-3 py-0.5 text-xs text-primary-foreground">
+                <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-md bg-primary px-3 py-0.5 text-xs text-primary-foreground">
                   Most Popular
                 </span>
               )}
 
-              <h3 className="text-lg font-bold">{plan.name}</h3>
+              <h3 className="text-lg font-semibold">{plan.name}</h3>
               <div className="mt-2">
-                <span className="text-3xl font-bold">${price}</span>
+                <span className="text-3xl font-semibold">${price}</span>
                 <span className="text-muted-foreground">/mo</span>
                 {"seatPrice" in plan && (
                   <p className="text-sm text-muted-foreground">
@@ -121,7 +121,7 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
               <ul className="mt-4 space-y-2">
                 {plan.features.map((feature) => (
                   <li key={feature} className="flex items-start gap-2 text-sm">
-                    <span className="text-green-600 mt-0.5">✓</span>
+                    <span className="text-success mt-0.5">✓</span>
                     {feature}
                   </li>
                 ))}

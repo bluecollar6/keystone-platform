@@ -236,11 +236,11 @@ function FlagForm({
 }
 
 export default function FeatureFlagsPage() {
-  const flags = useQuery(api.featureFlagsCrud.list);
-  const createFlag = useMutation(api.featureFlagsCrud.create);
-  const updateFlag = useMutation(api.featureFlagsCrud.update);
-  const toggleFlag = useMutation(api.featureFlagsCrud.toggle);
-  const removeFlag = useMutation(api.featureFlagsCrud.remove);
+  const flags = useQuery(api.adminApi.flagList);
+  const createFlag = useMutation(api.adminApi.flagCreate);
+  const updateFlag = useMutation(api.adminApi.flagUpdate);
+  const toggleFlag = useMutation(api.adminApi.flagToggle);
+  const removeFlag = useMutation(api.adminApi.flagRemove);
 
   const [showCreate, setShowCreate] = useState(false);
   const [editingFlag, setEditingFlag] = useState<FlagFormData & { _id: string } | null>(null);
@@ -317,7 +317,7 @@ export default function FeatureFlagsPage() {
   if (showCreate) {
     return (
       <div>
-        <h1 className="text-2xl font-bold">Create Feature Flag</h1>
+        <h1 className="text-2xl font-semibold">Create Feature Flag</h1>
         <div className="mt-4">
           <FlagForm
             initial={EMPTY_FORM}
@@ -333,7 +333,7 @@ export default function FeatureFlagsPage() {
   if (editingFlag) {
     return (
       <div>
-        <h1 className="text-2xl font-bold">
+        <h1 className="text-2xl font-semibold">
           Edit Flag: {editingFlag.name}
         </h1>
         <div className="mt-4">
@@ -360,7 +360,7 @@ export default function FeatureFlagsPage() {
     <div>
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Feature Flags</h1>
+          <h1 className="text-2xl font-semibold">Feature Flags</h1>
           <p className="mt-1 text-muted-foreground">
             Manage feature flags for the platform
           </p>
@@ -400,12 +400,12 @@ export default function FeatureFlagsPage() {
                     className="p-0 h-auto"
                   >
                     <span
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                      className={`relative inline-flex h-6 w-11 items-center rounded-md transition-colors ${
                         flag.isEnabled ? "bg-green-500" : "bg-gray-300"
                       }`}
                     >
                       <span
-                        className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                        className={`inline-block h-4 w-4 rounded-md bg-white transition-transform ${
                           flag.isEnabled ? "translate-x-6" : "translate-x-1"
                         }`}
                       />
@@ -418,7 +418,7 @@ export default function FeatureFlagsPage() {
                       variant="link"
                       size="sm"
                       onClick={() => setEditingFlag(flag)}
-                      className="text-blue-600"
+                      className="text-info"
                     >
                       Edit
                     </Button>
@@ -428,7 +428,7 @@ export default function FeatureFlagsPage() {
                           variant="link"
                           size="sm"
                           onClick={() => handleDelete(flag._id)}
-                          className="text-red-600 font-medium"
+                          className="text-error font-medium"
                         >
                           Confirm
                         </Button>
@@ -446,7 +446,7 @@ export default function FeatureFlagsPage() {
                         variant="link"
                         size="sm"
                         onClick={() => setDeleteConfirm(flag._id)}
-                        className="text-red-600"
+                        className="text-error"
                       >
                         Delete
                       </Button>

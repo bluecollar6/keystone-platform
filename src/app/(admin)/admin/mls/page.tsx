@@ -11,7 +11,7 @@ import { toast } from "sonner";
 const api = _api as any;
 
 export default function MlsConnectionsPage() {
-  const connections = useQuery(api.admin.mlsConnections);
+  const connections = useQuery(api.adminApi.mlsConnections);
   const [retriggeringAll, setRetriggeringAll] = useState(false);
   const [now] = useState(() => Date.now());
 
@@ -73,7 +73,7 @@ export default function MlsConnectionsPage() {
   if (connections === undefined) {
     return (
       <div>
-        <h1 className="text-2xl font-bold">MLS Connections</h1>
+        <h1 className="text-2xl font-semibold">MLS Connections</h1>
         <p className="mt-4 text-muted-foreground">Loading...</p>
       </div>
     );
@@ -83,7 +83,7 @@ export default function MlsConnectionsPage() {
     <div>
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">MLS Connections</h1>
+          <h1 className="text-2xl font-semibold">MLS Connections</h1>
           <p className="mt-1 text-muted-foreground">
             All MLS connections across organizations
           </p>
@@ -102,11 +102,11 @@ export default function MlsConnectionsPage() {
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-lg border p-4">
           <p className="text-sm text-muted-foreground">Total Connections</p>
-          <p className="mt-1 text-2xl font-bold">{connections.length}</p>
+          <p className="mt-1 text-2xl font-semibold">{connections.length}</p>
         </div>
         <div className="rounded-lg border p-4">
           <p className="text-sm text-muted-foreground">Total Listings</p>
-          <p className="mt-1 text-2xl font-bold">
+          <p className="mt-1 text-2xl font-semibold">
             {connections
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               .reduce((sum: number, c: any) => sum + c.listingCount, 0)
@@ -115,7 +115,7 @@ export default function MlsConnectionsPage() {
         </div>
         <div className="rounded-lg border p-4">
           <p className="text-sm text-muted-foreground">Stale/Outdated</p>
-          <p className="mt-1 text-2xl font-bold">
+          <p className="mt-1 text-2xl font-semibold">
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {connections.filter((c: any) => {
               if (!c.lastSyncedAt) return true;

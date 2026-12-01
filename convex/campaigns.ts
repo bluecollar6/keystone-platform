@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 /**
  * List all drip campaigns for the org.
@@ -47,7 +47,7 @@ export const create = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     return await ctx.db.insert("dripCampaigns", {
       organizationId: org._id,
@@ -79,7 +79,7 @@ export const update = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const campaign = await ctx.db.get(args.id);
     if (!campaign || campaign.organizationId !== org._id) {
       throw new Error("Campaign not found");
@@ -101,7 +101,7 @@ export const update = mutation({
 export const toggleActive = mutation({
   args: { id: v.id("dripCampaigns") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const campaign = await ctx.db.get(args.id);
     if (!campaign || campaign.organizationId !== org._id) {
       throw new Error("Campaign not found");

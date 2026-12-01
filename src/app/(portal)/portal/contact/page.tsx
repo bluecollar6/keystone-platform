@@ -1,9 +1,12 @@
 "use client";
 
+import { usePortalOrganizationId } from "@/components/providers/portal-tenant-provider";
+
 import { useState } from "react";
 import Link from "next/link";
-import { useMutation } from "convex/react";
+import { useAction } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
+import { BotChallenge } from "@/components/shared/bot-challenge";
 import { Button } from "@/components/ui/button";
 
 import { Input } from "@/components/ui/input"
@@ -14,11 +17,13 @@ import { Label } from "@/components/ui/label"
 const api = _api as any;
 
 // TODO: orgId resolved by middleware in production
-const DEMO_ORG_ID = null;
 
 export default function PortalContactPage() {
-  const submitForm = useMutation(api.portalData.submitContactForm);
+  const DEMO_ORG_ID = usePortalOrganizationId();
+  const submitForm = useAction(api.portalData.submitContactForm);
 
+  const [challengeToken, setChallengeToken] = useState("");
+  const [challengeAttempt, setChallengeAttempt] = useState(0);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -48,8 +53,7 @@ export default function PortalContactPage() {
     }
 
     if (!DEMO_ORG_ID) {
-      // In development without an org, show success anyway
-      setSubmitted(true);
+      setError("This agent website is not configured yet.");
       return;
     }
 
@@ -57,6 +61,7 @@ export default function PortalContactPage() {
     try {
       await submitForm({
         organizationId: DEMO_ORG_ID,
+        challengeToken,
         name: name.trim(),
         email: email.trim(),
         phone: phone.trim() || undefined,
@@ -69,6 +74,8 @@ export default function PortalContactPage() {
         err instanceof Error ? err.message : "Failed to send message"
       );
     } finally {
+      setChallengeToken("");
+      setChallengeAttempt((attempt) => attempt + 1);
       setSubmitting(false);
     }
   };
@@ -160,9 +167,10 @@ export default function PortalContactPage() {
           />
         </div>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-error">{error}</p>}
 
-        <Button type="submit" disabled={submitting}>
+        <BotChallenge action="contact" onToken={setChallengeToken} resetKey={challengeAttempt} />
+        <Button type="submit" disabled={submitting || !challengeToken || !DEMO_ORG_ID}>
           {submitting ? "Sending..." : "Send Message"}
         </Button>
       </form>

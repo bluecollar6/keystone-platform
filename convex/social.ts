@@ -5,7 +5,7 @@ import {
   internalQuery,
 } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 const platformValidator = v.union(
   v.literal("facebook"),
@@ -34,7 +34,7 @@ export const createPost = mutation({
     scheduledAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     const status = args.scheduledAt ? "scheduled" : "draft";
 
@@ -63,7 +63,7 @@ export const updatePost = mutation({
     status: v.optional(statusValidator),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const post = await ctx.db.get(args.id);
     if (!post || post.organizationId !== org._id) {
       throw new Error("Post not found");
@@ -87,7 +87,7 @@ export const updatePost = mutation({
 export const deletePost = mutation({
   args: { id: v.id("socialPosts") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const post = await ctx.db.get(args.id);
     if (!post || post.organizationId !== org._id) {
       throw new Error("Post not found");
@@ -137,7 +137,7 @@ export const listPosts = query({
 export const retryPost = mutation({
   args: { id: v.id("socialPosts") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const post = await ctx.db.get(args.id);
     if (!post || post.organizationId !== org._id) {
       throw new Error("Post not found");
@@ -163,12 +163,14 @@ export const listAccounts = query({
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    return await ctx.db
+    const accounts = await ctx.db
       .query("socialAccounts")
       .withIndex("by_organizationId", (q) =>
         q.eq("organizationId", org._id)
       )
-      .collect();
+      .take(100);
+
+    return accounts.map(({ accessToken: _accessToken, refreshToken: _refreshToken, ...account }) => account);
   },
 });
 
@@ -185,7 +187,7 @@ export const connectAccount = mutation({
     tokenExpiresAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
 
     // Check if already connected
     const existing = await ctx.db
@@ -228,7 +230,7 @@ export const connectAccount = mutation({
 export const disconnectAccount = mutation({
   args: { id: v.id("socialAccounts") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
     const account = await ctx.db.get(args.id);
     if (!account || account.organizationId !== org._id) {
       throw new Error("Account not found");

@@ -86,11 +86,11 @@ export default function ShowingsPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-10">
       {/* Page Header */}
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="font-heading text-5xl font-bold italic text-primary-gold">
+          <h1 className="font-sans text-2xl font-semibold  text-primary">
             Showings
-          </h2>
+          </h1>
           <p className="mt-1 text-on-surface-variant">
             Manage property showing requests and appointments.
           </p>
@@ -104,7 +104,7 @@ export default function ShowingsPage() {
             key={f.value}
             type="button"
             onClick={() => setStatusFilter(f.value)}
-            className={`rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${
+            className={`rounded-md px-6 py-2 text-xs font-semibold  tracking-normal transition-colors ${
               statusFilter === f.value
                 ? "bg-primary text-on-primary shadow-md"
                 : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
@@ -124,7 +124,7 @@ export default function ShowingsPage() {
         {showings?.length === 0 && (
           <div className="flex flex-col items-center py-20 text-center">
             <CalendarIcon className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-            <h3 className="font-heading text-2xl font-bold text-primary-gold">No Showings</h3>
+            <h3 className="font-sans text-2xl font-semibold text-primary">No Showings</h3>
             <p className="mt-2 text-on-surface-variant">Showing requests from your portal will appear here.</p>
           </div>
         )}
@@ -133,20 +133,20 @@ export default function ShowingsPage() {
         {showings?.map((showing: any) => (
           <div
             key={showing._id}
-            className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-soft"
+            className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none"
           >
             <div className="flex items-stretch">
               {/* Property thumbnail area */}
               <div className="flex w-20 shrink-0 items-center justify-center bg-surface-container-high">
-                <Building2 className="h-8 w-8 text-on-surface-variant/40" strokeWidth={1} />
+                <Building2 className="h-8 w-8 text-on-surface-variant" strokeWidth={1} />
               </div>
 
               {/* Main content */}
               <div className="flex-1 p-6">
-                <div className="flex items-start justify-between">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     {/* Property */}
-                    <h3 className="font-heading text-xl font-bold text-on-surface">
+                    <h3 className="font-sans text-xl font-semibold text-on-surface">
                       {showing.listing?.address ?? "Listing unavailable"}
                     </h3>
                     {showing.listing?.city && (
@@ -158,7 +158,7 @@ export default function ShowingsPage() {
 
                   <div className="flex items-center gap-3">
                     {/* Status badge */}
-                    <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest ${STATUS_STYLES[showing.status] ?? ""}`}>
+                    <span className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[showing.status] ?? ""}`}>
                       {showing.status}
                     </span>
                   </div>
@@ -168,9 +168,9 @@ export default function ShowingsPage() {
                 <div className="mt-4 flex flex-wrap gap-6">
                   {/* Contact */}
                   <div className="flex items-center gap-2">
-                    <User className="h-4 w-4 text-primary-gold" strokeWidth={1.5} />
+                    <User className="h-4 w-4 text-primary" strokeWidth={1.5} />
                     {showing.contact ? (
-                      <Link href={`/dashboard/contacts/${showing.contact._id}`} className="text-sm font-medium hover:text-primary-gold">
+                      <Link href={`/dashboard/contacts/${showing.contact._id}`} className="text-sm font-medium hover:text-primary">
                         {showing.contact.primaryName}
                       </Link>
                     ) : (
@@ -194,29 +194,29 @@ export default function ShowingsPage() {
                 {/* Time */}
                 <div className="mt-4 flex items-center gap-6">
                   <div className="flex items-center gap-2">
-                    <CalendarIcon className="h-4 w-4 text-primary-gold" strokeWidth={1.5} />
+                    <CalendarIcon className="h-4 w-4 text-primary" strokeWidth={1.5} />
                     <span className="text-sm font-medium">
                       {formatDate(showing.preferredDateTime)} at {formatTime(showing.preferredDateTime)}
                     </span>
                   </div>
-                  <span className="text-label text-on-surface-variant/60">
+                  <span className="text-xs font-medium text-on-surface-variant">
                     {getTimeUntil(showing.preferredDateTime)}
                   </span>
                 </div>
 
                 {/* Notes */}
                 {showing.notes && (
-                  <p className="mt-3 text-sm text-on-surface-variant italic">{showing.notes}</p>
+                  <p className="mt-3 text-sm text-on-surface-variant ">{showing.notes}</p>
                 )}
                 {showing.agentResponse && (
-                  <p className="mt-2 text-sm text-primary-gold italic">Your response: {showing.agentResponse}</p>
+                  <p className="mt-2 text-sm text-primary ">Your response: {showing.agentResponse}</p>
                 )}
               </div>
             </div>
 
             {/* Action bar */}
             {showing.status === "pending" && (
-              <div className="border-t border-outline-variant/15 bg-surface-container-low/30 px-6 py-4">
+              <div className="border-t border-border bg-surface-container-low/30 px-6 py-4">
                 {respondingId === showing._id ? (
                   <div className="space-y-3">
                     <Textarea
@@ -230,7 +230,7 @@ export default function ShowingsPage() {
                       <Button
                         size="sm"
                         onClick={() => handleStatusChange(showing._id, "confirmed", responseText)}
-                        className="rounded-full gap-2 gold-leaf-gradient text-on-primary"
+                        className="rounded-md gap-2 bg-primary text-on-primary"
                       >
                         <CheckCircle2 className="h-4 w-4" strokeWidth={1.5} /> Confirm
                       </Button>
@@ -238,7 +238,7 @@ export default function ShowingsPage() {
                         size="sm"
                         variant="destructive"
                         onClick={() => handleStatusChange(showing._id, "canceled", responseText)}
-                        className="rounded-full gap-2"
+                        className="rounded-md gap-2"
                       >
                         <XCircle className="h-4 w-4" strokeWidth={1.5} /> Decline
                       </Button>
@@ -246,7 +246,7 @@ export default function ShowingsPage() {
                         size="sm"
                         variant="ghost"
                         onClick={() => { setRespondingId(null); setResponseText(""); }}
-                        className="rounded-full gap-2"
+                        className="rounded-md gap-2"
                       >
                         <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back
                       </Button>
@@ -256,7 +256,7 @@ export default function ShowingsPage() {
                   <Button
                     size="sm"
                     onClick={() => setRespondingId(showing._id)}
-                    className="rounded-full gap-2 text-sm font-bold"
+                    className="rounded-md gap-2 text-sm font-semibold"
                   >
                     <MessageSquare className="h-4 w-4" strokeWidth={1.5} /> Respond
                   </Button>
@@ -265,12 +265,12 @@ export default function ShowingsPage() {
             )}
 
             {showing.status === "confirmed" && (
-              <div className="border-t border-outline-variant/15 bg-surface-container-low/30 px-6 py-4">
+              <div className="border-t border-border bg-surface-container-low/30 px-6 py-4">
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => handleStatusChange(showing._id, "completed")}
-                  className="rounded-full gap-2 text-sm font-bold text-primary-gold"
+                  className="rounded-md gap-2 text-sm font-semibold text-primary"
                 >
                   <CheckCircle2 className="h-4 w-4" strokeWidth={1.5} /> Mark Completed
                 </Button>

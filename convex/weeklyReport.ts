@@ -86,9 +86,9 @@ export const getWeeklyStats = internalQuery({
       .collect();
     const upcomingDeadlines = transactions
       .filter(
-        (t) =>
+        (t): t is typeof t & { closingDate: number } =>
           (t.status === "active" || t.status === "pending") &&
-          t.closingDate &&
+          t.closingDate !== undefined &&
           t.closingDate >= now &&
           t.closingDate <= twoWeeksOut
       )
@@ -96,7 +96,7 @@ export const getWeeklyStats = internalQuery({
       .slice(0, 5)
       .map((t) => ({
         propertyAddress: t.propertyAddress,
-        closingDate: t.closingDate!,
+        closingDate: t.closingDate,
       }));
 
     // Emails sent this week

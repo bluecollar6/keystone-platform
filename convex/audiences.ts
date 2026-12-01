@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 const filtersValidator = v.object({
   tags: v.optional(v.array(v.string())),
@@ -22,7 +22,7 @@ export const create = mutation({
     filters: filtersValidator,
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     // Calculate match count
     const matchCount = await countMatches(ctx, org._id, args.filters);
@@ -49,7 +49,7 @@ export const update = mutation({
     filters: v.optional(filtersValidator),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const segment = await ctx.db.get(args.id);
     if (!segment || segment.organizationId !== org._id) {
       throw new Error("Segment not found");
@@ -73,7 +73,7 @@ export const update = mutation({
 export const remove = mutation({
   args: { id: v.id("audienceSegments") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const segment = await ctx.db.get(args.id);
     if (!segment || segment.organizationId !== org._id) {
       throw new Error("Segment not found");
@@ -164,7 +164,7 @@ export const getExportContacts = query({
 export const markExported = mutation({
   args: { id: v.id("audienceSegments") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const segment = await ctx.db.get(args.id);
     if (!segment || segment.organizationId !== org._id) {
       throw new Error("Segment not found");

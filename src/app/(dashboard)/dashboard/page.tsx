@@ -1,12 +1,12 @@
 "use client";
+import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { TestWorkspaceHome } from "@/components/dashboard/test-workspace-home";
 
 import Link from "next/link";
 import {
   Building2,
   DollarSign,
   UserPlus,
-  Sparkles,
-  Award,
   Clock,
   Eye,
   Mail,
@@ -18,7 +18,6 @@ import {
   QrCode,
   CalendarCheck,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { ActivationCard } from "@/components/dashboard/activation-card";
 import { QRNotificationPrompt } from "@/components/dashboard/qr-notification-prompt";
@@ -62,12 +61,12 @@ const ACTIVITY_CONFIG: Record<
   listing_view: {
     icon: Eye,
     label: "viewed a listing",
-    color: "text-primary-gold",
+    color: "text-primary",
   },
   search: {
     icon: Search,
     label: "ran a property search",
-    color: "text-secondary-purple",
+    color: "text-primary",
   },
   favorite: {
     icon: Heart,
@@ -77,7 +76,7 @@ const ACTIVITY_CONFIG: Record<
   showing_request: {
     icon: CalendarCheck,
     label: "requested a showing",
-    color: "text-primary-gold",
+    color: "text-primary",
   },
   page_view: {
     icon: Home,
@@ -87,7 +86,7 @@ const ACTIVITY_CONFIG: Record<
   email_open: {
     icon: Mail,
     label: "opened an email",
-    color: "text-secondary-purple",
+    color: "text-primary",
   },
   email_click: {
     icon: MousePointerClick,
@@ -97,12 +96,12 @@ const ACTIVITY_CONFIG: Record<
   open_house_visit: {
     icon: Building2,
     label: "visited an open house",
-    color: "text-primary-gold",
+    color: "text-primary",
   },
   qr_scan: {
     icon: QrCode,
     label: "scanned a QR code",
-    color: "text-secondary-purple",
+    color: "text-primary",
   },
 };
 
@@ -203,7 +202,7 @@ function StatSkeleton() {
 
 function ListSkeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="overflow-hidden rounded-xl bg-surface-container-lowest p-2 shadow-soft">
+    <div className="overflow-hidden rounded-xl bg-surface-container-lowest p-2 shadow-none">
       <ul className="divide-y divide-surface-container-low">
         {Array.from({ length: rows }).map((_, i) => (
           <li key={i} className="flex animate-pulse items-center gap-4 p-6">
@@ -221,7 +220,7 @@ function ListSkeleton({ rows = 3 }: { rows?: number }) {
 
 /* ─── Page Component ─── */
 
-export default function DashboardHome() {
+function FullDashboardPage() {
   const greeting = getGreeting();
 
   // Calculate "today" boundaries in the user's local timezone
@@ -268,14 +267,14 @@ export default function DashboardHome() {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-12">
+    <div className="mx-auto max-w-7xl space-y-8">
       {/* ─── Editorial Welcome ─── */}
       <section>
-        <h2 className="font-heading text-5xl font-bold italic text-primary-gold">
+        <h1 className="font-sans text-2xl font-semibold  text-primary">
           {greeting}, Agent.
-        </h2>
+        </h1>
         <p className="mt-1 text-on-surface-variant">
-          Here is the heartbeat of your business today.
+          Your upcoming appointments, transactions, and recent activity.
         </p>
       </section>
 
@@ -300,17 +299,17 @@ export default function DashboardHome() {
                 <Link
                   key={stat.label}
                   href={stat.href}
-                  className="group block rounded-xl border-b-2 border-transparent bg-surface-container-low p-8 shadow-soft transition-all duration-300 hover:border-primary-gold hover:bg-surface-container-highest"
+                  className="group block rounded-xl border bg-background p-5 transition-colors hover:bg-accent"
                 >
-                  <p className="text-label text-on-surface-variant">
+                  <p className="text-xs font-medium text-on-surface-variant">
                     {stat.label}
                   </p>
                   <div className="mt-4 flex items-baseline gap-2">
-                    <span className="font-metric text-5xl text-primary-container">
+                    <span className="font-sans tabular-nums text-2xl font-semibold text-primary">
                       {stat.value}
                     </span>
                     <Icon
-                      className="h-5 w-5 text-primary-gold opacity-0 transition-opacity group-hover:opacity-100"
+                      className="h-5 w-5 text-primary opacity-0 transition-opacity group-hover:opacity-100"
                       strokeWidth={1.5}
                     />
                   </div>
@@ -323,13 +322,13 @@ export default function DashboardHome() {
       <section className="grid grid-cols-1 gap-12 lg:grid-cols-2">
         {/* Upcoming Showings */}
         <div className="space-y-6">
-          <div className="flex items-end justify-between">
-            <h3 className="font-heading text-2xl font-bold text-on-surface">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <h3 className="font-sans text-2xl font-semibold text-on-surface">
               Upcoming Showings
             </h3>
             <Link
               href="/dashboard/showings"
-              className="font-heading text-sm italic text-primary-gold hover:underline"
+              className="font-sans text-sm  text-primary hover:underline"
             >
               View All
             </Link>
@@ -338,19 +337,19 @@ export default function DashboardHome() {
           {stats === undefined ? (
             <ListSkeleton />
           ) : stats.upcomingShowings.length === 0 ? (
-            <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-soft">
+            <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-none">
               <Clock
-                className="h-10 w-10 text-on-surface-variant/40"
+                className="h-10 w-10 text-on-surface-variant"
                 strokeWidth={1.5}
               />
-              <p className="mt-3 font-heading text-lg font-bold text-on-surface">
+              <p className="mt-3 font-sans text-lg font-semibold text-on-surface">
                 No upcoming showings
               </p>
               <p className="mt-1 text-sm text-on-surface-variant">
                 Schedule showings from the{" "}
                 <Link
                   href="/dashboard/showings"
-                  className="text-primary-gold hover:underline"
+                  className="text-primary hover:underline"
                 >
                   Showings page
                 </Link>
@@ -358,12 +357,12 @@ export default function DashboardHome() {
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-xl bg-surface-container-lowest p-2 shadow-soft">
+            <div className="overflow-hidden rounded-xl bg-surface-container-lowest p-2 shadow-none">
               <ul className="divide-y divide-surface-container-low">
                 {stats.upcomingShowings.map((showing: UpcomingShowing) => (
                   <li
                     key={showing._id}
-                    className="flex items-center justify-between rounded-lg p-6 transition-colors hover:bg-surface-container-low"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg p-6 transition-colors hover:bg-surface-container-low"
                   >
                     <div className="flex items-center gap-4">
                       <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-surface-container-high">
@@ -382,10 +381,10 @@ export default function DashboardHome() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="font-heading font-bold text-primary-gold">
+                      <p className="font-sans font-semibold text-primary">
                         {formatShowingTime(showing.preferredDateTime)}
                       </p>
-                      <p className="text-label text-on-surface-variant/60">
+                      <p className="text-xs font-medium text-on-surface-variant">
                         {formatShowingDate(showing.preferredDateTime)}
                       </p>
                     </div>
@@ -398,13 +397,13 @@ export default function DashboardHome() {
 
         {/* Hot Leads */}
         <div className="space-y-6">
-          <div className="flex items-end justify-between">
-            <h3 className="font-heading text-2xl font-bold text-on-surface">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <h3 className="font-sans text-2xl font-semibold text-on-surface">
               Hot Leads
             </h3>
             <Link
               href="/dashboard/contacts"
-              className="font-heading text-sm italic text-primary-gold hover:underline"
+              className="font-sans text-sm  text-primary hover:underline"
             >
               View All
             </Link>
@@ -413,12 +412,12 @@ export default function DashboardHome() {
           {stats === undefined ? (
             <ListSkeleton rows={4} />
           ) : stats.hotLeads.length === 0 ? (
-            <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-soft">
+            <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-none">
               <UserPlus
-                className="h-10 w-10 text-on-surface-variant/40"
+                className="h-10 w-10 text-on-surface-variant"
                 strokeWidth={1.5}
               />
-              <p className="mt-3 font-heading text-lg font-bold text-on-surface">
+              <p className="mt-3 font-sans text-lg font-semibold text-on-surface">
                 No hot leads yet
               </p>
               <p className="mt-1 text-sm text-on-surface-variant">
@@ -427,7 +426,7 @@ export default function DashboardHome() {
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-soft">
+            <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none">
               <ul className="divide-y divide-surface-container-low">
                 {stats.hotLeads.map((lead: HotLead) => {
                   const score = getScoreLabel(lead.score);
@@ -437,7 +436,7 @@ export default function DashboardHome() {
                         href={`/dashboard/contacts/${lead._id}`}
                         className="flex items-center gap-4 px-6 py-5 transition-colors hover:bg-surface-container-low"
                       >
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary-container text-xs font-bold text-secondary-purple">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-secondary-container text-xs font-semibold text-primary">
                           {getInitials(lead.name)}
                         </div>
                         <div className="min-w-0 flex-1">
@@ -452,11 +451,11 @@ export default function DashboardHome() {
                         </div>
                         <div className="flex items-center gap-3">
                           <span
-                            className={`rounded-full px-3 py-1 text-xs font-bold ${score.style}`}
+                            className={`rounded-md px-3 py-1 text-xs font-semibold ${score.style}`}
                           >
                             {score.text}
                           </span>
-                          <span className="font-metric text-lg font-bold text-primary-gold">
+                          <span className="font-sans tabular-nums text-lg font-semibold text-primary">
                             {lead.score}
                           </span>
                         </div>
@@ -470,81 +469,15 @@ export default function DashboardHome() {
         </div>
       </section>
 
-      {/* ─── Bento Highlight Section ─── */}
-      <section className="grid grid-cols-1 gap-8 md:grid-cols-3">
-        {/* Market Insight — spans 2 columns */}
-        <div className="relative flex min-h-[320px] flex-col justify-end overflow-hidden rounded-xl bg-secondary p-10 text-on-primary md:col-span-2">
-          <div
-            className="absolute inset-0 opacity-10"
-            style={{
-              backgroundImage:
-                "radial-gradient(circle at 20% 80%, rgba(255,255,255,0.3) 0%, transparent 50%), radial-gradient(circle at 80% 20%, rgba(255,255,255,0.2) 0%, transparent 50%)",
-            }}
-          />
-          <div className="relative z-10">
-            <h4 className="font-heading text-4xl font-bold">Market Insight</h4>
-            <p className="mt-2 max-w-md opacity-90">
-              {stats && stats.activeTransactionCount > 0
-                ? `You have ${stats.activeTransactionCount} active transaction${stats.activeTransactionCount !== 1 ? "s" : ""} and ${stats.pendingTransactionCount} pending. ${stats.newLeadsCount > 0 ? `${stats.newLeadsCount} new lead${stats.newLeadsCount !== 1 ? "s" : ""} came in this week.` : "Focus on driving new leads this week."}`
-                : "Add your first transaction and start tracking your pipeline here."}
-            </p>
-            <Button
-              type="button"
-              variant="ghost"
-              className="mt-6 flex items-center gap-2 rounded-full bg-surface-container-lowest px-8 py-3 font-bold text-secondary-purple transition-transform hover:scale-105"
-            >
-              Generate Report
-              <Sparkles className="h-4 w-4" strokeWidth={2} />
-            </Button>
-          </div>
-        </div>
-
-        {/* Achievement Card */}
-        <div className="flex flex-col items-start justify-between rounded-xl bg-primary p-10 text-on-primary">
-          <Award className="h-12 w-12" strokeWidth={1.5} />
-          <div className="mt-auto">
-            <p className="text-label opacity-70">Pipeline Health</p>
-            <h4 className="mt-2 font-heading text-3xl font-bold">
-              {stats
-                ? stats.pendingTransactionCount > 0
-                  ? `${stats.pendingTransactionCount} Pending`
-                  : "Get Started"
-                : "—"}
-            </h4>
-            {stats && stats.pendingTransactionValue > 0 && (
-              <p className="mt-1 text-sm opacity-70">
-                {formatCurrency(stats.pendingTransactionValue)} in pipeline
-              </p>
-            )}
-            <div className="mt-4 h-1 w-full rounded-full bg-white/20">
-              <div
-                className="h-full rounded-full bg-primary-container transition-all duration-500"
-                style={{
-                  width: stats
-                    ? `${Math.min(
-                        ((stats.pendingTransactionCount +
-                          stats.activeTransactionCount) /
-                          10) *
-                          100,
-                        100
-                      )}%`
-                    : "0%",
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* ─── Recent Activity Feed ─── */}
       <section className="space-y-6">
-        <div className="flex items-end justify-between">
-          <h3 className="font-heading text-2xl font-bold text-on-surface">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <h3 className="font-sans text-2xl font-semibold text-on-surface">
             Recent Activity
           </h3>
           <Link
             href="/dashboard/alerts"
-            className="font-heading text-sm italic text-primary-gold hover:underline"
+            className="font-sans text-sm  text-primary hover:underline"
           >
             View All
           </Link>
@@ -553,12 +486,12 @@ export default function DashboardHome() {
         {stats === undefined ? (
           <ListSkeleton rows={4} />
         ) : stats.recentActivity.length === 0 ? (
-          <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-soft">
+          <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-none">
             <MessageSquare
-              className="h-10 w-10 text-on-surface-variant/40"
+              className="h-10 w-10 text-on-surface-variant"
               strokeWidth={1.5}
             />
-            <p className="mt-3 font-heading text-lg font-bold text-on-surface">
+            <p className="mt-3 font-sans text-lg font-semibold text-on-surface">
               No recent activity
             </p>
             <p className="mt-1 text-sm text-on-surface-variant">
@@ -567,7 +500,7 @@ export default function DashboardHome() {
             </p>
           </div>
         ) : (
-          <div className="rounded-xl bg-surface-container-lowest p-2 shadow-soft">
+          <div className="rounded-xl bg-surface-container-lowest p-2 shadow-none">
             <ul className="divide-y divide-surface-container-low">
               {stats.recentActivity.map((item: ActivityItem) => {
                 const config = ACTIVITY_CONFIG[item.activityType] ?? {
@@ -587,7 +520,7 @@ export default function DashboardHome() {
                     className="flex items-center gap-4 rounded-lg px-6 py-4 transition-colors hover:bg-surface-container-low"
                   >
                     <div
-                      className={`flex h-9 w-9 items-center justify-center rounded-full bg-surface-container-high ${config.color}`}
+                      className={`flex h-9 w-9 items-center justify-center rounded-md bg-surface-container-high ${config.color}`}
                     >
                       <Icon className="h-4 w-4" strokeWidth={1.5} />
                     </div>
@@ -595,7 +528,7 @@ export default function DashboardHome() {
                       <p className="text-sm text-on-surface">
                         <Link
                           href={`/dashboard/contacts/${item.contactId}`}
-                          className="font-medium text-primary-gold hover:underline"
+                          className="font-medium text-primary hover:underline"
                         >
                           {item.contactName}
                         </Link>{" "}
@@ -608,7 +541,7 @@ export default function DashboardHome() {
                         ) : null}
                       </p>
                     </div>
-                    <span className="shrink-0 text-label text-on-surface-variant/60">
+                    <span className="shrink-0 text-xs font-medium text-on-surface-variant">
                       {formatRelativeTime(item.timestamp)}
                     </span>
                   </li>
@@ -619,5 +552,13 @@ export default function DashboardHome() {
         )}
       </section>
     </div>
+  );
+}
+
+export default function DashboardPage() {
+  return developmentFeaturesEnabled ? (
+    <FullDashboardPage />
+  ) : (
+    <TestWorkspaceHome />
   );
 }

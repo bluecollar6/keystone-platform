@@ -5,7 +5,7 @@ import {
   internalQuery,
 } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 const fieldValidator = v.union(
   v.literal("primaryEmail"),
@@ -52,6 +52,10 @@ export const storeResult = internalMutation({
     rawResponse: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
+    const contact = await ctx.db.get(args.contactId);
+    if (!contact || contact.deletedAt || contact.organizationId !== args.organizationId) {
+      throw new Error("Contact not found");
+    }
     // Check for existing result and update instead of duplicating
     const existing = await ctx.db
       .query("verificationResults")
@@ -145,7 +149,7 @@ export const requestVerification = mutation({
     field: fieldValidator,
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     const contact = await ctx.db.get(args.contactId);
     if (!contact || contact.organizationId !== org._id) {

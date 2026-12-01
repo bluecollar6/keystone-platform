@@ -1,5 +1,5 @@
 import { query } from "./_generated/server";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getOrgUser } from "./auth";
 
 /**
  * Get the current authenticated user's record.
@@ -7,14 +7,8 @@ import { getAuthenticatedOrg } from "./auth";
 export const getCurrent = query({
   args: {},
   handler: async (ctx) => {
-    const { identity, org: _org } = await getAuthenticatedOrg(ctx);
-
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_clerkUserId", (q) =>
-        q.eq("clerkUserId", identity.subject)
-      )
-      .unique();
+    const { identity, org } = await getAuthenticatedOrg(ctx);
+    const user = await getOrgUser(ctx, org._id, identity.subject);
 
     return user;
   },

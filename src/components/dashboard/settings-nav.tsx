@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
+import { isFeatureRouteAvailable } from "@/lib/feature-readiness";
+
 const SETTINGS_TABS = [
   { href: "/dashboard/settings", label: "Overview" },
   { href: "/dashboard/settings/team", label: "Team" },
@@ -12,7 +14,7 @@ const SETTINGS_TABS = [
   { href: "/dashboard/settings/domain", label: "Domain" },
   { href: "/dashboard/settings/website", label: "Website" },
   { href: "/dashboard/settings/integrations", label: "Integrations" },
-];
+].filter((tab) => isFeatureRouteAvailable(tab.href));
 
 export function SettingsNav() {
   const pathname = usePathname();
@@ -24,7 +26,7 @@ export function SettingsNav() {
       {!isRoot && (
         <Link
           href="/dashboard/settings"
-          className="inline-flex items-center gap-2 text-sm font-medium text-primary-gold transition-colors hover:text-primary-gold/80"
+          className="inline-flex items-center gap-2 text-sm font-medium text-primary transition-colors hover:text-primary/80"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
           Back to Settings
@@ -32,7 +34,7 @@ export function SettingsNav() {
       )}
 
       {/* Pill nav */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-x-6 gap-y-1 border-b">
         {SETTINGS_TABS.map((tab) => {
           const isActive = pathname === tab.href;
 
@@ -40,10 +42,10 @@ export function SettingsNav() {
             <Link
               key={tab.href}
               href={tab.href}
-              className={`rounded-full px-5 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${
+              className={`border-b-2 px-1 py-3 text-sm font-medium transition-colors ${
                 isActive
-                  ? "bg-primary text-on-primary shadow-md"
-                  : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground hover:text-primary"
               }`}
             >
               {tab.label}

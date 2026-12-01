@@ -1,6 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 /**
  * Log a phone call manually.
@@ -13,7 +13,7 @@ export const logCall = mutation({
     callDate: v.optional(v.number()), // Defaults to now
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     const contact = await ctx.db.get(args.contactId);
     if (!contact || contact.organizationId !== org._id) {
@@ -41,7 +41,7 @@ export const addNote = mutation({
     body: v.string(),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     const contact = await ctx.db.get(args.contactId);
     if (!contact || contact.organizationId !== org._id) {

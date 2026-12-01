@@ -1,6 +1,6 @@
-import { query, mutation } from "./_generated/server";
+import { internalMutation, query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 const addressValidator = v.optional(
   v.object({
@@ -8,7 +8,7 @@ const addressValidator = v.optional(
     city: v.string(),
     state: v.string(),
     zip: v.string(),
-  })
+  }),
 );
 
 const sourceValidator = v.optional(
@@ -18,8 +18,8 @@ const sourceValidator = v.optional(
     v.literal("referral"),
     v.literal("socialMedia"),
     v.literal("manual"),
-    v.literal("other")
-  )
+    v.literal("other"),
+  ),
 );
 
 /**
@@ -40,7 +40,7 @@ export const create = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     return await ctx.db.insert("contacts", {
       organizationId: org._id,
@@ -48,7 +48,7 @@ export const create = mutation({
       spouseName: args.spouseName,
       primaryPhone: args.primaryPhone,
       spousePhone: args.spousePhone,
-      primaryEmail: args.primaryEmail,
+      primaryEmail: args.primaryEmail?.trim().toLowerCase(),
       spouseEmail: args.spouseEmail,
       mailingAddress: args.mailingAddress,
       secondaryAddress: args.secondaryAddress,
@@ -77,9 +77,25 @@ export const update = mutation({
     source: sourceValidator,
     tags: v.optional(v.array(v.string())),
     notes: v.optional(v.string()),
+    clearFields: v.optional(
+      v.array(
+        v.union(
+          v.literal("spouseName"),
+          v.literal("primaryPhone"),
+          v.literal("spousePhone"),
+          v.literal("primaryEmail"),
+          v.literal("spouseEmail"),
+          v.literal("mailingAddress"),
+          v.literal("secondaryAddress"),
+          v.literal("source"),
+          v.literal("notes"),
+        ),
+      ),
+    ),
   },
+  returns: v.null(),
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const contact = await ctx.db.get(args.id);
     if (!contact || contact.organizationId !== org._id) {
       throw new Error("Contact not found");
@@ -88,13 +104,20 @@ export const update = mutation({
       throw new Error("Cannot update a deleted contact");
     }
 
-    const { id: _id, ...updates } = args;
+    const { id: _id, clearFields, ...updates } = args;
+    if (updates.primaryEmail) updates.primaryEmail = updates.primaryEmail.trim().toLowerCase();
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
     }
 
+    for (const field of clearFields ?? []) {
+      if (updates[field] !== undefined)
+        throw new Error("Cannot set and clear the same field");
+      patch[field] = undefined;
+    }
     await ctx.db.patch(args.id, patch);
+    return null;
   },
 });
 
@@ -104,7 +127,7 @@ export const update = mutation({
 export const remove = mutation({
   args: { id: v.id("contacts") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const contact = await ctx.db.get(args.id);
     if (!contact || contact.organizationId !== org._id) {
       throw new Error("Contact not found");
@@ -144,9 +167,7 @@ export const list = query({
 
     let contacts = await ctx.db
       .query("contacts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
       .collect();
 
     // Exclude soft-deleted
@@ -171,7 +192,7 @@ export const list = query({
           c.primaryName.toLowerCase().includes(term) ||
           (c.spouseName?.toLowerCase().includes(term) ?? false) ||
           (c.primaryEmail?.toLowerCase().includes(term) ?? false) ||
-          (c.primaryPhone?.includes(term) ?? false)
+          (c.primaryPhone?.includes(term) ?? false),
       );
     }
 
@@ -189,7 +210,7 @@ export const list = query({
 export const toggleUnsubscribe = mutation({
   args: { id: v.id("contacts") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const contact = await ctx.db.get(args.id);
     if (!contact || contact.organizationId !== org._id) {
       throw new Error("Contact not found");
@@ -210,7 +231,7 @@ export const updateTags = mutation({
     tags: v.array(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const contact = await ctx.db.get(args.id);
     if (!contact || contact.organizationId !== org._id) {
       throw new Error("Contact not found");
@@ -230,9 +251,7 @@ export const getImportInsights = query({
 
     const contacts = await ctx.db
       .query("contacts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
       .collect();
 
     const activeContacts = contacts.filter((c) => !c.deletedAt);
@@ -241,7 +260,7 @@ export const getImportInsights = query({
 
     // Contacts not contacted in 90+ days
     const notContactedIn90Days = activeContacts.filter(
-      (c) => !c.lastContactedAt || c.lastContactedAt < ninetyDaysAgo
+      (c) => !c.lastContactedAt || c.lastContactedAt < ninetyDaysAgo,
     ).length;
 
     // Top behavioral score
@@ -256,5 +275,22 @@ export const getImportInsights = query({
         ? { name: topScored.primaryName, score: topScored.behavioralScore ?? 0 }
         : null,
     };
+  },
+});
+
+/** Operator backfill. Pass the returned cursor until isDone is true. */
+export const normalizeLegacyEmails = internalMutation({
+  args: { cursor: v.union(v.null(), v.string()) },
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query("contacts").paginate({ cursor, numItems: 100 });
+    let updated = 0;
+    for (const contact of page.page) {
+      const email = contact.primaryEmail?.trim().toLowerCase();
+      if (email !== contact.primaryEmail) {
+        await ctx.db.patch(contact._id, { primaryEmail: email || undefined });
+        updated++;
+      }
+    }
+    return { cursor: page.continueCursor, isDone: page.isDone, updated };
   },
 });

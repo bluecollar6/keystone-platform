@@ -75,7 +75,7 @@ export default function FavoritesPage() {
                 className="overflow-hidden rounded-lg border"
               >
                 <Link href={`/portal/listings/${listing._id}`}>
-                  <div className="aspect-[4/3] flex items-center justify-center bg-gradient-to-br from-blue-100 to-blue-50 text-sm text-muted-foreground relative">
+                  <div className="aspect-[4/3] flex items-center justify-center bg-muted text-sm text-muted-foreground relative">
                     Photo placeholder
                     {listing.mlsStatus !== "active" && (
                       <Badge className="absolute left-2 top-2 rounded bg-orange-600 text-white capitalize">

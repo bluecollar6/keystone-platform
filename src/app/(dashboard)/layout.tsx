@@ -1,15 +1,12 @@
 import Link from "next/link";
-import { PLATFORM_NAME } from "@/lib/constants";
-import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
-import {
-  Bell,
-  Settings,
-  Plus,
-  Home,
-} from "lucide-react";
-import { SidebarNav } from "@/components/dashboard/sidebar-nav";
-import { DashboardSearch } from "@/components/dashboard/dashboard-search";
+import { UserButton } from "@clerk/nextjs";
+import { Bell, Settings } from "lucide-react";
+import { ConvexClientProvider } from "@/components/providers/convex-client-provider";
+import { MobileNavigation } from "@/components/dashboard/mobile-navigation";
+import { WorkspaceNavigation } from "@/components/dashboard/workspace-navigation";
 import { DashboardGuard } from "@/components/dashboard/dashboard-guard";
+import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { Brand } from "@/components/shared/brand";
 
 export default function DashboardLayout({
   children,
@@ -17,95 +14,43 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen bg-surface">
-      {/* ─── Sidebar ─── */}
-      <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col overflow-hidden rounded-r-[3rem] bg-surface-container-low shadow-[32px_0_64px_rgba(82,69,52,0.06)]">
-        {/* Logo */}
-        <div className="px-8 pb-6 pt-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full gold-leaf-gradient text-on-primary">
-              <Home className="h-5 w-5" strokeWidth={2} />
+    <ConvexClientProvider>
+      <div className="min-h-screen bg-background">
+        <header className="sticky top-0 z-30 border-b bg-background">
+          <div className="mx-auto flex h-18 max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-8">
+            <div className="flex items-center gap-3">
+              <MobileNavigation />
+              <Brand href="/dashboard" />
             </div>
-            <div>
-              <h1 className="font-heading text-xl font-bold text-primary-gold">
-                {PLATFORM_NAME}
-              </h1>
-              <p className="text-label text-on-surface-variant">
-                Agent Suite
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Org Switcher */}
-        <div className="px-6 pb-6">
-          <OrganizationSwitcher
-            afterSelectOrganizationUrl="/dashboard"
-            appearance={{
-              elements: {
-                rootBox: "w-full",
-                organizationSwitcherTrigger:
-                  "w-full rounded-xl bg-surface-container px-3 py-2 text-sm text-on-surface border border-outline-variant hover:bg-surface-container-high transition-colors",
-              },
-            }}
-          />
-        </div>
-
-        {/* Primary Nav — client component for active state */}
-        <SidebarNav />
-
-        {/* CTA Button */}
-        <div className="px-6 pb-8">
-          <Link
-            href="/dashboard/contacts?new=true"
-            className="flex w-full items-center justify-center gap-2 rounded-full gold-leaf-gradient px-6 py-4 font-semibold text-on-primary shadow-lg transition-transform active:scale-95"
-          >
-            <Plus className="h-5 w-5" strokeWidth={2} />
-            <span>New Contact</span>
-          </Link>
-        </div>
-      </aside>
-
-      {/* ─── Main Area ─── */}
-      <div className="ml-64 flex flex-1 flex-col">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between bg-surface/80 px-8 py-4 backdrop-blur-md">
-          {/* Search */}
-          <DashboardSearch />
-
-          {/* Right actions */}
-          <div className="flex items-center gap-3">
-            <Link
-              href="/dashboard/alerts"
-              className="rounded-full p-2.5 text-primary-gold transition-colors hover:bg-surface-container-highest"
-              aria-label="Notifications"
-            >
-              <Bell className="h-5 w-5" strokeWidth={1.5} />
-            </Link>
-            <Link
-              href="/dashboard/settings"
-              className="rounded-full p-2.5 text-primary-gold transition-colors hover:bg-surface-container-highest"
-              aria-label="Settings"
-            >
-              <Settings className="h-5 w-5" strokeWidth={1.5} />
-            </Link>
-            <div className="ml-1">
-              <UserButton
-                appearance={{
-                  elements: {
-                    avatarBox: "h-10 w-10 ring-2 ring-primary-container rounded-full",
-                  },
-                }}
-              />
+            <WorkspaceNavigation />
+            <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+              {developmentFeaturesEnabled && (
+                <Link
+                  href="/dashboard/alerts"
+                  aria-label="Notifications"
+                  className="rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-primary"
+                >
+                  <Bell className="h-5 w-5" strokeWidth={1.5} />
+                </Link>
+              )}
+              <Link
+                href="/dashboard/settings"
+                aria-label="Settings"
+                className="hidden rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-primary sm:inline-flex"
+              >
+                <Settings className="h-5 w-5" strokeWidth={1.5} />
+              </Link>
+              <UserButton appearance={{ elements: { avatarBox: "h-8 w-8" } }} />
             </div>
           </div>
         </header>
-
-        {/* Page Content */}
-        <main id="main-content" className="flex-1 p-8">
+        <main
+          id="main-content"
+          className="mx-auto w-full min-w-0 max-w-[1600px] p-4 sm:p-8"
+        >
           <DashboardGuard>{children}</DashboardGuard>
         </main>
       </div>
-    </div>
+    </ConvexClientProvider>
   );
 }

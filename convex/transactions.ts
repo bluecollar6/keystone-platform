@@ -1,7 +1,7 @@
 import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { type Id } from "./_generated/dataModel";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 // ─── Checklist Templates ─────────────────────────────────────────────────────
 
@@ -100,7 +100,7 @@ export const create = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     // Verify contact belongs to this org
     const contact = await ctx.db.get(args.contactId);
@@ -168,7 +168,7 @@ export const update = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const txn = await ctx.db.get(args.id);
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");
@@ -202,7 +202,7 @@ export const updateStatus = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const txn = await ctx.db.get(args.id);
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");
@@ -237,7 +237,7 @@ export const updateStatus = mutation({
 export const remove = mutation({
   args: { id: v.id("transactions") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const txn = await ctx.db.get(args.id);
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");
@@ -273,7 +273,7 @@ export const toggleChecklistItem = mutation({
     itemId: v.string(),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const txn = await ctx.db.get(args.transactionId);
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");
@@ -322,7 +322,7 @@ export const addChecklistItem = mutation({
     afterItemId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const txn = await ctx.db.get(args.transactionId);
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");
@@ -392,7 +392,7 @@ export const removeChecklistItem = mutation({
     itemId: v.string(),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const txn = await ctx.db.get(args.transactionId);
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");
@@ -436,7 +436,7 @@ export const updateChecklistItem = mutation({
     dueDate: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const txn = await ctx.db.get(args.transactionId);
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");
@@ -471,7 +471,7 @@ export const reorderChecklist = mutation({
     itemIds: v.array(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const txn = await ctx.db.get(args.transactionId);
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");
@@ -507,7 +507,7 @@ export const shiftDeadlines = mutation({
     shiftDays: v.number(),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const txn = await ctx.db.get(args.transactionId);
     if (!txn || txn.organizationId !== org._id) {
       throw new Error("Transaction not found");

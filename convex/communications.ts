@@ -1,6 +1,6 @@
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg, getClerkClaims } from "./auth";
 import { type Id } from "./_generated/dataModel";
 import { logger } from "./lib/logger";
 
@@ -9,12 +9,11 @@ import { logger } from "./lib/logger";
  * Used by actions that can't call getAuthenticatedOrg directly.
  */
 export const getOrgByClerkId = internalQuery({
-  args: { clerkOrgId: v.string() },
+  args: { clerkOrgId: v.string(), minimum: v.optional(v.union(v.literal("agent"), v.literal("admin"), v.literal("owner"))) },
   handler: async (ctx, args) => {
-    return await ctx.db
-      .query("organizations")
-      .withIndex("by_clerkOrgId", (q) => q.eq("clerkOrgId", args.clerkOrgId))
-      .unique();
+    const { identity, org } = await getWritableOrg(ctx, args.minimum ?? "agent");
+    if (getClerkClaims(identity).orgId !== args.clerkOrgId) throw new Error("Forbidden");
+    return org;
   },
 });
 

@@ -36,8 +36,8 @@ function BrandingTab() {
 
   if (!initialized) {
     setLogoUrl(settings.logoUrl ?? "");
-    setPrimaryColor(settings.primaryColor ?? "#2563eb");
-    setSecondaryColor(settings.secondaryColor ?? "#1e40af");
+    setPrimaryColor(settings.primaryColor ?? "#173e38");
+    setSecondaryColor(settings.secondaryColor ?? "#edf2ec");
     setAgentPhoto(settings.agentPhoto ?? "");
     setAgentBio(settings.agentBio ?? "");
     setAgentLicense(settings.agentLicense ?? "");
@@ -268,7 +268,7 @@ function HomepageTab() {
       </div>
 
       <div>
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
           <Label>Testimonials</Label>
           <Button variant="outline" size="sm" onClick={addTestimonial}>
             Add Testimonial
@@ -281,7 +281,7 @@ function HomepageTab() {
         )}
         <div className="space-y-3">
           {testimonials.map((t, i) => (
-            <div key={i} className="rounded-xl border border-outline-variant/20 p-4 space-y-2">
+            <div key={i} className="rounded-xl border border-border p-4 space-y-2">
               <Input
         type="text"
         value={t.name}
@@ -336,7 +336,7 @@ function BlogTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between rounded border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded border p-4">
         <div>
           <p className="font-medium">Blog</p>
           <p className="text-sm text-on-surface-variant">
@@ -354,7 +354,7 @@ function BlogTab() {
 
       {settings.blogEnabled && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="font-medium">Blog Posts</h3>
             {/* TODO: Link to blog post editor */}
           </div>
@@ -374,7 +374,7 @@ function BlogTab() {
                 }) => (
                   <div
                     key={post._id}
-                    className="flex items-center justify-between p-3"
+                    className="flex flex-wrap items-center justify-between gap-3 p-3"
                   >
                     <div>
                       <p className="font-medium text-sm">{post.title}</p>
@@ -406,7 +406,7 @@ function BlogTab() {
 export default function WebsiteSettingsPage() {
   return (
     <div className="max-w-4xl space-y-6">
-      <h1 className="font-heading text-2xl font-bold text-on-surface">Website Builder</h1>
+      <h1 className="font-sans text-2xl font-semibold text-on-surface">Website Builder</h1>
       <p className="text-sm text-on-surface-variant">
         Customize your agent website branding, homepage, and blog.
       </p>

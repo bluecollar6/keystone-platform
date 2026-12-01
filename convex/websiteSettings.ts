@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 /**
  * Get website/branding settings for the current org.
@@ -43,7 +43,7 @@ export const updateBranding = mutation({
     agentBrokerage: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
 
     const patch: Record<string, unknown> = {};
     if (args.logoUrl !== undefined) patch.logoUrl = args.logoUrl;
@@ -78,7 +78,7 @@ export const updateHomepage = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
 
     const patch: Record<string, unknown> = {};
     if (args.heroImageUrl !== undefined) patch.heroImageUrl = args.heroImageUrl;
@@ -100,7 +100,7 @@ export const toggleBlog = mutation({
     enabled: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
     await ctx.db.patch(org._id, { blogEnabled: args.enabled });
   },
 });

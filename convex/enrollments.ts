@@ -1,6 +1,6 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -14,7 +14,7 @@ export const enroll = mutation({
     contactId: v.id("contacts"),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     const campaign = await ctx.db.get(args.campaignId);
     if (!campaign || campaign.organizationId !== org._id) {
@@ -156,7 +156,7 @@ export const listByCampaign = query({
 export const pause = mutation({
   args: { id: v.id("dripEnrollments") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const enrollment = await ctx.db.get(args.id);
     if (!enrollment || enrollment.organizationId !== org._id) {
       throw new Error("Enrollment not found");
@@ -174,7 +174,7 @@ export const pause = mutation({
 export const resume = mutation({
   args: { id: v.id("dripEnrollments") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const enrollment = await ctx.db.get(args.id);
     if (!enrollment || enrollment.organizationId !== org._id) {
       throw new Error("Enrollment not found");
@@ -202,7 +202,7 @@ export const resume = mutation({
 export const cancel = mutation({
   args: { id: v.id("dripEnrollments") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const enrollment = await ctx.db.get(args.id);
     if (!enrollment || enrollment.organizationId !== org._id) {
       throw new Error("Enrollment not found");

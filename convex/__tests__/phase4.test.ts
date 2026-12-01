@@ -195,7 +195,7 @@ describe("domains:setCustomDomain and verifyCustomDomain", () => {
     ).rejects.toThrow("Domain already in use");
   });
 
-  it("marks the domain as verified", async () => {
+  it("does not let a client self-verify domain ownership", async () => {
     const t = createTestConvex();
     await createTestOrg(t, { clerkOrgId: "org_dv", subdomain: "verify-org" });
     const asOrg = t.withIdentity(makeIdentity("org_dv"));
@@ -203,10 +203,10 @@ describe("domains:setCustomDomain and verifyCustomDomain", () => {
     await asOrg.mutation(api.domains.setCustomDomain, {
       domain: "verified.com",
     });
-    await asOrg.mutation(api.domains.verifyCustomDomain, { verified: true });
+    await expect(asOrg.mutation(api.domains.verifyCustomDomain, { verified: true })).rejects.toThrow("verified by the provider");
 
     const settings = await asOrg.query(api.domains.getDomainSettings, {});
-    expect(settings.customDomainVerified).toBe(true);
+    expect(settings.customDomainVerified).toBe(false);
   });
 
   it("throws if verifying with no custom domain set", async () => {

@@ -2,6 +2,7 @@
 
 import { action, internalAction } from "./_generated/server";
 import { internal as _internalApi } from "./_generated/api";
+import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,13 +22,17 @@ export const verifyEmail = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
 
     const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
       clerkOrgId,
     });
     if (!org) throw new Error("Organization not found");
+    const contact = await ctx.runQuery(internal.verification.getContactInternal, { contactId: args.contactId });
+    if (!contact || contact.deletedAt || contact.organizationId !== org._id) {
+      throw new Error("Contact not found");
+    }
 
     let status: "valid" | "invalid" | "catch_all" | "unknown" | "spamtrap" =
       "valid";
@@ -87,6 +92,10 @@ export const verifyEmail = action({
       }
     }
 
+    if (!apiKey && process.env.ENABLE_DEMO_TOOLS !== "true") {
+      status = "unknown";
+      rawResponse = { configured: false };
+    }
     // Store the result
     await ctx.runMutation(internal.verification.storeResult, {
       organizationId: org._id,
@@ -116,13 +125,17 @@ export const verifyPhone = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
 
     const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
       clerkOrgId,
     });
     if (!org) throw new Error("Organization not found");
+    const contact = await ctx.runQuery(internal.verification.getContactInternal, { contactId: args.contactId });
+    if (!contact || contact.deletedAt || contact.organizationId !== org._id) {
+      throw new Error("Contact not found");
+    }
 
     let status: "valid" | "invalid" | "unknown" = "valid";
     let lineType: "mobile" | "landline" | "voip" | "unknown" = "mobile";
@@ -136,7 +149,7 @@ export const verifyPhone = action({
       try {
         const cleanPhone = args.phone.replace(/\D/g, "");
         const response = await fetch(
-          `http://apilayer.net/api/validate?access_key=${encodeURIComponent(apiKey)}&number=${encodeURIComponent(cleanPhone)}&country_code=US`
+          `https://apilayer.net/api/validate?access_key=${encodeURIComponent(apiKey)}&number=${encodeURIComponent(cleanPhone)}&country_code=US`
         );
         const data = await response.json();
         rawResponse = data;
@@ -183,6 +196,12 @@ export const verifyPhone = action({
       };
     }
 
+    if (!apiKey && process.env.ENABLE_DEMO_TOOLS !== "true") {
+      status = "unknown";
+      lineType = "unknown";
+      carrier = "Unknown";
+      rawResponse = { configured: false };
+    }
     // Store the result
     await ctx.runMutation(internal.verification.storeResult, {
       organizationId: org._id,
@@ -266,6 +285,10 @@ export const internalVerifyEmail = internalAction({
       }
     }
 
+    if (!apiKey && process.env.ENABLE_DEMO_TOOLS !== "true") {
+      status = "unknown";
+      rawResponse = { configured: false };
+    }
     await ctx.runMutation(internal.verification.storeResult, {
       organizationId: args.organizationId,
       contactId: args.contactId,
@@ -303,7 +326,7 @@ export const internalVerifyPhone = internalAction({
       try {
         const cleanPhone = args.phone.replace(/\D/g, "");
         const response = await fetch(
-          `http://apilayer.net/api/validate?access_key=${encodeURIComponent(apiKey)}&number=${encodeURIComponent(cleanPhone)}&country_code=US`
+          `https://apilayer.net/api/validate?access_key=${encodeURIComponent(apiKey)}&number=${encodeURIComponent(cleanPhone)}&country_code=US`
         );
         const data = await response.json();
         rawResponse = data;
@@ -348,6 +371,12 @@ export const internalVerifyPhone = internalAction({
       };
     }
 
+    if (!apiKey && process.env.ENABLE_DEMO_TOOLS !== "true") {
+      status = "unknown";
+      lineType = "unknown";
+      carrier = "Unknown";
+      rawResponse = { configured: false };
+    }
     await ctx.runMutation(internal.verification.storeResult, {
       organizationId: args.organizationId,
       contactId: args.contactId,

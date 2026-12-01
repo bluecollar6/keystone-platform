@@ -36,3 +36,10 @@ next-env.d.ts
 # clerk configuration (can include secrets)
 /.clerk/
 .gstack/
+
+# Local design QA may contain private CRM records.
+/.impeccable/review/meridian/
+
+# Local readiness review captures may contain CRM data.
+/.impeccable/review/readiness/
+/.impeccable/review/contact-layout/

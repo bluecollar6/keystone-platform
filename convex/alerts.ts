@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 /**
  * List alerts for the current org.
@@ -50,7 +50,7 @@ export const unreadCount = query({
 export const markAsRead = mutation({
   args: { id: v.id("alerts") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const alert = await ctx.db.get(args.id);
     if (!alert || alert.organizationId !== org._id) {
       throw new Error("Alert not found");
@@ -66,7 +66,7 @@ export const markAsRead = mutation({
 export const markAllAsRead = mutation({
   args: {},
   handler: async (ctx) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     const unread = await ctx.db
       .query("alerts")
@@ -87,7 +87,7 @@ export const markAllAsRead = mutation({
 export const dismiss = mutation({
   args: { id: v.id("alerts") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const alert = await ctx.db.get(args.id);
     if (!alert || alert.organizationId !== org._id) {
       throw new Error("Alert not found");

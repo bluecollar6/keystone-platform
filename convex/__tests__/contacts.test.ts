@@ -177,3 +177,58 @@ describe("contacts:multi-tenant isolation", () => {
     ).rejects.toThrow("Contact not found");
   });
 });
+
+
+it("clears explicitly emptied optional fields while preserving omitted fields and tenant ownership", async () => {
+  const t = createTestConvex();
+  await createTestOrg(t, { clerkOrgId: "org_clear" });
+  const owner = t.withIdentity(makeIdentity("org_clear"));
+  const id = await owner.mutation(api.contacts.create, {
+    primaryName: "Sample Contact", primaryEmail: "sample@example.test", spouseName: "Household Member",
+    mailingAddress: { street: "1 Main", city: "Sample", state: "NY", zip: "10001" },
+    source: "manual", tags: ["SOI"], notes: "Preserve me",
+  });
+  await owner.mutation(api.contacts.update, { id, clearFields: ["primaryEmail", "spouseName", "mailingAddress", "source"], tags: [] });
+  const saved = await owner.query(api.contacts.get, { id });
+  expect(saved?.primaryName).toBe("Sample Contact");
+  expect(saved?.notes).toBe("Preserve me");
+  expect(saved?.primaryEmail).toBeUndefined();
+  expect(saved?.spouseName).toBeUndefined();
+  expect(saved?.mailingAddress).toBeUndefined();
+  expect(saved?.source).toBeUndefined();
+  expect(saved?.tags).toEqual([]);
+  await expect(owner.mutation(api.contacts.update, { id, notes: "New", clearFields: ["notes"] })).rejects.toThrow("Cannot set and clear");
+  await createTestOrg(t, { clerkOrgId: "org_elsewhere" });
+  await expect(t.withIdentity(makeIdentity("org_elsewhere")).mutation(api.contacts.update, { id, clearFields: ["notes"] })).rejects.toThrow("Contact not found");
+});
+
+it("clears task dates and descriptions without altering unrelated follow-up data", async () => {
+  const t = createTestConvex();
+  await createTestOrg(t, { clerkOrgId: "org_task_clear" });
+  const owner = t.withIdentity(makeIdentity("org_task_clear"));
+  const contactId = await owner.mutation(api.contacts.create, { primaryName: "Sample" });
+  const id = await owner.mutation(api.tasksCrud.create, { title: "Follow up", description: "Old", dueDate: 123, linkedContactId: contactId });
+  await owner.mutation(api.tasksCrud.update, { id, clearFields: ["dueDate", "description"] });
+  const [task] = await owner.query(api.tasksCrud.list, {});
+  expect(task.dueDate).toBeUndefined(); expect(task.description).toBeUndefined();
+  expect(task.linkedContactId).toBe(contactId); expect(task.title).toBe("Follow up");
+});
+
+it("advertises the optional-field-clearing contract for frontend release checks", async () => {
+  const t = createTestConvex();
+  const status = await t.query(api.release.status, {});
+  expect(status.explicitFieldClearing).toBe(true);
+});
+
+it("refuses cross-organization task links and hides names on legacy links", async () => {
+  const t = createTestConvex();
+  await createTestOrg(t, { clerkOrgId: "task_owner" });
+  await createTestOrg(t, { clerkOrgId: "contact_owner" });
+  const owner = t.withIdentity(makeIdentity("task_owner"));
+  const other = t.withIdentity(makeIdentity("contact_owner"));
+  const linkedContactId = await other.mutation(api.contacts.create, { primaryName: "Private contact" });
+  const id = await owner.mutation(api.tasksCrud.create, { title: "Follow up" });
+  await expect(owner.mutation(api.tasksCrud.update, { id, linkedContactId })).rejects.toThrow("Linked record not found");
+  await t.run(ctx => ctx.db.patch(id, { linkedContactId }));
+  expect((await owner.query(api.tasksCrud.list, {}))[0].contactName).toBeUndefined();
+});

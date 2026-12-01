@@ -124,31 +124,31 @@ export default function NewslettersPage() {
   if (view === "create" || view === "edit") {
     return (
       <div className="mx-auto max-w-3xl">
-        <button type="button" onClick={() => { resetForm(); setView("list"); }} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary-gold">
+        <button type="button" onClick={() => { resetForm(); setView("list"); }} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Newsletters
         </button>
-        <h1 className="font-heading text-3xl font-bold italic text-primary-gold">
+        <h1 className="font-sans text-3xl font-semibold  text-primary">
           {view === "create" ? "New Newsletter" : "Edit Newsletter"}
         </h1>
 
         <div className="mt-6 space-y-6">
           <div>
-            <Label className="text-label text-on-surface-variant mb-2 block">Name</Label>
+            <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Name</Label>
             <Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Monthly Update" className="rounded-xl border-outline-variant/30" />
           </div>
           <div>
-            <Label className="text-label text-on-surface-variant mb-2 block">Subject Line</Label>
+            <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Subject Line</Label>
             <Input type="text" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Your monthly real estate update" className="rounded-xl border-outline-variant/30" />
             <p className="mt-1 text-xs text-on-surface-variant">Supports variables: {"{{firstName}}"}, {"{{agentName}}"}</p>
           </div>
           <div>
-            <Label className="text-label text-on-surface-variant mb-2 block">Content</Label>
+            <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Content</Label>
             <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} className="rounded-xl border-outline-variant/30 font-mono text-sm" placeholder="Write newsletter content. HTML supported." />
           </div>
 
           {/* Recipients */}
-          <div className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-6 space-y-4">
-            <p className="text-label text-on-surface-variant">Recipients</p>
+          <div className="rounded-xl border border-border bg-surface-container-lowest p-6 space-y-4">
+            <p className="text-xs font-medium text-on-surface-variant">Recipients</p>
             <RadioGroup value={recipientFilter} onValueChange={(v) => v !== null && setRecipientFilter(v as "all" | "tags" | "manual")} className="flex gap-6">
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="all" id="rf-all" />
@@ -166,15 +166,15 @@ export default function NewslettersPage() {
               </div>
             )}
             <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-primary-gold" strokeWidth={1.5} />
-              <span className="text-sm"><span className="font-bold text-on-surface">{filteredRecipientCount}</span> eligible recipients</span>
+              <Users className="h-4 w-4 text-primary" strokeWidth={1.5} />
+              <span className="text-sm"><span className="font-semibold text-on-surface">{filteredRecipientCount}</span> eligible recipients</span>
             </div>
           </div>
 
           {/* Schedule (edit only) */}
           {view === "edit" && (
-            <div className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-6 space-y-3">
-              <p className="text-label text-on-surface-variant">Schedule</p>
+            <div className="rounded-xl border border-border bg-surface-container-lowest p-6 space-y-3">
+              <p className="text-xs font-medium text-on-surface-variant">Schedule</p>
               <div className="flex gap-3">
                 <Input type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} className="rounded-xl border-outline-variant/30" />
                 <Input type="time" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} className="rounded-xl border-outline-variant/30" />
@@ -184,17 +184,17 @@ export default function NewslettersPage() {
 
           <div className="flex gap-3">
             {view === "create" ? (
-              <Button onClick={handleCreate} disabled={!name.trim() || !subject.trim()} className="rounded-full gold-leaf-gradient px-8 py-3 text-on-primary shadow-lg">Create Draft</Button>
+              <Button onClick={handleCreate} disabled={!name.trim() || !subject.trim()} className="rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm">Create Draft</Button>
             ) : (
               <>
-                <Button onClick={handleUpdate} disabled={!name.trim() || !subject.trim()} className="rounded-full gold-leaf-gradient px-8 py-3 text-on-primary shadow-lg">Save</Button>
+                <Button onClick={handleUpdate} disabled={!name.trim() || !subject.trim()} className="rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm">Save</Button>
                 {editId && (
                   <>
-                    <Button variant="ghost" onClick={() => handleSendNow(editId)} className="rounded-full px-6 py-3 gap-1 text-primary-gold">
+                    <Button variant="ghost" onClick={() => handleSendNow(editId)} className="rounded-md px-6 py-3 gap-1 text-primary">
                       <Send className="h-4 w-4" strokeWidth={1.5} /> Send Now
                     </Button>
                     {scheduleDate && scheduleTime && (
-                      <Button variant="ghost" onClick={() => handleSchedule(editId)} className="rounded-full px-6 py-3 gap-1 text-primary-gold">
+                      <Button variant="ghost" onClick={() => handleSchedule(editId)} className="rounded-md px-6 py-3 gap-1 text-primary">
                         <Clock className="h-4 w-4" strokeWidth={1.5} /> Schedule
                       </Button>
                     )}
@@ -202,7 +202,7 @@ export default function NewslettersPage() {
                 )}
               </>
             )}
-            <Button variant="ghost" onClick={() => { resetForm(); setView("list"); }} className="rounded-full px-6 py-3">Cancel</Button>
+            <Button variant="ghost" onClick={() => { resetForm(); setView("list"); }} className="rounded-md px-6 py-3">Cancel</Button>
           </div>
         </div>
       </div>
@@ -212,12 +212,12 @@ export default function NewslettersPage() {
   // ─── List View ─────────────────────────────────────
   return (
     <div className="mx-auto max-w-7xl space-y-10">
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="font-heading text-5xl font-bold italic text-primary-gold">Newsletters</h2>
+          <h1 className="font-sans text-2xl font-semibold  text-primary">Newsletters</h1>
           <p className="mt-1 text-on-surface-variant">Create and send email newsletters to your contacts.</p>
         </div>
-        <Button onClick={() => setView("create")} className="rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg gap-2">
+        <Button onClick={() => setView("create")} className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2">
           <Plus className="h-4 w-4" strokeWidth={2} /> New Newsletter
         </Button>
       </div>
@@ -227,7 +227,7 @@ export default function NewslettersPage() {
         <div className="flex flex-wrap gap-2">
           {(["all", "draft", "scheduled", "sent"] as const).map((s) => (
             <button key={s} type="button" onClick={() => {/* status filter TBD */}}
-              className="rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest">
+              className="rounded-md px-6 py-2 text-xs font-semibold  tracking-normal transition-colors bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest">
               {s === "all" ? "All" : s.charAt(0).toUpperCase() + s.slice(1)}
             </button>
           ))}
@@ -236,12 +236,12 @@ export default function NewslettersPage() {
 
       <div className="space-y-4">
         {newsletters?.map((nl: Newsletter) => (
-          <div key={nl._id} className="rounded-xl bg-surface-container-lowest px-8 py-6 shadow-soft">
-            <div className="flex items-start justify-between">
+          <div key={nl._id} className="rounded-xl bg-surface-container-lowest px-8 py-6 shadow-none">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-3">
-                  <p className="font-heading text-lg font-bold text-on-surface">{nl.name}</p>
-                  <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest ${STATUS_STYLES[nl.status] ?? ""}`}>
+                  <p className="font-sans text-lg font-semibold text-on-surface">{nl.name}</p>
+                  <span className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[nl.status] ?? ""}`}>
                     {nl.status}
                   </span>
                 </div>
@@ -262,10 +262,10 @@ export default function NewslettersPage() {
               <div className="flex gap-2 ml-4">
                 {nl.status === "draft" && (
                   <>
-                    <Button size="sm" variant="ghost" onClick={() => startEdit(nl)} className="rounded-full gap-1 text-primary-gold">
+                    <Button size="sm" variant="ghost" onClick={() => startEdit(nl)} className="rounded-md gap-1 text-primary">
                       <Edit3 className="h-3.5 w-3.5" strokeWidth={1.5} /> Edit
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => removeNewsletter({ id: nl._id })} className="rounded-full text-error/60 hover:text-error">
+                    <Button size="sm" variant="ghost" onClick={() => removeNewsletter({ id: nl._id })} className="rounded-md text-error/60 hover:text-error">
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </Button>
                   </>
@@ -277,7 +277,7 @@ export default function NewslettersPage() {
         {newsletters?.length === 0 && (
           <div className="flex flex-col items-center py-20 text-center">
             <Newspaper className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-            <h3 className="font-heading text-2xl font-bold text-primary-gold">No Newsletters Yet</h3>
+            <h3 className="font-sans text-2xl font-semibold text-primary">No Newsletters Yet</h3>
             <p className="mt-2 text-on-surface-variant">Create your first newsletter to engage your contacts.</p>
           </div>
         )}

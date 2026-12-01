@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useAction } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,7 @@ function DnsRecordRow({
   value: string;
 }) {
   return (
-    <div className="flex items-center gap-4 rounded-xl border border-outline-variant/20 p-4 text-sm">
+    <div className="flex items-center gap-4 rounded-xl border border-border p-4 text-sm">
       <span className="w-16 shrink-0 font-mono font-semibold">{type}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-on-surface-variant">
         {name}
@@ -74,13 +74,11 @@ function StatusBadge({
 
 export default function DomainSettingsPage() {
   const domainSettings = useAuthedQuery(api.domains.getDomainSettings);
-  const setCustomDomain = useMutation(api.domains.setCustomDomain);
-  const verifyCustomDomain = useMutation(api.domains.verifyCustomDomain);
+  const setCustomDomain = useAction(api.domainActions.configureWebsite);
+  const verifyCustomDomain = useAction(api.domainActions.verifyWebsite);
   const removeCustomDomain = useMutation(api.domains.removeCustomDomain);
-  const setEmailDomain = useMutation(api.domains.setEmailDomain);
-  const updateEmailDomainStatus = useMutation(
-    api.domains.updateEmailDomainStatus
-  );
+  const setEmailDomain = useAction(api.domainActions.configureEmail);
+  const updateEmailDomainStatus = useAction(api.domainActions.verifyEmail);
 
   const [domainInput, setDomainInput] = useState("");
   const [domainError, setDomainError] = useState("");
@@ -126,8 +124,11 @@ export default function DomainSettingsPage() {
     setVerifyLoading(true);
     try {
       // In production, this would call a Convex action that checks Cloudflare API.
-      // For now, we mark as verified via the mutation (the action would set this based on CF status).
-      await verifyCustomDomain({ verified: true });
+      if (!domainSettings.cloudflareHostnameId && domainSettings.customDomain) {
+        await setCustomDomain({ domain: domainSettings.customDomain });
+      }
+      const result = await verifyCustomDomain({});
+      if (!result.verified) setDomainError("DNS or SSL is still pending. Check the records and retry.");
     } catch (err) {
       setDomainError(
         err instanceof Error ? err.message : "Verification failed"
@@ -150,13 +151,7 @@ export default function DomainSettingsPage() {
   const handleAddEmailDomain = async () => {
     setEmailLoading(true);
     try {
-      // In production, this calls a Convex action that creates a domain via Resend API
-      // and stores the returned domain ID + DNS records.
-      // For now, we store a placeholder domain ID.
-      await setEmailDomain({
-        resendDomainId: "placeholder_resend_domain_id",
-        verified: false,
-      });
+      await setEmailDomain({});
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to add email domain"
@@ -170,7 +165,8 @@ export default function DomainSettingsPage() {
     setEmailVerifyLoading(true);
     try {
       // In production, this calls a Convex action that checks Resend domain status.
-      await updateEmailDomainStatus({ verified: true });
+      const result = await updateEmailDomainStatus({});
+      if (!result.verified) toast.info("Email DNS verification is still pending.");
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Email verification failed"
@@ -180,17 +176,17 @@ export default function DomainSettingsPage() {
     }
   };
 
-  const cnameTarget = "proxy-fallback.realplatform.com";
+  const cnameTarget = domainSettings.cnameTarget ?? "Contact your platform administrator for the hosting CNAME target";
   const currentDomain = domainSettings.customDomain;
 
   return (
     <div className="max-w-4xl space-y-8">
-      <h1 className="font-heading text-2xl font-bold text-on-surface">Domain Settings</h1>
+      <h1 className="font-sans text-2xl font-semibold text-on-surface">Domain Settings</h1>
 
       {/* Custom Domain Section */}
       <Card className="space-y-4 p-6">
-        <div className="flex items-center justify-between">
-          <h2 className="font-heading text-lg font-semibold text-on-surface">Custom Domain</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-sans text-lg font-semibold text-on-surface">Custom Domain</h2>
           {currentDomain && (
             <StatusBadge verified={domainSettings.customDomainVerified} />
           )}
@@ -265,8 +261,8 @@ export default function DomainSettingsPage() {
 
       {/* Email Domain Section (4E) */}
       <Card className="space-y-4 p-6">
-        <div className="flex items-center justify-between">
-          <h2 className="font-heading text-lg font-semibold text-on-surface">Email Domain (Resend)</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-sans text-lg font-semibold text-on-surface">Email Domain (Resend)</h2>
           {domainSettings.resendDomainId && (
             <StatusBadge verified={domainSettings.resendDomainVerified} />
           )}
@@ -291,21 +287,9 @@ export default function DomainSettingsPage() {
               Add these DNS records to verify your email domain:
             </p>
             <div className="space-y-2">
-              <DnsRecordRow
-                type="TXT"
-                name={`_resend.${currentDomain}`}
-                value="v=spf1 include:_spf.resend.com ~all"
-              />
-              <DnsRecordRow
-                type="CNAME"
-                name={`resend._domainkey.${currentDomain}`}
-                value="resend._domainkey.resend.com"
-              />
-              <DnsRecordRow
-                type="TXT"
-                name={`_dmarc.${currentDomain}`}
-                value={`v=DMARC1; p=none; rua=mailto:dmarc@${currentDomain}`}
-              />
+              {domainSettings.emailDnsRecords.map((record: { type: string; name: string; value: string }, index: number) => (
+                <DnsRecordRow key={index} type={record.type} name={record.name} value={record.value} />
+              ))}
             </div>
             <div className="flex gap-2">
               {!domainSettings.resendDomainVerified && (

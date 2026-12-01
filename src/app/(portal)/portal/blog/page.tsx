@@ -1,5 +1,7 @@
 "use client";
 
+import { usePortalOrganizationId } from "@/components/providers/portal-tenant-provider";
+
 import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../convex/_generated/api";
 import Image from "next/image";
@@ -9,9 +11,9 @@ import { PLATFORM_NAME } from "@/lib/constants";
 const api = _api as any;
 
 // TODO: orgId resolved by middleware in production
-const DEMO_ORG_ID: string | null = null;
 
 export default function PortalBlogPage() {
+  const DEMO_ORG_ID = usePortalOrganizationId();
   const posts = useQuery(
     api.blog.listPublished,
     DEMO_ORG_ID ? { organizationId: DEMO_ORG_ID } : "skip"

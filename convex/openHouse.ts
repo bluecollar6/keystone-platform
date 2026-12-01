@@ -1,12 +1,39 @@
-import { mutation } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { findPublicContactByEmail, validatePublicContact, verifyPublicChallenge, limitPublicSubmission } from "./lib/publicForms";
+import { query, action, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 
 /**
  * Register a visitor at an open house.
- * This is a PUBLIC mutation — no auth required.
+ * This is a PUBLIC action — no auth required.
  * The organizationId is resolved from the QR code.
  */
-export const register = mutation({
+export const register = action({
+  args: { ...{
+    organizationId: v.id("organizations"),
+    qrCodeId: v.optional(v.id("qrCodes")),
+    name: v.string(),
+    email: v.string(),
+    phone: v.string(),
+    buyingTimeline: v.optional(v.string()),
+    marketingConsent: v.optional(v.boolean()),
+    preApproved: v.optional(v.boolean()),
+    propertyAddress: v.optional(v.string()),
+    honeypot: v.optional(v.string()), // Hidden field — if filled, it's a bot
+  }, challengeToken: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<{ success: boolean }> => {
+    if (args.honeypot) return { success: true };
+    validatePublicContact(args);
+    if (!args.phone.trim() || (args.buyingTimeline?.length ?? 0) > 500 || (args.propertyAddress?.length ?? 0) > 500) throw new Error("Invalid registration details");
+    if (!args.qrCodeId) throw new Error("Invalid open house link");
+    await verifyPublicChallenge(args.challengeToken, "open-house");
+    const { challengeToken: _challengeToken, ...submission } = args;
+    await ctx.runMutation(internal.openHouse.storeRegistration, submission);
+    return { success: true };
+  },
+});
+
+export const storeRegistration = internalMutation({
   args: {
     organizationId: v.id("organizations"),
     qrCodeId: v.optional(v.id("qrCodes")),
@@ -14,6 +41,7 @@ export const register = mutation({
     email: v.string(),
     phone: v.string(),
     buyingTimeline: v.optional(v.string()),
+    marketingConsent: v.optional(v.boolean()),
     preApproved: v.optional(v.boolean()),
     propertyAddress: v.optional(v.string()),
     honeypot: v.optional(v.string()), // Hidden field — if filled, it's a bot
@@ -24,6 +52,10 @@ export const register = mutation({
       // Silently ignore bot submissions
       return { success: true };
     }
+
+    validatePublicContact(args);
+    if (!args.phone.trim() || (args.buyingTimeline?.length ?? 0) > 500 || (args.propertyAddress?.length ?? 0) > 500) throw new Error("Invalid registration details");
+    await limitPublicSubmission(ctx, args.organizationId, args.email);
 
     // Basic email validation
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -41,31 +73,15 @@ export const register = mutation({
 
     // Verify org exists
     const org = await ctx.db.get(args.organizationId);
-    if (!org) {
+    if (!org || org.status === "canceled") {
       throw new Error("Organization not found");
     }
 
-    // Deduplicate: check by email first, then phone
-    let contact = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId_email", (q) =>
-        q.eq("organizationId", args.organizationId).eq("primaryEmail", email)
-      )
-      .first();
-
-    if (!contact) {
-      // Check by phone
-      const allContacts = await ctx.db
-        .query("contacts")
-        .withIndex("by_organizationId", (q) =>
-          q.eq("organizationId", args.organizationId)
-        )
-        .collect();
-      contact =
-        allContacts.find(
-          (c) => !c.deletedAt && c.primaryPhone === phone
-        ) ?? null;
+    if (args.qrCodeId) {
+      const qr = await ctx.db.get(args.qrCodeId);
+      if (!qr || qr.organizationId !== org._id || qr.type !== "openHouse") throw new Error("Invalid open house link");
     }
+    let contact = await findPublicContactByEmail(ctx, args.organizationId, email);
 
     const openHouseTag = "Open House";
     const _source = args.propertyAddress
@@ -110,6 +126,7 @@ export const register = mutation({
           propertyAddress: args.propertyAddress,
           buyingTimeline: args.buyingTimeline,
           preApproved: args.preApproved,
+          marketingConsent: args.marketingConsent === true,
         },
       });
 
@@ -145,7 +162,7 @@ export const register = mutation({
         (c) => c.isActive && c.triggerTag === openHouseTag
       );
 
-      if (matchingCampaign) {
+      if (matchingCampaign && args.marketingConsent === true && !contact.unsubscribed) {
         // Check if already enrolled
         const contactId = contact._id;
         const existing = await ctx.db
@@ -178,5 +195,17 @@ export const register = mutation({
     }
 
     return { success: true };
+  },
+});
+
+export const getRegistrationContext = query({
+  args: { code: v.string() },
+  handler: async (ctx, args) => {
+    const qr = await ctx.db.query("qrCodes").withIndex("by_code", (q) => q.eq("code", args.code)).unique();
+    if (!qr || qr.type !== "openHouse") return null;
+    const org = await ctx.db.get(qr.organizationId);
+    if (!org || org.status === "canceled") return null;
+    const listing = qr.associatedListingId ? await ctx.db.get(qr.associatedListingId) : null;
+    return { organizationId: org._id, qrCodeId: qr._id, propertyAddress: listing?.organizationId === org._id ? listing.address : undefined };
   },
 });

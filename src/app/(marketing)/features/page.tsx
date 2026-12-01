@@ -1,3 +1,4 @@
+import Link from "next/link";
 
 const FEATURE_SECTIONS = [
   {
@@ -148,7 +149,7 @@ export default function FeaturesPage() {
                 <ul className="mt-6 space-y-2">
                   {section.details.map((detail) => (
                     <li key={detail} className="flex items-start gap-2 text-sm">
-                      <span className="mt-0.5 text-green-600">&#10003;</span>
+                      <span className="mt-0.5 text-success">&#10003;</span>
                       {detail}
                     </li>
                   ))}
@@ -176,18 +177,18 @@ export default function FeaturesPage() {
             Start your 14-day free trial and explore all features with no commitment.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-4">
-            <a
+            <Link
               href="/sign-up"
               className="inline-flex h-9 items-center justify-center rounded-lg bg-secondary px-2.5 text-sm font-medium text-secondary-foreground hover:bg-secondary/80"
             >
               Start Free Trial
-            </a>
-            <a
+            </Link>
+            <Link
               href="/pricing"
               className="inline-flex h-9 items-center justify-center rounded-lg border border-primary-foreground/30 px-2.5 text-sm font-medium text-primary-foreground hover:bg-primary-foreground/10"
             >
               View Pricing
-            </a>
+            </Link>
           </div>
         </div>
       </section>

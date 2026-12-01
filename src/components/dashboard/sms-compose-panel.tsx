@@ -115,7 +115,7 @@ export function SMSComposePanel({
             </div>
           </div>
 
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p className="text-sm text-error">{error}</p>}
         </div>
 
         <DialogFooter>

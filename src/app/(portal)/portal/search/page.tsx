@@ -320,11 +320,11 @@ export default function SearchPage() {
                   >
                     <div className="aspect-[4/3] bg-muted relative">
                       {listing.photoUrls?.[0] ? (
-                        <div className="flex h-full items-center justify-center bg-gradient-to-br from-blue-100 to-blue-50 text-sm text-muted-foreground">
+                        <div className="flex h-full items-center justify-center bg-muted text-sm text-muted-foreground">
                           Photo placeholder
                         </div>
                       ) : (
-                        <div className="flex h-full items-center justify-center bg-gradient-to-br from-gray-100 to-gray-50 text-sm text-muted-foreground">
+                        <div className="flex h-full items-center justify-center bg-muted text-sm text-muted-foreground">
                           No photo
                         </div>
                       )}

@@ -1,5 +1,8 @@
 "use client";
 
+
+
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { useOrganization, useUser } from "@clerk/nextjs";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
@@ -41,13 +44,13 @@ const ROLE_CONFIG: Record<
   owner: {
     icon: Crown,
     label: "Owner",
-    color: "text-primary-gold",
+    color: "text-primary",
     description: "Full access, billing control",
   },
   admin: {
     icon: Shield,
     label: "Admin",
-    color: "text-secondary-purple",
+    color: "text-primary",
     description: "Full access, no billing",
   },
   agent: {
@@ -97,9 +100,9 @@ export default function TeamPage() {
   return (
     <div className="space-y-10">
       {/* Header */}
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h3 className="font-heading text-2xl font-bold text-on-surface">
+          <h3 className="font-sans text-2xl font-semibold text-on-surface">
             Team Members
           </h3>
           <p className="mt-1 text-sm text-on-surface-variant">
@@ -109,7 +112,7 @@ export default function TeamPage() {
             </span>{" "}
             plan.
             {tier === "solo" && memberCount >= seatInfo.included && (
-              <span className="ml-1 text-primary-gold">
+              <span className="ml-1 text-primary">
                 Upgrade to Team to add members.
               </span>
             )}
@@ -119,7 +122,7 @@ export default function TeamPage() {
         {isOwnerOrAdmin && (
           <Button
             onClick={() => setShowInvite(!showInvite)}
-            className="rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg gap-2"
+            className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2"
             disabled={tier === "solo" && memberCount >= seatInfo.included}
           >
             <UserPlus className="h-4 w-4" strokeWidth={2} />
@@ -140,12 +143,12 @@ export default function TeamPage() {
       {members === undefined ? (
         <MembersSkeleton />
       ) : members.length === 0 ? (
-        <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-soft">
+        <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-none">
           <UserPlus
-            className="h-10 w-10 text-on-surface-variant/40"
+            className="h-10 w-10 text-on-surface-variant"
             strokeWidth={1.5}
           />
-          <p className="mt-3 font-heading text-lg font-bold text-on-surface">
+          <p className="mt-3 font-sans text-lg font-semibold text-on-surface">
             No team members yet
           </p>
           <p className="mt-1 text-sm text-on-surface-variant">
@@ -153,21 +156,21 @@ export default function TeamPage() {
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-soft">
+        <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none">
           <table className="w-full">
             <thead>
               <tr className="border-b border-surface-container-high text-left">
-                <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-on-surface-variant">
+                <th className="px-6 py-4 text-xs font-semibold  tracking-normal text-on-surface-variant">
                   Member
                 </th>
-                <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-on-surface-variant">
+                <th className="px-6 py-4 text-xs font-semibold  tracking-normal text-on-surface-variant">
                   Role
                 </th>
-                <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-on-surface-variant">
+                <th className="px-6 py-4 text-xs font-semibold  tracking-normal text-on-surface-variant">
                   Joined
                 </th>
                 {isOwnerOrAdmin && (
-                  <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-on-surface-variant text-right">
+                  <th className="px-6 py-4 text-xs font-semibold  tracking-normal text-on-surface-variant text-right">
                     Actions
                   </th>
                 )}
@@ -189,9 +192,12 @@ export default function TeamPage() {
                   >
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-4">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary-container text-xs font-bold text-secondary-purple">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-secondary-container text-xs font-semibold text-primary">
                           {member.agentPhoto ? (
-                            <img
+                            <Image
+                              width={40}
+                              height={40}
+                              unoptimized
                               src={member.agentPhoto}
                               alt={member.name}
                               className="h-10 w-10 rounded-full object-cover"
@@ -295,14 +301,14 @@ function InviteForm({ organization, onClose }: { organization: any; onClose: () 
   return (
     <form
       onSubmit={handleInvite}
-      className="rounded-xl border border-surface-container-high bg-surface-container-lowest p-6 shadow-soft"
+      className="rounded-xl border border-surface-container-high bg-surface-container-lowest p-6 shadow-none"
     >
-      <h4 className="font-heading text-lg font-bold text-on-surface mb-4">
+      <h4 className="font-sans text-lg font-semibold text-on-surface mb-4">
         Invite a Team Member
       </h4>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="sm:col-span-2">
-          <Label htmlFor="invite-email" className="text-xs font-bold uppercase tracking-widest text-on-surface-variant">
+          <Label htmlFor="invite-email" className="text-xs font-semibold  tracking-normal text-on-surface-variant">
             Email Address
           </Label>
           <div className="relative mt-1">
@@ -319,7 +325,7 @@ function InviteForm({ organization, onClose }: { organization: any; onClose: () 
           </div>
         </div>
         <div>
-          <Label htmlFor="invite-role" className="text-xs font-bold uppercase tracking-widest text-on-surface-variant">
+          <Label htmlFor="invite-role" className="text-xs font-semibold  tracking-normal text-on-surface-variant">
             Role
           </Label>
           <Select value={role} onValueChange={(v) => v && setRole(v)}>
@@ -347,9 +353,11 @@ function InviteForm({ organization, onClose }: { organization: any; onClose: () 
 
 /* ─── Pending Invitations ─── */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function PendingInvitations({ organization }: { organization: any }) {
-  const [invitations, setInvitations] = useState<any[]>([]);
+type OrganizationResource = NonNullable<ReturnType<typeof useOrganization>["organization"]>;
+type OrganizationInvitationResource = Awaited<ReturnType<OrganizationResource["getInvitations"]>>["data"][number];
+
+function PendingInvitations({ organization }: { organization: OrganizationResource }) {
+  const [invitations, setInvitations] = useState<OrganizationInvitationResource[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   // Load invitations on mount
@@ -357,9 +365,9 @@ function PendingInvitations({ organization }: { organization: any }) {
     if (!organization) return;
     organization
       .getInvitations()
-      .then((result: any) => {
+      .then((result) => {
         setInvitations(
-          result.data?.filter((inv: any) => inv.status === "pending") ?? []
+          result.data?.filter((inv) => inv.status === "pending") ?? []
         );
         setLoaded(true);
       })
@@ -370,7 +378,9 @@ function PendingInvitations({ organization }: { organization: any }) {
 
   const handleRevoke = async (invitationId: string) => {
     try {
-      await organization.revokeInvitation({ invitationId });
+      const invitation = invitations.find((item) => item.id === invitationId);
+      if (!invitation) throw new Error("Invitation not found");
+      await invitation.revoke();
       setInvitations((prev) => prev.filter((inv) => inv.id !== invitationId));
       toast.success("Invitation revoked");
     } catch {
@@ -380,18 +390,18 @@ function PendingInvitations({ organization }: { organization: any }) {
 
   return (
     <div className="space-y-4">
-      <h4 className="font-heading text-lg font-bold text-on-surface">
+      <h4 className="font-sans text-lg font-semibold text-on-surface">
         Pending Invitations
       </h4>
-      <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-soft">
+      <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none">
         <ul className="divide-y divide-surface-container-low">
-          {invitations.map((inv: any) => (
+          {invitations.map((inv) => (
             <li
               key={inv.id}
-              className="flex items-center justify-between px-6 py-4"
+              className="flex flex-wrap items-center justify-between gap-3 px-6 py-4"
             >
               <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-container-high">
+                <div className="flex h-8 w-8 items-center justify-center rounded-md bg-surface-container-high">
                   <Mail
                     className="h-4 w-4 text-on-surface-variant"
                     strokeWidth={1.5}
@@ -480,13 +490,13 @@ function RemoveMemberButton({
 
 function MembersSkeleton() {
   return (
-    <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-soft">
+    <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none">
       {Array.from({ length: 3 }).map((_, i) => (
         <div
           key={i}
           className="flex animate-pulse items-center gap-4 border-b border-surface-container-low px-6 py-4 last:border-0"
         >
-          <div className="h-10 w-10 rounded-full bg-surface-container-high" />
+          <div className="h-10 w-10 rounded-md bg-surface-container-high" />
           <div className="flex-1 space-y-2">
             <div className="h-4 w-32 rounded bg-surface-container-high" />
             <div className="h-3 w-48 rounded bg-surface-container-high" />

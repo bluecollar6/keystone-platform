@@ -5,7 +5,7 @@ import {
   internalQuery,
 } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 const providerValidator = v.union(v.literal("gmail"), v.literal("outlook"));
 const syncModeValidator = v.union(
@@ -21,12 +21,14 @@ export const listAccounts = query({
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    return await ctx.db
+    const accounts = await ctx.db
       .query("emailSyncAccounts")
       .withIndex("by_organizationId", (q) =>
         q.eq("organizationId", org._id)
       )
-      .collect();
+      .take(100);
+
+    return accounts.map(({ accessToken: _accessToken, refreshToken: _refreshToken, ...account }) => account);
   },
 });
 
@@ -44,7 +46,12 @@ export const connectAccount = mutation({
     syncMode: v.optional(syncModeValidator),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
+
+    const user = await ctx.db.get(args.userId);
+    if (!user || user.organizationId !== org._id || user.clerkUserId !== identity.subject) {
+      throw new Error("User not found");
+    }
 
     // Check if already connected for this user + provider
     const existing = await ctx.db
@@ -93,11 +100,13 @@ export const connectAccount = mutation({
 export const disconnectAccount = mutation({
   args: { id: v.id("emailSyncAccounts") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const account = await ctx.db.get(args.id);
     if (!account || account.organizationId !== org._id) {
       throw new Error("Account not found");
     }
+    const user = await ctx.db.get(account.userId);
+    if (!user || user.clerkUserId !== identity.subject) throw new Error("Account not found");
     await ctx.db.patch(args.id, {
       isConnected: false,
       syncEnabled: false,
@@ -113,7 +122,7 @@ export const disconnectAccount = mutation({
 export const toggleSync = mutation({
   args: { id: v.id("emailSyncAccounts") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const account = await ctx.db.get(args.id);
     if (!account || account.organizationId !== org._id) {
       throw new Error("Account not found");
@@ -121,6 +130,8 @@ export const toggleSync = mutation({
     if (!account.isConnected) {
       throw new Error("Account is not connected");
     }
+    const user = await ctx.db.get(account.userId);
+    if (!user || user.clerkUserId !== identity.subject) throw new Error("Account not found");
     await ctx.db.patch(args.id, { syncEnabled: !account.syncEnabled });
     return { syncEnabled: !account.syncEnabled };
   },
@@ -135,11 +146,13 @@ export const updateSyncMode = mutation({
     syncMode: syncModeValidator,
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const account = await ctx.db.get(args.id);
     if (!account || account.organizationId !== org._id) {
       throw new Error("Account not found");
     }
+    const user = await ctx.db.get(account.userId);
+    if (!user || user.clerkUserId !== identity.subject) throw new Error("Account not found");
     await ctx.db.patch(args.id, { syncMode: args.syncMode });
   },
 });
