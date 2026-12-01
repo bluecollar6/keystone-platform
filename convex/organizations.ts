@@ -1,3 +1,4 @@
+import { verifiedWebsite, verifiedEmail } from "./lib/verifiedDomains";
 import { v } from "convex/values";
 import {
   query,
@@ -7,6 +8,7 @@ import {
 } from "./_generated/server";
 import {
   getAuthenticatedOrg,
+  getWritableOrg,
   getClerkClaims,
   getOrgUser,
   tryGetAuthenticatedOrg,
@@ -26,7 +28,7 @@ export const getCurrent = query({
   args: {},
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    return org;
+    return { ...org, customDomainVerified: verifiedWebsite(org), resendDomainVerified: verifiedEmail(org) };
   },
 });
 
@@ -65,7 +67,7 @@ export const updateOnboardingProgress = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
     const current = org.onboardingProgress ?? {};
     await ctx.db.patch(org._id, {
       onboardingProgress: {
@@ -133,6 +135,9 @@ export const bootstrapFromIdentity = mutation({
       .unique();
 
     if (!orgRow) {
+      if (claims.orgRole !== "org:admin" && claims.orgRole !== "admin") {
+        throw new Error("Only a Clerk organization administrator can initialize a workspace");
+      }
       const owned = await ctx.db
         .query("organizations")
         .withIndex("by_ownerId", (q) => q.eq("ownerId", clerkUserId))
@@ -162,6 +167,9 @@ export const bootstrapFromIdentity = mutation({
     const orgId = orgRow._id;
 
     const existing = await getOrgUser(ctx, orgId, clerkUserId);
+    if (!existing && orgRow.ownerId !== clerkUserId) {
+      throw new Error("Membership is not synchronized. Please retry after your invitation is accepted.");
+    }
     if (!existing) {
       // Bootstrap is only called by the user who just created the Clerk
       // org, so the role is always "owner". Invitees join via the
@@ -169,7 +177,9 @@ export const bootstrapFromIdentity = mutation({
       await ctx.db.insert("users", {
         clerkUserId,
         organizationId: orgId,
-        role: "owner",
+        role: orgRow.ownerId === clerkUserId ? "owner"
+          : claims.orgRole === "org:admin" || claims.orgRole === "admin" ? "admin"
+          : claims.orgRole === "org:assistant" || claims.orgRole === "assistant" ? "assistant" : "agent",
         email: claims.email ?? "",
         name: claims.name ?? args.name,
         agentPhoto: claims.pictureUrl,
@@ -194,7 +204,7 @@ export const saveOnboardingProfile = mutation({
     phone: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { identity, org } = await getAuthenticatedOrg(ctx);
+    const { identity, org } = await getWritableOrg(ctx, "admin");
     await ctx.db.patch(org._id, {
       agentLicense: args.licenseNumber,
       agentBrokerage: args.brokerage,
@@ -218,7 +228,7 @@ export const saveOnboardingProfile = mutation({
 export const saveSubdomain = mutation({
   args: { subdomain: v.string() },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
     const result = validateSubdomain(args.subdomain);
     if (!result.ok) throw new Error(result.error);
     const sanitized = result.value;
@@ -240,7 +250,7 @@ export const saveBranding = mutation({
     logoUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
     await ctx.db.patch(org._id, {
       primaryColor: args.primaryColor,
       logoUrl: args.logoUrl,
@@ -254,7 +264,7 @@ export const saveWebsiteContent = mutation({
     bio: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { identity, org } = await getAuthenticatedOrg(ctx);
+    const { identity, org } = await getWritableOrg(ctx, "admin");
     await ctx.db.patch(org._id, {
       heroHeadline: args.heroHeadline,
       agentBio: args.bio,
@@ -269,7 +279,7 @@ export const saveWebsiteContent = mutation({
 export const setOnboardingStep = mutation({
   args: { step: onboardingStepValidator },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
     await ctx.db.patch(org._id, { onboardingStep: args.step });
   },
 });
@@ -277,7 +287,7 @@ export const setOnboardingStep = mutation({
 export const markOnboardingComplete = mutation({
   args: {},
   handler: async (ctx) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
     await ctx.db.patch(org._id, {
       onboardingCompletedAt: Date.now(),
       onboardingStep: undefined,

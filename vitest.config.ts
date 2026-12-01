@@ -3,18 +3,26 @@ import path from "path";
 
 export default defineConfig({
   test: {
-    environment: "jsdom",
     globals: true,
-    setupFiles: ["./test/setup.ts"],
-    include: [
-      "src/**/*.test.{ts,tsx}",
-      "convex/**/*.test.ts",
-      "test/**/*.test.ts",
-    ],
-    exclude: [
-      "**/node_modules/**",
-      "**/dist/**",
-      "convex/__tests__/helpers.test.ts",
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "backend",
+          environment: "edge-runtime",
+          include: ["convex/**/*.test.ts"],
+          exclude: ["convex/__tests__/helpers.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "frontend",
+          environment: "jsdom",
+          setupFiles: ["./test/setup.ts"],
+          include: ["src/**/*.test.{ts,tsx}", "test/**/*.test.{ts,tsx}"],
+        },
+      },
     ],
   },
   resolve: {

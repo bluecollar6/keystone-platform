@@ -1,8 +1,15 @@
-import { mutation } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getWritableOrg } from "./auth";
 
-// TODO: Remove seedTestData.ts (and the Debug > Reset & Seed UI) before go-to-market launch.
+// Destructive demo tooling is disabled unless explicitly enabled on a development deployment.
+function requireDemoTools() {
+  if (process.env.ENABLE_DEMO_TOOLS !== "true") {
+    throw new Error("Demo tools are disabled");
+  }
+}
 
 /**
  * Comprehensive seed for development — populates ALL UI-visible tables.
@@ -10,7 +17,7 @@ import { getAuthenticatedOrg } from "./auth";
  * Run via:
  *   npx convex run --push seedTestData:seed '{"organizationId":"<org_id>"}'
  *
- * TODO: Convert to internalMutation before production launch.
+ * Internal-only and gated by ENABLE_DEMO_TOOLS.
  */
 
 // All org-scoped tables that the seed populates (used by reset)
@@ -48,28 +55,22 @@ const SEEDED_TABLES = [
 export const resetAndSeed = mutation({
   args: {},
   handler: async (ctx) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    requireDemoTools();
+    const { identity, org } = await getWritableOrg(ctx);
+    if (org.ownerId !== identity.subject) throw new Error("Owner access required");
     const orgId = org._id;
 
     // Delete all rows in each seeded table for this org
     let totalDeleted = 0;
     for (const table of SEEDED_TABLES) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const rows = await (ctx.db as any)
+      const rows = await ctx.db
         .query(table)
-        .withIndex("by_organizationId", (q: any) => q.eq("organizationId", orgId))
+        .withIndex("by_organizationId", (q) => q.eq("organizationId", orgId))
         .collect();
       for (const row of rows) {
         await ctx.db.delete(row._id);
         totalDeleted++;
       }
-    }
-
-    // Also delete featureFlags that have no org scope (global rows)
-    const globalFlags = await ctx.db.query("featureFlags").collect();
-    for (const flag of globalFlags) {
-      await ctx.db.delete(flag._id);
-      totalDeleted++;
     }
 
     // Now re-seed by calling the seed handler logic directly
@@ -89,15 +90,16 @@ export const resetAndSeed = mutation({
 export const clearOrgData = mutation({
   args: {},
   handler: async (ctx) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    requireDemoTools();
+    const { identity, org } = await getWritableOrg(ctx);
+    if (org.ownerId !== identity.subject) throw new Error("Owner access required");
     const orgId = org._id;
 
     let totalDeleted = 0;
     for (const table of SEEDED_TABLES) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const rows = await (ctx.db as any)
+      const rows = await ctx.db
         .query(table)
-        .withIndex("by_organizationId", (q: any) => q.eq("organizationId", orgId))
+        .withIndex("by_organizationId", (q) => q.eq("organizationId", orgId))
         .collect();
       for (const row of rows) {
         await ctx.db.delete(row._id);
@@ -109,16 +111,18 @@ export const clearOrgData = mutation({
   },
 });
 
-export const seed = mutation({
+export const seed = internalMutation({
   args: {
     organizationId: v.id("organizations"),
   },
-  handler: (ctx, args) => seedHandler(ctx, args),
+  handler: (ctx, args) => {
+    requireDemoTools();
+    return seedHandler(ctx, args);
+  },
 });
 
 // Shared seed logic used by both `seed` and `resetAndSeed`
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function seedHandler(ctx: any, args: { organizationId: any }) {
+async function seedHandler(ctx: MutationCtx, args: { organizationId: Id<"organizations"> }) {
     const orgId = args.organizationId;
     const now = Date.now();
     const day = 86400000;
@@ -669,15 +673,6 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
     await ctx.db.insert("audienceSegments", { organizationId: orgId, name: "Cold Leads — Re-engagement", description: "Contacts who haven't been active in 30+ days", filters: { lastActivityDays: 30, hasEmail: true }, matchCount: 3, lastExportedAt: now - 7 * day, createdAt: now - 10 * day });
 
     // ═══════════════════════════════════════════════════════
-    // 20. FEATURE FLAGS
-    // ═══════════════════════════════════════════════════════
-    await ctx.db.insert("featureFlags", { name: "ai_lead_scoring", description: "AI-powered behavioral lead scoring", isEnabled: false, scope: "global" });
-    await ctx.db.insert("featureFlags", { name: "social_posting", description: "Social media post scheduling", isEnabled: true, scope: "tier", tiers: ["team", "brokerage"] });
-    await ctx.db.insert("featureFlags", { name: "custom_domain", description: "Custom domain support", isEnabled: true, scope: "tier", tiers: ["team", "brokerage"] });
-    await ctx.db.insert("featureFlags", { name: "newsletter_builder", description: "Drag-and-drop newsletter builder", isEnabled: true, scope: "global" });
-    await ctx.db.insert("featureFlags", { name: "beta_ai_insights", description: "AI-generated market insights (beta)", isEnabled: true, scope: "percentage", percentage: 25 });
-
-    // ═══════════════════════════════════════════════════════
     // 21. RECALCULATE BEHAVIORAL SCORES FROM SEEDED ACTIVITY
     // ═══════════════════════════════════════════════════════
     const scoreWeights: Record<string, number> = {
@@ -690,7 +685,7 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
     for (const contactId of contactIds) {
       const contactActivities = await ctx.db
         .query("contactActivity")
-        .withIndex("by_contactId_timestamp", (q: any) =>
+        .withIndex("by_contactId_timestamp", (q) =>
           q.eq("contactId", contactId).gte("timestamp", since)
         )
         .collect();
@@ -733,7 +728,7 @@ async function seedHandler(ctx: any, args: { organizationId: any }) {
         propertyRecords: 2,
         socialPosts: 3,
         audienceSegments: 3,
-        featureFlags: 5,
+        featureFlags: 0,
       },
       skipped: {
         organizations: "already exists (passed as arg)",

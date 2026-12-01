@@ -46,22 +46,22 @@ export default function AlertsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-10">
       {/* Header */}
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="font-heading text-5xl font-bold italic text-primary-gold">
+          <h1 className="font-sans text-2xl font-semibold  text-primary">
             Alerts
             {unreadCount !== undefined && unreadCount > 0 && (
-              <span className="ml-3 inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-tertiary-container px-2 font-metric text-base font-bold text-on-tertiary-container align-middle">
+              <span className="ml-3 inline-flex h-8 min-w-8 items-center justify-center rounded-md bg-tertiary-container px-2 font-sans tabular-nums text-base font-semibold text-on-tertiary-container align-middle">
                 {unreadCount}
               </span>
             )}
-          </h2>
+          </h1>
           <p className="mt-1 text-on-surface-variant">
             Stay informed about lead activity and system updates.
           </p>
         </div>
         {unreadCount !== undefined && unreadCount > 0 && (
-          <Button variant="ghost" onClick={() => markAllAsRead({})} className="rounded-full gap-2 text-sm text-primary-gold">
+          <Button variant="ghost" onClick={() => markAllAsRead({})} className="rounded-md gap-2 text-sm text-primary">
             <CheckCheck className="h-4 w-4" strokeWidth={1.5} /> Mark All Read
           </Button>
         )}
@@ -74,7 +74,7 @@ export default function AlertsPage() {
         {alerts?.length === 0 && (
           <div className="flex flex-col items-center py-20 text-center">
             <Bell className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-            <h3 className="font-heading text-2xl font-bold text-primary-gold">All Clear</h3>
+            <h3 className="font-sans text-2xl font-semibold text-primary">All Clear</h3>
             <p className="mt-2 text-on-surface-variant">No alerts right now. Activity notifications will appear here.</p>
           </div>
         )}
@@ -89,27 +89,27 @@ export default function AlertsPage() {
               key={alert._id}
               className={`group flex items-start gap-4 rounded-xl px-6 py-5 transition-colors ${
                 !alert.isRead
-                  ? "bg-surface-container-lowest border border-primary-gold/20 shadow-soft"
+                  ? "bg-surface-container-lowest border border-primary/20 shadow-none"
                   : "bg-surface-container-low/50"
               }`}
             >
               {/* Icon */}
-              <div className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${config.style}`}>
+              <div className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${config.style}`}>
                 <Icon className="h-4 w-4" strokeWidth={1.5} />
               </div>
 
               {/* Content */}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3">
-                  <span className={`rounded-full px-3 py-0.5 text-[10px] font-bold uppercase tracking-widest ${config.style}`}>
+                  <span className={`rounded-md px-3 py-0.5 text-[10px] font-semibold  tracking-normal ${config.style}`}>
                     {config.label}
                   </span>
-                  <span className="text-label text-on-surface-variant">{formatRelative(alert.createdAt)}</span>
-                  {!alert.isRead && <span className="h-2 w-2 rounded-full bg-primary-gold" />}
+                  <span className="text-xs font-medium text-on-surface-variant">{formatRelative(alert.createdAt)}</span>
+                  {!alert.isRead && <span className="h-2 w-2 rounded-md bg-primary" />}
                 </div>
                 <p className="mt-2 text-sm leading-relaxed text-on-surface">{alert.message}</p>
                 {alert.contactId && (
-                  <Link href={`/dashboard/contacts/${alert.contactId}`} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary-gold hover:underline">
+                  <Link href={`/dashboard/contacts/${alert.contactId}`} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                     <User className="h-3 w-3" strokeWidth={1.5} /> View Contact
                   </Link>
                 )}
@@ -118,11 +118,11 @@ export default function AlertsPage() {
               {/* Actions */}
               <div className="flex gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                 {!alert.isRead && (
-                  <Button size="sm" variant="ghost" onClick={() => markAsRead({ id: alert._id })} className="rounded-full p-2 text-primary-gold">
+                  <Button size="sm" variant="ghost" onClick={() => markAsRead({ id: alert._id })} className="rounded-md p-2 text-primary">
                     <CheckCheck className="h-4 w-4" strokeWidth={1.5} />
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => dismissAlert({ id: alert._id })} className="rounded-full p-2 text-on-surface-variant/40 hover:text-error">
+                <Button size="sm" variant="ghost" onClick={() => dismissAlert({ id: alert._id })} className="rounded-md p-2 text-on-surface-variant hover:text-error">
                   <X className="h-4 w-4" strokeWidth={1.5} />
                 </Button>
               </div>

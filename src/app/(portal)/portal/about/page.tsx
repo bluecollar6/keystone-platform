@@ -1,5 +1,7 @@
 "use client";
 
+import { usePortalOrganizationId } from "@/components/providers/portal-tenant-provider";
+
 import { useQuery } from "convex/react";
 import Link from "next/link";
 import { api as _api } from "../../../../../convex/_generated/api";
@@ -11,9 +13,9 @@ import { PLATFORM_NAME } from "@/lib/constants";
 const api = _api as any;
 
 // TODO: orgId resolved by middleware in production
-const DEMO_ORG_ID: string | null = null;
 
 export default function PortalAboutPage() {
+  const DEMO_ORG_ID = usePortalOrganizationId();
   const org = useQuery(
     api.portalData.getWebsiteSettings,
     DEMO_ORG_ID ? { organizationId: DEMO_ORG_ID } : "skip"
@@ -25,7 +27,7 @@ export default function PortalAboutPage() {
   const license = org?.agentLicense ?? null;
   const brokerage = org?.agentBrokerage ?? null;
   const socialLinks = org?.socialLinks ?? null;
-  const primaryColor = org?.primaryColor ?? "#2563eb";
+  const primaryColor = org?.primaryColor ?? "#173e38";
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-12">

@@ -19,7 +19,7 @@ function StatCard({
   return (
     <div className="rounded-lg border bg-card p-4">
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-bold">{value}</p>
+      <p className="mt-1 text-2xl font-semibold">{value}</p>
       {detail && (
         <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
       )}
@@ -28,12 +28,12 @@ function StatCard({
 }
 
 export default function AdminDashboard() {
-  const stats = useQuery(api.admin.platformStats);
+  const stats = useQuery(api.adminApi.platformStats);
 
   if (!stats) {
     return (
       <div>
-        <h1 className="text-2xl font-bold">{PLATFORM_NAME} Admin</h1>
+        <h1 className="text-2xl font-semibold">{PLATFORM_NAME} Admin</h1>
         <p className="mt-4 text-muted-foreground">Loading platform stats...</p>
       </div>
     );
@@ -48,7 +48,7 @@ export default function AdminDashboard() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">{PLATFORM_NAME} Admin</h1>
+      <h1 className="text-2xl font-semibold">{PLATFORM_NAME} Admin</h1>
       <p className="mt-1 text-muted-foreground">Platform overview</p>
 
       {/* Subscriber Metrics */}

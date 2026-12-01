@@ -1,3 +1,4 @@
+import { tierForPrice } from "./lib/billingCatalog";
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -30,11 +31,12 @@ http.route({
     let event: WebhookEvent;
     try {
       const wh = new Webhook(webhookSecret);
-      event = wh.verify(body, {
+      wh.verify(body, {
         "svix-id": svixId,
         "svix-timestamp": svixTimestamp,
         "svix-signature": svixSignature,
-      }) as WebhookEvent;
+      });
+      event = JSON.parse(body) as WebhookEvent;
     } catch (err) {
       logger.error("Webhook signature verification failed", { err: String(err) });
       return new Response("Invalid signature", { status: 401 });
@@ -61,6 +63,7 @@ http.route({
         });
         break;
 
+      case "organizationMembership.updated":
       case "organizationMembership.created":
         await ctx.runMutation(
           internal.clerkWebhooks.handleMembershipCreated,
@@ -118,11 +121,12 @@ http.route({
     let event: WebhookEvent;
     try {
       const wh = new Webhook(webhookSecret);
-      event = wh.verify(body, {
+      wh.verify(body, {
         "svix-id": svixId,
         "svix-timestamp": svixTimestamp,
         "svix-signature": svixSignature,
-      }) as WebhookEvent;
+      });
+      event = JSON.parse(body) as WebhookEvent;
     } catch (err) {
       logger.error("Resend webhook signature verification failed", { err: String(err) });
       return new Response("Invalid signature", { status: 401 });
@@ -249,12 +253,12 @@ http.route({
     try {
       const parts = signature.split(",");
       const timestampPart = parts.find((p) => p.startsWith("t="));
-      const sigPart = parts.find((p) => p.startsWith("v1="));
-      if (!timestampPart || !sigPart) {
+      const signatures = parts.filter((p) => p.startsWith("v1=")).map((p) => p.slice(3));
+      if (!timestampPart || signatures.length === 0) {
         throw new Error("Invalid signature header format");
       }
       const timestamp = timestampPart.slice(2);
-      const expectedSig = sigPart.slice(3);
+      if (!/^\d+$/.test(timestamp)) throw new Error("Invalid timestamp");
 
       // Stripe signs: "timestamp.body"
       const signedPayload = `${timestamp}.${body}`;
@@ -277,7 +281,7 @@ http.route({
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
 
-      if (computedSig !== expectedSig) {
+      if (!signatures.includes(computedSig)) {
         throw new Error("Signature mismatch");
       }
 
@@ -294,19 +298,23 @@ http.route({
     }
 
     switch (event.type) {
-      case "checkout.session.completed": {
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded": {
         const session = event.data.object;
         const orgId = session.metadata?.organizationId;
         if (orgId) {
           // Determine tier from the price
-          const tier = session.metadata?.tier ?? "solo";
+          const tier = session.metadata?.tier;
+          if (!["solo", "team", "brokerage"].includes(tier)) return new Response("Unknown subscription plan", { status: 400 });
           await ctx.runMutation(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (internal as any).stripe.handleCheckoutCompleted,
             {
+              eventId: event.id,
               organizationId: orgId,
               stripeCustomerId: session.customer,
               stripeSubscriptionId: session.subscription,
+              paymentConfirmed: session.payment_status === "paid" || session.payment_status === "no_payment_required",
               tier,
             }
           );
@@ -319,7 +327,7 @@ http.route({
         await ctx.runMutation(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).stripe.handleInvoicePaid,
-          { stripeCustomerId: invoice.customer }
+          { stripeCustomerId: invoice.customer, eventId: event.id }
         );
         break;
       }
@@ -329,7 +337,7 @@ http.route({
         await ctx.runMutation(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).stripe.handlePaymentFailed,
-          { stripeCustomerId: invoice.customer }
+          { stripeCustomerId: invoice.customer, eventId: event.id }
         );
         break;
       }
@@ -340,8 +348,10 @@ http.route({
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).stripe.handleSubscriptionUpdated,
           {
+            eventId: event.id,
             stripeSubscriptionId: subscription.id,
             cancelAtPeriodEnd: subscription.cancel_at_period_end,
+            tier: (subscription.items?.data ?? []).map((item: { price: { id: string } }) => tierForPrice(item.price.id)).find(Boolean),
           }
         );
         break;
@@ -352,7 +362,7 @@ http.route({
         await ctx.runMutation(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (internal as any).stripe.handleSubscriptionDeleted,
-          { stripeSubscriptionId: subscription.id }
+          { stripeSubscriptionId: subscription.id, eventId: event.id }
         );
         break;
       }
@@ -367,7 +377,7 @@ http.route({
 
 // ─── QR Code Scan Handler ───────────────────────────────────────────
 http.route({
-  path: "/qr/:code",
+  pathPrefix: "/qr/",
   method: "GET",
   handler: httpAction(async (ctx, request) => {
     const url = new URL(request.url);
@@ -410,96 +420,10 @@ http.route({
   }),
 });
 
-// ─── Open House QR Scan Handler ─────────────────────────────────────
-http.route({
-  path: "/qr/oh/:code",
-  method: "GET",
-  handler: httpAction(async (ctx, request) => {
-    const url = new URL(request.url);
-    const pathParts = url.pathname.split("/");
-    const code = pathParts[pathParts.length - 1];
-
-    if (!code) {
-      return new Response("Invalid QR code", { status: 400 });
-    }
-
-    const ip =
-      request.headers.get("x-forwarded-for") ??
-      request.headers.get("x-real-ip") ??
-      "unknown";
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const allowed = await ctx.runMutation((internal as any).rateLimit.checkRateLimit, {
-      key: `qr:${ip}`,
-      maxRequests: 30,
-      windowMs: 60_000,
-    });
-    if (!allowed) {
-      return new Response("Rate limit exceeded", { status: 429 });
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const qr = await ctx.runMutation((internal as any).qrcodes.getByCode, {
-      code,
-    });
-
-    if (!qr) {
-      return new Response("QR code not found", { status: 404 });
-    }
-
-    // Redirect to open house registration form
-    return new Response(null, {
-      status: 302,
-      headers: { Location: qr.destinationUrl },
-    });
-  }),
-});
-
-// ─── New Construction QR Scan Handler ───────────────────────────────
-http.route({
-  path: "/qr/nc/:code",
-  method: "GET",
-  handler: httpAction(async (ctx, request) => {
-    const url = new URL(request.url);
-    const pathParts = url.pathname.split("/");
-    const code = pathParts[pathParts.length - 1];
-
-    if (!code) {
-      return new Response("Invalid QR code", { status: 400 });
-    }
-
-    const ip =
-      request.headers.get("x-forwarded-for") ??
-      request.headers.get("x-real-ip") ??
-      "unknown";
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const allowed = await ctx.runMutation((internal as any).rateLimit.checkRateLimit, {
-      key: `qr:${ip}`,
-      maxRequests: 30,
-      windowMs: 60_000,
-    });
-    if (!allowed) {
-      return new Response("Rate limit exceeded", { status: 429 });
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const qr = await ctx.runMutation((internal as any).qrcodes.getByCode, {
-      code,
-    });
-
-    if (!qr) {
-      return new Response("QR code not found", { status: 404 });
-    }
-
-    return new Response(null, {
-      status: 302,
-      headers: { Location: qr.destinationUrl },
-    });
-  }),
-});
-
-
 type WebhookEvent = {
   type: string;
+  // Provider webhook payloads are validated by the signed provider envelope.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any;
 };
 

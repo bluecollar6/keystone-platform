@@ -27,7 +27,7 @@ export const SUBSCRIPTION_TIERS = {
 // Stripe bypass mode — set to false when Stripe products/prices are created
 // and legal/accounting is ready. When true, billing actions show a confirmation
 // dialog instead of redirecting to Stripe Checkout.
-export const STRIPE_BYPASS_MODE = true;
+export const STRIPE_BYPASS_MODE = process.env.NEXT_PUBLIC_STRIPE_BYPASS_MODE === "true";
 
 // Stripe Price IDs — set these after creating products in Stripe Dashboard
 // These are ignored when STRIPE_BYPASS_MODE is true.

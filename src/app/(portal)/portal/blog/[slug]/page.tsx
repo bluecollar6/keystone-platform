@@ -1,5 +1,8 @@
 "use client";
 
+import { usePortalOrganizationId } from "@/components/providers/portal-tenant-provider";
+
+import { safeHtml } from "@/lib/safe-html";
 import { useQuery } from "convex/react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -11,9 +14,9 @@ import { Button } from "@/components/ui/button";
 const api = _api as any;
 
 // TODO: orgId resolved by middleware in production
-const DEMO_ORG_ID: string | null = null;
 
 export default function PortalBlogPostPage() {
+  const DEMO_ORG_ID = usePortalOrganizationId();
   const params = useParams();
   const slug = params?.slug as string;
 
@@ -98,7 +101,7 @@ export default function PortalBlogPostPage() {
 
       <div
         className="prose prose-neutral mt-8 max-w-none dark:prose-invert"
-        dangerouslySetInnerHTML={{ __html: post?.content ?? "" }}
+        dangerouslySetInnerHTML={{ __html: safeHtml(post?.content ?? "") }}
       />
     </div>
   );

@@ -5,7 +5,7 @@ import { useAction } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
-import { SUBSCRIPTION_TIERS, STRIPE_BYPASS_MODE, STRIPE_PRICES } from "@/lib/constants";
+import { SUBSCRIPTION_TIERS, STRIPE_BYPASS_MODE } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
@@ -33,7 +33,7 @@ function UsageBar({
         <span
           className={
             isLimit
-              ? "text-error font-bold"
+              ? "text-error font-semibold"
               : isWarning
                 ? "text-warning"
                 : "text-on-surface-variant"
@@ -42,9 +42,9 @@ function UsageBar({
           {used.toLocaleString()} / {limit.toLocaleString()}
         </span>
       </div>
-      <div className="mt-1 h-3 w-full rounded-full bg-surface-container-low">
+      <div className="mt-1 h-3 w-full rounded-md bg-surface-container-low">
         <div
-          className={`h-3 rounded-full transition-all ${
+          className={`h-3 rounded-md transition-all ${
             isLimit
               ? "bg-error-container0"
               : isWarning
@@ -96,16 +96,8 @@ export default function BillingPage() {
       return;
     }
     try {
-      const priceKey = `${tier}_${isAnnual ? "annual" : "monthly"}` as keyof typeof STRIPE_PRICES;
-      const priceId = STRIPE_PRICES[priceKey];
-      if (!priceId) {
-        toast.error(`No Stripe price configured for ${tier} ${isAnnual ? "annual" : "monthly"}`);
-        return;
-      }
-      const result = await createCheckout({
-        priceId,
-        isAnnual,
-      });
+      if (tier !== "solo" && tier !== "team" && tier !== "brokerage") throw new Error("Invalid plan");
+      const result = await createCheckout({ tier, isAnnual });
       if (result?.url) window.location.href = result.url;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to start checkout");
@@ -138,7 +130,7 @@ export default function BillingPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <h1 className="font-heading text-2xl font-bold text-on-surface">Billing & Usage</h1>
+      <h1 className="font-sans text-2xl font-semibold text-on-surface">Billing & Usage</h1>
 
       {/* Payment Failed Banner */}
       {org.status === "past_due" && (
@@ -182,10 +174,10 @@ export default function BillingPage() {
 
       {/* Current Plan */}
       <Card className="p-4">
-        <h2 className="text-label text-on-surface-variant">
+        <h2 className="text-xs font-medium text-on-surface-variant">
           Current Plan
         </h2>
-        <p className="mt-1 text-lg font-bold capitalize">{tierInfo.name}</p>
+        <p className="mt-1 text-lg font-semibold capitalize">{tierInfo.name}</p>
         <p className="text-sm text-on-surface-variant">
           Status:{" "}
           <span
@@ -271,7 +263,7 @@ export default function BillingPage() {
       {/* Usage */}
       <Card className="p-4 space-y-4">
         <div className="flex justify-between items-center">
-          <h2 className="text-label text-on-surface-variant">
+          <h2 className="text-xs font-medium text-on-surface-variant">
             Usage This Period
           </h2>
           <span className="text-xs text-on-surface-variant">
@@ -302,7 +294,7 @@ export default function BillingPage() {
       {bypassDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <Card className="mx-4 max-w-md p-6 space-y-4">
-            <h3 className="font-heading text-lg font-semibold">
+            <h3 className="font-sans text-lg font-semibold">
               Activate {
                 SUBSCRIPTION_TIERS[bypassDialog.tier as keyof typeof SUBSCRIPTION_TIERS]?.name
                 ?? bypassDialog.tier

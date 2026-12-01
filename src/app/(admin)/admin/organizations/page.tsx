@@ -21,7 +21,7 @@ export default function OrganizationsPage() {
   const [tierFilter, setTierFilter] = useState("all");
   const [page, setPage] = useState(0);
 
-  const orgs = useQuery(api.admin.orgList, {
+  const orgs = useQuery(api.adminApi.orgList, {
     search: search || undefined,
     status: statusFilter !== "all" ? statusFilter : undefined,
     tier: tierFilter !== "all" ? tierFilter : undefined,
@@ -54,9 +54,9 @@ export default function OrganizationsPage() {
 
   const tierBadge = (tier: string) => {
     const colors: Record<string, string> = {
-      solo: "bg-purple-100 text-purple-800",
-      team: "bg-indigo-100 text-indigo-800",
-      brokerage: "bg-pink-100 text-pink-800",
+      solo: "bg-accent text-accent-foreground",
+      team: "bg-accent text-accent-foreground",
+      brokerage: "bg-accent text-accent-foreground",
     };
     return (
       <Badge className={`rounded capitalize ${colors[tier] ?? "bg-gray-100 text-gray-800"}`}>
@@ -67,7 +67,7 @@ export default function OrganizationsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">Organizations</h1>
+      <h1 className="text-2xl font-semibold">Organizations</h1>
       <p className="mt-1 text-muted-foreground">
         All tenant organizations on the platform
       </p>
@@ -160,7 +160,7 @@ export default function OrganizationsPage() {
                   {org.customDomain && org.customDomainVerified && (
                     <Tooltip>
                       <TooltipTrigger>
-                        <span className="ml-1 text-green-600">
+                        <span className="ml-1 text-success">
                           verified
                         </span>
                       </TooltipTrigger>
@@ -175,7 +175,7 @@ export default function OrganizationsPage() {
                 <TableCell className="px-3 py-2">
                   <a
                     href={`/admin/organizations/${org._id}`}
-                    className="text-sm text-blue-600 hover:underline"
+                    className="text-sm text-info hover:underline"
                   >
                     View
                   </a>

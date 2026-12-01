@@ -1,6 +1,6 @@
 import { query, mutation, internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 const blockValidator = v.object({
   type: v.string(),
@@ -69,7 +69,7 @@ export const create = mutation({
     blocks: v.optional(v.array(blockValidator)),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     return await ctx.db.insert("newsletters", {
       organizationId: org._id,
@@ -98,7 +98,7 @@ export const update = mutation({
     recipientContactIds: v.optional(v.array(v.id("contacts"))),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
     if (!newsletter || newsletter.organizationId !== org._id) {
       throw new Error("Newsletter not found");
@@ -126,7 +126,7 @@ export const schedule = mutation({
     scheduledAt: v.optional(v.number()), // If undefined, send now
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
     if (!newsletter || newsletter.organizationId !== org._id) {
       throw new Error("Newsletter not found");
@@ -193,7 +193,7 @@ export const schedule = mutation({
 export const remove = mutation({
   args: { id: v.id("newsletters") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
     if (!newsletter || newsletter.organizationId !== org._id) {
       throw new Error("Newsletter not found");

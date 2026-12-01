@@ -9,7 +9,7 @@ export function getStripeClient(): Stripe {
       throw new Error("STRIPE_SECRET_KEY is not set");
     }
     stripeClient = new Stripe(secretKey, {
-      apiVersion: "2025-03-31.basil",
+      apiVersion: "2026-09-30.endive",
     });
   }
   return stripeClient;

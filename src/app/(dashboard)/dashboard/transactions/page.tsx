@@ -103,7 +103,7 @@ export default function TransactionsPage() {
   if (showCreate) {
     return (
       <div className="mx-auto max-w-2xl">
-        <button type="button" onClick={() => setShowCreate(false)} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary-gold">
+        <button type="button" onClick={() => setShowCreate(false)} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Transactions
         </button>
         <TransactionForm
@@ -117,16 +117,16 @@ export default function TransactionsPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-10">
       {/* Page Header */}
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="font-heading text-5xl font-bold italic text-primary-gold">
+          <h1 className="font-sans text-2xl font-semibold  text-primary">
             Transactions
-          </h2>
+          </h1>
           <p className="mt-1 text-on-surface-variant">
             {transactions ? `Overseeing ${transactions.length} transaction${transactions.length !== 1 ? "s" : ""} across your portfolio.` : "Loading..."}
           </p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           {/* Search */}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" strokeWidth={1.5} />
@@ -135,12 +135,12 @@ export default function TransactionsPage() {
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(0); }}
               placeholder="Search address..."
-              className="w-64 rounded-full bg-surface-container-high border-none pl-10 pr-4 py-2.5 text-sm focus:ring-2 focus:ring-primary-gold"
+              className="w-64 rounded-md bg-surface-container-high border-none pl-10 pr-4 py-2.5 text-sm focus:ring-2 focus:ring-primary"
             />
           </div>
           <Button
             onClick={() => setShowCreate(true)}
-            className="rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg gap-2"
+            className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2"
           >
             <Plus className="h-4 w-4" strokeWidth={2} /> Create Transaction
           </Button>
@@ -148,14 +148,14 @@ export default function TransactionsPage() {
       </div>
 
       {/* Filter bar */}
-      <div className="flex items-center justify-between">
-        <div className="flex gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
           {STATUS_FILTERS.map((f) => (
             <button
               key={f.value}
               type="button"
               onClick={() => { setStatusFilter(f.value); setPage(0); }}
-              className={`rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${
+              className={`rounded-md px-6 py-2 text-xs font-semibold  tracking-normal transition-colors ${
                 statusFilter === f.value
                   ? "bg-primary text-on-primary shadow-md"
                   : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
@@ -169,7 +169,7 @@ export default function TransactionsPage() {
 
       {/* Transaction Cards */}
       {paginated.items.length > 0 ? (
-        <div className="grid grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {paginated.items.map((txn: any, i: number) => {
             const { street, location } = extractShortAddress(txn.propertyAddress);
@@ -182,36 +182,36 @@ export default function TransactionsPage() {
                 <Link
                   key={txn._id}
                   href={`/dashboard/transactions/${txn._id}`}
-                  className="col-span-12 lg:col-span-8 group relative flex overflow-hidden rounded-xl bg-surface-container-lowest shadow-soft"
+                  className="min-w-0 lg:col-span-12 lg:col-span-8 group relative flex overflow-hidden rounded-xl bg-surface-container-lowest shadow-none"
                 >
                   {/* Left content */}
-                  <div className="flex-1 p-10 flex flex-col justify-between">
+                  <div className="flex min-w-0 flex-1 flex-col justify-between p-5 sm:p-8">
                     <div>
-                      <div className="flex items-center gap-2 text-primary-gold mb-3">
+                      <div className="flex items-center gap-2 text-primary mb-3">
                         <MapPin className="h-4 w-4" strokeWidth={1.5} />
-                        <span className="text-label">{location || "—"}</span>
+                        <span className="text-xs font-medium">{location || "—"}</span>
                       </div>
-                      <h3 className="font-heading text-3xl font-bold leading-tight text-on-surface">
+                      <h3 className="font-sans text-3xl font-semibold leading-tight text-on-surface">
                         {street}
                       </h3>
-                      <p className="mt-1 font-heading text-lg italic text-primary-gold/60 capitalize">{txn.type} — {txn.contactName}</p>
-                      <div className="mt-6 font-metric text-5xl font-bold text-primary-gold">
+                      <p className="mt-1 font-sans text-lg  text-primary/60 capitalize">{txn.type} — {txn.contactName}</p>
+                      <div className="mt-6 font-sans tabular-nums text-3xl font-semibold text-primary">
                         {formatPrice(txn.price)}
                       </div>
                     </div>
                     <div className="mt-8 space-y-4">
-                      <div className="flex items-end justify-between">
+                      <div className="flex flex-wrap items-end justify-between gap-4">
                         <div>
-                          <p className="text-label text-outline mb-1">Closing Countdown</p>
-                          <p className={`font-metric text-3xl font-bold ${closing.color}`}>{closing.text}</p>
+                          <p className="text-xs font-medium text-outline mb-1">Closing Countdown</p>
+                          <p className={`font-sans tabular-nums text-3xl font-semibold ${closing.color}`}>{closing.text}</p>
                         </div>
                         <div className="text-right">
-                          <p className="text-label text-outline mb-1">Checklist</p>
-                          <p className="font-bold text-primary-gold">{txn.progressPercent ?? 0}%</p>
+                          <p className="text-xs font-medium text-outline mb-1">Checklist</p>
+                          <p className="font-semibold text-primary">{txn.progressPercent ?? 0}%</p>
                         </div>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high">
-                        <div className="h-full rounded-full gold-leaf-gradient" style={{ width: `${txn.progressPercent ?? 0}%` }} />
+                      <div className="h-1.5 w-full overflow-hidden rounded-md bg-surface-container-high">
+                        <div className="h-full rounded-md bg-primary" style={{ width: `${txn.progressPercent ?? 0}%` }} />
                       </div>
                     </div>
                   </div>
@@ -228,33 +228,33 @@ export default function TransactionsPage() {
               <Link
                 key={txn._id}
                 href={`/dashboard/transactions/${txn._id}`}
-                className="col-span-12 sm:col-span-6 lg:col-span-4 flex flex-col rounded-xl bg-surface-container-lowest p-8 shadow-sm hover:shadow-md transition-shadow"
+                className="min-w-0 lg:col-span-12 sm:col-span-6 lg:col-span-4 flex flex-col rounded-xl bg-surface-container-lowest p-8 shadow-sm hover:shadow-md transition-shadow"
               >
-                <div className="flex items-center justify-between mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                   <Building2 className="h-5 w-5 text-primary-container" strokeWidth={1.5} />
-                  <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest ${STATUS_STYLES[txn.status] ?? ""}`}>
+                  <span className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[txn.status] ?? ""}`}>
                     {txn.status}
                   </span>
                 </div>
-                <h3 className="font-heading text-xl font-bold text-on-surface mb-1">{street}</h3>
+                <h3 className="font-sans text-xl font-semibold text-on-surface mb-1">{street}</h3>
                 <p className="text-sm text-on-surface-variant mb-1">{location}</p>
                 <p className="text-sm text-on-surface-variant mb-4 capitalize">{txn.contactName}</p>
-                <div className="font-metric text-2xl font-bold text-primary-gold mb-6">
+                <div className="font-sans tabular-nums text-2xl font-semibold text-primary mb-6">
                   {formatPrice(txn.price)}
                 </div>
                 {(txn.overdueCount ?? 0) > 0 && (
-                  <div className="flex items-center gap-2 text-sm text-error font-medium italic mb-4">
+                  <div className="flex items-center gap-2 text-sm text-error font-medium  mb-4">
                     <AlertCircle className="h-4 w-4" strokeWidth={1.5} />
                     {txn.overdueCount} item{txn.overdueCount > 1 ? "s" : ""} overdue
                   </div>
                 )}
-                <div className="mt-auto pt-4 border-t border-outline-variant/15">
-                  <div className="flex justify-between text-label text-outline mb-2">
+                <div className="mt-auto pt-4 border-t border-border">
+                  <div className="mb-2 flex justify-between text-xs font-medium text-muted-foreground">
                     <span>Checklist</span>
                     <span>{txn.progressPercent ?? 0}%</span>
                   </div>
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-surface-container-highest">
-                    <div className="h-full rounded-full bg-primary" style={{ width: `${txn.progressPercent ?? 0}%` }} />
+                  <div className="h-1 w-full overflow-hidden rounded-md bg-surface-container-highest">
+                    <div className="h-full rounded-md bg-primary" style={{ width: `${txn.progressPercent ?? 0}%` }} />
                   </div>
                 </div>
               </Link>
@@ -262,12 +262,10 @@ export default function TransactionsPage() {
           })}
 
           {/* Volume metric card */}
-          <div className="col-span-12 sm:col-span-6 lg:col-span-4 relative flex flex-col items-center justify-center overflow-hidden rounded-xl bg-primary p-10 text-center text-on-primary shadow-xl">
-            <div className="absolute -mr-16 -mt-16 right-0 top-0 h-32 w-32 rounded-full bg-white/5" />
-            <div className="absolute -mb-12 -ml-12 bottom-0 left-0 h-24 w-24 rounded-full bg-white/5" />
-            <p className="text-label tracking-[0.3em] opacity-80 mb-4">Total Volume</p>
-            <div className="font-metric text-5xl font-bold">{formatPrice(totalVolume)}</div>
-            <p className="mt-4 text-xs font-medium italic opacity-90">Active Portfolio Value</p>
+          <div className="min-w-0 lg:col-span-12 sm:col-span-6 lg:col-span-4 relative flex flex-col items-center justify-center overflow-hidden rounded-xl bg-primary p-10 text-center text-on-primary shadow-sm">
+            <p className="text-xs font-medium tracking-normal opacity-80 mb-4">Total Volume</p>
+            <div className="font-sans tabular-nums text-3xl font-semibold">{formatPrice(totalVolume)}</div>
+            <p className="mt-4 text-xs font-medium  opacity-90">Active Portfolio Value</p>
           </div>
         </div>
       ) : (
@@ -277,9 +275,9 @@ export default function TransactionsPage() {
           ) : (
             <>
               <Building2 className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-              <h3 className="font-heading text-2xl font-bold text-primary-gold">No Transactions</h3>
+              <h3 className="font-sans text-2xl font-semibold text-primary">No Transactions</h3>
               <p className="mt-2 text-on-surface-variant">Create your first transaction to start tracking deals.</p>
-              <Button onClick={() => setShowCreate(true)} className="mt-6 rounded-full gold-leaf-gradient px-8 py-3 text-on-primary shadow-lg">
+              <Button onClick={() => setShowCreate(true)} className="mt-6 rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm">
                 Create Transaction
               </Button>
             </>
@@ -289,20 +287,20 @@ export default function TransactionsPage() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between border-t border-outline-variant/20 pt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-8">
           <p className="text-xs text-on-surface-variant">
             Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, paginated.total)} of {paginated.total} transactions
           </p>
           <div className="flex gap-2">
-            <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-container-high transition-all hover:bg-primary hover:text-on-primary disabled:opacity-30">
+            <button type="button" aria-label="Previous transactions" disabled={page === 0} onClick={() => setPage(page - 1)} className="flex h-10 w-10 items-center justify-center rounded-md bg-surface-container-high transition-all hover:bg-primary hover:text-on-primary disabled:opacity-30">
               <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
             </button>
             {Array.from({ length: Math.min(totalPages, 5) }).map((_, i) => (
-              <button key={i} type="button" onClick={() => setPage(i)} className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-bold transition-all ${page === i ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-primary hover:text-on-primary"}`}>
+              <button key={i} type="button" onClick={() => setPage(i)} className={`flex h-10 w-10 items-center justify-center rounded-md text-xs font-semibold transition-all ${page === i ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-primary hover:text-on-primary"}`}>
                 {i + 1}
               </button>
             ))}
-            <button type="button" disabled={page >= totalPages - 1} onClick={() => setPage(page + 1)} className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-container-high transition-all hover:bg-primary hover:text-on-primary disabled:opacity-30">
+            <button type="button" aria-label="Next transactions" disabled={page >= totalPages - 1} onClick={() => setPage(page + 1)} className="flex h-10 w-10 items-center justify-center rounded-md bg-surface-container-high transition-all hover:bg-primary hover:text-on-primary disabled:opacity-30">
               <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
             </button>
           </div>
@@ -358,16 +356,16 @@ function TransactionForm({ onSave, onCancel }: { onSave: () => void; onCancel: (
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <h1 className="font-heading text-3xl font-bold italic text-primary-gold">New Transaction</h1>
+      <h1 className="font-sans text-3xl font-semibold  text-primary">New Transaction</h1>
 
       {error && (
-        <div className="rounded-xl border-l-4 border-error bg-error-container p-4 text-sm text-on-error-container">
+        <div className="rounded-xl border border-error bg-error-container p-4 text-sm text-on-error-container">
           {error}
         </div>
       )}
 
       <div>
-        <Label className="text-label text-on-surface-variant mb-2 block">Contact *</Label>
+        <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Contact *</Label>
         <Select value={contactId} onValueChange={(v) => v !== null && setContactId(v)}>
           <SelectTrigger className="w-full rounded-xl border-outline-variant/30">
             <SelectValue placeholder="Select a contact..." />
@@ -385,24 +383,24 @@ function TransactionForm({ onSave, onCancel }: { onSave: () => void; onCancel: (
       </div>
 
       <div>
-        <Label className="text-label text-on-surface-variant mb-2 block">Property Address *</Label>
+        <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Property Address *</Label>
         <Input type="text" value={propertyAddress} onChange={(e) => setPropertyAddress(e.target.value)} placeholder="123 Main St, City, State ZIP" required className="rounded-xl border-outline-variant/30" />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <Label className="text-label text-on-surface-variant mb-2 block">Price</Label>
+          <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Price</Label>
           <Input type="number" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="350000" className="rounded-xl border-outline-variant/30" />
         </div>
         <div>
-          <Label className="text-label text-on-surface-variant mb-2 block">Closing Date</Label>
+          <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Closing Date</Label>
           <Input type="date" value={closingDate} onChange={(e) => setClosingDate(e.target.value)} className="rounded-xl border-outline-variant/30" />
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <Label className="text-label text-on-surface-variant mb-2 block">Type</Label>
+          <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Type</Label>
           <Select value={type} onValueChange={(v) => { const val = v as "buyer" | "seller" | "dual"; setType(val); setChecklistTemplate(val); }}>
             <SelectTrigger className="w-full rounded-xl border-outline-variant/30"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -413,7 +411,7 @@ function TransactionForm({ onSave, onCancel }: { onSave: () => void; onCancel: (
           </Select>
         </div>
         <div>
-          <Label className="text-label text-on-surface-variant mb-2 block">Checklist</Label>
+          <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Checklist</Label>
           <Select value={checklistTemplate} onValueChange={(v) => v !== null && setChecklistTemplate(v as "buyer" | "seller" | "dual")}>
             <SelectTrigger className="w-full rounded-xl border-outline-variant/30"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -426,15 +424,15 @@ function TransactionForm({ onSave, onCancel }: { onSave: () => void; onCancel: (
       </div>
 
       <div>
-        <Label className="text-label text-on-surface-variant mb-2 block">Notes</Label>
+        <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Notes</Label>
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Optional notes..." className="rounded-xl border-outline-variant/30" />
       </div>
 
-      <div className="flex gap-3">
-        <Button type="submit" disabled={saving} className="rounded-full gold-leaf-gradient px-8 py-3 text-on-primary shadow-lg">
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={saving} className="rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm">
           {saving ? "Creating..." : "Create Transaction"}
         </Button>
-        <Button type="button" variant="ghost" onClick={onCancel} className="rounded-full px-6 py-3">
+        <Button type="button" variant="ghost" onClick={onCancel} className="rounded-md px-6 py-3">
           Cancel
         </Button>
       </div>

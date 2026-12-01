@@ -48,9 +48,9 @@ interface FlyerFormData {
 }
 
 const COLOR_SCHEMES = [
-  { name: "Gold", value: "gold", bg: "bg-primary-container" },
-  { name: "Purple", value: "purple", bg: "bg-secondary" },
-  { name: "Orange", value: "orange", bg: "bg-tertiary-container" },
+  { name: "Forest", value: "gold", bg: "bg-primary" },
+  { name: "Sage", value: "purple", bg: "bg-secondary" },
+  { name: "Teal", value: "orange", bg: "bg-tertiary-container" },
   { name: "Green", value: "green", bg: "bg-success" },
   { name: "Blue", value: "blue", bg: "bg-info" },
   { name: "Dark", value: "dark", bg: "bg-inverse-surface" },
@@ -61,35 +61,35 @@ function FlyerPreview({ template, formData, listing }: { template: TemplateConfi
   const colorClass = COLOR_SCHEMES.find((c) => c.value === formData.colorScheme)?.bg ?? template.accentColor;
 
   return (
-    <div className="aspect-[8.5/11] w-full max-w-[380px] overflow-hidden rounded-xl border border-outline-variant/20 bg-white shadow-lg">
+    <div className="aspect-[8.5/11] w-full max-w-[380px] overflow-hidden rounded-xl border border-border bg-white shadow-sm">
       {template.badge && (
-        <div className={`${colorClass} py-2 text-center text-[10px] font-bold tracking-[0.2em] text-white uppercase`}>{template.badge}</div>
+        <div className={`${colorClass} py-2 text-center text-[10px] font-semibold tracking-normal text-white `}>{template.badge}</div>
       )}
       <div className="relative bg-surface-container-high flex items-center justify-center" style={{ height: "40%" }}>
         {listing ? (
           <div className="text-center">
-            <p className="text-label text-on-surface-variant">MLS Photo</p>
+            <p className="text-xs font-medium text-on-surface-variant">MLS Photo</p>
             <p className="mt-1 text-sm font-medium text-on-surface">{listing.address}</p>
           </div>
         ) : (
-          <div className="text-center text-on-surface-variant/40">
+          <div className="text-center text-on-surface-variant">
             <FileImage className="mx-auto h-10 w-10" strokeWidth={1} />
             <p className="mt-2 text-xs">Select a listing</p>
           </div>
         )}
         {listing && (
           <div className={`absolute bottom-0 right-0 ${colorClass} px-4 py-2`}>
-            <span className="text-lg font-bold text-white">${listing.price?.toLocaleString() ?? "---"}</span>
+            <span className="text-lg font-semibold text-white">${listing.price?.toLocaleString() ?? "---"}</span>
           </div>
         )}
       </div>
       {formData.tagline && (
         <div className="px-4 pt-3">
-          <p className="text-center font-heading text-sm italic text-on-surface-variant">&ldquo;{formData.tagline}&rdquo;</p>
+          <p className="text-center font-sans text-sm  text-on-surface-variant">&ldquo;{formData.tagline}&rdquo;</p>
         </div>
       )}
       <div className="px-4 py-3">
-        <h2 className="font-heading text-base font-bold text-on-surface">{listing?.address ?? "123 Example Street"}</h2>
+        <h2 className="font-sans text-base font-semibold text-on-surface">{listing?.address ?? "123 Example Street"}</h2>
         <p className="text-xs text-on-surface-variant">{listing?.city ?? "City"}, {listing?.state ?? "FL"} {listing?.zip ?? "00000"}</p>
         <div className="mt-2 flex gap-4 text-xs text-on-surface-variant">
           <span>{listing?.beds ?? "3"} Beds</span>
@@ -102,18 +102,18 @@ function FlyerPreview({ template, formData, listing }: { template: TemplateConfi
       </div>
       {formData.template === "openHouse" && (formData.openHouseDate || formData.openHouseTime) && (
         <div className={`mx-4 rounded-lg ${colorClass} px-3 py-2 text-center text-white`}>
-          <p className="text-[10px] font-bold tracking-widest">OPEN HOUSE</p>
+          <p className="text-[10px] font-semibold tracking-normal">OPEN HOUSE</p>
           <p className="text-sm font-semibold">
             {formData.openHouseDate && new Date(formData.openHouseDate).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
             {formData.openHouseTime && ` at ${formData.openHouseTime}`}
           </p>
         </div>
       )}
-      <div className="mt-auto border-t border-outline-variant/20 px-4 py-3">
+      <div className="mt-auto border-t border-border px-4 py-3">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-full bg-surface-container-high" />
+          <div className="h-10 w-10 rounded-md bg-surface-container-high" />
           <div>
-            <p className="text-xs font-bold text-on-surface">Agent Name</p>
+            <p className="text-xs font-semibold text-on-surface">Agent Name</p>
             <p className="text-xs text-on-surface-variant">(555) 123-4567</p>
           </div>
         </div>
@@ -156,19 +156,19 @@ export default function FlyersPage() {
     <div className="mx-auto max-w-7xl space-y-10">
       {/* Header */}
       <div>
-        <h2 className="font-heading text-5xl font-bold italic text-primary-gold">Property Flyers</h2>
+        <h1 className="font-sans text-2xl font-semibold  text-primary">Property Flyers</h1>
         <p className="mt-1 text-on-surface-variant">Create print-ready flyers for your listings with professional templates.</p>
       </div>
 
       {/* Template Selection */}
       <div>
-        <p className="text-label text-on-surface-variant mb-4">1. Choose a Template</p>
+        <p className="text-xs font-medium text-on-surface-variant mb-4">1. Choose a Template</p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {TEMPLATES.map((tmpl) => (
             <button key={tmpl.key} type="button" onClick={() => handleTemplateSelect(tmpl.key)}
-              className={`rounded-xl border p-5 text-left transition-all hover:shadow-md ${selectedTemplate === tmpl.key ? "border-primary-gold ring-2 ring-primary-gold bg-surface-container-lowest" : "border-outline-variant/20 bg-surface-container-lowest"}`}>
-              <div className={`mb-3 h-1.5 w-12 rounded-full ${tmpl.accentColor}`} />
-              <h3 className="font-heading text-sm font-bold text-on-surface">{tmpl.name}</h3>
+              className={`rounded-xl border p-5 text-left transition-all hover:shadow-md ${selectedTemplate === tmpl.key ? "border-primary ring-2 ring-primary bg-surface-container-lowest" : "border-border bg-surface-container-lowest"}`}>
+              <div className={`mb-3 h-1.5 w-12 rounded-md ${tmpl.accentColor}`} />
+              <h3 className="font-sans text-sm font-semibold text-on-surface">{tmpl.name}</h3>
               <p className="mt-1 text-xs text-on-surface-variant">{tmpl.description}</p>
             </button>
           ))}
@@ -179,7 +179,7 @@ export default function FlyersPage() {
         {/* Form */}
         <div className="space-y-6">
           <div>
-            <p className="text-label text-on-surface-variant mb-3">2. Select a Listing</p>
+            <p className="text-xs font-medium text-on-surface-variant mb-3">2. Select a Listing</p>
             <Select value={selectedListing} onValueChange={(v) => v !== null && handleListingSelect(v)}>
               <SelectTrigger className="rounded-xl border-outline-variant/30">
                 {currentListing
@@ -200,35 +200,35 @@ export default function FlyersPage() {
           </div>
 
           <div className="space-y-4">
-            <p className="text-label text-on-surface-variant">3. Customize</p>
+            <p className="text-xs font-medium text-on-surface-variant">3. Customize</p>
             <div>
-              <Label className="text-label text-on-surface-variant mb-2 block">Tagline</Label>
+              <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Tagline</Label>
               <Input type="text" value={formData.tagline} onChange={(e) => setFormData((p) => ({ ...p, tagline: e.target.value }))} placeholder="Your dream home awaits..." className="rounded-xl border-outline-variant/30" />
             </div>
             <div>
-              <Label className="text-label text-on-surface-variant mb-2 block">Description</Label>
+              <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Description</Label>
               <Textarea value={formData.description} onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))} rows={3} placeholder="Property description..." className="rounded-xl border-outline-variant/30" />
             </div>
             <div>
-              <Label className="text-label text-on-surface-variant mb-2 block">Color Scheme</Label>
+              <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Color Scheme</Label>
               <div className="flex gap-2">
                 {COLOR_SCHEMES.map((color) => (
                   <button key={color.value} type="button" onClick={() => setFormData((p) => ({ ...p, colorScheme: color.value }))}
-                    className={`h-8 w-8 rounded-full ${color.bg} transition-all ${formData.colorScheme === color.value ? "ring-2 ring-offset-2 ring-primary-gold" : ""}`} title={color.name} />
+                    className={`h-8 w-8 rounded-md ${color.bg} transition-all ${formData.colorScheme === color.value ? "ring-2 ring-offset-2 ring-primary" : ""}`} title={color.name} />
                 ))}
               </div>
             </div>
 
             {selectedTemplate === "openHouse" && (
-              <div className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-4 space-y-3">
-                <p className="text-label text-on-surface-variant">Open House Details</p>
-                <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-border bg-surface-container-low p-4 space-y-3">
+                <p className="text-xs font-medium text-on-surface-variant">Open House Details</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <Label className="text-label text-on-surface-variant mb-1 block">Date</Label>
+                    <Label className="text-xs font-medium text-on-surface-variant mb-1 block">Date</Label>
                     <Input type="date" value={formData.openHouseDate} onChange={(e) => setFormData((p) => ({ ...p, openHouseDate: e.target.value }))} className="rounded-xl border-outline-variant/30" />
                   </div>
                   <div>
-                    <Label className="text-label text-on-surface-variant mb-1 block">Time</Label>
+                    <Label className="text-xs font-medium text-on-surface-variant mb-1 block">Time</Label>
                     <Input type="text" value={formData.openHouseTime} onChange={(e) => setFormData((p) => ({ ...p, openHouseTime: e.target.value }))} placeholder="1:00 PM - 4:00 PM" className="rounded-xl border-outline-variant/30" />
                   </div>
                 </div>
@@ -237,10 +237,10 @@ export default function FlyersPage() {
           </div>
 
           <div className="flex gap-3">
-            <Button onClick={handleGeneratePdf} className="rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg gap-2">
+            <Button onClick={handleGeneratePdf} className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2">
               <Download className="h-4 w-4" strokeWidth={1.5} /> Download PDF
             </Button>
-            <Button variant="ghost" disabled className="rounded-full px-6 py-3 gap-2">
+            <Button variant="ghost" disabled className="rounded-md px-6 py-3 gap-2">
               <Share2 className="h-4 w-4" strokeWidth={1.5} /> Share Link
             </Button>
           </div>
@@ -248,7 +248,7 @@ export default function FlyersPage() {
 
         {/* Preview */}
         <div>
-          <p className="text-label text-on-surface-variant mb-4">Preview</p>
+          <p className="text-xs font-medium text-on-surface-variant mb-4">Preview</p>
           <div className="flex justify-center">
             <FlyerPreview template={currentTemplate} formData={formData} listing={currentListing} />
           </div>

@@ -9,7 +9,7 @@ export default function SettingsLayout({
     <div className="mx-auto max-w-5xl">
       {/* Page header */}
       <div className="mb-6">
-        <h2 className="font-heading text-4xl font-bold italic text-primary-gold">
+        <h2 className="font-sans text-2xl font-semibold  text-primary">
           Settings
         </h2>
         <p className="mt-1 text-on-surface-variant">

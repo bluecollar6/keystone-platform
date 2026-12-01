@@ -1,0 +1,495 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-17T20:49:03.039439+00:00",
+  "title": "Design System: RealPlatform \u2014 Meridian",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Forest",
+        "canonical": "#173e38",
+        "tonalRamp": [
+          "oklch(15% 0.0454 181.90)",
+          "oklch(26% 0.0454 181.90)",
+          "oklch(38% 0.0454 181.90)",
+          "oklch(49% 0.0454 181.90)",
+          "oklch(61% 0.0454 181.90)",
+          "oklch(72% 0.0454 181.90)",
+          "oklch(84% 0.0454 181.90)",
+          "oklch(95% 0.0454 181.90)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "neutral",
+        "displayName": "White Action Text",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.0000 89.88)",
+          "oklch(26% 0.0000 89.88)",
+          "oklch(38% 0.0000 89.88)",
+          "oklch(49% 0.0000 89.88)",
+          "oklch(61% 0.0000 89.88)",
+          "oklch(72% 0.0000 89.88)",
+          "oklch(84% 0.0000 89.88)",
+          "oklch(95% 0.0000 89.88)"
+        ]
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.0000 89.88)",
+          "oklch(26% 0.0000 89.88)",
+          "oklch(38% 0.0000 89.88)",
+          "oklch(49% 0.0000 89.88)",
+          "oklch(61% 0.0000 89.88)",
+          "oklch(72% 0.0000 89.88)",
+          "oklch(84% 0.0000 89.88)",
+          "oklch(95% 0.0000 89.88)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Leaf Ink",
+        "canonical": "#243b35",
+        "tonalRamp": [
+          "oklch(15% 0.0309 176.08)",
+          "oklch(26% 0.0309 176.08)",
+          "oklch(38% 0.0309 176.08)",
+          "oklch(49% 0.0309 176.08)",
+          "oklch(61% 0.0309 176.08)",
+          "oklch(72% 0.0309 176.08)",
+          "oklch(84% 0.0309 176.08)",
+          "oklch(95% 0.0309 176.08)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Sage",
+        "canonical": "#edf2ec",
+        "tonalRamp": [
+          "oklch(15% 0.0095 140.52)",
+          "oklch(26% 0.0095 140.52)",
+          "oklch(38% 0.0095 140.52)",
+          "oklch(49% 0.0095 140.52)",
+          "oklch(61% 0.0095 140.52)",
+          "oklch(72% 0.0095 140.52)",
+          "oklch(84% 0.0095 140.52)",
+          "oklch(95% 0.0095 140.52)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Pale Sage",
+        "canonical": "#f3f6f2",
+        "tonalRamp": [
+          "oklch(15% 0.0062 137.77)",
+          "oklch(26% 0.0062 137.77)",
+          "oklch(38% 0.0062 137.77)",
+          "oklch(49% 0.0062 137.77)",
+          "oklch(61% 0.0062 137.77)",
+          "oklch(72% 0.0062 137.77)",
+          "oklch(84% 0.0062 137.77)",
+          "oklch(95% 0.0062 137.77)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Quiet Leaf",
+        "canonical": "#5b6b61",
+        "tonalRamp": [
+          "oklch(15% 0.0249 157.98)",
+          "oklch(26% 0.0249 157.98)",
+          "oklch(38% 0.0249 157.98)",
+          "oklch(49% 0.0249 157.98)",
+          "oklch(61% 0.0249 157.98)",
+          "oklch(72% 0.0249 157.98)",
+          "oklch(84% 0.0249 157.98)",
+          "oklch(95% 0.0249 157.98)"
+        ]
+      },
+      "surface-low": {
+        "role": "neutral",
+        "displayName": "Quiet Surface",
+        "canonical": "#f8faf8",
+        "tonalRamp": [
+          "oklch(15% 0.0034 145.55)",
+          "oklch(26% 0.0034 145.55)",
+          "oklch(38% 0.0034 145.55)",
+          "oklch(49% 0.0034 145.55)",
+          "oklch(61% 0.0034 145.55)",
+          "oklch(72% 0.0034 145.55)",
+          "oklch(84% 0.0034 145.55)",
+          "oklch(95% 0.0034 145.55)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Fine Rule",
+        "canonical": "#dfe5df",
+        "tonalRamp": [
+          "oklch(15% 0.0103 145.49)",
+          "oklch(26% 0.0103 145.49)",
+          "oklch(38% 0.0103 145.49)",
+          "oklch(49% 0.0103 145.49)",
+          "oklch(61% 0.0103 145.49)",
+          "oklch(72% 0.0103 145.49)",
+          "oklch(84% 0.0103 145.49)",
+          "oklch(95% 0.0103 145.49)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Field Edge",
+        "canonical": "#bcc9c0",
+        "tonalRamp": [
+          "oklch(15% 0.0189 155.74)",
+          "oklch(26% 0.0189 155.74)",
+          "oklch(38% 0.0189 155.74)",
+          "oklch(49% 0.0189 155.74)",
+          "oklch(61% 0.0189 155.74)",
+          "oklch(72% 0.0189 155.74)",
+          "oklch(84% 0.0189 155.74)",
+          "oklch(95% 0.0189 155.74)"
+        ]
+      },
+      "ring": {
+        "role": "primary",
+        "displayName": "Focus Forest",
+        "canonical": "#2d6658",
+        "tonalRamp": [
+          "oklch(15% 0.0646 175.01)",
+          "oklch(26% 0.0646 175.01)",
+          "oklch(38% 0.0646 175.01)",
+          "oklch(49% 0.0646 175.01)",
+          "oklch(61% 0.0646 175.01)",
+          "oklch(72% 0.0646 175.01)",
+          "oklch(84% 0.0646 175.01)",
+          "oklch(95% 0.0646 175.01)"
+        ]
+      },
+      "destructive": {
+        "role": "semantic",
+        "displayName": "Error",
+        "canonical": "#b23b3b",
+        "tonalRamp": [
+          "oklch(15% 0.1548 24.18)",
+          "oklch(26% 0.1548 24.18)",
+          "oklch(38% 0.1548 24.18)",
+          "oklch(49% 0.1548 24.18)",
+          "oklch(61% 0.1548 24.18)",
+          "oklch(72% 0.1548 24.18)",
+          "oklch(84% 0.1548 24.18)",
+          "oklch(95% 0.1548 24.18)"
+        ]
+      },
+      "error-container": {
+        "role": "semantic",
+        "displayName": "Error Surface",
+        "canonical": "#fceeee",
+        "tonalRamp": [
+          "oklch(15% 0.0152 17.42)",
+          "oklch(26% 0.0152 17.42)",
+          "oklch(38% 0.0152 17.42)",
+          "oklch(49% 0.0152 17.42)",
+          "oklch(61% 0.0152 17.42)",
+          "oklch(72% 0.0152 17.42)",
+          "oklch(84% 0.0152 17.42)",
+          "oklch(95% 0.0152 17.42)"
+        ]
+      },
+      "success": {
+        "role": "semantic",
+        "displayName": "Success",
+        "canonical": "#267149",
+        "tonalRamp": [
+          "oklch(15% 0.0981 156.35)",
+          "oklch(26% 0.0981 156.35)",
+          "oklch(38% 0.0981 156.35)",
+          "oklch(49% 0.0981 156.35)",
+          "oklch(61% 0.0981 156.35)",
+          "oklch(72% 0.0981 156.35)",
+          "oklch(84% 0.0981 156.35)",
+          "oklch(95% 0.0981 156.35)"
+        ]
+      },
+      "success-container": {
+        "role": "semantic",
+        "displayName": "Success Surface",
+        "canonical": "#eaf4ec",
+        "tonalRamp": [
+          "oklch(15% 0.0150 151.77)",
+          "oklch(26% 0.0150 151.77)",
+          "oklch(38% 0.0150 151.77)",
+          "oklch(49% 0.0150 151.77)",
+          "oklch(61% 0.0150 151.77)",
+          "oklch(72% 0.0150 151.77)",
+          "oklch(84% 0.0150 151.77)",
+          "oklch(95% 0.0150 151.77)"
+        ]
+      },
+      "warning": {
+        "role": "semantic",
+        "displayName": "Warning",
+        "canonical": "#8a610e",
+        "tonalRamp": [
+          "oklch(15% 0.1041 78.29)",
+          "oklch(26% 0.1041 78.29)",
+          "oklch(38% 0.1041 78.29)",
+          "oklch(49% 0.1041 78.29)",
+          "oklch(61% 0.1041 78.29)",
+          "oklch(72% 0.1041 78.29)",
+          "oklch(84% 0.1041 78.29)",
+          "oklch(95% 0.1041 78.29)"
+        ]
+      },
+      "warning-container": {
+        "role": "semantic",
+        "displayName": "Warning Surface",
+        "canonical": "#faf2df",
+        "tonalRamp": [
+          "oklch(15% 0.0265 87.85)",
+          "oklch(26% 0.0265 87.85)",
+          "oklch(38% 0.0265 87.85)",
+          "oklch(49% 0.0265 87.85)",
+          "oklch(61% 0.0265 87.85)",
+          "oklch(72% 0.0265 87.85)",
+          "oklch(84% 0.0265 87.85)",
+          "oklch(95% 0.0265 87.85)"
+        ]
+      },
+      "info": {
+        "role": "semantic",
+        "displayName": "Information",
+        "canonical": "#315e85",
+        "tonalRamp": [
+          "oklch(15% 0.0808 246.74)",
+          "oklch(26% 0.0808 246.74)",
+          "oklch(38% 0.0808 246.74)",
+          "oklch(49% 0.0808 246.74)",
+          "oklch(61% 0.0808 246.74)",
+          "oklch(72% 0.0808 246.74)",
+          "oklch(84% 0.0808 246.74)",
+          "oklch(95% 0.0808 246.74)"
+        ]
+      },
+      "info-container": {
+        "role": "semantic",
+        "displayName": "Information Surface",
+        "canonical": "#edf3f8",
+        "tonalRamp": [
+          "oklch(15% 0.0093 242.84)",
+          "oklch(26% 0.0093 242.84)",
+          "oklch(38% 0.0093 242.84)",
+          "oklch(49% 0.0093 242.84)",
+          "oklch(61% 0.0093 242.84)",
+          "oklch(72% 0.0093 242.84)",
+          "oklch(84% 0.0093 242.84)",
+          "oklch(95% 0.0093 242.84)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Responsive public emphasis."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Smaller responsive display utility."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Workspace page titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Typical workspace content."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Controls and navigation."
+      },
+      "metadata": {
+        "displayName": "Metadata",
+        "purpose": "Compact secondary context."
+      }
+    },
+    "shadows": [
+      {
+        "name": "soft",
+        "value": "0 4px 16px rgb(23 62 56 / 0.04)",
+        "purpose": "Soft depth where called for."
+      },
+      {
+        "name": "sm",
+        "value": "0 2px 5px rgb(23 62 56 / 0.05)",
+        "purpose": "Subtle lifted state, including grouped active tabs."
+      },
+      {
+        "name": "md",
+        "value": "0 6px 20px rgb(23 62 56 / 0.08)",
+        "purpose": "Select and navigation menus."
+      },
+      {
+        "name": "lg",
+        "value": "0 10px 28px rgb(23 62 56 / 0.1)",
+        "purpose": "Available larger overlay depth."
+      },
+      {
+        "name": "xl",
+        "value": "0 14px 36px rgb(23 62 56 / 0.12)",
+        "purpose": "Available highest shared shadow."
+      }
+    ],
+    "motion": [
+      {
+        "name": "overlay-duration",
+        "value": "100ms",
+        "purpose": "Select and dialog state transitions."
+      },
+      {
+        "name": "reduced-motion-duration",
+        "value": ".01ms",
+        "purpose": "Global animation and transition duration when reduced motion is requested."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary variant of the shared default-size control.",
+      "html": "<button type=\"button\" class=\"ds-button-primary\">Save changes</button>",
+      "css": ".ds-button-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--radius-lg,8px);white-space:nowrap;cursor:pointer;transition:background-color .15s,box-shadow .15s,transform .15s;font-family:var(--font-inter,Inter),sans-serif;font-size:14px;font-weight:500;line-height:20px;background:var(--primary,#173e38);color:var(--primary-foreground,#ffffff);}.ds-button-primary:hover{background:color-mix(in oklab,var(--primary,#173e38) 90%,transparent);}.ds-button-primary:focus-visible{outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}.ds-button-primary:active{transform:translateY(1px)}.ds-button-primary:disabled{opacity:.5;pointer-events:none}@media(pointer:coarse){.ds-button-primary{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-button-primary{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Outline variant of the shared default-size control.",
+      "html": "<button type=\"button\" class=\"ds-button-outline\">Cancel</button>",
+      "css": ".ds-button-outline{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--radius-lg,8px);white-space:nowrap;cursor:pointer;transition:background-color .15s,box-shadow .15s,transform .15s;font-family:var(--font-inter,Inter),sans-serif;font-size:14px;font-weight:500;line-height:20px;background:var(--background,#ffffff);color:var(--foreground,#243b35);border-color:var(--border,#dfe5df);}.ds-button-outline:hover{background:var(--muted,#f3f6f2);}.ds-button-outline:focus-visible{outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}.ds-button-outline:active{transform:translateY(1px)}.ds-button-outline:disabled{opacity:.5;pointer-events:none}@media(pointer:coarse){.ds-button-outline{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-button-outline{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Secondary variant of the shared default-size control.",
+      "html": "<button type=\"button\" class=\"ds-button-secondary\">Add note</button>",
+      "css": ".ds-button-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--radius-lg,8px);white-space:nowrap;cursor:pointer;transition:background-color .15s,box-shadow .15s,transform .15s;font-family:var(--font-inter,Inter),sans-serif;font-size:14px;font-weight:500;line-height:20px;background:var(--secondary,#edf2ec);color:var(--secondary-foreground,#173e38);}.ds-button-secondary:hover{background:color-mix(in oklab,var(--secondary,#edf2ec) 80%,transparent);}.ds-button-secondary:focus-visible{outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}.ds-button-secondary:active{transform:translateY(1px)}.ds-button-secondary:disabled{opacity:.5;pointer-events:none}@media(pointer:coarse){.ds-button-secondary{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-button-secondary{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Ghost variant of the shared default-size control.",
+      "html": "<button type=\"button\" class=\"ds-button-ghost\">More actions</button>",
+      "css": ".ds-button-ghost{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--radius-lg,8px);white-space:nowrap;cursor:pointer;transition:background-color .15s,box-shadow .15s,transform .15s;font-family:var(--font-inter,Inter),sans-serif;font-size:14px;font-weight:500;line-height:20px;background:transparent;color:var(--foreground,#243b35);}.ds-button-ghost:hover{background:var(--muted,#f3f6f2);}.ds-button-ghost:focus-visible{outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}.ds-button-ghost:active{transform:translateY(1px)}.ds-button-ghost:disabled{opacity:.5;pointer-events:none}@media(pointer:coarse){.ds-button-ghost{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-button-ghost{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Destructive Button",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "Destructive variant of the shared default-size control.",
+      "html": "<button type=\"button\" class=\"ds-button-destructive\">Delete contact</button>",
+      "css": ".ds-button-destructive{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--radius-lg,8px);white-space:nowrap;cursor:pointer;transition:background-color .15s,box-shadow .15s,transform .15s;font-family:var(--font-inter,Inter),sans-serif;font-size:14px;font-weight:500;line-height:20px;background:color-mix(in oklab,var(--destructive,#b23b3b) 10%,transparent);color:var(--destructive,#b23b3b);}.ds-button-destructive:hover{background:color-mix(in oklab,var(--destructive,#b23b3b) 20%,transparent);}.ds-button-destructive:focus-visible{outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}.ds-button-destructive:active{transform:translateY(1px)}.ds-button-destructive:disabled{opacity:.5;pointer-events:none}@media(pointer:coarse){.ds-button-destructive{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-button-destructive{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Link Button",
+      "kind": "button",
+      "refersTo": "button-link",
+      "description": "Link variant of the shared default-size control.",
+      "html": "<button type=\"button\" class=\"ds-button-link\">View activity</button>",
+      "css": ".ds-button-link{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--radius-lg,8px);white-space:nowrap;cursor:pointer;transition:background-color .15s,box-shadow .15s,transform .15s;font-family:var(--font-inter,Inter),sans-serif;font-size:14px;font-weight:500;line-height:20px;background:transparent;color:var(--primary,#173e38);text-underline-offset:4px;}.ds-button-link:hover{text-decoration:underline;}.ds-button-link:focus-visible{outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}.ds-button-link:active{transform:translateY(1px)}.ds-button-link:disabled{opacity:.5;pointer-events:none}@media(pointer:coarse){.ds-button-link{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-button-link{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Editable white field with clear border, focus, and invalid states.",
+      "html": "<label class=\"ds-field-label\" for=\"ds-field-name\">Contact name</label><input class=\"ds-field\" id=\"ds-field-name\" placeholder=\"Enter a name\">",
+      "css": ".ds-field-label{display:block;margin-bottom:8px;color:var(--foreground,#243b35);font-family:var(--font-inter,Inter),sans-serif;font-size:14px;font-weight:500;line-height:20px;}.ds-field{width:calc(100% - 26px);height:22px;padding:8px 12px;border:1px solid var(--input,#bcc9c0);border-radius:var(--radius-lg,8px);background:var(--background,#ffffff);color:var(--foreground,#243b35);font-family:var(--font-inter,Inter),sans-serif;font-size:16px;line-height:22px;transition:border-color .15s,box-shadow .15s}.ds-field::placeholder{color:var(--muted-foreground,#5b6b61)}.ds-field:focus-visible{border-color:var(--ring,#2d6658);outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}.ds-field[aria-invalid=true]{border-color:var(--destructive,#b23b3b)}.ds-field:disabled{opacity:.5;cursor:not-allowed}@media(min-width:768px){.ds-field{font-size:14px}}@media(prefers-reduced-motion:reduce){.ds-field{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Workspace Navigation",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Core destinations use a fine active bottom rule.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Example navigation\"><a class=\"ds-nav-link\" href=\"#overview\">Overview</a><a class=\"ds-nav-link\" href=\"#contacts\" aria-current=\"page\">Contacts</a><a class=\"ds-nav-link\" href=\"#tasks\">Tasks</a></nav>",
+      "css": ".ds-nav{display:flex;flex-wrap:wrap;gap:24px;min-height:56px}.ds-nav-link{display:inline-flex;align-items:center;padding:12px 0;border-bottom:2px solid transparent;text-decoration:none;color:var(--muted-foreground,#5b6b61);transition:color .15s;font-family:var(--font-inter,Inter),sans-serif;font-size:14px;font-weight:500;line-height:20px;}.ds-nav-link:hover{color:var(--primary,#173e38)}.ds-nav-link[aria-current=page]{color:var(--primary,#173e38);border-color:var(--primary,#173e38)}.ds-nav-link:focus-visible{outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}@media(prefers-reduced-motion:reduce){.ds-nav-link{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Secondary Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Quiet category label; text conveys its meaning.",
+      "html": "<a class=\"ds-chip\" href=\"#category\">Household</a>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;height:14px;padding:2px 8px;border:1px solid transparent;border-radius:var(--radius-4xl,16px);background:var(--secondary,#edf2ec);color:var(--secondary-foreground,#173e38);font-family:var(--font-inter,Inter),sans-serif;font-size:12px;line-height:16px;font-weight:500;text-decoration:none;transition:background-color .15s}.ds-chip:hover{background:color-mix(in oklab,var(--secondary,#edf2ec) 80%,transparent)}.ds-chip:focus-visible{outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}@media(prefers-reduced-motion:reduce){.ds-chip{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Flat white grouping with a quiet ink ring and divided footer.",
+      "html": "<section class=\"ds-card\"><header class=\"ds-card-header\"><h3 class=\"ds-card-title\">Workspace preferences</h3><p class=\"ds-card-description\">Manage how your workspace appears.</p></header><div class=\"ds-card-body\">Review your settings before saving.</div><footer class=\"ds-card-footer\"><a class=\"ds-card-link\" href=\"#settings\">Open settings</a></footer></section>",
+      "css": ".ds-card{display:flex;flex-direction:column;gap:16px;overflow:hidden;border-radius:var(--radius-xl,12px);padding-top:16px;background:var(--card,#ffffff);color:var(--foreground,#243b35);box-shadow:0 0 0 1px color-mix(in oklab,var(--foreground,#243b35) 10%,transparent);font-family:var(--font-inter,Inter),sans-serif;font-size:14px;line-height:20px}.ds-card-header,.ds-card-body{padding:0 16px}.ds-card-title{margin:0;font-size:16px;line-height:1.375;font-weight:500}.ds-card-description{margin:4px 0 0;color:var(--muted-foreground,#5b6b61)}.ds-card-footer{padding:16px;border-top:1px solid var(--border,#dfe5df);background:color-mix(in oklab,var(--muted,#f3f6f2) 50%,transparent)}.ds-card-link{color:var(--primary,#173e38);text-underline-offset:3px}.ds-card-link:hover{text-decoration-thickness:2px}.ds-card-link:focus-visible{outline:2px solid var(--ring,#2d6658);outline-offset:3px;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#2d6658) 50%,transparent);}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Meridian",
+    "overview": "Meridian gives relationship work a clear, professional frame: white working surfaces, forest actions, sage selection, and fine dividers. Its minimalism comes from readable hierarchy and restrained ornament, while keeping useful actions discoverable.\n\nInter supplies a consistent practical voice across the workspace, authentication, administration, and public pages. Dense information remains comfortable to scan through measured spacing, modest corners, and quiet metadata. Agent-configurable portal colors remain part of the client-facing product.",
+    "keyCharacteristics": [
+      "White surfaces with forest emphasis and sage selection.",
+      "Practical sans typography and legible information density.",
+      "Fine rules, modest corners, and restrained overlay elevation.",
+      "Explicit states, visible focus, and responsive controls."
+    ],
+    "rules": [
+      {
+        "name": "The Meaningful Color Rule.",
+        "body": "Keep semantic status colors meaningful and pair them with readable text or another explicit state indicator.",
+        "section": "colors"
+      },
+      {
+        "name": "The Quiet Depth Rule.",
+        "body": "Use boundaries and tone for ordinary grouping; reserve visible elevation for surfaces whose layering needs to be understood.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use Forest for primary actions and Sage for quiet selection.",
+      "Do preserve explicit semantic states and agent-configured portal colors.",
+      "Do keep keyboard focus visible and honor reduced motion.",
+      "Do let dense information wrap or scroll inside its intended region.",
+      "Do use shared controls and the established spacing and radius scales."
+    ],
+    "donts": [
+      "Don't reintroduce the replaced cream-and-gold identity into shared application styling.",
+      "Don't use decorative display treatments to overwhelm ordinary workspace information.",
+      "Don't communicate selection, errors, or status through color alone.",
+      "Don't assume a broad dark theme; the implemented shared system declares a light color scheme.",
+      "Don't treat a single page's composition as a mandatory layout for every surface."
+    ]
+  }
+}

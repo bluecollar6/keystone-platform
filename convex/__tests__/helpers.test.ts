@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import schema from "../schema";
 import { type Id } from "../_generated/dataModel";
@@ -11,7 +13,9 @@ const modules = import.meta.glob("../**/*.*s");
  * Create a fresh Convex test instance with our schema.
  */
 export function createTestConvex() {
-  return convexTest(schema, modules);
+  const t = convexTest(schema, modules);
+  rateLimiterTest.register(t);
+  return t;
 }
 
 /**
@@ -32,7 +36,7 @@ export async function createTestOrg(
     return await ctx.db.insert("organizations", {
       clerkOrgId: overrides.clerkOrgId ?? "org_test_default",
       name: overrides.name ?? "Test Org",
-      ownerId: overrides.ownerId ?? "user_test_owner",
+      ownerId: overrides.ownerId ?? "user_test_default",
       subdomain: overrides.subdomain ?? "test-org",
       tier: overrides.tier ?? "solo",
       status: overrides.status ?? "active",
@@ -81,6 +85,7 @@ export function makeIdentity(clerkOrgId: string, userId?: string) {
     subject: userId ?? "user_test_default",
     issuer: "https://clerk.test",
     orgId: clerkOrgId,
+    orgRole: "org:admin",
     email: "test@example.com",
     name: "Test User",
   };

@@ -1,3 +1,4 @@
+import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import Link from "next/link";
 import { PLATFORM_NAME, SUBSCRIPTION_TIERS } from "@/lib/constants";
 import {
@@ -83,10 +84,10 @@ const FEATURES = [
 
 const ACCENT_STYLES = {
   primary: {
-    iconBg: "bg-primary-fixed text-primary-gold",
+    iconBg: "bg-primary-fixed text-primary",
   },
   secondary: {
-    iconBg: "bg-secondary-fixed text-secondary-purple",
+    iconBg: "bg-secondary-fixed text-primary",
   },
   tertiary: {
     iconBg: "bg-tertiary-fixed text-tertiary",
@@ -176,46 +177,18 @@ const PLAN_FEATURES = {
 
 /* ────────────────────── Page ────────────────────── */
 
-export default function MarketingHome() {
+function FullMarketingHome() {
   return (
     <div>
       {/* ─── Hero Section ─── */}
       <section className="relative overflow-hidden bg-surface">
-        {/* Decorative background */}
-        <div className="pointer-events-none absolute inset-0 opacity-40" aria-hidden="true">
-          <div className="absolute -right-40 -top-40 h-[600px] w-[600px] rounded-full bg-primary-fixed/40 blur-3xl" />
-          <div className="absolute -bottom-20 -left-20 h-[400px] w-[400px] rounded-full bg-secondary-fixed/30 blur-3xl" />
-        </div>
-
         <div className="relative mx-auto flex max-w-6xl flex-col items-center gap-8 px-6 pb-20 pt-20 text-center lg:pt-28">
-          {/* Badge */}
-          <AnimateIn delay={0}>
-            <div className="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 py-1.5 text-sm text-on-surface-variant shadow-sm">
-              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-success" />
-              14-day free trial &mdash; no credit card required
-            </div>
-          </AnimateIn>
-
           {/* Headline */}
           <AnimateIn delay={0.1}>
             <h1 className="text-display-xl max-w-4xl text-on-surface">
               The All-in-One Platform for{" "}
-              <span className="relative inline-block text-primary-gold">
+              <span className="relative inline-block text-primary">
                 Modern Real Estate Agents
-                <svg
-                  className="absolute -bottom-2 left-0 w-full text-primary-container"
-                  viewBox="0 0 400 12"
-                  fill="none"
-                  aria-hidden="true"
-                  preserveAspectRatio="none"
-                >
-                  <path
-                    d="M2 8c80-6 160-6 200-2s120 4 196-2"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                </svg>
               </span>
             </h1>
           </AnimateIn>
@@ -234,14 +207,14 @@ export default function MarketingHome() {
             <div className="flex flex-wrap justify-center gap-4">
               <Link
                 href="/sign-up"
-                className="group inline-flex h-12 items-center gap-2 rounded-full gold-leaf-gradient px-7 text-base font-semibold text-on-primary shadow-md transition-all hover:shadow-lg active:scale-[0.98]"
+                className="group inline-flex h-12 items-center gap-2 rounded-md bg-primary px-7 text-base font-semibold text-on-primary shadow-md transition-all hover:shadow-sm active:scale-[0.98]"
               >
                 Start Your Free Trial
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </Link>
               <Link
                 href="/pricing"
-                className="inline-flex h-12 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-7 text-base font-medium text-on-surface shadow-sm transition-all hover:bg-surface-container-high hover:shadow-md"
+                className="inline-flex h-12 items-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-7 text-base font-medium text-on-surface shadow-sm transition-all hover:bg-surface-container-high hover:shadow-md"
               >
                 View Pricing
               </Link>
@@ -251,14 +224,32 @@ export default function MarketingHome() {
           {/* Hero value props */}
           <AnimateStagger className="mt-8 grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-3">
             {[
-              { label: "Replace 5+ Tools", value: "All-in-One", bg: "bg-primary-container text-on-primary-container" },
-              { label: "Setup Time", value: "30 min", bg: "bg-secondary text-inverse-on-surface" },
-              { label: "Free Trial", value: "14 days", bg: "bg-inverse-surface text-inverse-on-surface" },
+              {
+                label: "Replace 5+ Tools",
+                value: "All-in-One",
+                bg: "bg-primary-container text-on-primary-container",
+              },
+              {
+                label: "Setup Time",
+                value: "30 min",
+                bg: "bg-secondary text-inverse-on-surface",
+              },
+              {
+                label: "Free Trial",
+                value: "14 days",
+                bg: "bg-inverse-surface text-inverse-on-surface",
+              },
             ].map((stat) => (
               <AnimateStaggerItem key={stat.label}>
-                <div className={`flex flex-col items-center gap-1 rounded-2xl px-6 py-5 shadow-md ${stat.bg}`}>
-                  <span className="font-metric text-2xl">{stat.value}</span>
-                  <span className="text-label opacity-80">{stat.label}</span>
+                <div
+                  className={`flex flex-col items-center gap-1 rounded-xl px-6 py-5 shadow-md ${stat.bg}`}
+                >
+                  <span className="font-sans tabular-nums text-2xl">
+                    {stat.value}
+                  </span>
+                  <span className="text-xs font-medium opacity-80">
+                    {stat.label}
+                  </span>
                 </div>
               </AnimateStaggerItem>
             ))}
@@ -297,10 +288,12 @@ export default function MarketingHome() {
               return (
                 <AnimateStaggerItem key={feature.title}>
                   <div className="group flex flex-col gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
-                    <div className={`flex h-11 w-11 items-center justify-center rounded-xl ${style.iconBg}`}>
+                    <div
+                      className={`flex h-11 w-11 items-center justify-center rounded-xl ${style.iconBg}`}
+                    >
                       <Icon className="h-5 w-5" strokeWidth={1.5} />
                     </div>
-                    <h3 className="font-heading text-base font-semibold text-on-surface">
+                    <h3 className="font-sans text-base font-semibold text-on-surface">
                       {feature.title}
                     </h3>
                     <p className="text-sm leading-relaxed text-on-surface-variant">
@@ -327,13 +320,13 @@ export default function MarketingHome() {
             {STEPS.map((step, i) => (
               <AnimateIn key={step.number} delay={i * 0.15}>
                 <div className="relative text-center">
-                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl gold-leaf-gradient font-heading text-xl font-bold text-on-primary shadow-md">
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-primary font-sans text-xl font-bold text-on-primary shadow-md">
                     {step.number}
                   </div>
                   {i < STEPS.length - 1 && (
                     <div className="absolute right-0 top-7 hidden h-px w-[calc(100%-3.5rem)] translate-x-full border-t-2 border-dashed border-outline-variant md:block" />
                   )}
-                  <h3 className="mt-5 font-heading text-lg font-semibold text-on-surface">
+                  <h3 className="mt-5 font-sans text-lg font-semibold text-on-surface">
                     {step.title}
                   </h3>
                   <p className="mt-2 text-sm leading-relaxed text-on-surface-variant">
@@ -364,18 +357,21 @@ export default function MarketingHome() {
             {/* Solo */}
             <AnimateStaggerItem>
               <div className="flex h-full flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-8 shadow-sm">
-                <h3 className="font-heading text-lg font-bold text-on-surface">
+                <h3 className="font-sans text-lg font-bold text-on-surface">
                   {SUBSCRIPTION_TIERS.solo.name}
                 </h3>
                 <div className="mt-3">
-                  <span className="font-metric text-4xl text-on-surface">
+                  <span className="font-sans tabular-nums text-4xl text-on-surface">
                     ${SUBSCRIPTION_TIERS.solo.price}
                   </span>
                   <span className="text-on-surface-variant">/mo</span>
                 </div>
                 <ul className="mt-6 flex-1 space-y-3">
                   {PLAN_FEATURES.solo.map((f) => (
-                    <li key={f} className="flex items-start gap-2 text-sm text-on-surface-variant">
+                    <li
+                      key={f}
+                      className="flex items-start gap-2 text-sm text-on-surface-variant"
+                    >
                       <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                       {f}
                     </li>
@@ -383,7 +379,7 @@ export default function MarketingHome() {
                 </ul>
                 <Link
                   href="/sign-up"
-                  className="mt-8 flex h-11 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-sm font-semibold text-on-surface transition-all hover:bg-surface-container-high hover:shadow-md"
+                  className="mt-8 flex h-11 items-center justify-center rounded-md border border-outline-variant bg-surface-container-lowest text-sm font-semibold text-on-surface transition-all hover:bg-surface-container-high hover:shadow-md"
                 >
                   Start Free Trial
                 </Link>
@@ -392,15 +388,15 @@ export default function MarketingHome() {
 
             {/* Team — highlighted */}
             <AnimateStaggerItem>
-              <div className="relative flex h-full flex-col rounded-xl border-2 border-secondary bg-surface-container-lowest p-8 shadow-lg">
-                <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-secondary px-4 py-1 text-xs font-semibold text-white">
+              <div className="relative flex h-full flex-col rounded-xl border-2 border-secondary bg-surface-container-lowest p-8 shadow-sm">
+                <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-md bg-secondary px-4 py-1 text-xs font-semibold text-white">
                   Most Popular
                 </span>
-                <h3 className="font-heading text-lg font-bold text-on-surface">
+                <h3 className="font-sans text-lg font-bold text-on-surface">
                   {SUBSCRIPTION_TIERS.team.name}
                 </h3>
                 <div className="mt-3">
-                  <span className="font-metric text-4xl text-on-surface">
+                  <span className="font-sans tabular-nums text-4xl text-on-surface">
                     ${SUBSCRIPTION_TIERS.team.basePrice}
                   </span>
                   <span className="text-on-surface-variant">/mo</span>
@@ -410,7 +406,10 @@ export default function MarketingHome() {
                 </div>
                 <ul className="mt-6 flex-1 space-y-3">
                   {PLAN_FEATURES.team.map((f) => (
-                    <li key={f} className="flex items-start gap-2 text-sm text-on-surface-variant">
+                    <li
+                      key={f}
+                      className="flex items-start gap-2 text-sm text-on-surface-variant"
+                    >
                       <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                       {f}
                     </li>
@@ -418,7 +417,7 @@ export default function MarketingHome() {
                 </ul>
                 <Link
                   href="/sign-up"
-                  className="mt-8 flex h-11 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-white transition-all hover:bg-secondary/90 hover:shadow-lg active:scale-[0.98]"
+                  className="mt-8 flex h-11 items-center justify-center rounded-md bg-secondary text-sm font-semibold text-white transition-all hover:bg-secondary/90 hover:shadow-sm active:scale-[0.98]"
                 >
                   Start Free Trial
                 </Link>
@@ -428,11 +427,11 @@ export default function MarketingHome() {
             {/* Brokerage */}
             <AnimateStaggerItem>
               <div className="flex h-full flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-8 shadow-sm">
-                <h3 className="font-heading text-lg font-bold text-on-surface">
+                <h3 className="font-sans text-lg font-bold text-on-surface">
                   {SUBSCRIPTION_TIERS.brokerage.name}
                 </h3>
                 <div className="mt-3">
-                  <span className="font-metric text-4xl text-on-surface">
+                  <span className="font-sans tabular-nums text-4xl text-on-surface">
                     ${SUBSCRIPTION_TIERS.brokerage.basePrice}
                   </span>
                   <span className="text-on-surface-variant">/mo</span>
@@ -442,7 +441,10 @@ export default function MarketingHome() {
                 </div>
                 <ul className="mt-6 flex-1 space-y-3">
                   {PLAN_FEATURES.brokerage.map((f) => (
-                    <li key={f} className="flex items-start gap-2 text-sm text-on-surface-variant">
+                    <li
+                      key={f}
+                      className="flex items-start gap-2 text-sm text-on-surface-variant"
+                    >
                       <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                       {f}
                     </li>
@@ -450,7 +452,7 @@ export default function MarketingHome() {
                 </ul>
                 <Link
                   href="/sign-up"
-                  className="mt-8 flex h-11 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-sm font-semibold text-on-surface transition-all hover:bg-surface-container-high hover:shadow-md"
+                  className="mt-8 flex h-11 items-center justify-center rounded-md border border-outline-variant bg-surface-container-lowest text-sm font-semibold text-on-surface transition-all hover:bg-surface-container-high hover:shadow-md"
                 >
                   Start Free Trial
                 </Link>
@@ -462,7 +464,7 @@ export default function MarketingHome() {
             <div className="mt-8 text-center">
               <Link
                 href="/pricing"
-                className="inline-flex items-center gap-1 text-sm font-medium text-primary-gold transition-colors hover:text-primary-gold/80"
+                className="inline-flex items-center gap-1 text-sm font-medium text-primary transition-colors hover:text-primary/80"
               >
                 View full plan comparison
                 <ChevronRight className="h-4 w-4" />
@@ -488,19 +490,29 @@ export default function MarketingHome() {
                   <div className="flex h-full flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-sm">
                     <div className="flex gap-0.5">
                       {Array.from({ length: 5 }).map((_, i) => (
-                        <Star key={i} className="h-4 w-4 fill-primary-container text-primary-container" />
+                        <Star
+                          key={i}
+                          className="h-4 w-4 fill-primary-container text-primary-container"
+                        />
                       ))}
                     </div>
-                    <p className="mt-4 flex-1 text-sm italic leading-relaxed text-on-surface-variant">
+                    <p className="mt-4 flex-1 text-sm  leading-relaxed text-on-surface-variant">
                       &ldquo;{t.quote}&rdquo;
                     </p>
                     <div className="mt-5 flex items-center gap-3 border-t border-outline-variant pt-4">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary-fixed font-heading text-sm font-bold text-secondary-purple">
-                        {t.name.split(" ").map((n) => n[0]).join("")}
+                      <div className="flex h-10 w-10 items-center justify-center rounded-md bg-secondary-fixed font-sans text-sm font-bold text-primary">
+                        {t.name
+                          .split(" ")
+                          .map((n) => n[0])
+                          .join("")}
                       </div>
                       <div>
-                        <p className="text-sm font-semibold text-on-surface">{t.name}</p>
-                        <p className="text-xs text-on-surface-variant">{t.title}</p>
+                        <p className="text-sm font-semibold text-on-surface">
+                          {t.name}
+                        </p>
+                        <p className="text-xs text-on-surface-variant">
+                          {t.title}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -542,10 +554,10 @@ export default function MarketingHome() {
 
       {/* ─── Final CTA ─── */}
       <section className="relative overflow-hidden bg-primary-container py-20">
-        <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-          <div className="absolute -right-20 -top-20 h-60 w-60 rounded-full bg-white/10 blur-2xl" />
-          <div className="absolute -bottom-10 -left-10 h-40 w-40 rounded-full bg-secondary/10 blur-2xl" />
-        </div>
+        <div
+          className="pointer-events-none absolute inset-0"
+          aria-hidden="true"
+        ></div>
 
         <div className="relative mx-auto max-w-3xl px-6 text-center">
           <AnimateIn>
@@ -553,13 +565,13 @@ export default function MarketingHome() {
               Ready to Grow Your Business?
             </h2>
             <p className="mt-4 text-lg text-on-primary-container/70">
-              Simplify your entire real estate business with{" "}
-              {PLATFORM_NAME}. Start your free trial today.
+              Simplify your entire real estate business with {PLATFORM_NAME}.
+              Start your free trial today.
             </p>
             <div className="mt-8 flex flex-wrap justify-center gap-4">
               <Link
                 href="/sign-up"
-                className="group inline-flex h-12 items-center gap-2 rounded-full bg-inverse-surface px-7 text-base font-semibold text-inverse-on-surface shadow-lg transition-all hover:shadow-xl active:scale-[0.98]"
+                className="group inline-flex h-12 items-center gap-2 rounded-md bg-inverse-surface px-7 text-base font-semibold text-inverse-on-surface shadow-sm transition-all hover:shadow-sm active:scale-[0.98]"
               >
                 Start Your 14-Day Free Trial
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -572,5 +584,27 @@ export default function MarketingHome() {
         </div>
       </section>
     </div>
+  );
+}
+
+export default function MarketingHome() {
+  return developmentFeaturesEnabled ? (
+    <FullMarketingHome />
+  ) : (
+    <section className="mx-auto max-w-4xl px-6 py-20 sm:py-28">
+      <h1 className="max-w-2xl text-display-xl">
+        A clear home for your contacts.
+      </h1>
+      <p className="mt-6 max-w-xl text-lg leading-8 text-muted-foreground">
+        Keep people, household details, mailing addresses, and follow-up work
+        together. Bring your existing list and make it your own.
+      </p>
+      <Link
+        href="/dashboard/contacts"
+        className="mt-8 inline-flex min-h-11 items-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+      >
+        Open your workspace
+      </Link>
+    </section>
   );
 }

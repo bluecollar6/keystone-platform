@@ -1,5 +1,6 @@
 "use client";
 
+import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
@@ -38,8 +39,7 @@ const SETTINGS_SECTIONS = [
   },
   {
     title: "Domain",
-    description:
-      "Configure your custom domain and email sending domain.",
+    description: "Configure your custom domain and email sending domain.",
     href: "/dashboard/settings/domain",
     icon: Globe,
   },
@@ -59,8 +59,10 @@ const SETTINGS_SECTIONS = [
   },
 ];
 
-export default function SettingsPage() {
-  const [confirmAction, setConfirmAction] = useState<"seed" | "clear" | null>(null);
+function FullSettingsPage() {
+  const [confirmAction, setConfirmAction] = useState<"seed" | "clear" | null>(
+    null,
+  );
   const [loading, setLoading] = useState(false);
   const resetAndSeed = useMutation(api.seedTestData.resetAndSeed);
   const clearOrgData = useMutation(api.seedTestData.clearOrgData);
@@ -71,7 +73,9 @@ export default function SettingsPage() {
       const result = await resetAndSeed({});
       toast.success(`Demo data loaded: ${result.seeded} records created.`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load demo data");
+      toast.error(
+        err instanceof Error ? err.message : "Failed to load demo data",
+      );
     } finally {
       setLoading(false);
       setConfirmAction(null);
@@ -99,20 +103,23 @@ export default function SettingsPage() {
           <Link
             key={section.href}
             href={section.href}
-            className="group flex items-center gap-5 rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-6 shadow-sm transition-all hover:shadow-md hover:border-primary-gold/30"
+            className="group flex items-center gap-5 rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-6 shadow-sm transition-all hover:shadow-md hover:border-primary/30"
           >
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-fixed text-primary-gold">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-fixed text-primary">
               <Icon className="h-5 w-5" strokeWidth={1.5} />
             </div>
             <div className="flex-1">
-              <h3 className="font-heading text-base font-semibold text-on-surface">
+              <h3 className="font-sans text-base font-semibold text-on-surface">
                 {section.title}
               </h3>
               <p className="mt-0.5 text-sm text-on-surface-variant">
                 {section.description}
               </p>
             </div>
-            <ChevronRight className="h-5 w-5 text-on-surface-variant/40 transition-colors group-hover:text-primary-gold" strokeWidth={1.5} />
+            <ChevronRight
+              className="h-5 w-5 text-on-surface-variant transition-colors group-hover:text-primary"
+              strokeWidth={1.5}
+            />
           </Link>
         );
       })}
@@ -125,12 +132,13 @@ export default function SettingsPage() {
               <Database className="h-5 w-5" strokeWidth={1.5} />
             </div>
             <div className="flex-1">
-              <h3 className="font-heading text-base font-semibold text-on-surface">
+              <h3 className="font-sans text-base font-semibold text-on-surface">
                 Demo Data
               </h3>
               <p className="mt-0.5 text-sm text-on-surface-variant">
-                Load sample contacts, transactions, QR codes, and activity data to
-                explore the platform. Clearing removes all data from your account.
+                Load sample contacts, transactions, QR codes, and activity data
+                to explore the platform. Clearing removes all data from your
+                account.
               </p>
               <div className="mt-4 flex gap-3">
                 <Button
@@ -138,7 +146,7 @@ export default function SettingsPage() {
                   variant="outline"
                   onClick={() => setConfirmAction("seed")}
                   disabled={loading}
-                  className="rounded-full px-5"
+                  className="rounded-md px-5"
                 >
                   {loading && confirmAction === "seed" ? (
                     <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
@@ -150,7 +158,7 @@ export default function SettingsPage() {
                   variant="ghost"
                   onClick={() => setConfirmAction("clear")}
                   disabled={loading}
-                  className="rounded-full px-5 text-error/70 hover:text-error"
+                  className="rounded-md px-5 text-error/70 hover:text-error"
                 >
                   {loading && confirmAction === "clear" ? (
                     <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
@@ -168,9 +176,14 @@ export default function SettingsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <Card className="mx-4 max-w-sm p-6 space-y-4">
             <div className="flex items-center gap-3">
-              <AlertTriangle className={`h-5 w-5 ${confirmAction === "clear" ? "text-error" : "text-warning"}`} strokeWidth={1.5} />
-              <h3 className="font-heading text-lg font-semibold">
-                {confirmAction === "seed" ? "Load Demo Data?" : "Clear All Data?"}
+              <AlertTriangle
+                className={`h-5 w-5 ${confirmAction === "clear" ? "text-error" : "text-warning"}`}
+                strokeWidth={1.5}
+              />
+              <h3 className="font-sans text-lg font-semibold">
+                {confirmAction === "seed"
+                  ? "Load Demo Data?"
+                  : "Clear All Data?"}
               </h3>
             </div>
             <p className="text-sm text-on-surface-variant">
@@ -198,5 +211,26 @@ export default function SettingsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function SettingsPage() {
+  return developmentFeaturesEnabled ? (
+    <FullSettingsPage />
+  ) : (
+    <section className="border-y py-6">
+      <Link
+        href="/dashboard/settings/tags"
+        className="flex items-center justify-between gap-4 rounded-md p-3 hover:bg-accent"
+      >
+        <div>
+          <h3 className="font-semibold">Contact tags</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Rename tags or consolidate categories across your contacts.
+          </p>
+        </div>
+        <ChevronRight aria-hidden="true" className="h-5 w-5" />
+      </Link>
+    </section>
   );
 }

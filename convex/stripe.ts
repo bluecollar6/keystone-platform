@@ -1,3 +1,4 @@
+import { acceptWebhook } from "./lib/webhookReceipt";
 import { internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { logger } from "./lib/logger";
@@ -44,6 +45,9 @@ export const bypassStripeActivation = internalMutation({
     tier: v.union(v.literal("solo"), v.literal("team"), v.literal("brokerage")),
   },
   handler: async (ctx, args) => {
+    if (process.env.ENABLE_DEMO_TOOLS !== "true" || process.env.STRIPE_BYPASS_MODE !== "true") {
+      throw new Error("Stripe bypass is disabled");
+    }
     const org = await ctx.db.get(args.organizationId);
     if (!org) {
       logger.error(`Organization ${args.organizationId} not found for bypass`);
@@ -68,13 +72,15 @@ export const bypassStripeActivation = internalMutation({
  * Handle successful checkout — update org with Stripe IDs and active status.
  */
 export const handleCheckoutCompleted = internalMutation({
-  args: {
+  args: { eventId: v.optional(v.string()),
     organizationId: v.id("organizations"),
     stripeCustomerId: v.string(),
     stripeSubscriptionId: v.string(),
+    paymentConfirmed: v.optional(v.boolean()),
     tier: v.string(),
   },
   handler: async (ctx, args) => {
+    if (!await acceptWebhook(ctx, "stripe", args.eventId)) return;
     const org = await ctx.db.get(args.organizationId);
     if (!org) {
       logger.error(`Organization ${args.organizationId} not found`);
@@ -91,7 +97,7 @@ export const handleCheckoutCompleted = internalMutation({
       stripeCustomerId: args.stripeCustomerId,
       stripeSubscriptionId: args.stripeSubscriptionId,
       tier,
-      status: "active",
+      status: args.paymentConfirmed === false ? "past_due" : "active",
     });
   },
 });
@@ -100,8 +106,9 @@ export const handleCheckoutCompleted = internalMutation({
  * Handle invoice paid — confirm active status.
  */
 export const handleInvoicePaid = internalMutation({
-  args: { stripeCustomerId: v.string() },
+  args: { eventId: v.optional(v.string()), stripeCustomerId: v.string() },
   handler: async (ctx, args) => {
+    if (!await acceptWebhook(ctx, "stripe", args.eventId)) return;
     const org = await ctx.db
       .query("organizations")
       .withIndex("by_stripeCustomerId", (q) => q.eq("stripeCustomerId", args.stripeCustomerId))
@@ -117,8 +124,9 @@ export const handleInvoicePaid = internalMutation({
  * Handle payment failure — set past_due and create alert.
  */
 export const handlePaymentFailed = internalMutation({
-  args: { stripeCustomerId: v.string() },
+  args: { eventId: v.optional(v.string()), stripeCustomerId: v.string() },
   handler: async (ctx, args) => {
+    if (!await acceptWebhook(ctx, "stripe", args.eventId)) return;
     const org = await ctx.db
       .query("organizations")
       .withIndex("by_stripeCustomerId", (q) => q.eq("stripeCustomerId", args.stripeCustomerId))
@@ -148,12 +156,13 @@ export const handlePaymentFailed = internalMutation({
  * Handle subscription update — sync tier changes.
  */
 export const handleSubscriptionUpdated = internalMutation({
-  args: {
+  args: { eventId: v.optional(v.string()),
     stripeSubscriptionId: v.string(),
     tier: v.optional(v.string()),
     cancelAtPeriodEnd: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    if (!await acceptWebhook(ctx, "stripe", args.eventId)) return;
     const org = await ctx.db
       .query("organizations")
       .withIndex("by_stripeSubscriptionId", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
@@ -189,8 +198,9 @@ export const handleSubscriptionUpdated = internalMutation({
  * Handle subscription deleted — set canceled.
  */
 export const handleSubscriptionDeleted = internalMutation({
-  args: { stripeSubscriptionId: v.string() },
+  args: { eventId: v.optional(v.string()), stripeSubscriptionId: v.string() },
   handler: async (ctx, args) => {
+    if (!await acceptWebhook(ctx, "stripe", args.eventId)) return;
     const org = await ctx.db
       .query("organizations")
       .withIndex("by_stripeSubscriptionId", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))

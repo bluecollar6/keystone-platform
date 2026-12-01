@@ -50,24 +50,21 @@ export default function IntegrationsPage() {
   const updateSyncMode = useMutation(api.emailSync.updateSyncMode);
 
   const handleTestConnection = async () => {
-    setConnectionStatus("testing");
-    setStatusMessage("Testing connection...");
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    setConnectionStatus("connected");
+    setConnectionStatus("error");
     setStatusMessage(
-      "Connected to mock MLS data source. 20 sample listings available. Switch to real RESO Web API when FGCMLS access is confirmed."
+      "MLS connection testing is not available yet. Contact support to configure a supported MLS integration."
     );
   };
 
   const handleSeedData = () => {
     toast.info(
-      "Mock listing seed would be triggered here. In production, this syncs from the MLS."
+      "Sample listing creation is unavailable from this page."
     );
   };
 
   return (
     <div className="max-w-3xl">
-      <h1 className="font-heading text-2xl font-bold text-on-surface">Integrations</h1>
+      <h1 className="font-sans text-2xl font-semibold text-on-surface">Integrations</h1>
       <p className="mt-1 text-sm text-on-surface-variant">
         Connect external services to enhance your platform.
       </p>
@@ -163,7 +160,7 @@ export default function IntegrationsPage() {
                 }`}
               >
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-2 w-2 rounded-md ${
                     connectionStatus === "connected"
                       ? "bg-success"
                       : connectionStatus === "error"
@@ -352,9 +349,9 @@ export default function IntegrationsPage() {
 
             <div className="mt-4 space-y-3">
               {/* Gmail */}
-              <div className="flex items-center justify-between rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest p-5">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded bg-red-100 text-xs font-bold text-error">
+                  <span className="flex h-8 w-8 items-center justify-center rounded bg-red-100 text-xs font-semibold text-error">
                     G
                   </span>
                   <div>
@@ -378,9 +375,9 @@ export default function IntegrationsPage() {
               </div>
 
               {/* Outlook */}
-              <div className="flex items-center justify-between rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest p-5">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded bg-info-container text-xs font-bold text-info">
+                  <span className="flex h-8 w-8 items-center justify-center rounded bg-info-container text-xs font-semibold text-info">
                     O
                   </span>
                   <div>
@@ -413,11 +410,11 @@ export default function IntegrationsPage() {
                   {emailSyncAccounts.map((account: any) => (
                     <div
                       key={account._id}
-                      className="mb-2 flex items-center justify-between rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-5"
+                      className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest p-5"
                     >
                       <div className="flex items-center gap-3">
                         <span
-                          className={`flex h-8 w-8 items-center justify-center rounded text-xs font-bold ${
+                          className={`flex h-8 w-8 items-center justify-center rounded text-xs font-semibold ${
                             account.provider === "gmail"
                               ? "bg-red-100 text-error"
                               : "bg-info-container text-info"
@@ -531,9 +528,9 @@ function SocialAccountRow({
   const isConnected = account?.isConnected;
 
   return (
-    <div className="flex items-center justify-between rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-5">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest p-5">
       <div className="flex items-center gap-3">
-        <span className="flex h-8 w-8 items-center justify-center rounded bg-surface-container-highest text-xs font-bold">
+        <span className="flex h-8 w-8 items-center justify-center rounded bg-surface-container-highest text-xs font-semibold">
           {icon}
         </span>
         <div>

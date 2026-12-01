@@ -82,9 +82,9 @@ export function VerificationBadges({
     value?: string;
   }[] = [
     { field: "primaryEmail" as const, label: "Primary Email", value: contact.primaryEmail },
-    { field: "spouseEmail" as const, label: "Spouse Email", value: contact.spouseEmail },
+    { field: "spouseEmail" as const, label: "Household email", value: contact.spouseEmail },
     { field: "primaryPhone" as const, label: "Primary Phone", value: contact.primaryPhone },
-    { field: "spousePhone" as const, label: "Spouse Phone", value: contact.spousePhone },
+    { field: "spousePhone" as const, label: "Household phone", value: contact.spousePhone },
   ];
   const fields = allFields.filter((f) => f.value);
 
@@ -92,7 +92,7 @@ export function VerificationBadges({
 
   return (
     <div>
-      <h3 className="text-sm font-semibold text-muted-foreground uppercase">
+      <h3 className="text-sm font-semibold text-muted-foreground ">
         Verification Status
       </h3>
       <div className="mt-2 space-y-2">
@@ -129,15 +129,15 @@ export function VerificationBadges({
           return (
             <div
               key={field}
-              className="flex items-center gap-3 text-sm"
+              className="flex min-w-0 flex-wrap items-center gap-2 text-sm"
             >
               <span className="w-28 text-xs text-muted-foreground">
                 {label}
               </span>
-              <span className="text-xs">{value}</span>
+              <span className="min-w-0 break-all text-xs">{value}</span>
               <Badge className={`flex items-center gap-1 ${colorClasses[color]}`}>
                 <span
-                  className={`inline-block h-1.5 w-1.5 rounded-full ${dotClasses[color]}`}
+                  className={`inline-block h-1.5 w-1.5 rounded-md ${dotClasses[color]}`}
                 />
                 {statusLabel}
               </Badge>

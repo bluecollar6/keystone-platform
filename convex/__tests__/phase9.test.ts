@@ -335,7 +335,7 @@ describe("emailSync:connectAccount/disconnectAccount", () => {
     expect(accounts).toHaveLength(1);
     expect(accounts[0].isConnected).toBe(false);
     expect(accounts[0].syncEnabled).toBe(false);
-    expect(accounts[0].accessToken).toBeUndefined();
+    expect(accounts[0]).not.toHaveProperty("accessToken");
   });
 
   it("should update existing account on reconnect", async () => {
@@ -373,7 +373,9 @@ describe("emailSync:connectAccount/disconnectAccount", () => {
     // Should still be just one account
     const accounts = await asOrgA.query(api.emailSync.listAccounts, {});
     expect(accounts).toHaveLength(1);
-    expect(accounts[0].accessToken).toBe("new_token");
+    expect(accounts[0]).not.toHaveProperty("accessToken");
+    const stored = await t.run((ctx) => ctx.db.get(accounts[0]._id));
+    expect(stored?.accessToken).toBe("new_token");
   });
 });
 
@@ -491,7 +493,7 @@ describe("phase9:multi-tenant isolation", () => {
     });
 
     const asOrgA = t.withIdentity(makeIdentity("org_a"));
-    const asOrgB = t.withIdentity(makeIdentity("org_b"));
+    const asOrgB = t.withIdentity(makeIdentity("org_b", "user_b"));
 
     // Create users for each org
     const userBId = await t.run(async (ctx) => {

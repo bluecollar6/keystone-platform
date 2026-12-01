@@ -6,35 +6,71 @@ import { Button } from "@/components/ui/button";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { UserPlus, Search, Mail, Paintbrush, CheckCircle } from "lucide-react";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
-import { Label } from "@/components/ui/label"
-import { useRouter } from "next/navigation"
-import { toast } from "sonner"
 import {
-  useOrganization,
-  useOrganizationList,
-  useUser,
-} from "@clerk/nextjs";
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { useOrganization, useOrganizationList, useUser } from "@clerk/nextjs";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "../../../../../convex/_generated/api";
 
-const STEPS = [
+import {
+  developmentFeaturesEnabled,
+  isFeatureRouteAvailable,
+} from "@/lib/feature-readiness";
+
+const FULL_STEPS = [
   { key: "welcome", title: "Welcome", description: "Tell us about yourself" },
-  { key: "plan", title: "Select Plan", description: "Choose your subscription" },
-  { key: "subdomain", title: "Subdomain", description: "Claim your web address" },
+  {
+    key: "plan",
+    title: "Select Plan",
+    description: "Choose your subscription",
+  },
+  {
+    key: "subdomain",
+    title: "Subdomain",
+    description: "Claim your web address",
+  },
   { key: "branding", title: "Branding", description: "Customize your look" },
   { key: "mls", title: "Connect MLS", description: "Link your MLS board" },
-  { key: "email", title: "Email Domain", description: "Verify your sending domain" },
-  { key: "sms", title: "SMS Setup", description: "Provision your phone number" },
-  { key: "import", title: "Import Contacts", description: "Bring your contacts" },
+  {
+    key: "email",
+    title: "Email Domain",
+    description: "Verify your sending domain",
+  },
+  {
+    key: "sms",
+    title: "SMS Setup",
+    description: "Provision your phone number",
+  },
+  {
+    key: "import",
+    title: "Import Contacts",
+    description: "Bring your contacts",
+  },
   { key: "website", title: "Website Content", description: "Set up your site" },
 ] as const;
 
-type StepKey = (typeof STEPS)[number]["key"];
+const STEPS = developmentFeaturesEnabled
+  ? FULL_STEPS
+  : FULL_STEPS.filter((step) => step.key === "welcome");
+type StepKey = (typeof FULL_STEPS)[number]["key"];
 
-function ProgressBar({ currentStep, totalSteps }: { currentStep: number; totalSteps: number }) {
+function ProgressBar({
+  currentStep,
+  totalSteps,
+}: {
+  currentStep: number;
+  totalSteps: number;
+}) {
   const progress = ((currentStep + 1) / totalSteps) * 100;
   return (
     <div className="w-full">
@@ -44,9 +80,9 @@ function ProgressBar({ currentStep, totalSteps }: { currentStep: number; totalSt
         </span>
         <span>{Math.round(progress)}% complete</span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-container-high">
+      <div className="h-2 w-full overflow-hidden rounded-md bg-surface-container-high">
         <div
-          className="h-full rounded-full bg-primary transition-all duration-300"
+          className="h-full rounded-md bg-primary transition-all duration-300"
           style={{ width: `${progress}%` }}
         />
       </div>
@@ -85,10 +121,9 @@ function WelcomeStep({
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-2xl font-bold">Welcome to {PLATFORM_NAME}!</h2>
+        <h2 className="text-2xl font-semibold">Welcome to {PLATFORM_NAME}!</h2>
         <p className="mt-2 text-on-surface-variant">
-          Let&apos;s get your account set up. This takes about 10 minutes, and you can always come
-          back to finish later.
+          Enter your details to create your contacts workspace.
         </p>
       </div>
 
@@ -136,7 +171,7 @@ function WelcomeStep({
         <div>
           <Label>Profile Photo</Label>
           <div className="mt-1 flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-surface-container-high text-on-surface-variant text-xl">
+            <div className="flex h-16 w-16 items-center justify-center rounded-md bg-surface-container-high text-on-surface-variant text-xl">
               {data.agentName ? data.agentName.charAt(0).toUpperCase() : "?"}
             </div>
             <Button variant="outline" size="sm" disabled>
@@ -157,15 +192,18 @@ function PlanStep() {
   const handlePlanSelect = (tier: string, isAnnual: boolean) => {
     // TODO: Initiate Stripe Checkout session and redirect
     // After successful payment, Stripe webhook updates the org record
-    toast.info(`Selected ${tier} (${isAnnual ? "annual" : "monthly"}). Stripe Checkout integration pending.`);
+    toast.info(
+      `Selected ${tier} (${isAnnual ? "annual" : "monthly"}). Stripe Checkout integration pending.`,
+    );
   };
 
   return (
     <div className="space-y-4">
       <div className="text-center">
-        <h2 className="text-xl font-bold">Choose Your Plan</h2>
+        <h2 className="text-xl font-semibold">Choose Your Plan</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
-          All plans include a 14-day free trial. No credit card required to start.
+          All plans include a 14-day free trial. No credit card required to
+          start.
         </p>
       </div>
       <PlanSelection onSelect={handlePlanSelect} />
@@ -187,7 +225,7 @@ function SubdomainStep({
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-xl font-bold">Choose Your Subdomain</h2>
+        <h2 className="text-xl font-semibold">Choose Your Subdomain</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
           This will be your website URL. You can add a custom domain later.
         </p>
@@ -198,7 +236,12 @@ function SubdomainStep({
           <Input
             type="text"
             value={subdomain}
-            onChange={(e) => onChange("subdomain", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
+            onChange={(e) =>
+              onChange(
+                "subdomain",
+                e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""),
+              )
+            }
             placeholder="yourname"
             className="w-full rounded-l-md border px-3 py-2 text-sm"
           />
@@ -207,7 +250,9 @@ function SubdomainStep({
           </span>
         </div>
         {subdomain && (
-          <p className={`mt-2 text-xs ${isValid ? "text-green-600" : "text-red-600"}`}>
+          <p
+            className={`mt-2 text-xs ${isValid ? "text-success" : "text-error"}`}
+          >
             {isValid
               ? `Your site will be at https://${subdomain}.realplatform.com`
               : "Use only lowercase letters, numbers, and hyphens (2-32 characters)."}
@@ -228,9 +273,10 @@ function BrandingStep({
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-xl font-bold">Brand Your Platform</h2>
+        <h2 className="text-xl font-semibold">Brand Your Platform</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
-          Customize colors and branding. You can always change these later in Settings.
+          Customize colors and branding. You can always change these later in
+          Settings.
         </p>
       </div>
 
@@ -238,14 +284,23 @@ function BrandingStep({
         <div>
           <Label>Primary Color</Label>
           <div className="mt-2 flex gap-2">
-            {["#1e40af", "#059669", "#dc2626", "#7c3aed", "#d97706", "#0f172a"].map((color) => (
+            {[
+              "#173e38",
+              "#059669",
+              "#dc2626",
+              "#7c3aed",
+              "#d97706",
+              "#0f172a",
+            ].map((color) => (
               <Button
                 key={color}
                 variant="ghost"
                 size="icon-sm"
                 onClick={() => onChange("primaryColor", color)}
-                className={`h-10 w-10 rounded-full border-2 ${
-                  data.primaryColor === color ? "border-foreground ring-2 ring-offset-2" : "border-transparent"
+                className={`h-10 w-10 rounded-md border-2 ${
+                  data.primaryColor === color
+                    ? "border-foreground ring-2 ring-offset-2"
+                    : "border-transparent"
                 }`}
                 style={{ backgroundColor: color }}
               />
@@ -257,8 +312,12 @@ function BrandingStep({
           <Label>Logo</Label>
           <div className="mt-1 flex h-24 items-center justify-center rounded-md border-2 border-dashed">
             <div className="text-center">
-              <p className="text-sm text-on-surface-variant">Drag and drop or click to upload</p>
-              <p className="text-xs text-on-surface-variant">PNG, JPG, or SVG (max 2MB)</p>
+              <p className="text-sm text-on-surface-variant">
+                Drag and drop or click to upload
+              </p>
+              <p className="text-xs text-on-surface-variant">
+                PNG, JPG, or SVG (max 2MB)
+              </p>
               {/* TODO: Implement file upload with Convex file storage */}
             </div>
           </div>
@@ -269,7 +328,7 @@ function BrandingStep({
             variant="ghost"
             size="sm"
             onClick={() => {
-              onChange("primaryColor", "#1e40af");
+              onChange("primaryColor", "#173e38");
             }}
           >
             Use Defaults
@@ -286,7 +345,7 @@ function MlsStep() {
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-xl font-bold">Connect Your MLS</h2>
+        <h2 className="text-xl font-semibold">Connect Your MLS</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
           Link your MLS board to enable IDX search and listing sync.
         </p>
@@ -295,13 +354,18 @@ function MlsStep() {
       <div className="mx-auto max-w-md space-y-4">
         <div>
           <Label>MLS Board</Label>
-          <Select value={mlsBoard} onValueChange={(v) => v !== null && setMlsBoard(v)}>
+          <Select
+            value={mlsBoard}
+            onValueChange={(v) => v !== null && setMlsBoard(v)}
+          >
             <SelectTrigger className="mt-1 w-full">
               <SelectValue placeholder="Select your MLS board..." />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Select your MLS board...</SelectItem>
-              <SelectItem value="fgcmls">FGCMLS (Florida Gulf Coast)</SelectItem>
+              <SelectItem value="fgcmls">
+                FGCMLS (Florida Gulf Coast)
+              </SelectItem>
               <SelectItem value="other">Other (contact support)</SelectItem>
             </SelectContent>
           </Select>
@@ -309,15 +373,12 @@ function MlsStep() {
 
         <div>
           <Label>Agent MLS ID</Label>
-          <Input
-            type="text"
-            placeholder="Your MLS agent ID"
-            className="mt-1"
-          />
+          <Input type="text" placeholder="Your MLS agent ID" className="mt-1" />
         </div>
 
         <div className="rounded-md border bg-surface-container-high/30 p-4 text-center text-sm text-on-surface-variant">
-          MLS connection requires API credentials. Contact support if you need help setting this up.
+          MLS connection requires API credentials. Contact support if you need
+          help setting this up.
           {/* TODO: Implement MLS credential testing and connection flow */}
         </div>
       </div>
@@ -329,7 +390,7 @@ function EmailDomainStep() {
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-xl font-bold">Email Domain Verification</h2>
+        <h2 className="text-xl font-semibold">Email Domain Verification</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
           Verify a sending domain to deliver emails from your own address.
         </p>
@@ -338,11 +399,7 @@ function EmailDomainStep() {
       <div className="mx-auto max-w-md space-y-4">
         <div>
           <Label>Sending Domain</Label>
-          <Input
-            type="text"
-            placeholder="yourdomain.com"
-            className="mt-1"
-          />
+          <Input type="text" placeholder="yourdomain.com" className="mt-1" />
         </div>
 
         <div className="rounded-md border bg-surface-container-high/30 p-4 text-sm text-on-surface-variant">
@@ -366,7 +423,7 @@ function SmsSetupStep() {
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-xl font-bold">SMS Phone Number</h2>
+        <h2 className="text-xl font-semibold">SMS Phone Number</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
           Provision a local phone number for sending and receiving SMS messages.
         </p>
@@ -375,12 +432,7 @@ function SmsSetupStep() {
       <div className="mx-auto max-w-md space-y-4">
         <div>
           <Label>Area Code Preference</Label>
-          <Input
-            type="text"
-            placeholder="239"
-            maxLength={3}
-            className="mt-1"
-          />
+          <Input type="text" placeholder="239" maxLength={3} className="mt-1" />
           <p className="mt-1 text-xs text-on-surface-variant">
             We&apos;ll find an available number with this area code.
           </p>
@@ -388,8 +440,8 @@ function SmsSetupStep() {
 
         <div className="rounded-md border bg-surface-container-high/30 p-4 text-sm text-on-surface-variant">
           {/* TODO: Implement Twilio phone number provisioning */}
-          Phone number provisioning requires Twilio sub-account setup and 10DLC registration.
-          This will be completed after your account is active.
+          Phone number provisioning requires Twilio sub-account setup and 10DLC
+          registration. This will be completed after your account is active.
         </div>
       </div>
     </div>
@@ -400,7 +452,7 @@ function ImportContactsStep() {
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-xl font-bold">Import Your Contacts</h2>
+        <h2 className="text-xl font-semibold">Import Your Contacts</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
           Bring your existing contacts into {PLATFORM_NAME} via CSV upload.
         </p>
@@ -410,7 +462,7 @@ function ImportContactsStep() {
         <div className="flex h-32 items-center justify-center rounded-md border-2 border-dashed">
           <div className="text-center">
             <svg
-              className="mx-auto h-8 w-8 text-on-surface-variant/40"
+              className="mx-auto h-8 w-8 text-on-surface-variant"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -426,7 +478,8 @@ function ImportContactsStep() {
               Drag and drop a CSV file, or click to browse
             </p>
             <p className="text-xs text-on-surface-variant">
-              Supports exports from Follow Up Boss, kvCORE, Realvolve, and generic CSV
+              Supports exports from Follow Up Boss, kvCORE, Realvolve, and
+              generic CSV
             </p>
           </div>
         </div>
@@ -451,9 +504,10 @@ function WebsiteContentStep({
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-xl font-bold">Your Website Content</h2>
+        <h2 className="text-xl font-semibold">Your Website Content</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
-          Set up your agent website headline and bio. You can customize everything later.
+          Set up your agent website headline and bio. You can customize
+          everything later.
         </p>
       </div>
 
@@ -483,7 +537,9 @@ function WebsiteContentStep({
         <div>
           <Label>Hero Image</Label>
           <div className="mt-1 flex h-24 items-center justify-center rounded-md border-2 border-dashed">
-            <p className="text-sm text-on-surface-variant">Upload a hero image for your website</p>
+            <p className="text-sm text-on-surface-variant">
+              Upload a hero image for your website
+            </p>
             {/* TODO: Implement hero image upload */}
           </div>
         </div>
@@ -508,41 +564,64 @@ function WebsiteContentStep({
 function CompletionStep() {
   return (
     <div className="space-y-6 text-center">
-      <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-success/10">
+      <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-md bg-success/10">
         <CheckCircle className="h-10 w-10 text-success" strokeWidth={1.5} />
       </div>
-      <h2 className="font-heading text-2xl font-bold text-on-surface">You&apos;re All Set!</h2>
+      <h2 className="font-sans text-2xl font-semibold text-on-surface">
+        You&apos;re All Set!
+      </h2>
       <p className="mx-auto max-w-md text-on-surface-variant">
-        Your {PLATFORM_NAME} account is ready. Here are some suggested first actions:
+        Your {PLATFORM_NAME} account is ready. Here are some suggested first
+        actions:
       </p>
 
       <div className="mx-auto grid max-w-lg grid-cols-1 gap-3 text-left sm:grid-cols-2">
         {[
-          { title: "Add your first contact", href: "/dashboard/contacts", icon: UserPlus },
-          { title: "Explore property search", href: "/dashboard", icon: Search },
-          { title: "Set up a drip campaign", href: "/dashboard/campaigns", icon: Mail },
-          { title: "Customize your website", href: "/dashboard/settings/website", icon: Paintbrush },
-        ].map((action) => {
-          const Icon = action.icon;
-          return (
-            <Link
-              key={action.title}
-              href={action.href}
-              className="flex items-center gap-3 rounded-xl border border-outline-variant/30 p-4 hover:bg-surface-container-high/50 transition-colors"
-            >
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-fixed text-primary-gold">
-                <Icon className="h-4 w-4" strokeWidth={1.5} />
-              </span>
-              <span className="text-sm font-medium text-on-surface">{action.title}</span>
-            </Link>
-          );
-        })}
+          {
+            title: "Add your first contact",
+            href: "/dashboard/contacts",
+            icon: UserPlus,
+          },
+          {
+            title: "Manage follow-up tasks",
+            href: "/dashboard/tasks",
+            icon: Search,
+          },
+          {
+            title: "Set up a drip campaign",
+            href: "/dashboard/campaigns",
+            icon: Mail,
+          },
+          {
+            title: "Customize your website",
+            href: "/dashboard/settings/website",
+            icon: Paintbrush,
+          },
+        ]
+          .filter((action) => isFeatureRouteAvailable(action.href))
+          .map((action) => {
+            const Icon = action.icon;
+            return (
+              <Link
+                key={action.title}
+                href={action.href}
+                className="flex items-center gap-3 rounded-xl border border-outline-variant/30 p-4 hover:bg-surface-container-high/50 transition-colors"
+              >
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-fixed text-primary">
+                  <Icon className="h-4 w-4" strokeWidth={1.5} />
+                </span>
+                <span className="text-sm font-medium text-on-surface">
+                  {action.title}
+                </span>
+              </Link>
+            );
+          })}
       </div>
 
       <div className="pt-4">
         <Link
           href="/dashboard"
-          className="inline-flex h-11 items-center justify-center rounded-full gold-leaf-gradient px-8 text-sm font-semibold text-on-primary shadow-md transition-all hover:shadow-lg active:scale-[0.98]"
+          className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-8 text-sm font-semibold text-on-primary shadow-md transition-all hover:shadow-sm active:scale-[0.98]"
         >
           Go to Dashboard
         </Link>
@@ -554,13 +633,14 @@ function CompletionStep() {
 export default function OnboardingPage() {
   const router = useRouter();
   const { isLoaded: userLoaded, isSignedIn } = useUser();
-  const { organization: clerkOrg, isLoaded: clerkOrgLoaded } = useOrganization();
+  const { organization: clerkOrg, isLoaded: clerkOrgLoaded } =
+    useOrganization();
   const orgList = useOrganizationList();
   const { isAuthenticated } = useConvexAuth();
 
   const convexOrg = useQuery(
     api.organizations.getCurrentOrNull,
-    isAuthenticated ? {} : "skip"
+    isAuthenticated ? {} : "skip",
   );
 
   const bootstrap = useMutation(api.organizations.bootstrapFromIdentity);
@@ -588,7 +668,7 @@ export default function OnboardingPage() {
     bootstrap({ name: clerkOrg.name }).catch((err) => {
       backfilledRef.current = false;
       toast.error(
-        `Couldn't initialize your workspace: ${err instanceof Error ? err.message : String(err)}`
+        `Couldn't initialize your workspace: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
   }, [isAuthenticated, convexOrg, clerkOrg, bootstrap]);
@@ -600,6 +680,8 @@ export default function OnboardingPage() {
     if (!convexOrg) return;
     resumedRef.current = true;
     if (convexOrg.onboardingCompletedAt) {
+      // Hydrate the saved server state once after the organization loads.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsComplete(true);
       return;
     }
@@ -624,7 +706,11 @@ export default function OnboardingPage() {
 
   const ensureClerkOrg = async (orgName: string) => {
     if (clerkOrg) return;
-    if (!orgList.isLoaded || !orgList.createOrganization || !orgList.setActive) {
+    if (
+      !orgList.isLoaded ||
+      !orgList.createOrganization ||
+      !orgList.setActive
+    ) {
       throw new Error("Account not ready yet — please try again in a moment.");
     }
     const created = await orgList.createOrganization({ name: orgName });
@@ -772,17 +858,19 @@ export default function OnboardingPage() {
 
   return (
     <div className="mx-auto max-w-3xl py-8">
-      <ProgressBar currentStep={currentStep} totalSteps={STEPS.length} />
+      {developmentFeaturesEnabled && (
+        <ProgressBar currentStep={currentStep} totalSteps={STEPS.length} />
+      )}
 
       <div className="mt-8 min-h-[400px]">{renderStep()}</div>
 
-      <div className="mt-8 flex items-center justify-between border-t pt-6">
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t pt-6">
         <div className="flex gap-2">
           <Button
             variant="ghost"
             size="sm"
             onClick={handleCompleteLater}
-            disabled={busy}
+            disabled={busy || !convexOrg}
           >
             Complete Later
           </Button>

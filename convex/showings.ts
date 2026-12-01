@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg, getAuthenticatedPortalClient } from "./auth";
+import { getAuthenticatedOrg, getAuthenticatedPortalClient, getWritableOrg } from "./auth";
 
 const statusValidator = v.union(
   v.literal("pending"),
@@ -92,7 +92,7 @@ export const updateStatus = mutation({
     agentResponse: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const showing = await ctx.db.get(args.id);
     if (!showing || showing.organizationId !== org._id) {
       throw new Error("Showing request not found");

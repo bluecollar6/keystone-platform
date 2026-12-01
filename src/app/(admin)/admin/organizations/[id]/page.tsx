@@ -41,9 +41,9 @@ function UsageBar({
           {used.toLocaleString()} / {limit.toLocaleString()}
         </span>
       </div>
-      <div className="mt-1 h-2 w-full rounded-full bg-muted">
+      <div className="mt-1 h-2 w-full rounded-md bg-muted">
         <div
-          className={`h-2 rounded-full ${color}`}
+          className={`h-2 rounded-md ${color}`}
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -59,12 +59,12 @@ export default function OrgDetailPage({
   const { id } = use(params);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const org = useQuery(api.admin.orgDetail, { orgId: id as any });
+  const org = useQuery(api.adminApi.orgDetail, { orgId: id as any });
 
   if (org === undefined) {
     return (
       <div>
-        <h1 className="text-2xl font-bold">Organization Detail</h1>
+        <h1 className="text-2xl font-semibold">Organization Detail</h1>
         <p className="mt-4 text-muted-foreground">Loading...</p>
       </div>
     );
@@ -73,11 +73,11 @@ export default function OrgDetailPage({
   if (org === null) {
     return (
       <div>
-        <h1 className="text-2xl font-bold">Organization Not Found</h1>
+        <h1 className="text-2xl font-semibold">Organization Not Found</h1>
         <p className="mt-4 text-muted-foreground">
           The requested organization does not exist.
         </p>
-        <Link href="/admin/organizations" className="mt-4 inline-block text-sm text-blue-600 hover:underline">
+        <Link href="/admin/organizations" className="mt-4 inline-block text-sm text-info hover:underline">
           Back to Organizations
         </Link>
       </div>
@@ -115,7 +115,7 @@ export default function OrgDetailPage({
           Organizations
         </Link>
         <span className="text-muted-foreground">/</span>
-        <h1 className="text-2xl font-bold">{org.name}</h1>
+        <h1 className="text-2xl font-semibold">{org.name}</h1>
         <span
           className={`rounded px-2 py-0.5 text-xs font-medium ${statusColors[org.status] ?? "bg-gray-100"}`}
         >
@@ -150,7 +150,7 @@ export default function OrgDetailPage({
                 <span>
                   {org.customDomain}
                   {org.customDomainVerified ? (
-                    <span className="ml-2 text-green-600 text-xs">Verified</span>
+                    <span className="ml-2 text-success text-xs">Verified</span>
                   ) : (
                     <span className="ml-2 text-yellow-600 text-xs">
                       Unverified
@@ -183,21 +183,21 @@ export default function OrgDetailPage({
       {/* Stats */}
       <div className="mt-6">
         <h2 className="text-lg font-semibold">Stats</h2>
-        <div className="mt-2 grid grid-cols-2 gap-4 sm:grid-cols-4 max-w-xl">
+        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:grid-cols-4 max-w-xl">
           <div className="rounded-lg border p-3 text-center">
-            <p className="text-2xl font-bold">{org.contactCount}</p>
+            <p className="text-2xl font-semibold">{org.contactCount}</p>
             <p className="text-xs text-muted-foreground">Contacts</p>
           </div>
           <div className="rounded-lg border p-3 text-center">
-            <p className="text-2xl font-bold">{org.userCount}</p>
+            <p className="text-2xl font-semibold">{org.userCount}</p>
             <p className="text-xs text-muted-foreground">Users</p>
           </div>
           <div className="rounded-lg border p-3 text-center">
-            <p className="text-2xl font-bold">{org.listingCount}</p>
+            <p className="text-2xl font-semibold">{org.listingCount}</p>
             <p className="text-xs text-muted-foreground">Listings</p>
           </div>
           <div className="rounded-lg border p-3 text-center">
-            <p className="text-2xl font-bold">{org.activeListingCount}</p>
+            <p className="text-2xl font-semibold">{org.activeListingCount}</p>
             <p className="text-xs text-muted-foreground">Active Listings</p>
           </div>
         </div>

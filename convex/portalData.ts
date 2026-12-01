@@ -1,4 +1,6 @@
-import { query, mutation } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { validatePublicContact, verifyPublicChallenge, limitPublicSubmission } from "./lib/publicForms";
+import { query, action, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 
 /**
@@ -38,7 +40,26 @@ export const getWebsiteSettings = query({
  * Create a contact from the public portal contact form.
  * No Clerk auth required — creates a lead from a website visitor.
  */
-export const submitContactForm = mutation({
+export const submitContactForm = action({
+  args: { ...{
+    organizationId: v.id("organizations"),
+    name: v.string(),
+    email: v.string(),
+    phone: v.optional(v.string()),
+    message: v.optional(v.string()),
+    honeypot: v.optional(v.string()),
+  }, challengeToken: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<{ success: boolean }> => {
+    if (args.honeypot) return { success: true };
+    validatePublicContact(args);
+    await verifyPublicChallenge(args.challengeToken, "contact");
+    const { challengeToken: _challengeToken, ...submission } = args;
+    await ctx.runMutation(internal.portalData.storeContactForm, submission);
+    return { success: true };
+  },
+});
+
+export const storeContactForm = internalMutation({
   args: {
     organizationId: v.id("organizations"),
     name: v.string(),
@@ -50,6 +71,9 @@ export const submitContactForm = mutation({
   handler: async (ctx, args) => {
     if (args.honeypot) { return null; }
 
+    validatePublicContact(args);
+    await limitPublicSubmission(ctx, args.organizationId, args.email);
+
     // Validate the org exists
     const org = await ctx.db.get(args.organizationId);
     if (!org || org.status === "canceled") {
@@ -60,19 +84,14 @@ export const submitContactForm = mutation({
     const existing = await ctx.db
       .query("contacts")
       .withIndex("by_organizationId_email", (q) =>
-        q.eq("organizationId", args.organizationId).eq("primaryEmail", args.email)
+        q.eq("organizationId", args.organizationId).eq("primaryEmail", args.email.trim().toLowerCase())
       )
       .unique();
 
     if (existing) {
-      // Update notes on existing contact
-      const newNote = args.message
-        ? `[Website inquiry ${new Date().toISOString()}]: ${args.message}`
-        : `[Website inquiry ${new Date().toISOString()}]`;
-      await ctx.db.patch(existing._id, {
-        notes: existing.notes
-          ? `${existing.notes}\n${newNote}`
-          : newNote,
+      await ctx.db.insert("communications", {
+        organizationId: args.organizationId, contactId: existing._id,
+        channel: "note", direction: "inbound", body: `[Website inquiry]: ${args.message ?? ""}`, createdAt: Date.now(),
       });
       return existing._id;
     }
@@ -80,8 +99,8 @@ export const submitContactForm = mutation({
     // Create new contact
     return await ctx.db.insert("contacts", {
       organizationId: args.organizationId,
-      primaryName: args.name,
-      primaryEmail: args.email,
+      primaryName: args.name.trim(),
+      primaryEmail: args.email.trim().toLowerCase(),
       primaryPhone: args.phone,
       source: "website",
       notes: args.message

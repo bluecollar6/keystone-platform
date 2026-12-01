@@ -1,5 +1,7 @@
 "use node";
 
+import { verifiedEmail } from "./lib/verifiedDomains";
+
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
@@ -69,7 +71,7 @@ export const sendNewsletter = internalAction({
     try {
       const { Resend } = await import("resend");
       const resend = new Resend(process.env.RESEND_API_KEY);
-      const fromEmail = org.resendDomainVerified
+      const fromEmail = verifiedEmail(org)
         ? `${org.name} <newsletter@${org.customDomain ?? org.subdomain + ".realplatform.com"}>`
         : `${org.name} <newsletter@realplatform.com>`;
 

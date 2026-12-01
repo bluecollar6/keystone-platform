@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMutation } from "convex/react";
-import { api as _api } from "../../../convex/_generated/api";
+import { useState } from "react";
 import {
   Upload,
   QrCode,
@@ -13,8 +12,6 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const api = _api as any;
 
 interface OnboardingProgress {
   contactsImported?: boolean;
@@ -35,7 +32,7 @@ const STEPS: ActivationStep[] = [
   {
     key: "contactsImported",
     label: "Import your contacts",
-    description: "Upload a CSV to get your CRM started",
+    description: "Upload Excel or CSV contacts to get started",
     href: "/dashboard/contacts/import",
     icon: Upload,
   },
@@ -68,26 +65,27 @@ interface ActivationCardProps {
 }
 
 export function ActivationCard({ progress, orgCreatedAt }: ActivationCardProps) {
+  const [now] = useState(() => Date.now());
   const completedSteps = STEPS.filter(
     (s) => progress?.[s.key]
   ).length;
   const allDone = completedSteps === STEPS.length;
 
   // Hide after 7 days
-  const daysSinceCreation = (Date.now() - orgCreatedAt) / (1000 * 60 * 60 * 24);
+  const daysSinceCreation = (now - orgCreatedAt) / (1000 * 60 * 60 * 24);
   if (daysSinceCreation > 7 && !allDone) return null;
   if (allDone) return null;
 
   const pct = Math.round((completedSteps / STEPS.length) * 100);
 
   return (
-    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-soft">
+    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-none">
       <div className="flex items-center gap-3 mb-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl gold-leaf-gradient">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary">
           <Sparkles className="h-5 w-5 text-on-primary" strokeWidth={1.5} />
         </div>
         <div>
-          <h3 className="font-heading text-lg font-bold text-on-surface">
+          <h3 className="font-sans text-lg font-semibold text-on-surface">
             Get started in your first week
           </h3>
           <p className="text-sm text-on-surface-variant">
@@ -97,9 +95,9 @@ export function ActivationCard({ progress, orgCreatedAt }: ActivationCardProps) 
       </div>
 
       {/* Progress bar */}
-      <div className="h-2 w-full rounded-full bg-surface-container-high mb-5">
+      <div className="h-2 w-full rounded-md bg-surface-container-high mb-5">
         <div
-          className="h-2 rounded-full gold-leaf-gradient transition-all duration-500"
+          className="h-2 rounded-md bg-primary transition-all duration-500"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -119,7 +117,7 @@ export function ActivationCard({ progress, orgCreatedAt }: ActivationCardProps) 
                 }`}
               >
                 <div
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${
                     done
                       ? "bg-success/10 text-success"
                       : "bg-primary-container text-on-primary-container"

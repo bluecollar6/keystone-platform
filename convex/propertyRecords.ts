@@ -1,6 +1,6 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 /**
  * Store a property record from LEEPA lookup.
@@ -20,7 +20,7 @@ export const storeRecord = mutation({
     rawData: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     // Check for existing record by parcelId
     const existing = await ctx.db
@@ -65,7 +65,7 @@ export const storeBulkRecords = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const ids = [];
 
     for (const record of args.records) {
@@ -147,7 +147,7 @@ export const get = query({
 export const remove = mutation({
   args: { id: v.id("propertyRecords") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const record = await ctx.db.get(args.id);
     if (!record || record.organizationId !== org._id) {
       throw new Error("Record not found");

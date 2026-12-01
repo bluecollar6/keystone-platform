@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 /**
  * Supported template variables and their sample values for preview.
@@ -93,7 +93,7 @@ export const create = mutation({
     variables: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     return await ctx.db.insert("emailTemplates", {
       organizationId: org._id,
@@ -127,7 +127,7 @@ export const update = mutation({
     variables: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const template = await ctx.db.get(args.id);
     if (!template || template.organizationId !== org._id) {
       throw new Error("Template not found");
@@ -150,7 +150,7 @@ export const update = mutation({
 export const remove = mutation({
   args: { id: v.id("emailTemplates") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const template = await ctx.db.get(args.id);
     if (!template || template.organizationId !== org._id) {
       throw new Error("Template not found");

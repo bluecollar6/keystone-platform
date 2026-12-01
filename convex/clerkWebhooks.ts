@@ -130,6 +130,7 @@ export const handleMembershipCreated = internalMutation({
 
     const existingInOrg = existing.find((u) => u.organizationId === org._id);
     if (existingInOrg) {
+      await ctx.db.patch(existingInOrg._id, { role: mapClerkRole(args.role, org.ownerId === args.clerkUserId) });
       logger.info(
         `User ${args.clerkUserId} already linked to org, skipping`
       );
@@ -163,27 +164,11 @@ export const handleMembershipDeleted = internalMutation({
     clerkUserId: v.string(),
   },
   handler: async (ctx, args) => {
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_clerkUserId", (q) =>
-        q.eq("clerkUserId", args.clerkUserId)
-      )
-      .unique();
+    const org = await ctx.db.query("organizations").withIndex("by_clerkOrgId", (q) => q.eq("clerkOrgId", args.clerkOrgId)).unique();
+    if (!org) return;
+    const users = await ctx.db.query("users").withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", args.clerkUserId)).collect();
+    for (const user of users) if (user.organizationId === org._id) await ctx.db.delete(user._id);
 
-    if (!user) {
-      logger.info(`User ${args.clerkUserId} not found, skipping delete`);
-      return;
-    }
-
-    // Verify this user belongs to the correct org before deleting
-    const org = await ctx.db
-      .query("organizations")
-      .withIndex("by_clerkOrgId", (q) => q.eq("clerkOrgId", args.clerkOrgId))
-      .unique();
-
-    if (org && user.organizationId === org._id) {
-      await ctx.db.delete(user._id);
-    }
   },
 });
 
@@ -199,9 +184,12 @@ function mapClerkRole(
   switch (clerkRole) {
     case "org:admin":
       return "admin";
+    case "org:assistant":
+      return "assistant";
+    case "org:agent":
     case "org:member":
       return "agent";
     default:
-      return "agent";
+      return "assistant";
   }
 }

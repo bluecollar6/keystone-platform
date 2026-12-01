@@ -26,6 +26,7 @@ export const processEmailSync = internalAction({
 
     for (const account of accounts) {
       try {
+        if (process.env.ENABLE_DEMO_TOOLS !== "true") throw new Error("Email synchronization is not configured");
         // TODO: Implement real sync based on account.provider
         // For Gmail: use gmail.ts fetchNewEmails()
         // For Outlook: use microsoft-graph.ts fetchNewEmails()

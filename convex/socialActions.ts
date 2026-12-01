@@ -34,6 +34,7 @@ export const processScheduledPosts = internalAction({
           }
         );
 
+        if (process.env.ENABLE_DEMO_TOOLS !== "true") throw new Error("Social publishing is not configured");
         // TODO: Replace with real API calls when tokens are configured
         // For now, simulate publishing to each platform
         const platformResults: Record<string, unknown> = {};
