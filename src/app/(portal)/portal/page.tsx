@@ -1,5 +1,7 @@
 "use client";
 
+import { usePortalOrganizationId } from "@/components/providers/portal-tenant-provider";
+
 import { useQuery } from "convex/react";
 import Link from "next/link";
 import { api as _api } from "../../../../convex/_generated/api";
@@ -13,9 +15,9 @@ const api = _api as any;
 // TODO: In production, orgId would come from middleware resolution (subdomain or custom domain).
 // For now, this is a placeholder that will need to be wired up via context/params.
 // Set to a valid organization ID string to enable live data, or leave null for placeholder mode.
-const DEMO_ORG_ID: string | null = null;
 
 export default function PortalHomePage() {
+  const DEMO_ORG_ID = usePortalOrganizationId();
   // In a full implementation, the org ID is resolved by middleware and passed via context.
   // useQuery with "skip" avoids calling the hook conditionally.
   const org = useQuery(
@@ -32,7 +34,7 @@ export default function PortalHomePage() {
   const bio = org?.agentBio ?? null;
   const agentPhoto = org?.agentPhoto ?? null;
   const testimonials = org?.testimonials ?? [];
-  const primaryColor = org?.primaryColor ?? "#2563eb";
+  const primaryColor = org?.primaryColor ?? "#173e38";
 
   return (
     <div className="flex flex-col">
@@ -50,7 +52,7 @@ export default function PortalHomePage() {
           <div className="absolute inset-0 bg-black/40" />
         )}
         <div className="relative z-10 mx-auto max-w-3xl px-6 py-16 text-center">
-          <h1 className="text-4xl font-bold sm:text-5xl">{headline}</h1>
+          <h1 className="text-4xl font-bold sm:text-3xl">{headline}</h1>
           <p className="mt-4 text-lg opacity-90">{subheadline}</p>
           <div className="mt-8 flex justify-center gap-4">
             <Link href="/portal/contact">
@@ -123,7 +125,7 @@ export default function PortalHomePage() {
             {testimonials.map(
               (t: { name: string; text: string }, i: number) => (
                 <blockquote key={i} className="rounded-lg border p-6">
-                  <p className="text-muted-foreground italic">
+                  <p className="text-muted-foreground ">
                     &ldquo;{t.text}&rdquo;
                   </p>
                   <p className="mt-3 font-medium">— {t.name}</p>

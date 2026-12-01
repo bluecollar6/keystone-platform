@@ -1,0 +1,132 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
+import { ContactDetails } from "@/components/dashboard/contact-details";
+import type { Id } from "../../convex/_generated/dataModel";
+const state = vi.hoisted(() => ({
+  role: "agent",
+  development: false,
+  save: vi.fn().mockResolvedValue("note"),
+  push: vi.fn(),
+}));
+vi.mock("@/lib/feature-readiness", () => ({ get developmentFeaturesEnabled() { return state.development; } }));
+vi.mock("@clerk/nextjs", () => ({
+  useUser: () => ({ user: { id: "member" } }),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
+vi.mock("convex/react", () => ({ useMutation: () => state.save }));
+vi.mock("@/components/dashboard/verification-badges", () => ({
+  VerificationBadges: () => <p>Verification controls</p>,
+}));
+vi.mock("@/hooks/use-authed-query", () => ({
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(ref);
+    if (name === "contacts:get")
+      return {
+        _id: "contact",
+        primaryName: "Morgan Example",
+        spouseName: "Alex Example",
+        primaryEmail: "morgan@example.test",
+        spouseEmail: "alex@example.test",
+        mailingAddress: {
+          street: "1 Main Street",
+          city: "Sampletown",
+          state: "NY",
+          zip: "10001",
+        },
+        secondaryAddress: {
+          street: "2 Oak Street",
+          city: "Sampletown",
+          state: "NY",
+          zip: "10002",
+        },
+        createdAt: 1,
+        notes: "Additional family details",
+        tags: ["SOI"],
+      };
+    if (name === "organizations:getCurrent") return { ownerId: "owner" };
+    if (name === "users:getCurrent") return { role: state.role };
+    return [];
+  },
+}));
+afterEach(() => {
+  cleanup();
+  state.role = "agent";
+  state.development = false;
+  vi.clearAllMocks();
+});
+it("shows both people and both addresses without inventing communication consent", () => {
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(screen.getByText("Alex Example")).toBeInTheDocument();
+  expect(screen.getByText(/1 Main Street/)).toBeInTheDocument();
+  expect(screen.getByText(/2 Oak Street/)).toBeInTheDocument();
+  expect(screen.getByText("Additional family details")).toBeInTheDocument();
+  expect(
+    screen.queryByText("Included in household communications"),
+  ).not.toBeInTheDocument();
+});
+it("submits a real contact-linked note through its form", async () => {
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  fireEvent.change(screen.getByLabelText("Note"), {
+    target: { value: "Follow up next week" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(state.save).toHaveBeenCalledWith({
+      contactId: "contact",
+      body: "Follow up next week",
+    }),
+  );
+});
+it("keeps assistants read-only in the household workspace", () => {
+  state.role = "assistant";
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(screen.getByText("Read-only access")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Create task" })).toBeDisabled();
+  expect(
+    screen.queryByRole("button", { name: "Delete contact" }),
+  ).not.toBeInTheDocument();
+});
+
+it("reveals the task composer and saves a contact-linked follow-up", async () => {
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  const title = screen.getByLabelText("Task title");
+  expect(title).toHaveFocus();
+  expect(state.save).not.toHaveBeenCalled();
+  fireEvent.change(title, { target: { value: "  Follow up next week  " } });
+  fireEvent.click(screen.getByRole("button", { name: "Save task" }));
+  await waitFor(() =>
+    expect(state.save).toHaveBeenCalledWith({
+      title: "Follow up next week",
+      linkedContactId: "contact",
+      dueDate: undefined,
+    }),
+  );
+});
+
+it("withholds unfinished actions from Jennifer's contact view", () => {
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(screen.queryByRole("button", { name: "Compose email" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Compose SMS" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Transactions" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Behavioral score")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Open showings" })).not.toBeInTheDocument();
+});
+
+it("restores development-only contact controls when the master switch is enabled", () => {
+  state.development = true;
+  render(<ContactDetails contactId={"contact" as Id<"contacts">}/>);
+  expect(screen.getByRole("button", {name:"Compose email"})).toBeEnabled();
+  expect(screen.getByRole("tab", {name:"Timeline"})).toBeInTheDocument();
+  expect(screen.getByRole("tab", {name:"Transactions"})).toBeInTheDocument();
+  expect(screen.getByText("Verification controls")).toBeInTheDocument();
+});

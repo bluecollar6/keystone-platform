@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 const categoryValidator = v.union(
   v.literal("contract"),
@@ -26,7 +26,7 @@ export const create = mutation({
     externalSignUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     // Verify transaction belongs to this org
     const txn = await ctx.db.get(args.transactionId);
@@ -58,7 +58,7 @@ export const update = mutation({
     externalSignUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const doc = await ctx.db.get(args.id);
     if (!doc || doc.organizationId !== org._id) {
       throw new Error("Document not found");
@@ -80,7 +80,7 @@ export const update = mutation({
 export const remove = mutation({
   args: { id: v.id("transactionDocuments") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const doc = await ctx.db.get(args.id);
     if (!doc || doc.organizationId !== org._id) {
       throw new Error("Document not found");
@@ -118,7 +118,7 @@ export const listByTransaction = query({
  */
 export const generateUploadUrl = mutation({
   handler: async (ctx) => {
-    await getAuthenticatedOrg(ctx);
+    await getWritableOrg(ctx);
     return await ctx.storage.generateUploadUrl();
   },
 });

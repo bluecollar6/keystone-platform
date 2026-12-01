@@ -38,7 +38,8 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
     isLoading ||
     (isAuthenticated && !orgResolved && !onboardingActive) ||
     (needsOnboarding && !onboardingActive);
-  if (blocked) return null;
+  if (blocked) return <p role="status" className="p-6">Loading your workspace…</p>;
+  if (!isAuthenticated) return <div role="alert" className="p-6">Your workspace session could not be verified. Sign out and sign in again; if this continues, check the Clerk integration on the backend.</div>;
 
   return children;
 }

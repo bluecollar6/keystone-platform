@@ -20,10 +20,11 @@ export function getResendClient(): Resend {
 export function getFromAddress(org: {
   name: string;
   resendDomainVerified?: boolean | null;
+  emailVerificationSource?: string;
   customDomain?: string | null;
   subdomain: string;
 }): string {
-  if (org.resendDomainVerified && org.customDomain) {
+  if (org.resendDomainVerified && org.emailVerificationSource === "resend" && org.customDomain) {
     return `${org.name} <noreply@${org.customDomain}>`;
   }
   return `${org.name} <${org.subdomain}@mail.realplatform.com>`;

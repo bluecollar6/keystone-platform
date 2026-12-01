@@ -1,5 +1,6 @@
 import { type QueryCtx, type MutationCtx } from "./_generated/server";
 import type { Id, Doc } from "./_generated/dataModel";
+import { hasMinRole } from "./lib/permissions";
 import type { UserIdentity } from "convex/server";
 
 /**
@@ -8,6 +9,7 @@ import type { UserIdentity } from "convex/server";
  */
 export type ClerkClaims = {
   orgId: string | undefined;
+  orgRole: string | undefined;
   email: string | undefined;
   name: string | undefined;
   pictureUrl: string | undefined;
@@ -15,8 +17,10 @@ export type ClerkClaims = {
 
 export function getClerkClaims(identity: UserIdentity): ClerkClaims {
   const c = identity as unknown as Record<string, unknown>;
+  const org = c.o as Record<string, unknown> | undefined;
   return {
-    orgId: c.orgId as string | undefined,
+    orgId: (c.orgId ?? c.org_id ?? org?.id) as string | undefined,
+    orgRole: (c.orgRole ?? c.org_role ?? org?.rol) as string | undefined,
     email: c.email as string | undefined,
     name: c.name as string | undefined,
     pictureUrl: (c.pictureUrl ?? c.picture) as string | undefined,
@@ -81,11 +85,9 @@ export async function getOrgUser(
   orgId: Id<"organizations">,
   clerkUserId: string
 ): Promise<Doc<"users"> | null> {
-  const rows = await ctx.db
-    .query("users")
-    .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
-    .collect();
-  return rows.find((u) => u.organizationId === orgId) ?? null;
+  return ctx.db.query("users")
+    .withIndex("by_organizationId_and_clerkUserId", (q) => q.eq("organizationId", orgId).eq("clerkUserId", clerkUserId))
+    .unique();
 }
 
 /**
@@ -111,7 +113,7 @@ export async function getAuthenticatedPortalClient(
     )
     .first();
 
-  if (!contact) {
+  if (!contact || contact.deletedAt) {
     throw new Error("Portal account not found");
   }
 
@@ -121,4 +123,14 @@ export async function getAuthenticatedPortalClient(
   }
 
   return { identity, contact, org };
+}
+
+/** Tenant mutations and external side effects require an explicit server-side role. */
+export async function getWritableOrg(ctx: QueryCtx | MutationCtx, minimum: Doc<"users">["role"] = "agent") {
+  const result = await getAuthenticatedOrg(ctx);
+  const { identity, org } = result;
+  const member = await getOrgUser(ctx, org._id, identity.subject);
+  const role = org.ownerId === identity.subject ? "owner" : member?.role;
+  if (!role || !hasMinRole(role, minimum)) throw new Error("Forbidden: insufficient organization permissions");
+  return { ...result, role };
 }

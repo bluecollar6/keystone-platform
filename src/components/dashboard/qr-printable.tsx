@@ -1,5 +1,6 @@
 "use client";
 
+import { logger } from "@/lib/logger";
 import { useState } from "react";
 import { FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -43,24 +44,15 @@ export function QRPrintableButton({
             ? `${base}/qr/nc/${code}`
             : `${base}/qr/${code}`;
 
-      // Generate QR as data URL
-      const QRCode = (await import("qrcode")).default;
+      const [{ default: QRCode }, { Document, Page, View, Text, Image: PdfImage, StyleSheet, pdf }] = await Promise.all([
+        import("qrcode"),
+        import("@react-pdf/renderer"),
+      ]);
       const qrDataUrl = await QRCode.toDataURL(scanUrl, {
         width: 400,
         margin: 2,
         errorCorrectionLevel: "H",
       });
-
-      // Dynamic import to avoid SSR
-      const {
-        Document,
-        Page,
-        View,
-        Text,
-        Image,
-        StyleSheet,
-        pdf,
-      } = await import("@react-pdf/renderer");
 
       const typeLabel =
         qrType === "openHouse"
@@ -80,20 +72,20 @@ export function QRPrintableButton({
         header: {
           fontSize: 28,
           fontWeight: 700,
-          color: "#1a1a2e",
+          color: "#243b35",
           marginBottom: 8,
           textAlign: "center",
         },
         subheader: {
           fontSize: 14,
-          color: "#666666",
+          color: "#5b6b61",
           marginBottom: 32,
           textAlign: "center",
         },
         qrContainer: {
           padding: 16,
           borderWidth: 2,
-          borderColor: "#e5e7eb",
+          borderColor: "#dfe5df",
           borderRadius: 12,
           marginBottom: 24,
         },
@@ -104,30 +96,30 @@ export function QRPrintableButton({
         scanText: {
           fontSize: 22,
           fontWeight: 700,
-          color: "#1a1a2e",
+          color: "#243b35",
           marginBottom: 8,
           textAlign: "center",
         },
         typeTag: {
           fontSize: 11,
-          color: "#888888",
-          backgroundColor: "#f3f4f6",
+          color: "#5b6b61",
+          backgroundColor: "#edf2ec",
           paddingHorizontal: 12,
           paddingVertical: 4,
           borderRadius: 12,
           marginBottom: 24,
-          textTransform: "uppercase",
+          textTransform: "none",
         },
         orgName: {
           fontSize: 16,
-          color: "#1a1a2e",
+          color: "#243b35",
           fontWeight: 700,
           marginTop: 16,
           textAlign: "center",
         },
         url: {
           fontSize: 10,
-          color: "#999999",
+          color: "#5b6b61",
           marginTop: 4,
           textAlign: "center",
         },
@@ -147,7 +139,7 @@ export function QRPrintableButton({
             <Text style={styles.subheader}>Scan to connect with us</Text>
 
             <View style={styles.qrContainer}>
-              <Image src={qrDataUrl} style={styles.qrImage} />
+              <PdfImage src={qrDataUrl} style={styles.qrImage} />
             </View>
 
             <Text style={styles.scanText}>Scan This QR Code</Text>
@@ -171,7 +163,7 @@ export function QRPrintableButton({
       a.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      console.error("Failed to generate printable PDF:", error);
+      logger.error("Failed to generate printable PDF", { error: String(error) });
     } finally {
       setGenerating(false);
     }
@@ -183,7 +175,7 @@ export function QRPrintableButton({
       variant="ghost"
       onClick={handleDownload}
       disabled={generating}
-      className="rounded-full gap-1 text-xs text-secondary-purple"
+      className="rounded-md gap-1 text-xs text-primary"
     >
       {generating ? (
         <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />

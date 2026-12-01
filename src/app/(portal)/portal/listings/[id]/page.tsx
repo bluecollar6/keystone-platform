@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { usePortalOrganizationId } from "@/components/providers/portal-tenant-provider";
+
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useQuery, useMutation } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
@@ -14,13 +16,13 @@ import { toast } from "sonner"
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
 
-const DEMO_ORG_ID = process.env.NEXT_PUBLIC_DEMO_ORG_ID;
 
 export default function ListingDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const DEMO_ORG_ID = usePortalOrganizationId();
   const { id } = use(params);
   const [showRequestForm, setShowRequestForm] = useState(false);
   const [preferredDate, setPreferredDate] = useState("");
@@ -40,9 +42,11 @@ export default function ListingDetailPage({
   const requestShowing = useMutation(api.showings.request);
   const logActivity = useMutation(api.contactActivity.logPortalActivity);
 
-  // Log listing view
+  const lastLoggedListing = useRef<string | null>(null);
+  // Record one view per navigation, even when subscription fields update.
   useEffect(() => {
-    if (listing) {
+    if (listing && lastLoggedListing.current !== id) {
+      lastLoggedListing.current = id;
       logActivity({
         activityType: "listing_view",
         metadata: {
@@ -150,7 +154,7 @@ export default function ListingDetailPage({
 
       {/* Photo gallery */}
       <div className="mb-6 overflow-hidden rounded-lg bg-muted">
-        <div className="aspect-[16/9] flex items-center justify-center bg-gradient-to-br from-blue-100 to-blue-50">
+        <div className="aspect-[16/9] flex items-center justify-center bg-muted">
           <div className="text-center">
             <p className="text-lg font-medium text-muted-foreground">
               {photos.length > 0 ? `Photo ${selectedPhoto + 1} of ${photos.length}` : "No photos available"}
@@ -165,7 +169,7 @@ export default function ListingDetailPage({
                 key={i}
                 variant="ghost"
                 onClick={() => setSelectedPhoto(i)}
-                className={`h-16 w-20 shrink-0 border-2 bg-gradient-to-br from-gray-100 to-gray-50 text-xs ${
+                className={`h-16 w-20 shrink-0 border-2 bg-muted text-xs ${
                   i === selectedPhoto ? "border-blue-500" : "border-transparent"
                 }`}
               >
@@ -204,7 +208,7 @@ export default function ListingDetailPage({
           </div>
 
           {/* Key details */}
-          <div className="mt-6 grid grid-cols-2 gap-4 rounded-lg border p-4 sm:grid-cols-4">
+          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border p-4 sm:grid-cols-4">
             {listing.beds !== undefined && (
               <div>
                 <p className="text-sm text-muted-foreground">Bedrooms</p>
@@ -370,7 +374,7 @@ export default function ListingDetailPage({
           <div className="rounded-lg border p-4">
             <h3 className="font-semibold">Your Agent</h3>
             <div className="mt-3 flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-sm">
+              <div className="flex h-12 w-12 items-center justify-center rounded-md bg-muted text-sm">
                 Agent
               </div>
               <div>
@@ -399,7 +403,7 @@ export default function ListingDetailPage({
                 href={`/portal/listings/${sl._id}`}
                 className="overflow-hidden rounded-lg border transition-shadow hover:shadow-md"
               >
-                <div className="aspect-[4/3] flex items-center justify-center bg-gradient-to-br from-gray-100 to-gray-50 text-sm text-muted-foreground">
+                <div className="aspect-[4/3] flex items-center justify-center bg-muted text-sm text-muted-foreground">
                   Photo placeholder
                 </div>
                 <div className="p-3">

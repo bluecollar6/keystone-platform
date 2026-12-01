@@ -1,179 +1,94 @@
 import Link from "next/link";
+import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { Brand } from "@/components/shared/brand";
 import { PLATFORM_NAME } from "@/lib/constants";
-import { Globe, Mail, Phone, MessageCircle, Home } from "lucide-react";
-
 export default function MarketingLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col">
-      {/* Header */}
-      <header className="sticky top-0 z-50 border-b border-outline-variant bg-surface/95 backdrop-blur-sm">
-        <nav
-          className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6"
-          aria-label="Main navigation"
-        >
-          {/* Logo */}
-          <Link
-            href="/"
-            className="flex items-center gap-2 font-heading text-xl font-bold text-primary-gold"
-          >
-            <div className="flex h-8 w-8 items-center justify-center rounded-full gold-leaf-gradient text-on-primary">
-              <Home className="h-4 w-4" strokeWidth={2} />
-            </div>
-            {PLATFORM_NAME}
-          </Link>
-
-          {/* Nav links */}
-          <div className="hidden items-center gap-8 text-sm md:flex">
-            <Link
-              href="/#features"
-              className="text-on-surface-variant transition-colors hover:text-on-surface"
+    <div className="flex min-h-screen flex-col bg-background">
+      <header className="sticky top-0 z-30 border-b bg-background">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-8 gap-y-4 px-5 py-5 sm:px-8">
+          <Brand />
+          {developmentFeaturesEnabled && (
+            <nav
+              aria-label="Main navigation"
+              className="order-3 flex w-full items-center gap-6 text-sm text-muted-foreground sm:order-2 sm:w-auto"
             >
-              Features
-            </Link>
+              <Link href="/features" className="hover:text-primary">
+                Features
+              </Link>
+              <Link href="/pricing" className="hover:text-primary">
+                Pricing
+              </Link>
+              <Link href="/#faq" className="hover:text-primary">
+                FAQ
+              </Link>
+            </nav>
+          )}
+          <div className="order-2 flex items-center gap-3 sm:order-3">
             <Link
-              href="/pricing"
-              className="text-on-surface-variant transition-colors hover:text-on-surface"
+              href="/sign-in"
+              className="py-2 text-sm font-medium hover:underline"
             >
-              Pricing
-            </Link>
-            <Link
-              href="/#faq"
-              className="text-on-surface-variant transition-colors hover:text-on-surface"
-            >
-              FAQ
-            </Link>
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center gap-3">
-            <Link
-              href="/dashboard"
-              className="rounded-full px-4 py-2 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
-            >
-              Sign In
+              Sign in
             </Link>
             <Link
               href="/sign-up"
-              className="rounded-full gold-leaf-gradient px-5 py-2 text-sm font-semibold text-on-primary shadow-sm transition-all hover:shadow-md active:scale-[0.98]"
+              className="rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
             >
-              Start Free Trial
+              {developmentFeaturesEnabled
+                ? "Start free trial"
+                : "Create account"}
             </Link>
           </div>
-        </nav>
+        </div>
       </header>
-
-      {/* Main content */}
-      <main id="main-content" className="flex-1">
+      <main id="main-content" className="min-w-0 flex-1">
         {children}
       </main>
-
-      {/* Footer — inverse surface */}
-      <footer className="bg-inverse-surface text-inverse-on-surface">
-        <div className="mx-auto max-w-7xl px-6 py-16">
-          <div className="grid grid-cols-2 gap-10 md:grid-cols-4">
-            {/* Brand column */}
-            <div className="col-span-2 md:col-span-1">
-              <div className="flex items-center gap-2 font-heading text-lg font-bold text-inverse-primary">
-                <Home className="h-5 w-5" strokeWidth={2} />
-                {PLATFORM_NAME}
-              </div>
-              <p className="mt-3 text-sm leading-relaxed opacity-70">
-                The all-in-one real estate platform for modern agents. CRM,
-                branded website, IDX search, and marketing automation under your
-                brand.
-              </p>
-              {/* Contact icons */}
-              <div className="mt-5 flex gap-3">
-                {[
-                  { Icon: Globe, label: "Website" },
-                  { Icon: Mail, label: "Email" },
-                  { Icon: Phone, label: "Phone" },
-                  { Icon: MessageCircle, label: "Chat" },
-                ].map(({ Icon, label }) => (
-                  <a
-                    key={label}
-                    href="#"
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 opacity-70 transition-all hover:bg-inverse-primary hover:text-inverse-surface hover:opacity-100"
-                    aria-label={label}
-                  >
-                    <Icon className="h-4 w-4" strokeWidth={1.5} />
-                  </a>
-                ))}
-              </div>
-            </div>
-
-            {/* Product */}
-            <div>
-              <h4 className="text-label-lg text-inverse-primary">Product</h4>
-              <ul className="mt-4 space-y-3 text-sm opacity-70">
-                <li>
-                  <Link href="/#features" className="transition-opacity hover:opacity-100">
-                    Features
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/pricing" className="transition-opacity hover:opacity-100">
-                    Pricing
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/#faq" className="transition-opacity hover:opacity-100">
-                    FAQ
-                  </Link>
-                </li>
-              </ul>
-            </div>
-
-            {/* Legal */}
-            <div>
-              <h4 className="text-label-lg text-inverse-primary">Legal</h4>
-              <ul className="mt-4 space-y-3 text-sm opacity-70">
-                <li>
-                  <Link href="/terms" className="transition-opacity hover:opacity-100">
-                    Terms of Service
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/privacy" className="transition-opacity hover:opacity-100">
-                    Privacy Policy
-                  </Link>
-                </li>
-              </ul>
-            </div>
-
-            {/* Support */}
-            <div>
-              <h4 className="text-label-lg text-inverse-primary">Support</h4>
-              <ul className="mt-4 space-y-3 text-sm opacity-70">
-                <li>
-                  <a
-                    href="mailto:support@realplatform.com"
-                    className="transition-opacity hover:opacity-100"
-                  >
-                    support@realplatform.com
-                  </a>
-                </li>
-                <li>
-                  <Link href="/contact" className="transition-opacity hover:opacity-100">
-                    Contact Us
-                  </Link>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          {/* Bottom bar */}
-          <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 text-sm opacity-60 sm:flex-row">
-            <p>&copy; {new Date().getFullYear()} {PLATFORM_NAME}. All rights reserved.</p>
-            <p className="flex items-center gap-1">
-              <span className="inline-block h-2 w-2 rounded-full bg-success" />
-              All systems operational
+      <footer className="mt-12 border-t bg-surface-container-low">
+        <div className="mx-auto grid max-w-7xl gap-10 px-5 py-12 sm:grid-cols-2 sm:px-8 lg:grid-cols-4">
+          <div>
+            <Brand />
+            <p className="mt-4 max-w-xs text-sm leading-6 text-muted-foreground">
+              A connected workspace for your relationships, transactions, and
+              client experience.
             </p>
           </div>
+          <div>
+            <h2 className="text-sm font-semibold">Platform</h2>
+            <div className="mt-4 flex flex-col gap-3 text-sm text-muted-foreground">
+              {developmentFeaturesEnabled && (
+                <>
+                  <Link href="/features">Features</Link>
+                  <Link href="/pricing">Pricing</Link>
+                </>
+              )}
+              <Link href="/dashboard">Workspace</Link>
+            </div>
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold">Legal</h2>
+            <div className="mt-4 flex flex-col gap-3 text-sm text-muted-foreground">
+              <Link href="/terms">Terms of service</Link>
+              <Link href="/privacy">Privacy policy</Link>
+            </div>
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold">Support</h2>
+            <a
+              href="mailto:support@realplatform.com"
+              className="mt-4 inline-block break-all text-sm text-muted-foreground hover:underline"
+            >
+              support@realplatform.com
+            </a>
+          </div>
+        </div>
+        <div className="mx-auto max-w-7xl border-t px-5 py-5 text-xs text-muted-foreground sm:px-8">
+          © {new Date().getFullYear()} {PLATFORM_NAME}. All rights reserved.
         </div>
       </footer>
     </div>

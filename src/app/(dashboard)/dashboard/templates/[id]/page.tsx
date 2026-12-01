@@ -69,7 +69,7 @@ export default function TemplateEditPage({
         <p className="text-on-surface-variant">Template not found.</p>
         <Link
           href="/dashboard/templates"
-          className="mt-4 inline-flex items-center gap-2 text-sm text-primary-gold hover:underline"
+          className="mt-4 inline-flex items-center gap-2 text-sm text-primary hover:underline"
         >
           <ArrowLeft className="h-4 w-4" /> Back to Templates
         </Link>
@@ -101,10 +101,10 @@ export default function TemplateEditPage({
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/dashboard/templates"
-          className="inline-flex items-center gap-2 text-sm font-medium text-primary-gold transition-colors hover:text-primary-gold/80"
+          className="inline-flex items-center gap-2 text-sm font-medium text-primary transition-colors hover:text-primary/80"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
           Back to Templates
@@ -112,7 +112,7 @@ export default function TemplateEditPage({
         <Button
           onClick={handleSave}
           disabled={saving}
-          className="rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg gap-2"
+          className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2"
         >
           <Save className="h-4 w-4" strokeWidth={2} />
           {saving ? "Saving..." : "Save Template"}
@@ -120,20 +120,20 @@ export default function TemplateEditPage({
       </div>
 
       <div>
-        <h2 className="font-heading text-3xl font-bold italic text-primary-gold">
+        <h1 className="font-sans text-2xl font-semibold  text-primary">
           Edit Template
-        </h2>
+        </h1>
         <p className="mt-1 text-sm text-on-surface-variant">
           Update your email template content and settings.
         </p>
       </div>
 
       {/* Form */}
-      <div className="space-y-6 rounded-xl bg-surface-container-lowest p-8 shadow-soft">
+      <div className="space-y-6 rounded-xl bg-surface-container-lowest p-8 shadow-none">
         <div>
           <Label
             htmlFor="template-name"
-            className="text-xs font-bold uppercase tracking-widest text-on-surface-variant"
+            className="text-xs font-semibold  tracking-normal text-on-surface-variant"
           >
             Template Name
           </Label>
@@ -149,7 +149,7 @@ export default function TemplateEditPage({
           <div>
             <Label
               htmlFor="template-subject"
-              className="text-xs font-bold uppercase tracking-widest text-on-surface-variant"
+              className="text-xs font-semibold  tracking-normal text-on-surface-variant"
             >
               Email Subject
             </Label>
@@ -163,7 +163,7 @@ export default function TemplateEditPage({
           <div>
             <Label
               htmlFor="template-category"
-              className="text-xs font-bold uppercase tracking-widest text-on-surface-variant"
+              className="text-xs font-semibold  tracking-normal text-on-surface-variant"
             >
               Category
             </Label>
@@ -185,7 +185,7 @@ export default function TemplateEditPage({
         </div>
 
         <div>
-          <Label className="text-xs font-bold uppercase tracking-widest text-on-surface-variant">
+          <Label className="text-xs font-semibold  tracking-normal text-on-surface-variant">
             Body
           </Label>
           <div className="mt-1">
@@ -198,7 +198,7 @@ export default function TemplateEditPage({
 
         {template.variables && template.variables.length > 0 && (
           <div className="rounded-lg bg-surface-container-low p-4">
-            <p className="text-xs font-bold uppercase tracking-widest text-on-surface-variant mb-2">
+            <p className="text-xs font-semibold  tracking-normal text-on-surface-variant mb-2">
               Available Variables
             </p>
             <div className="flex flex-wrap gap-2">

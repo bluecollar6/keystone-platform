@@ -4,8 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Bell, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-const SW_REGISTERED_KEY = "rp_sw_registered";
-const PROMPT_DISMISSED_KEY = "rp_notification_prompt_dismissed";
+import { readNotificationPreference, writeNotificationPreference } from "@/lib/notification-preferences";
 
 /**
  * In-app pre-prompt card for QR scan notifications.
@@ -13,7 +12,6 @@ const PROMPT_DISMISSED_KEY = "rp_notification_prompt_dismissed";
  */
 export function QRNotificationPrompt() {
   const [visible, setVisible] = useState(false);
-  const [enabled, setEnabled] = useState(false);
 
   useEffect(() => {
     // Don't show if already registered or dismissed
@@ -25,11 +23,10 @@ export function QRNotificationPrompt() {
       return;
     }
 
-    const dismissed = localStorage.getItem(PROMPT_DISMISSED_KEY);
-    const registered = localStorage.getItem(SW_REGISTERED_KEY);
+    const dismissed = readNotificationPreference("dismissed");
+    const registered = readNotificationPreference("registered");
 
     if (Notification.permission === "granted" && registered) {
-      setEnabled(true);
       return;
     }
 
@@ -47,11 +44,10 @@ export function QRNotificationPrompt() {
       const permission = await Notification.requestPermission();
       if (permission === "granted") {
         await navigator.serviceWorker.register("/sw.js");
-        localStorage.setItem(SW_REGISTERED_KEY, "true");
-        setEnabled(true);
+        writeNotificationPreference("registered");
         setVisible(false);
       } else {
-        localStorage.setItem(PROMPT_DISMISSED_KEY, "true");
+        writeNotificationPreference("dismissed");
         setVisible(false);
       }
     } catch {
@@ -60,16 +56,16 @@ export function QRNotificationPrompt() {
   }, []);
 
   const handleDismiss = useCallback(() => {
-    localStorage.setItem(PROMPT_DISMISSED_KEY, "true");
+    writeNotificationPreference("dismissed");
     setVisible(false);
   }, []);
 
   if (!visible) return null;
 
   return (
-    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-soft">
+    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-none">
       <div className="flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-secondary-purple">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-secondary-container text-primary">
           <Bell className="h-4 w-4" strokeWidth={1.5} />
         </div>
         <div className="flex-1 min-w-0">
@@ -83,7 +79,7 @@ export function QRNotificationPrompt() {
             <Button
               size="sm"
               onClick={handleEnable}
-              className="rounded-full gold-leaf-gradient px-4 py-1.5 text-xs text-on-primary"
+              className="rounded-md bg-primary px-4 py-1.5 text-xs text-on-primary"
             >
               Enable Notifications
             </Button>
@@ -91,15 +87,16 @@ export function QRNotificationPrompt() {
               size="sm"
               variant="ghost"
               onClick={handleDismiss}
-              className="rounded-full px-3 py-1.5 text-xs"
+              className="rounded-md px-3 py-1.5 text-xs"
             >
               Not now
             </Button>
           </div>
         </div>
         <button
+          aria-label="Dismiss notification prompt"
           onClick={handleDismiss}
-          className="shrink-0 text-on-surface-variant/40 hover:text-on-surface-variant"
+          className="shrink-0 text-on-surface-variant hover:text-on-surface-variant"
         >
           <X className="h-4 w-4" />
         </button>
@@ -116,6 +113,7 @@ export async function notifyQRScan(contactName: string, qrCode: string) {
   if (
     typeof window === "undefined" ||
     !("serviceWorker" in navigator) ||
+    !("Notification" in window) ||
     Notification.permission !== "granted"
   ) {
     return;

@@ -1,5 +1,7 @@
 "use node";
 
+import { verifiedEmail } from "./lib/verifiedDomains";
+
 import { internalAction } from "./_generated/server";
 import { internal as _internal } from "./_generated/api";
 // Cast to any until `npx convex dev` regenerates types for this new module
@@ -69,7 +71,7 @@ export const processDueEnrollments = internalAction({
           if (apiKey) {
             const resend = new Resend(apiKey);
             let from = `${data.org.name} <${data.org.subdomain}@mail.realplatform.com>`;
-            if (data.org.resendDomainVerified && data.org.customDomain) {
+            if (verifiedEmail(data.org) && data.org.customDomain) {
               from = `${data.org.name} <noreply@${data.org.customDomain}>`;
             }
 

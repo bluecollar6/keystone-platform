@@ -1,7 +1,8 @@
 "use node";
 
 import { action } from "./_generated/server";
-import { internal as _internal } from "./_generated/api";
+import { api, internal as _internal } from "./_generated/api";
+import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
 import { withRetry } from "./lib/withRetry";
 
@@ -21,13 +22,16 @@ export const sendSMS = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
 
     const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
       clerkOrgId,
     });
     if (!org) throw new Error("Organization not found");
+    const contact = await ctx.runQuery(api.contacts.get, { id: args.contactId });
+    if (!contact) throw new Error("Contact not found");
+    if (contact.unsubscribed) throw new Error("Contact has unsubscribed");
 
     if (!org.twilioSubAccountSid) {
       throw new Error(
@@ -81,11 +85,11 @@ export const provisionSubAccount = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
 
     const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
-      clerkOrgId,
+      clerkOrgId, minimum: "admin",
     });
     if (!org) throw new Error("Organization not found");
 
@@ -123,6 +127,10 @@ export const searchNumbers = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
+    const clerkOrgId = getClerkClaims(identity).orgId;
+    if (!clerkOrgId) throw new Error("No organization selected");
+    await ctx.runQuery(internal.communications.getOrgByClerkId, { clerkOrgId, minimum: "admin" });
+
     const twilio = (await import("twilio")).default;
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
@@ -155,11 +163,11 @@ export const purchaseNumber = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
 
     const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
-      clerkOrgId,
+      clerkOrgId, minimum: "admin",
     });
     if (!org) throw new Error("Organization not found");
 

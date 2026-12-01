@@ -27,6 +27,7 @@ import type * as contacts from "../contacts.js";
 import type * as crons from "../crons.js";
 import type * as dashboardStats from "../dashboardStats.js";
 import type * as documents from "../documents.js";
+import type * as domainActions from "../domainActions.js";
 import type * as domains from "../domains.js";
 import type * as dripProcessor from "../dripProcessor.js";
 import type * as dripProcessorActions from "../dripProcessorActions.js";
@@ -37,10 +38,14 @@ import type * as favorites from "../favorites.js";
 import type * as featureFlags from "../featureFlags.js";
 import type * as featureFlagsCrud from "../featureFlagsCrud.js";
 import type * as http from "../http.js";
+import type * as lib_billingCatalog from "../lib/billingCatalog.js";
 import type * as lib_logger from "../lib/logger.js";
 import type * as lib_onboarding from "../lib/onboarding.js";
 import type * as lib_permissions from "../lib/permissions.js";
+import type * as lib_publicForms from "../lib/publicForms.js";
 import type * as lib_subdomains from "../lib/subdomains.js";
+import type * as lib_verifiedDomains from "../lib/verifiedDomains.js";
+import type * as lib_webhookReceipt from "../lib/webhookReceipt.js";
 import type * as lib_withRetry from "../lib/withRetry.js";
 import type * as listings from "../listings.js";
 import type * as mockListings from "../mockListings.js";
@@ -52,6 +57,7 @@ import type * as portalData from "../portalData.js";
 import type * as propertyRecords from "../propertyRecords.js";
 import type * as qrcodes from "../qrcodes.js";
 import type * as rateLimit from "../rateLimit.js";
+import type * as release from "../release.js";
 import type * as scoring from "../scoring.js";
 import type * as searches from "../searches.js";
 import type * as seedTestData from "../seedTestData.js";
@@ -102,6 +108,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   dashboardStats: typeof dashboardStats;
   documents: typeof documents;
+  domainActions: typeof domainActions;
   domains: typeof domains;
   dripProcessor: typeof dripProcessor;
   dripProcessorActions: typeof dripProcessorActions;
@@ -112,10 +119,14 @@ declare const fullApi: ApiFromModules<{
   featureFlags: typeof featureFlags;
   featureFlagsCrud: typeof featureFlagsCrud;
   http: typeof http;
+  "lib/billingCatalog": typeof lib_billingCatalog;
   "lib/logger": typeof lib_logger;
   "lib/onboarding": typeof lib_onboarding;
   "lib/permissions": typeof lib_permissions;
+  "lib/publicForms": typeof lib_publicForms;
   "lib/subdomains": typeof lib_subdomains;
+  "lib/verifiedDomains": typeof lib_verifiedDomains;
+  "lib/webhookReceipt": typeof lib_webhookReceipt;
   "lib/withRetry": typeof lib_withRetry;
   listings: typeof listings;
   mockListings: typeof mockListings;
@@ -127,6 +138,7 @@ declare const fullApi: ApiFromModules<{
   propertyRecords: typeof propertyRecords;
   qrcodes: typeof qrcodes;
   rateLimit: typeof rateLimit;
+  release: typeof release;
   scoring: typeof scoring;
   searches: typeof searches;
   seedTestData: typeof seedTestData;
@@ -178,4 +190,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+};

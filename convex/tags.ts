@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 /**
  * Pre-defined tags seeded for new organizations.
@@ -60,7 +60,7 @@ export const rename = mutation({
     newName: v.string(),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     if (args.oldName === args.newName) return { updated: 0 };
 
@@ -99,7 +99,7 @@ export const remove = mutation({
     reassignTo: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     const contacts = await ctx.db
       .query("contacts")

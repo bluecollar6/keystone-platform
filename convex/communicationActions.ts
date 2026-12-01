@@ -1,7 +1,9 @@
 "use node";
 
+import { verifiedEmail } from "./lib/verifiedDomains";
 import { action } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { internal, api } from "./_generated/api";
+import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
 import { withRetry } from "./lib/withRetry";
 
@@ -21,7 +23,7 @@ export const sendEmail = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
 
     // Get org for from address
@@ -29,10 +31,13 @@ export const sendEmail = action({
       clerkOrgId,
     });
     if (!org) throw new Error("Organization not found");
+    const contact = await ctx.runQuery(api.contacts.get, { id: args.contactId });
+    if (!contact) throw new Error("Contact not found");
+    if (contact.unsubscribed) throw new Error("Contact has unsubscribed");
 
     // Build from address
     let from = `${org.name} <${org.subdomain}@mail.realplatform.com>`;
-    if (org.resendDomainVerified && org.customDomain) {
+    if (verifiedEmail(org) && org.customDomain) {
       from = `${org.name} <noreply@${org.customDomain}>`;
     }
 

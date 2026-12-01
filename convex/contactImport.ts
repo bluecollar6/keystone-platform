@@ -1,6 +1,14 @@
 import { mutation } from "./_generated/server";
+import { type Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getWritableOrg } from "./auth";
+
+const addressValidator = v.object({ street: v.string(), city: v.string(), state: v.string(), zip: v.string() });
+const emailKey = (email?: string) => email?.trim().toLowerCase();
+const phoneKey = (phone?: string) => {
+  const digits = phone?.replace(/\D/g, "");
+  return digits?.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+};
 
 /**
  * Import a batch of contacts with duplicate detection.
@@ -15,6 +23,8 @@ export const importBatch = mutation({
         spousePhone: v.optional(v.string()),
         primaryEmail: v.optional(v.string()),
         spouseEmail: v.optional(v.string()),
+        mailingAddress: v.optional(addressValidator),
+        secondaryAddress: v.optional(addressValidator),
         source: v.optional(v.string()),
         tags: v.optional(v.array(v.string())),
         notes: v.optional(v.string()),
@@ -27,7 +37,9 @@ export const importBatch = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
+
+    if (args.contacts.length > 100) throw new Error("Import at most 100 contacts per batch");
 
     // Load existing contacts for duplicate detection
     const existing = await ctx.db
@@ -37,16 +49,23 @@ export const importBatch = mutation({
       )
       .collect();
 
-    const existingByEmail = new Map<string, typeof existing[0]>();
-    const existingByPhone = new Map<string, typeof existing[0]>();
-    for (const c of existing) {
-      if (c.primaryEmail && !c.deletedAt) {
-        existingByEmail.set(c.primaryEmail.toLowerCase(), c);
-      }
-      if (c.primaryPhone && !c.deletedAt) {
-        existingByPhone.set(c.primaryPhone, c);
-      }
-    }
+    const existingByEmail = new Map<string, Doc<"contacts">>();
+    const existingByPhone = new Map<string, Doc<"contacts">>();
+    const existingByMailingIdentity = new Map<string, Doc<"contacts">>();
+    const mailingIdentity = (contact: { primaryName: string; mailingAddress?: { street: string; city: string; state: string; zip: string } }) => {
+      const address = contact.mailingAddress;
+      if (!address?.street.trim() || !address.zip.trim()) return undefined;
+      return JSON.stringify([contact.primaryName, address.street, address.city, address.state, address.zip].map((value) => value.trim().toLowerCase().replace(/\s+/g, " ")));
+    };
+    const indexContact = (contact: Doc<"contacts">) => {
+      const email = emailKey(contact.primaryEmail);
+      const phone = phoneKey(contact.primaryPhone);
+      if (email) existingByEmail.set(email, contact);
+      if (phone) existingByPhone.set(phone, contact);
+      const mailingKey = mailingIdentity(contact);
+      if (!email && !phone && mailingKey) existingByMailingIdentity.set(mailingKey, contact);
+    };
+    for (const contact of existing) if (!contact.deletedAt) indexContact(contact);
 
     let created = 0;
     let skipped = 0;
@@ -63,12 +82,20 @@ export const importBatch = mutation({
 
         // Check for duplicates
         const dupeByEmail = contact.primaryEmail
-          ? existingByEmail.get(contact.primaryEmail.toLowerCase())
+          ? existingByEmail.get(emailKey(contact.primaryEmail) ?? "")
           : undefined;
         const dupeByPhone = contact.primaryPhone
-          ? existingByPhone.get(contact.primaryPhone)
+          ? existingByPhone.get(phoneKey(contact.primaryPhone) ?? "")
           : undefined;
-        const dupe = dupeByEmail ?? dupeByPhone;
+        if (dupeByEmail && dupeByPhone && dupeByEmail._id !== dupeByPhone._id) {
+          errors.push("Skipped row: email and phone match different existing contacts; review manually");
+          skipped++;
+          continue;
+        }
+        const mailingKey = mailingIdentity(contact);
+        const dupeByMailing = !emailKey(contact.primaryEmail) && !phoneKey(contact.primaryPhone) && mailingKey
+          ? existingByMailingIdentity.get(mailingKey) : undefined;
+        const dupe = dupeByEmail ?? dupeByPhone ?? dupeByMailing;
 
         if (dupe) {
           if (args.duplicateAction === "skip") {
@@ -82,10 +109,10 @@ export const importBatch = mutation({
           ) {
             // Merge: only update fields that are currently empty
             // Overwrite: replace all fields
-            const patch: Record<string, unknown> = {};
+            const patch: Partial<Doc<"contacts">> = {};
 
             if (args.duplicateAction === "overwrite") {
-              patch.primaryName = contact.primaryName;
+              patch.primaryName = contact.primaryName.trim();
             }
 
             const fieldsToMerge = [
@@ -104,11 +131,23 @@ export const importBatch = mutation({
                   args.duplicateAction === "overwrite" ||
                   !dupe[field]
                 ) {
-                  patch[field] = newVal;
+                  patch[field] = newVal.trim();
                 }
               }
             }
 
+            for (const field of ["mailingAddress", "secondaryAddress"] as const) {
+              if (contact[field]) {
+                const current = dupe[field];
+                const incoming = contact[field];
+                patch[field] = args.duplicateAction === "overwrite" || !current ? incoming : {
+                  street: current.street || incoming.street,
+                  city: current.city || incoming.city,
+                  state: current.state || incoming.state,
+                  zip: current.zip || incoming.zip,
+                };
+              }
+            }
             // Merge tags
             if (contact.tags && contact.tags.length > 0) {
               const existingTags = dupe.tags ?? [];
@@ -117,6 +156,11 @@ export const importBatch = mutation({
 
             if (Object.keys(patch).length > 0) {
               await ctx.db.patch(dupe._id, patch);
+              // Refresh the lookup after each write, including duplicate rows in this batch.
+              for (const [key, value] of existingByEmail) if (value._id === dupe._id) existingByEmail.delete(key);
+              for (const [key, value] of existingByPhone) if (value._id === dupe._id) existingByPhone.delete(key);
+              for (const [key, value] of existingByMailingIdentity) if (value._id === dupe._id) existingByMailingIdentity.delete(key);
+              indexContact({ ...dupe, ...patch });
             }
             merged++;
             continue;
@@ -124,8 +168,7 @@ export const importBatch = mutation({
         }
 
         // Create new contact
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const sourceValue = contact.source as any;
+        const sourceValue = contact.source;
         const validSources = [
           "website",
           "openHouse",
@@ -135,7 +178,7 @@ export const importBatch = mutation({
           "other",
         ];
 
-        await ctx.db.insert("contacts", {
+        const id = await ctx.db.insert("contacts", {
           organizationId: org._id,
           primaryName: contact.primaryName.trim(),
           spouseName: contact.spouseName?.trim() || undefined,
@@ -143,13 +186,17 @@ export const importBatch = mutation({
           spousePhone: contact.spousePhone?.trim() || undefined,
           primaryEmail: contact.primaryEmail?.trim() || undefined,
           spouseEmail: contact.spouseEmail?.trim() || undefined,
-          source: validSources.includes(sourceValue)
-            ? sourceValue
+          mailingAddress: contact.mailingAddress,
+          secondaryAddress: contact.secondaryAddress,
+          source: sourceValue && validSources.includes(sourceValue)
+            ? sourceValue as Doc<"contacts">["source"]
             : undefined,
           tags: contact.tags,
           notes: contact.notes?.trim() || undefined,
           createdAt: Date.now(),
         });
+        const inserted = await ctx.db.get(id);
+        if (inserted) indexContact(inserted);
         created++;
       } catch (err) {
         errors.push(

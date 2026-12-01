@@ -3,6 +3,8 @@ import { v } from "convex/values";
 import { onboardingStepValidator } from "./lib/onboarding";
 
 export default defineSchema({
+  webhookReceipts: defineTable({ provider: v.string(), eventId: v.string(), createdAt: v.number() })
+    .index("by_provider_and_eventId", ["provider", "eventId"]),
   // ─── Organizations (tenants) ───────────────────────────────────────
   organizations: defineTable({
     clerkOrgId: v.string(),
@@ -18,6 +20,7 @@ export default defineSchema({
     subdomain: v.string(),
     customDomain: v.optional(v.string()),
     customDomainVerified: v.optional(v.boolean()),
+    domainVerificationSource: v.optional(v.literal("cloudflare")),
 
     // Stripe
     stripeCustomerId: v.optional(v.string()),
@@ -64,8 +67,10 @@ export default defineSchema({
     blogEnabled: v.optional(v.boolean()),
 
     // Integration status
+    emailDnsRecords: v.optional(v.array(v.object({ type: v.string(), name: v.string(), value: v.string() }))),
     resendDomainId: v.optional(v.string()),
     resendDomainVerified: v.optional(v.boolean()),
+    emailVerificationSource: v.optional(v.literal("resend")),
     twilioSubAccountSid: v.optional(v.string()),
     twilio10dlcStatus: v.optional(
       v.union(
@@ -120,6 +125,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_clerkUserId", ["clerkUserId"])
+    .index("by_organizationId_and_clerkUserId", ["organizationId", "clerkUserId"])
     .index("by_organizationId", ["organizationId"]),
 
   // ─── Contacts (CRM leads/clients) ─────────────────────────────────

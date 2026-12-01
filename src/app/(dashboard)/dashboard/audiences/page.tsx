@@ -85,44 +85,44 @@ export default function AudiencesPage() {
   if (showBuilder) {
     return (
       <div className="mx-auto max-w-3xl">
-        <button type="button" onClick={resetForm} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary-gold">
+        <button type="button" onClick={resetForm} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Audiences
         </button>
-        <h1 className="font-heading text-3xl font-bold italic text-primary-gold">Build Audience Segment</h1>
+        <h1 className="font-sans text-3xl font-semibold  text-primary">Build Audience Segment</h1>
 
         <div className="mt-6 space-y-6">
-          <div className="grid grid-cols-2 gap-4">
-            <div><Label className="text-label text-on-surface-variant mb-2 block">Segment Name</Label><Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Active Buyers" className="rounded-xl border-outline-variant/30" /></div>
-            <div><Label className="text-label text-on-surface-variant mb-2 block">Description</Label><Input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" className="rounded-xl border-outline-variant/30" /></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Segment Name</Label><Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Active Buyers" className="rounded-xl border-outline-variant/30" /></div>
+            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Description</Label><Input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" className="rounded-xl border-outline-variant/30" /></div>
           </div>
 
-          <div className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-6 space-y-5">
-            <p className="text-label text-on-surface-variant flex items-center gap-2"><Filter className="h-4 w-4" strokeWidth={1.5} /> Filters</p>
+          <div className="rounded-xl border border-border bg-surface-container-lowest p-6 space-y-5">
+            <p className="text-xs font-medium text-on-surface-variant flex items-center gap-2"><Filter className="h-4 w-4" strokeWidth={1.5} /> Filters</p>
 
             {/* Tags */}
             <div>
-              <Label className="text-label text-on-surface-variant mb-2 block">Tags (match any)</Label>
+              <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Tags (match any)</Label>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {filters.tags?.map((tag) => (
-                  <button key={tag} type="button" onClick={() => handleRemoveTag(tag)} className="rounded-full bg-secondary-container/30 px-3 py-1 text-[10px] font-bold uppercase text-on-secondary-container hover:bg-error-container hover:text-error transition-colors">
+                  <button key={tag} type="button" onClick={() => handleRemoveTag(tag)} className="rounded-md bg-secondary-container/30 px-3 py-1 text-[10px] font-semibold  text-on-secondary-container hover:bg-error-container hover:text-error transition-colors">
                     {tag} &times;
                   </button>
                 ))}
               </div>
               <div className="flex gap-2">
                 <Input type="text" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddTag(); } }} placeholder="Add tag..." className="rounded-xl border-outline-variant/30" />
-                <Button size="sm" variant="ghost" onClick={handleAddTag} className="rounded-xl text-primary-gold"><Tag className="h-4 w-4" strokeWidth={1.5} /></Button>
+                <Button size="sm" variant="ghost" onClick={handleAddTag} className="rounded-xl text-primary"><Tag className="h-4 w-4" strokeWidth={1.5} /></Button>
               </div>
             </div>
 
             {/* Score Range */}
             <div className="flex gap-4">
-              <div><Label className="text-label text-on-surface-variant mb-2 block">Min Score</Label><Input type="number" value={filters.minScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, minScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="0" className="w-24 rounded-xl border-outline-variant/30" /></div>
-              <div><Label className="text-label text-on-surface-variant mb-2 block">Max Score</Label><Input type="number" value={filters.maxScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, maxScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="100" className="w-24 rounded-xl border-outline-variant/30" /></div>
+              <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Min Score</Label><Input type="number" value={filters.minScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, minScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="0" className="w-24 rounded-xl border-outline-variant/30" /></div>
+              <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Max Score</Label><Input type="number" value={filters.maxScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, maxScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="100" className="w-24 rounded-xl border-outline-variant/30" /></div>
             </div>
 
             {/* Activity */}
-            <div><Label className="text-label text-on-surface-variant mb-2 block">Active in last N days</Label><Input type="number" value={filters.lastActivityDays ?? ""} onChange={(e) => setFilters((f) => ({ ...f, lastActivityDays: e.target.value ? Number(e.target.value) : undefined }))} placeholder="30" className="w-32 rounded-xl border-outline-variant/30" /></div>
+            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Active in last N days</Label><Input type="number" value={filters.lastActivityDays ?? ""} onChange={(e) => setFilters((f) => ({ ...f, lastActivityDays: e.target.value ? Number(e.target.value) : undefined }))} placeholder="30" className="w-32 rounded-xl border-outline-variant/30" /></div>
 
             {/* Contact info */}
             <div className="flex gap-6">
@@ -141,8 +141,8 @@ export default function AudiencesPage() {
           {preview && (
             <div className="rounded-xl bg-surface-container-low p-5">
               <div className="flex items-center gap-2">
-                <Eye className="h-4 w-4 text-primary-gold" strokeWidth={1.5} />
-                <span className="text-sm font-bold text-on-surface">{preview.count} contact{preview.count !== 1 ? "s" : ""}</span>
+                <Eye className="h-4 w-4 text-primary" strokeWidth={1.5} />
+                <span className="text-sm font-semibold text-on-surface">{preview.count} contact{preview.count !== 1 ? "s" : ""}</span>
                 <span className="text-sm text-on-surface-variant">match this criteria</span>
               </div>
               {preview.sample.length > 0 && (
@@ -153,8 +153,8 @@ export default function AudiencesPage() {
           )}
 
           <div className="flex gap-3">
-            <Button onClick={handleCreate} disabled={!name.trim()} className="rounded-full gold-leaf-gradient px-8 py-3 text-on-primary shadow-lg">Create Segment</Button>
-            <Button variant="ghost" onClick={resetForm} className="rounded-full px-6 py-3">Cancel</Button>
+            <Button onClick={handleCreate} disabled={!name.trim()} className="rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm">Create Segment</Button>
+            <Button variant="ghost" onClick={resetForm} className="rounded-md px-6 py-3">Cancel</Button>
           </div>
         </div>
       </div>
@@ -163,22 +163,22 @@ export default function AudiencesPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-10">
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="font-heading text-5xl font-bold italic text-primary-gold">Audiences</h2>
+          <h1 className="font-sans text-2xl font-semibold  text-primary">Audiences</h1>
           <p className="mt-1 text-on-surface-variant">Build audience segments and export for ad retargeting.</p>
         </div>
-        <Button onClick={() => setShowBuilder(true)} className="rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg gap-2">
+        <Button onClick={() => setShowBuilder(true)} className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2">
           <Plus className="h-4 w-4" strokeWidth={2} /> New Segment
         </Button>
       </div>
 
       {/* Upload Guide */}
       <div className="rounded-xl border border-dashed border-outline-variant/30 bg-surface-container-lowest p-6">
-        <p className="text-label text-on-surface-variant mb-4">How to Upload Audiences</p>
-        <div className="grid grid-cols-2 gap-6 text-xs text-on-surface-variant">
+        <p className="text-xs font-medium text-on-surface-variant mb-4">How to Upload Audiences</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs text-on-surface-variant">
           <div>
-            <p className="font-bold text-on-surface mb-2">Meta (Facebook/Instagram)</p>
+            <p className="font-semibold text-on-surface mb-2">Meta (Facebook/Instagram)</p>
             <ol className="list-decimal pl-4 space-y-1">
               <li>Export using &quot;Meta CSV&quot; button below</li>
               <li>Go to Meta Ads Manager &gt; Audiences</li>
@@ -187,7 +187,7 @@ export default function AudiencesPage() {
             </ol>
           </div>
           <div>
-            <p className="font-bold text-on-surface mb-2">Google Ads</p>
+            <p className="font-semibold text-on-surface mb-2">Google Ads</p>
             <ol className="list-decimal pl-4 space-y-1">
               <li>Export using &quot;Google CSV&quot; button below</li>
               <li>Go to Google Ads &gt; Tools &gt; Audience Manager</li>
@@ -204,10 +204,10 @@ export default function AudiencesPage() {
         {segments && segments.map(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (segment: any) => (
-            <div key={segment._id} className="rounded-xl bg-surface-container-lowest px-8 py-6 shadow-soft">
-              <div className="flex items-start justify-between">
+            <div key={segment._id} className="rounded-xl bg-surface-container-lowest px-8 py-6 shadow-none">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-heading text-lg font-bold text-on-surface">{segment.name}</h3>
+                  <h3 className="font-sans text-lg font-semibold text-on-surface">{segment.name}</h3>
                   {segment.description && <p className="mt-1 text-sm text-on-surface-variant">{segment.description}</p>}
                   <div className="mt-3 flex flex-wrap gap-3 text-xs text-on-surface-variant">
                     <span className="flex items-center gap-1"><UsersRound className="h-3 w-3" strokeWidth={1.5} /> {segment.matchCount ?? 0} contacts</span>
@@ -218,13 +218,13 @@ export default function AudiencesPage() {
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="ghost" onClick={() => exportAsCsv(segment._id, "meta")} disabled={exportingId === segment._id} className="rounded-full gap-1 text-xs text-primary-gold">
+                  <Button size="sm" variant="ghost" onClick={() => exportAsCsv(segment._id, "meta")} disabled={exportingId === segment._id} className="rounded-md gap-1 text-xs text-primary">
                     <Download className="h-3.5 w-3.5" strokeWidth={1.5} /> Meta
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => exportAsCsv(segment._id, "google")} disabled={exportingId === segment._id} className="rounded-full gap-1 text-xs text-primary-gold">
+                  <Button size="sm" variant="ghost" onClick={() => exportAsCsv(segment._id, "google")} disabled={exportingId === segment._id} className="rounded-md gap-1 text-xs text-primary">
                     <Download className="h-3.5 w-3.5" strokeWidth={1.5} /> Google
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => removeSegment({ id: segment._id })} className="rounded-full text-error/60 hover:text-error">
+                  <Button size="sm" variant="ghost" onClick={() => removeSegment({ id: segment._id })} className="rounded-md text-error/60 hover:text-error">
                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                   </Button>
                 </div>
@@ -235,7 +235,7 @@ export default function AudiencesPage() {
         {segments && segments.length === 0 && !showBuilder && (
           <div className="flex flex-col items-center py-20 text-center">
             <UsersRound className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-            <h3 className="font-heading text-2xl font-bold text-primary-gold">No Segments Yet</h3>
+            <h3 className="font-sans text-2xl font-semibold text-primary">No Segments Yet</h3>
             <p className="mt-2 text-on-surface-variant">Create an audience segment to export contacts for ad retargeting.</p>
           </div>
         )}

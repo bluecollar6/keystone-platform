@@ -1,195 +1,72 @@
-# Deployment Guide — RealPlatform
+# Deployment guide — version 0.2.0
 
-## Prerequisites
+Use Node 24, pnpm 10.28.1, and the committed pnpm lockfile. Current local Clerk/Convex configuration targets development. It is not a production release configuration. The security review records what has been verified and what remains: [release review](security-release-review.md).
 
-- Node.js 18+ installed
-- Vercel account with CLI (`npm i -g vercel`)
-- Convex account with CLI (`npm i -g convex`)
-- GitHub repository connected to Vercel
-- All environment variables configured (see below)
+## Configure the intended environment
 
----
+Configure preview and production independently. Match the Clerk application, Convex deployment, public frontend URL and webhook destinations. Set secrets in Vercel/Convex secret stores, never source control or chat.
 
-## Environment Variables
+| Location | Required settings for the core paid/email/portal release |
+| --- | --- |
+| Vercel / frontend build | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` |
+| Convex authentication | `CLERK_JWT_ISSUER_DOMAIN`, `CLERK_WEBHOOK_SECRET`; verify the Clerk Convex JWT template/organization claims and membership webhook events |
+| Convex billing | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, all approved price IDs below |
+| Convex email | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` |
+| Convex domains/forms | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_CNAME_TARGET`, `TURNSTILE_SECRET_KEY` |
+| Convex application | `NEXT_PUBLIC_APP_URL`; `CONVEX_SITE_URL` is supplied by the deployment |
 
-Set these in both Vercel (for the Next.js app) and Convex (for server functions):
+Price catalog keys are `STRIPE_PRICE_SOLO_MONTHLY`, `STRIPE_PRICE_SOLO_ANNUAL`, `STRIPE_PRICE_TEAM_MONTHLY`, `STRIPE_PRICE_TEAM_ANNUAL`, `STRIPE_PRICE_TEAM_SEAT_MONTHLY`, `STRIPE_PRICE_TEAM_SEAT_ANNUAL`, `STRIPE_PRICE_BROKERAGE_MONTHLY`, `STRIPE_PRICE_BROKERAGE_ANNUAL`, `STRIPE_PRICE_BROKERAGE_SEAT_MONTHLY`, and `STRIPE_PRICE_BROKERAGE_SEAT_ANNUAL`. They must identify approved recurring prices in the same Stripe account/mode as the secret key. Tier and seat prices come from this server catalog, not browser values.
 
-### Vercel Environment Variables
-```
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-CLERK_SECRET_KEY
-CLERK_WEBHOOK_SECRET
-NEXT_PUBLIC_CONVEX_URL
-STRIPE_SECRET_KEY
-STRIPE_WEBHOOK_SECRET
-NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
-RESEND_API_KEY
-RESEND_WEBHOOK_SECRET
-TWILIO_ACCOUNT_SID
-TWILIO_AUTH_TOKEN
-CLOUDFLARE_API_TOKEN
-CLOUDFLARE_ZONE_ID
-NEXT_PUBLIC_MAPBOX_TOKEN
-NEXT_PUBLIC_SENTRY_DSN
-SENTRY_AUTH_TOKEN
+Leave `ENABLE_DEMO_TOOLS`, `STRIPE_BYPASS_MODE`, and `NEXT_PUBLIC_STRIPE_BYPASS_MODE` unset/false. `PORTAL_PREVIEW_SUBDOMAIN` is development-only. Configure platform administrator claims only for intended administrators. Configure optional Twilio, email/phone verification, Mapbox, and Sentry settings if those features are in launch scope. Social OAuth/publishing, inbox sync, and MLS provider implementations remain incomplete; setting keys alone will not complete them.
+
+Register backend webhook URLs `/clerk-webhook`, `/stripe-webhook`, and `/resend-webhook` on the deployment's `https://<deployment>.convex.site` origin. Include Clerk membership created/updated/deleted events. Configure Turnstile's allowed hostnames. Verify actual domain DNS and SSL via Settings → Domain; legacy client-asserted verification flags are ignored until provider reverification succeeds.
+
+## Validate and release
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run test:ci
+pnpm run audit:production
+pnpm run build:ci
 ```
 
-### Convex Environment Variables
-```
-CLERK_SECRET_KEY
-STRIPE_SECRET_KEY
-STRIPE_WEBHOOK_SECRET
-RESEND_API_KEY
-TWILIO_ACCOUNT_SID
-TWILIO_AUTH_TOKEN
-CLOUDFLARE_API_TOKEN
-CLOUDFLARE_ZONE_ID
-MLS_API_ENDPOINT
-MLS_CLIENT_ID
-MLS_CLIENT_SECRET
-ZEROBOUNCE_API_KEY
-NUMVERIFY_API_KEY
+CI needs the intended public Clerk/Convex build variables. Builds and development use webpack because the upgraded Turbopack font resolver failed with this app's font imports. Restart an existing dev server to switch bundlers; refresh existing browser tabs after provider/backend updates.
+
+Sync development with `pnpm exec convex dev --once`. Deploy the intended backend before its frontend; frontend address imports and new public form actions require matching backend validators/functions. Production deployment uses `pnpm exec convex deploy` in the properly selected project/environment. `pnpm build:vercel` performs that backend deployment and builds the frontend. Review environment selection before running either production command.
+
+Version 0.2.0 mounts the supported rate-limiter component with isolated storage. App schema additions are optional fields, indexes, and the new webhook receipt table; existing documents do not require a destructive schema migration. Existing domain flags need provider reverification. Large contact-index backfills, if added later, require a separate widen/migrate/narrow rollout.
+
+After backend synchronization, load the intended environment into the process and run:
+
+```sh
+pnpm verify:backend
+pnpm release:check
 ```
 
-Set Convex env vars via:
-```bash
-npx convex env set VARIABLE_NAME value
+For local inspection only, Node can load ignored `.env.local` using `node --env-file=.env.local scripts/verify-backend.mjs`. `--production` on that script means enforce readiness; it does not switch deployment. The internal readiness query explicitly targets the deployment named in `NEXT_PUBLIC_CONVEX_URL`. It reports missing setting names without revealing values. `release:check` requires those variables in the process environment (Vercel provides them; the standalone Node script does not auto-load `.env.local`). The gate remains unsuccessful while core service settings are missing.
+
+Before production promotion, complete acceptance on a preview with equivalent configuration:
+
+- Sign in, refresh, switch organizations and sign out/in. Check assistant/agent/admin/owner permissions and separately authorized platform admin access.
+- Import the reviewed workbook into the intended test organization; verify addresses/tags/notes and repeat with Skip duplicates.
+- Complete Stripe test-mode checkout for plans/seats, payment failure, asynchronous payment, portal cancellation, signature rotation and webhook retries. Confirm actual provider status rather than assuming a redirect proves payment.
+- Test verified domain/SSL routing, branded QR redirects, lead form challenge/retry/rate limits, consent and authorized email delivery/unsubscribe handling.
+- Check monitoring/error capture, operational backup/export and restore procedure, and the deployed public configuration.
+
+No deployment or provider acceptance is implied by a passing compilation or unit suite. Do not mark the release ready until required configured workflows pass.
+
+## Jennifer's import
+
+Reload `/dashboard/contacts/import`, upload the original `SOI Mailing and Email 6.22.26.xlsx`, review the 169-row preview, both addresses and household fields, add the `SOI` batch tag, and retain Skip duplicates. Additional email/phone/family columns map into labeled notes. The development backend now accepts address objects; the previous rejected batch did not create contacts. This review did not retry that live import or send/enroll the contacts.
+
+The private opt-in integration test can be repeated without adding personal data to repository fixtures:
+
+```sh
+CONTACT_IMPORT_WORKBOOK='/absolute/path/to/contacts.xlsx' CONTACT_IMPORT_EXPECTED_ROWS=169 pnpm test
 ```
 
----
+## Rollback and monitoring
 
-## Initial Deployment
+Retain a known-good frontend deployment and the matching backend source/configuration. Frontend rollback does not automatically roll back Convex schema/functions. Reverting code requires checking compatibility with current documents and any additive schema changes; do not narrow fields or delete new tables blindly. Verify the actual backup/restore capabilities for the account before launch.
 
-### 1. Deploy Convex Backend
-
-```bash
-# Login to Convex
-npx convex login
-
-# Deploy schema and functions
-npx convex deploy
-```
-
-This creates the database tables, indexes, and deploys all server functions and cron jobs.
-
-### 2. Deploy Next.js to Vercel
-
-```bash
-# Login to Vercel
-vercel login
-
-# Deploy (first time — will prompt for project setup)
-vercel --prod
-```
-
-Or connect your GitHub repo to Vercel for automatic deployments on push to `main`.
-
-### 3. Configure Webhooks
-
-After deployment, register webhook URLs with each service:
-
-| Service | Webhook URL | Notes |
-|---------|------------|-------|
-| Stripe | `https://your-convex-url/stripe-webhook` | Configure in Stripe Dashboard → Webhooks |
-| Clerk | `https://your-convex-url/clerk-webhook` | Configure in Clerk Dashboard → Webhooks |
-| Resend | `https://your-convex-url/resend-webhook` | Configure in Resend Dashboard → Webhooks |
-| Twilio | `https://your-convex-url/twilio-webhook` | Configure per phone number in Twilio Console |
-
-### 4. Configure Cloudflare for SaaS
-
-1. Add your zone to Cloudflare
-2. Enable Cloudflare for SaaS on the zone
-3. Set the fallback origin to your Vercel deployment URL
-4. The platform handles custom hostname creation via the Cloudflare API
-
-### 5. Configure Clerk
-
-1. Create a Clerk application
-2. Enable Organizations feature
-3. Configure roles: `admin`, `agent`, `member`
-4. Set up webhook for user/org sync events
-5. Configure sign-in/sign-up URLs to point to your deployment
-
-### 6. Configure Stripe
-
-1. Create products and prices matching `SUBSCRIPTION_TIERS` in `src/lib/constants.ts`
-2. Update `STRIPE_PRICES` constants with actual Stripe Price IDs
-3. Configure customer portal settings
-4. Set up webhook endpoint
-
----
-
-## Updating / Redeploying
-
-### Code Changes (Next.js)
-```bash
-git push origin main
-# Vercel auto-deploys from main branch
-```
-
-### Convex Schema or Function Changes
-```bash
-npx convex deploy
-```
-
-### Both
-```bash
-npx convex deploy && git push origin main
-```
-
----
-
-## Rollback Procedures
-
-### Next.js Rollback
-```bash
-# List recent deployments
-vercel ls
-
-# Promote a previous deployment to production
-vercel promote <deployment-url>
-```
-
-### Convex Rollback
-Convex does not support automatic rollback. To rollback:
-1. Revert the Git commit
-2. Run `npx convex deploy` with the reverted code
-3. For data issues, contact Convex support for point-in-time recovery
-
----
-
-## Monitoring
-
-### Sentry
-- Error tracking configured via `NEXT_PUBLIC_SENTRY_DSN`
-- Monitor for new errors after each deployment
-- Set up alerts for error rate spikes
-
-### Vercel Analytics
-- Enabled automatically on Vercel Pro plans
-- Monitor Core Web Vitals, page load times, and serverless function performance
-
-### Convex Dashboard
-- Monitor function execution times, database size, and bandwidth
-- Check cron job execution status
-- Review error logs for failed mutations
-
----
-
-## Production Checklist
-
-- [ ] All environment variables set in Vercel and Convex
-- [ ] Stripe products/prices created and IDs updated in constants
-- [ ] Clerk application configured with organizations and roles
-- [ ] Webhook endpoints registered and verified for all services
-- [ ] Cloudflare zone configured for custom domains
-- [ ] MLS API credentials obtained and tested
-- [ ] Twilio account configured with 10DLC registration
-- [ ] Resend sending domain verified
-- [ ] Sentry project created and DSN configured
-- [ ] DNS configured for app.realplatform.com, www.realplatform.com
-- [ ] Legal pages (Terms, Privacy) reviewed by counsel
-- [ ] SSL certificates provisioned for all domains
-- [ ] Rate limiting verified on public endpoints
-- [ ] Multi-tenant isolation verified with test data
-- [ ] Backup/export strategy tested
+After deployment, monitor Sentry and Convex function errors, transaction conflicts, webhook failures/retries and provider dashboards. Re-run read-only Convex insights as data grows. The current small development dataset cannot establish capacity for substantially larger imports or tenant lists.

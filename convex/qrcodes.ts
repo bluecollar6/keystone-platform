@@ -1,6 +1,6 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 const qrTypeValidator = v.union(
   v.literal("contact"),
@@ -58,7 +58,7 @@ export const create = mutation({
     associatedContactId: v.optional(v.id("contacts")),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     // Generate unique short code
     const code = generateShortCode();
@@ -102,7 +102,7 @@ export const create = mutation({
 export const remove = mutation({
   args: { id: v.id("qrCodes") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const qr = await ctx.db.get(args.id);
     if (!qr || qr.organizationId !== org._id) {
       throw new Error("QR code not found");

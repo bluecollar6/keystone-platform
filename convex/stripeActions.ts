@@ -2,6 +2,8 @@
 
 import { action } from "./_generated/server";
 import { internal as _internal } from "./_generated/api";
+import { checkoutSelection } from "./lib/billingCatalog";
+import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -12,7 +14,8 @@ const internal = _internal as any;
  */
 export const createCheckoutSession = action({
   args: {
-    priceId: v.string(),
+    tier: v.optional(v.union(v.literal("solo"), v.literal("team"), v.literal("brokerage"))),
+    priceId: v.optional(v.string()),
     isAnnual: v.optional(v.boolean()),
     seatCount: v.optional(v.number()),
   },
@@ -20,13 +23,14 @@ export const createCheckoutSession = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
 
     const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
-      clerkOrgId,
+      clerkOrgId, minimum: "owner",
     });
     if (!org) throw new Error("Organization not found");
+    if (org.ownerId !== identity.subject) throw new Error("Owner access required");
 
     const Stripe = (await import("stripe")).default;
     const secretKey = process.env.STRIPE_SECRET_KEY;
@@ -35,25 +39,16 @@ export const createCheckoutSession = action({
     const stripe = new Stripe(secretKey);
 
     const baseUrl =
-      process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+      process.env.NEXT_PUBLIC_APP_URL ?? process.env.SITE_URL;
 
-    const lineItems: Array<{
-      price: string;
-      quantity?: number;
-    }> = [{ price: args.priceId }];
-
-    // Add seat pricing if applicable
-    if (args.seatCount && args.seatCount > 1) {
-      // Seat price ID would be passed separately
-      // For now, the frontend handles this
-    }
+    if (!baseUrl) throw new Error("The billing return URL is not configured");
+    const selection = checkoutSelection(args);
 
     const isEligibleForTrial = !org.stripeCustomerId && org.status === "trialing";
 
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
-      payment_method_types: ["card"],
-      line_items: lineItems,
+      line_items: selection.lineItems,
       success_url: `${baseUrl}/dashboard/settings/billing?success=true`,
       cancel_url: `${baseUrl}/dashboard/settings/billing?canceled=true`,
       subscription_data: {
@@ -61,14 +56,16 @@ export const createCheckoutSession = action({
         metadata: {
           organizationId: org._id,
           clerkOrgId,
+          tier: selection.tier,
         },
       },
       metadata: {
         organizationId: org._id,
         clerkOrgId,
+        tier: selection.tier,
       },
-      customer: org.stripeCustomerId || undefined,
-      customer_email: !org.stripeCustomerId ? identity.email ?? undefined : undefined,
+      customer: org.stripeCustomerId?.startsWith("cus_") ? org.stripeCustomerId : undefined,
+      customer_email: !org.stripeCustomerId?.startsWith("cus_") ? identity.email ?? undefined : undefined,
     });
 
     return { url: session.url };
@@ -88,13 +85,14 @@ export const bypassActivation = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
 
     const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
-      clerkOrgId,
+      clerkOrgId, minimum: "owner",
     });
     if (!org) throw new Error("Organization not found");
+    if (org.ownerId !== identity.subject) throw new Error("Owner access required");
 
     await ctx.runMutation(internal.stripe.bypassStripeActivation, {
       organizationId: org._id,
@@ -116,16 +114,16 @@ export const ensureStripeCustomer = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) return { status: "no_org" as const };
 
     const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
-      clerkOrgId,
+      clerkOrgId, minimum: "owner",
     });
     if (!org) return { status: "org_not_ready" as const };
 
     // Already set up
-    if (org.stripeCustomerId) return { status: "already_setup" as const };
+    if (org.stripeCustomerId?.startsWith("cus_")) return { status: "already_setup" as const };
 
     // Mutex: another tab/request is already setting this up
     if (org.stripeSetupInProgress) return { status: "in_progress" as const };
@@ -140,12 +138,8 @@ export const ensureStripeCustomer = action({
       // Check if Stripe is configured — if no secret key, use bypass mode
       const secretKey = process.env.STRIPE_SECRET_KEY;
       if (!secretKey) {
-        // Bypass mode: set placeholder customer ID without calling Stripe
-        await ctx.runMutation(internal.stripe.bypassStripeActivation, {
-          organizationId: org._id,
-          tier: org.tier ?? "solo",
-        });
-        return { status: "bypassed" as const };
+        await ctx.runMutation(internal.stripe.setStripeSetupInProgress, { organizationId: org._id, inProgress: false });
+        return { status: "not_configured" as const };
       }
 
       const Stripe = (await import("stripe")).default;
@@ -159,7 +153,7 @@ export const ensureStripeCustomer = action({
           organizationId: org._id,
           clerkOrgId,
         },
-      });
+      }, { idempotencyKey: `organization-customer:${org._id}` });
 
       // Update org with Stripe customer ID (clear mutex)
       await ctx.runMutation(internal.stripe.handleLazyStripeInit, {
@@ -188,13 +182,14 @@ export const createPortalSession = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
 
-    const clerkOrgId = identity.orgId as string | undefined;
+    const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
 
     const org = await ctx.runQuery(internal.communications.getOrgByClerkId, {
-      clerkOrgId,
+      clerkOrgId, minimum: "owner",
     });
     if (!org) throw new Error("Organization not found");
+    if (org.ownerId !== identity.subject) throw new Error("Owner access required");
 
     if (!org.stripeCustomerId) {
       throw new Error("No billing account found. Subscribe first.");
@@ -206,8 +201,9 @@ export const createPortalSession = action({
 
     const stripe = new Stripe(secretKey);
     const baseUrl =
-      process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+      process.env.NEXT_PUBLIC_APP_URL ?? process.env.SITE_URL;
 
+    if (!baseUrl) throw new Error("The billing return URL is not configured");
     const session = await stripe.billingPortal.sessions.create({
       customer: org.stripeCustomerId,
       return_url: `${baseUrl}/dashboard/settings/billing`,

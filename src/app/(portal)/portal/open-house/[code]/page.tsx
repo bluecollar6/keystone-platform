@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, use } from "react";
-import { useMutation } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
+import { BotChallenge } from "@/components/shared/bot-challenge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,7 +19,11 @@ export default function OpenHouseRegistrationPage({
 }: {
   params: Promise<{ code: string }>;
 }) {
-  const { code: _code } = use(params);
+  const { code } = use(params);
+  const [challengeToken, setChallengeToken] = useState("");
+  const [challengeAttempt, setChallengeAttempt] = useState(0);
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const context = useQuery(api.openHouse.getRegistrationContext, { code });
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -34,7 +39,7 @@ export default function OpenHouseRegistrationPage({
   // Look up QR code to get org context
   // We pass the code to get the org info from the QR code
   // For public pages, we need the org from the QR code data
-  const register = useMutation(api.openHouse.register);
+  const register = useAction(api.openHouse.register);
 
   // Simple rate limiting on client side (5 submissions per minute)
   const [submissionTimestamps, setSubmissionTimestamps] = useState<number[]>(
@@ -70,21 +75,16 @@ export default function OpenHouseRegistrationPage({
     setSubmitting(true);
 
     try {
-      // The organizationId needs to come from the URL/QR code context.
-      // For now, we pass a placeholder that the mutation will resolve.
-      // In production, the middleware resolves the org from the domain.
+      if (!context) throw new Error("This open house link is unavailable");
       await register({
-        // The org is resolved from the domain in production.
-        // For the form, we rely on the QR code linking to the correct org domain.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        organizationId: (window as any).__OPEN_HOUSE_ORG_ID ?? "",
+        ...context,
+        challengeToken,
+        marketingConsent,
         name: name.trim(),
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
         buyingTimeline: buyingTimeline !== "none" ? buyingTimeline : undefined,
         preApproved,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        propertyAddress: (window as any).__OPEN_HOUSE_ADDRESS ?? undefined,
         honeypot: honeypot || undefined,
       });
 
@@ -95,6 +95,8 @@ export default function OpenHouseRegistrationPage({
         err instanceof Error ? err.message : "Registration failed. Please try again."
       );
     } finally {
+      setChallengeToken("");
+      setChallengeAttempt((attempt) => attempt + 1);
       setSubmitting(false);
     }
   };
@@ -103,9 +105,9 @@ export default function OpenHouseRegistrationPage({
     return (
       <div className="flex min-h-[60vh] items-center justify-center p-6">
         <div className="max-w-md text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-md bg-green-100">
             <svg
-              className="h-8 w-8 text-green-600"
+              className="h-8 w-8 text-success"
               fill="none"
               viewBox="0 0 24 24"
               strokeWidth={2}
@@ -239,10 +241,12 @@ export default function OpenHouseRegistrationPage({
           </div>
         )}
 
-        <Button
+        <label className="flex items-center gap-2 text-sm"><Checkbox checked={marketingConsent} onCheckedChange={(checked) => setMarketingConsent(checked === true)} />I agree to receive follow-up marketing from this agent.</label>
+            <BotChallenge action="open-house" onToken={setChallengeToken} resetKey={challengeAttempt} />
+            <Button
           type="submit"
           className="w-full"
-          disabled={submitting}
+          disabled={submitting || !challengeToken || !context}
         >
           {submitting ? "Registering..." : "Register"}
         </Button>

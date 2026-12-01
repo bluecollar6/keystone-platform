@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { safeHtml } from "@/lib/safe-html";
 import { useQuery, useMutation } from "convex/react";
 import { api as _api } from "../../../convex/_generated/api";
 import { type Id } from "../../../convex/_generated/dataModel";
@@ -215,7 +216,7 @@ export function CommunicationTimeline({
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium uppercase text-muted-foreground">
+                <span className="text-xs font-medium  text-muted-foreground">
                   {CHANNEL_ICONS[comm.channel as Channel] ?? comm.channel}
                 </span>
                 <span className="text-xs">
@@ -247,7 +248,7 @@ export function CommunicationTimeline({
             {expandedId === comm._id && comm.body && (
               <div className="mt-2 rounded bg-muted/20 p-3 text-sm">
                 {comm.channel === "email" ? (
-                  <div dangerouslySetInnerHTML={{ __html: comm.body }} />
+                  <div dangerouslySetInnerHTML={{ __html: safeHtml(comm.body) }} />
                 ) : (
                   <p className="whitespace-pre-wrap">{comm.body}</p>
                 )}

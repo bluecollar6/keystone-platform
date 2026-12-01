@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 /**
  * Create a standalone task.
@@ -14,11 +14,11 @@ export const create = mutation({
     linkedTransactionId: v.optional(v.id("transactions")),
     assignedTo: v.optional(v.id("users")),
     priority: v.optional(
-      v.union(v.literal("low"), v.literal("medium"), v.literal("high"))
+      v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
     ),
   },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
 
     // Validate linked contact if provided
     if (args.linkedContactId) {
@@ -57,6 +57,16 @@ export const create = mutation({
 export const update = mutation({
   args: {
     id: v.id("tasks"),
+    clearFields: v.optional(
+      v.array(
+        v.union(
+          v.literal("dueDate"),
+          v.literal("description"),
+          v.literal("linkedContactId"),
+          v.literal("linkedTransactionId"),
+        ),
+      ),
+    ),
     title: v.optional(v.string()),
     description: v.optional(v.string()),
     dueDate: v.optional(v.number()),
@@ -64,30 +74,37 @@ export const update = mutation({
     linkedTransactionId: v.optional(v.id("transactions")),
     assignedTo: v.optional(v.id("users")),
     priority: v.optional(
-      v.union(v.literal("low"), v.literal("medium"), v.literal("high"))
+      v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
     ),
     status: v.optional(
       v.union(
         v.literal("pending"),
         v.literal("in_progress"),
-        v.literal("completed")
-      )
+        v.literal("completed"),
+      ),
     ),
   },
+  returns: v.null(),
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const task = await ctx.db.get(args.id);
     if (!task || task.organizationId !== org._id) {
       throw new Error("Task not found");
     }
 
-    const { id: _id, ...updates } = args;
+    const { id: _id, clearFields, ...updates } = args;
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
     }
 
+    for (const field of clearFields ?? []) {
+      if (updates[field] !== undefined)
+        throw new Error("Cannot set and clear the same field");
+      patch[field] = undefined;
+    }
     await ctx.db.patch(args.id, patch);
+    return null;
   },
 });
 
@@ -97,7 +114,7 @@ export const update = mutation({
 export const remove = mutation({
   args: { id: v.id("tasks") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx);
     const task = await ctx.db.get(args.id);
     if (!task || task.organizationId !== org._id) {
       throw new Error("Task not found");
@@ -130,11 +147,11 @@ export const list = query({
       v.union(
         v.literal("pending"),
         v.literal("in_progress"),
-        v.literal("completed")
-      )
+        v.literal("completed"),
+      ),
     ),
     priority: v.optional(
-      v.union(v.literal("low"), v.literal("medium"), v.literal("high"))
+      v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
     ),
     linkedTransactionId: v.optional(v.id("transactions")),
     linkedContactId: v.optional(v.id("contacts")),
@@ -145,9 +162,7 @@ export const list = query({
 
     let tasks = await ctx.db
       .query("tasks")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
       .collect();
 
     if (args.status) {
@@ -160,14 +175,12 @@ export const list = query({
 
     if (args.linkedTransactionId) {
       tasks = tasks.filter(
-        (t) => t.linkedTransactionId === args.linkedTransactionId
+        (t) => t.linkedTransactionId === args.linkedTransactionId,
       );
     }
 
     if (args.linkedContactId) {
-      tasks = tasks.filter(
-        (t) => t.linkedContactId === args.linkedContactId
-      );
+      tasks = tasks.filter((t) => t.linkedContactId === args.linkedContactId);
     }
 
     if (args.search) {
@@ -175,7 +188,7 @@ export const list = query({
       tasks = tasks.filter(
         (t) =>
           t.title.toLowerCase().includes(term) ||
-          (t.description?.toLowerCase().includes(term) ?? false)
+          (t.description?.toLowerCase().includes(term) ?? false),
       );
     }
 
@@ -193,7 +206,7 @@ export const list = query({
           transactionAddress = txn?.propertyAddress;
         }
         return { ...t, contactName, transactionAddress };
-      })
+      }),
     );
 
     // Sort: overdue first, then by due date, then by priority
@@ -229,9 +242,7 @@ export const listUpcoming = query({
 
     const tasks = await ctx.db
       .query("tasks")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
       .collect();
 
     const now = Date.now();
@@ -239,9 +250,7 @@ export const listUpcoming = query({
 
     const upcoming = tasks.filter(
       (t) =>
-        t.status !== "completed" &&
-        t.dueDate &&
-        t.dueDate <= sevenDaysFromNow
+        t.status !== "completed" && t.dueDate && t.dueDate <= sevenDaysFromNow,
     );
 
     // Overdue first, then by due date

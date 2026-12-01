@@ -45,18 +45,18 @@ export default function TemplatesPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-10">
       {/* Header */}
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="font-heading text-5xl font-bold italic text-primary-gold">
+          <h1 className="font-sans text-2xl font-semibold  text-primary">
             Email Templates
-          </h2>
+          </h1>
           <p className="mt-2 text-on-surface-variant">
             Design and manage reusable email templates for campaigns and drips.
           </p>
         </div>
         <Link
           href="/dashboard/templates/new"
-          className="inline-flex items-center gap-2 rounded-full gold-leaf-gradient px-6 py-3 text-on-primary shadow-lg font-semibold text-sm transition-all hover:scale-105 active:scale-95"
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm font-semibold text-sm transition-all  "
         >
           <Plus className="h-4 w-4" />
           New Template
@@ -68,7 +68,7 @@ export default function TemplatesPage() {
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setFilterCategory("all")}
-            className={`rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${
+            className={`rounded-md px-6 py-2 text-xs font-semibold  tracking-normal transition-colors ${
               filterCategory === "all"
                 ? "bg-primary text-on-primary shadow-md"
                 : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
@@ -80,7 +80,7 @@ export default function TemplatesPage() {
             <button
               key={cat}
               onClick={() => setFilterCategory(cat)}
-              className={`rounded-full px-6 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${
+              className={`rounded-md px-6 py-2 text-xs font-semibold  tracking-normal transition-colors ${
                 filterCategory === cat
                   ? "bg-primary text-on-primary shadow-md"
                   : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
@@ -98,19 +98,19 @@ export default function TemplatesPage() {
         {filtered?.map((template: any) => (
           <div
             key={template._id}
-            className="rounded-xl bg-surface-container-lowest shadow-soft p-5 flex flex-col justify-between transition-shadow hover:shadow-md"
+            className="rounded-xl bg-surface-container-lowest shadow-none p-5 flex flex-col justify-between transition-shadow hover:shadow-md"
           >
             <div>
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <span
-                  className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest ${
+                  className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${
                     CATEGORY_COLORS[(template.category as Category) ?? "general"]
                   }`}
                 >
                   {template.category ?? "general"}
                 </span>
               </div>
-              <h3 className="font-heading text-lg font-bold text-primary-gold">
+              <h3 className="font-sans text-lg font-semibold text-primary">
                 {template.name}
               </h3>
               <p className="mt-1 text-sm text-on-surface-variant line-clamp-2">
@@ -120,7 +120,7 @@ export default function TemplatesPage() {
             <div className="mt-4 flex gap-2">
               <Link
                 href={`/dashboard/templates/${template._id}`}
-                className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-4 py-1.5 text-xs font-semibold text-primary-gold transition-colors hover:bg-surface-container-highest"
+                className="inline-flex items-center gap-1.5 rounded-md bg-surface-container-high px-4 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-surface-container-highest"
               >
                 <Pencil className="h-3 w-3" />
                 Edit
@@ -128,7 +128,7 @@ export default function TemplatesPage() {
               <Button
                 size="sm"
                 onClick={() => handleDelete(template._id)}
-                className="rounded-full bg-surface-container-high text-on-surface-variant hover:bg-error-container hover:text-error"
+                className="rounded-md bg-surface-container-high text-on-surface-variant hover:bg-error-container hover:text-error"
               >
                 <Trash2 className="mr-1.5 h-3 w-3" />
                 Delete
@@ -140,8 +140,8 @@ export default function TemplatesPage() {
 
       {filtered?.length === 0 && (
         <div className="flex flex-col items-center justify-center py-20">
-          <FileText className="h-12 w-12 text-on-surface-variant/40" />
-          <h3 className="font-heading text-2xl font-bold text-primary-gold mt-4">
+          <FileText className="h-12 w-12 text-on-surface-variant" />
+          <h3 className="font-sans text-2xl font-semibold text-primary mt-4">
             No templates yet
           </h3>
           <p className="mt-2 text-on-surface-variant">

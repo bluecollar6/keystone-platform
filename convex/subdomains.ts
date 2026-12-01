@@ -1,6 +1,7 @@
+import { verifiedWebsite } from "./lib/verifiedDomains";
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg } from "./auth";
+import { getWritableOrg } from "./auth";
 
 /**
  * Look up an organization by its subdomain.
@@ -23,7 +24,7 @@ export const getBySubdomain = query({
       name: org.name,
       subdomain: org.subdomain,
       customDomain: org.customDomain,
-      customDomainVerified: org.customDomainVerified,
+      customDomainVerified: verifiedWebsite(org),
       logoUrl: org.logoUrl,
       primaryColor: org.primaryColor,
       secondaryColor: org.secondaryColor,
@@ -45,7 +46,7 @@ export const getByCustomDomain = query({
       .withIndex("by_customDomain", (q) => q.eq("customDomain", args.domain))
       .unique();
 
-    if (!org || !org.customDomainVerified || org.status === "canceled") {
+    if (!org || !verifiedWebsite(org) || org.status === "canceled") {
       return null;
     }
 
@@ -54,7 +55,7 @@ export const getByCustomDomain = query({
       name: org.name,
       subdomain: org.subdomain,
       customDomain: org.customDomain,
-      customDomainVerified: org.customDomainVerified,
+      customDomainVerified: verifiedWebsite(org),
       logoUrl: org.logoUrl,
       primaryColor: org.primaryColor,
       secondaryColor: org.secondaryColor,
@@ -119,7 +120,7 @@ export const checkAvailability = query({
 export const setSubdomain = mutation({
   args: { subdomain: v.string() },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org } = await getWritableOrg(ctx, "admin");
 
     const normalized = args.subdomain.toLowerCase().trim();
 

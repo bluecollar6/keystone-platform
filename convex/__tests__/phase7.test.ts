@@ -98,7 +98,7 @@ describe("openHouse:register", () => {
     const orgId = await createTestOrg(t, { clerkOrgId: "org_a" });
     const asOrgA = t.withIdentity(makeIdentity("org_a"));
 
-    const result = await t.mutation(api.openHouse.register, {
+    const result = await t.mutation(internal.openHouse.storeRegistration, {
       organizationId: orgId,
       name: "Jane Visitor",
       email: "jane@example.com",
@@ -145,7 +145,7 @@ describe("openHouse:register", () => {
     });
 
     // Register at open house with the same email
-    const result = await t.mutation(api.openHouse.register, {
+    const result = await t.mutation(internal.openHouse.storeRegistration, {
       organizationId: orgId,
       name: "Jane Visitor",
       email: "jane@example.com",
@@ -169,7 +169,7 @@ describe("openHouse:register", () => {
     const orgId = await createTestOrg(t, { clerkOrgId: "org_a" });
     const asOrgA = t.withIdentity(makeIdentity("org_a"));
 
-    const result = await t.mutation(api.openHouse.register, {
+    const result = await t.mutation(internal.openHouse.storeRegistration, {
       organizationId: orgId,
       name: "Bot Visitor",
       email: "bot@spam.com",

@@ -1,34 +1,30 @@
 "use client";
 
 import { ConvexProviderWithClerk } from "convex/react-clerk";
-import { ClerkProvider, useAuth } from "@clerk/nextjs";
+import { useAuth } from "@clerk/nextjs";
 import { ConvexReactClient } from "convex/react";
-import { type ReactNode } from "react";
-
-const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
-
-// Lazily create the client only when the URL is available
-let convex: ConvexReactClient | null = null;
-function getConvexClient() {
-  if (!convex && convexUrl) {
-    convex = new ConvexReactClient(convexUrl);
-  }
-  return convex;
-}
+import { useState, type ReactNode } from "react";
 
 export function ConvexClientProvider({ children }: { children: ReactNode }) {
-  const client = getConvexClient();
+  const [client] = useState(() => {
+    const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+    return url ? new ConvexReactClient(url) : null;
+  });
 
-  // During build or if env vars are missing, render children without providers
+  // Never mount Convex consumers without an authenticated provider.
   if (!client) {
-    return <>{children}</>;
+    return (
+      <main role="alert" className="mx-auto max-w-xl space-y-3 p-8">
+        <h1 className="text-2xl font-semibold">Workspace setup is incomplete</h1>
+        <p>The application needs its Convex backend configured before you can open this workspace.</p>
+        <p className="text-sm">Set NEXT_PUBLIC_CONVEX_URL for this environment and restart the app.</p>
+      </main>
+    );
   }
 
   return (
-    <ClerkProvider>
-      <ConvexProviderWithClerk client={client} useAuth={useAuth}>
-        {children}
-      </ConvexProviderWithClerk>
-    </ClerkProvider>
+    <ConvexProviderWithClerk client={client} useAuth={useAuth}>
+      {children}
+    </ConvexProviderWithClerk>
   );
 }
