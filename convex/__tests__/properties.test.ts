@@ -47,6 +47,9 @@ describe("properties: create, edit and list", () => {
     const { asA } = await twoOrgs();
     await expect(asA.mutation(api.properties.create, { address: "   " })).rejects.toThrow("address");
     await expect(
+      asA.mutation(api.properties.create, { address: "https://www.zillow.com/homedetails/1-A-St/1_zpid/" }),
+    ).rejects.toThrow("link");
+    await expect(
       asA.mutation(api.properties.create, { address: "1 A St", listPrice: -5 }),
     ).rejects.toThrow("Price");
   });

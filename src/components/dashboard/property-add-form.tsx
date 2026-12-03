@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAction, useMutation } from "convex/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,12 +9,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { usePhotoUpload } from "@/hooks/use-photo-upload";
+import { importButtonHref, type IncomingListing } from "@/lib/import-button";
+import { isLink, parseListingLink } from "@/lib/listing-link";
 import { sliceForReading } from "@/lib/image-resize";
 import { api } from "../../../convex/_generated/api";
 import {
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_FILES,
   MAX_IMPORT_TEXT_CHARS,
+  MAX_PHOTOS_PER_PROPERTY,
   extraFactsToText,
   textToExtraFacts,
 } from "../../../convex/lib/propertyStages";
@@ -45,7 +49,17 @@ const EXPECTED: [keyof Form, string][] = [
  * a screenshot) and letting the assistant fill the form in. Either way the
  * agent sees every field before anything is saved.
  */
-export function PropertyAddForm({ onCancel }: { onCancel: () => void }) {
+export function PropertyAddForm({
+  onCancel,
+  incoming,
+  notice,
+}: {
+  onCancel: () => void;
+  /** A listing handed over by the browser button. Remount the form (change its key) when one arrives. */
+  incoming?: IncomingListing;
+  /** A line shown at the top, for example while waiting for the browser button. */
+  notice?: string;
+}) {
   const router = useRouter();
   const status = useAuthedQuery(api.properties.assistantStatus, {}) as
     | { configured: boolean; importEstimateUsd: number }
@@ -54,8 +68,44 @@ export function PropertyAddForm({ onCancel }: { onCancel: () => void }) {
   const saveDescription = useMutation(api.properties.saveDescription);
   const extractListing = useAction(api.propertyAssistantActions.extractListing);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState<Form>(EMPTY);
-  const [pasted, setPasted] = useState("");
+  const uploadPhotos = usePhotoUpload();
+  const buttonLink = useRef<HTMLAnchorElement>(null);
+  const fromLink = incoming?.url ? parseListingLink(incoming.url) : null;
+  const [form, setForm] = useState<Form>(() => ({
+    ...EMPTY,
+    address: fromLink?.address ?? "", city: fromLink?.city ?? "",
+    state: fromLink?.state ?? "", zip: fromLink?.zip ?? "",
+  }));
+  const [pasted, setPasted] = useState(incoming?.text.slice(0, MAX_IMPORT_TEXT_CHARS) ?? "");
+  // Photos the agent chose themselves, and photos copied from a listing page by the browser button.
+  const [ownPhotos, setOwnPhotos] = useState<File[]>([]);
+  const [copiedPhotos, setCopiedPhotos] = useState<File[]>(incoming?.photos ?? []);
+  const [rights, setRights] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+
+  // React refuses to render a javascript: link, so the bookmark's code is attached after mount.
+  useEffect(() => {
+    buttonLink.current?.setAttribute("href", importButtonHref(window.location.origin));
+  }, [status?.configured]);
+
+  /** A pasted link cannot be opened, but its address can be read for free. Returns true if it was a link. */
+  function fillFromLink(text: string): boolean {
+    const link = parseListingLink(text);
+    if (!link) return false;
+    if (link.address) {
+      setForm((f) => ({
+        ...f, address: link.address ?? "", city: link.city ?? f.city, state: link.state ?? f.state, zip: link.zip ?? f.zip,
+      }));
+      toast.success(
+        `Address filled in from the ${link.site} link. For the price, details and photos, use the Estate Vision button on that page, or paste the page's text here.`,
+      );
+    } else {
+      toast.error(
+        "That is a link, and listing sites do not let Estate Vision open their pages. Use the Estate Vision button on that page, or paste the page's text here.",
+      );
+    }
+    return true;
+  }
   const [files, setFiles] = useState<File[]>([]);
   const [missing, setMissing] = useState<string[]>([]);
   const [filling, setFilling] = useState(false);
@@ -68,10 +118,9 @@ export function PropertyAddForm({ onCancel }: { onCancel: () => void }) {
       toast.error("Paste the listing text or choose a file first.");
       return;
     }
-    if (/^https?:\/\/\S+$/i.test(pasted.trim()) && files.length === 0) {
-      toast.error(
-        "That is a link, and listing sites do not let Estate Vision open their pages. Open the listing, select everything on the page, copy it and paste it here.",
-      );
+    if (isLink(pasted) && files.length === 0) {
+      fillFromLink(pasted);
+      setPasted("");
       return;
     }
     if (pasted.length > MAX_IMPORT_TEXT_CHARS) {
@@ -129,6 +178,16 @@ export function PropertyAddForm({ onCancel }: { onCancel: () => void }) {
       toast.error("Enter the property address.");
       return;
     }
+    // A link pasted into the address box becomes the address it names, never the address itself.
+    if (isLink(form.address)) {
+      fillFromLink(form.address);
+      if (!parseListingLink(form.address)?.address) set("address")("");
+      return;
+    }
+    if (copiedPhotos.length > 0 && !rights) {
+      toast.error("Tick the box to confirm you may use the photos from the listing, or remove them.");
+      return;
+    }
     const args: { address: string } & Partial<Record<"city" | "state" | "zip" | "propertyType", string>> &
       Partial<Record<(typeof NUMBERS)[number][0], number>> = { address: form.address };
     for (const key of ["city", "state", "zip", "propertyType"] as const) {
@@ -156,7 +215,14 @@ export function PropertyAddForm({ onCancel }: { onCancel: () => void }) {
           sellingPoints: form.sellingPoints.split("\n").map((line) => line.trim()).filter(Boolean),
         });
       }
-      toast.success("Property added.");
+      const photos = [...ownPhotos, ...copiedPhotos];
+      if (photos.length > 0) {
+        const result = await uploadPhotos(id, photos, MAX_PHOTOS_PER_PROPERTY, setProgress);
+        for (const problem of result.problems) toast.error(problem);
+        toast.success(`Property added with ${result.added} ${result.added === 1 ? "photo" : "photos"}.`);
+      } else {
+        toast.success("Property added.");
+      }
       router.push(`/dashboard/properties/${id}`);
     } catch {
       toast.error("The property could not be added. Try again.");
@@ -180,6 +246,24 @@ export function PropertyAddForm({ onCancel }: { onCancel: () => void }) {
 
   return (
     <div className="mt-6 rounded-xl border p-4">
+      {notice ? (
+        <p role="status" className="mb-4 rounded-md border px-3 py-2 text-sm">
+          {notice}
+        </p>
+      ) : null}
+      {incoming ? (
+        <p role="status" className="mb-4 rounded-md border px-3 py-2 text-sm">
+          Received the listing from your browser
+          {incoming.photos.length > 0
+            ? ` with ${incoming.photos.length} ${incoming.photos.length === 1 ? "photo" : "photos"}`
+            : ""}
+          .
+          {incoming.skipped > 0
+            ? ` ${incoming.skipped} ${incoming.skipped === 1 ? "photo" : "photos"} could not be copied from that site; add ${incoming.skipped === 1 ? "it" : "them"} below from your computer.`
+            : ""}
+          {status?.configured ? " Click the button below to fill in the details." : ""}
+        </p>
+      ) : null}
       {status?.configured ? (
         <section aria-labelledby="import-heading" className="border-b pb-5">
           <h2 id="import-heading" className="text-base font-semibold">
@@ -238,6 +322,32 @@ export function PropertyAddForm({ onCancel }: { onCancel: () => void }) {
           <Button type="button" className="mt-4" disabled={filling || saving} onClick={() => void fill()}>
             {filling ? "Reading the listing…" : `Fill in the form for about $${status.importEstimateUsd.toFixed(2)}`}
           </Button>
+
+          <details className="mt-4 text-sm">
+            <summary className="cursor-pointer font-medium text-primary">
+              Do it in one click from the listing page
+            </summary>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
+              <li>
+                Drag this button to your browser&apos;s bookmarks bar:{" "}
+                <a
+                  ref={buttonLink}
+                  className="inline-block cursor-grab rounded-md border bg-background px-2 py-0.5 font-medium text-foreground"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    toast.message("Drag this button up to your bookmarks bar. Then click it while you are on a listing page.");
+                  }}
+                >
+                  Send to Estate Vision
+                </a>
+              </li>
+              <li>Open your listing on Zillow, Realtor.com or the MLS. Flip through the photos so they load.</li>
+              <li>Click the button in your bookmarks bar. This page opens with the listing&apos;s text and photos.</li>
+            </ol>
+            <p className="mt-2 text-muted-foreground">
+              It runs in your own browser on the page you have open. Use it only for your own listings.
+            </p>
+          </details>
         </section>
       ) : null}
 
@@ -302,9 +412,56 @@ export function PropertyAddForm({ onCancel }: { onCancel: () => void }) {
             </div>
           </div>
         ) : null}
+        <div className="mt-4">
+          <Label htmlFor="new-photos">Listing photos (optional)</Label>
+          <input
+            id="new-photos"
+            type="file"
+            multiple
+            accept="image/*"
+            className="mt-1.5 block w-full text-sm file:mr-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm"
+            onChange={(e) => setOwnPhotos(Array.from(e.target.files ?? []).slice(0, MAX_PHOTOS_PER_PROPERTY))}
+          />
+          {ownPhotos.length > 0 ? (
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              {ownPhotos.length} of your own {ownPhotos.length === 1 ? "photo" : "photos"} will be added.
+            </p>
+          ) : null}
+        </div>
+        {copiedPhotos.length > 0 ? (
+          <div className="mt-4 rounded-md border p-3">
+            <p className="text-sm font-medium">
+              {copiedPhotos.length} {copiedPhotos.length === 1 ? "photo" : "photos"} copied from the listing page
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Have better ones from your photographer? Remove these and choose your own above.
+            </p>
+            <label className="mt-2 flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={rights}
+                onChange={(e) => setRights(e.target.checked)}
+              />
+              This is my own listing and I have the right to use these photos.
+            </label>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() => {
+                setCopiedPhotos([]);
+                setRights(false);
+              }}
+            >
+              Remove the copied photos
+            </Button>
+          </div>
+        ) : null}
         <div className="mt-4 flex flex-wrap gap-2">
           <Button type="submit" disabled={saving || filling}>
-            {saving ? "Adding…" : "Add property"}
+            {saving ? (progress ?? "Adding…") : "Add property"}
           </Button>
           <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
             Cancel

@@ -14,12 +14,11 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
-import { makeSmallCopy } from "@/lib/image-resize";
+import { usePhotoUpload } from "@/hooks/use-photo-upload";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
   MAX_PHOTOS_PER_PROPERTY,
-  MAX_PHOTO_BYTES,
   PROPERTY_STAGES,
   STAGE_BLURBS,
   STAGE_LABELS,
@@ -424,8 +423,7 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
 
 function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
   const { property, photos } = data;
-  const generateUploadUrl = useMutation(api.properties.generatePhotoUploadUrl);
-  const addPhotos = useMutation(api.properties.addPhotos);
+  const uploadPhotos = usePhotoUpload();
   const removePhoto = useMutation(api.properties.removePhoto);
   const reorderPhotos = useMutation(api.properties.reorderPhotos);
   const input = useRef<HTMLInputElement>(null);
@@ -462,53 +460,11 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
   }
 
   async function upload(files: File[]) {
-    const problems: string[] = [];
-    const usable = files.filter((file) => {
-      if (!file.type.startsWith("image/")) problems.push(`${file.name} is not an image.`);
-      else if (file.size > MAX_PHOTO_BYTES) problems.push(`${file.name} is larger than 25 MB.`);
-      else return true;
-      return false;
-    });
-    if (usable.length > room) {
-      problems.push(`Only ${room} more ${room === 1 ? "photo fits" : "photos fit"} on this property.`);
-      usable.length = Math.max(room, 0);
-    }
-
-    const storageIds: Id<"_storage">[] = [];
-    const smallStorageIds: (Id<"_storage"> | null)[] = [];
-    const store = async (body: Blob, type: string): Promise<Id<"_storage"> | null> => {
-      const url = await generateUploadUrl({ propertyId: property._id });
-      const response = await fetch(url, { method: "POST", headers: { "Content-Type": type }, body });
-      if (!response.ok) return null;
-      return ((await response.json()) as { storageId: Id<"_storage"> }).storageId;
-    };
-    try {
-      for (const [index, file] of usable.entries()) {
-        setProgress(`Uploading ${index + 1} of ${usable.length}…`);
-        const storageId = await store(file, file.type);
-        if (!storageId) {
-          problems.push(`${file.name} did not upload.`);
-          continue;
-        }
-        // A reduced copy for the assistant. Losing it is harmless, so it never fails the upload.
-        const small = await makeSmallCopy(file);
-        storageIds.push(storageId);
-        smallStorageIds.push(small ? await store(small, "image/jpeg").catch(() => null) : null);
-      }
-      if (storageIds.length > 0) {
-        const result = await addPhotos({ propertyId: property._id, storageIds, smallStorageIds });
-        problems.push(...result.rejected);
-        if (result.added > 0) {
-          toast.success(`${result.added} ${result.added === 1 ? "photo" : "photos"} added.`);
-        }
-      }
-    } catch (error) {
-      problems.push(errorText(error, "The upload stopped. Try again."));
-    } finally {
-      setProgress(null);
-      if (input.current) input.current.value = "";
-    }
-    for (const problem of new Set(problems)) toast.error(problem);
+    const result = await uploadPhotos(property._id, files, room, setProgress);
+    setProgress(null);
+    if (input.current) input.current.value = "";
+    if (result.added > 0) toast.success(`${result.added} ${result.added === 1 ? "photo" : "photos"} added.`);
+    for (const problem of result.problems) toast.error(problem);
   }
 
   async function run(action: () => Promise<unknown>, fallback: string) {

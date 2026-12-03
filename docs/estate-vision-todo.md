@@ -10,13 +10,16 @@ bottom of the section they belong to. Last updated 2026-12-03.
 - [x] Properties: list, six stages, checklist per stage, details, photos, description
 - [x] Today screen: tasks due this week and the next step on each property
 - [x] Assistant reads photos and drafts the listing description (price shown first, $5 limit per property)
+- [x] Pasted listing link: the address is read from the link for free (Zillow, Realtor.com, Redfin) and a link can no longer be saved as an address. This was why Colin's first import had no price: the link itself was saved, the assistant never ran.
+- [x] "Send to Estate Vision" browser button: one click on the agent's own listing page sends its text and photos; photos need the "my own listing, I have the rights" tick
+- [x] Choose photos while adding a property
 - [x] Paste or upload a listing to fill in a new property: captures every stated fact, says what it could not find, cuts long screenshots into readable pieces, accepts pasted screenshots
 
 ## Getting started without typing (seamless ways in)
 
-- [ ] **Find out why Colin's first real import missed the asking price.** Needs the text or screenshot he used. The import was widened on 2026-12-03 but the actual cause is not confirmed.
-- [ ] **"Send to Estate Vision" browser button**: one click on a listing page the agent has open (Zillow, Realtor.com, the MLS) sends the page's text and its photos to Estate Vision, running in the agent's own browser. This is the closest safe thing to "paste a Zillow link, photos included". Needs Colin's decision (see "Needs Colin") because the photos on a listing site belong to the photographer or the listing broker.
-- [ ] **Photos in the add-property form**: choose the photos while adding the property instead of on the next screen. Offer "use these instead" when better photos arrive later.
+- [ ] **Try the "Send to Estate Vision" button on real listing pages** (Zillow, Realtor.com, the MLS). It is built and tested with stand-in pages only. A site can block the photo copy or the hand-over; when it does, the text is still copied to paste in. Note which sites work.
+- [ ] Replace imported photos in one step when better ones arrive later ("use these instead").
+- [ ] If the agent is signed out when the button opens Estate Vision, the listing is lost after sign-in. Keep it across sign-in.
 - [ ] **Try a real PDF and a real long screenshot** through the import; so far only pasted text has been run against the real assistant.
 
 - [ ] **Type the address, facts fill in** from county property records. The codebase has a Lee County (LEEPA) lookup stub in `src/lib/leepa.ts`; check what it really does first. Other counties later.
@@ -76,9 +79,7 @@ Think through every place an agent could get stuck, and solve it in the product,
 
 ## Needs Colin
 
-- [ ] The exact text or screenshot from the import that missed the asking price
-- [ ] Decision on the browser button importing photos from listing sites: only for the agent's own listings with a "I have the rights to these photos" tick box (recommended), or not at all
-
+- [ ] Try the browser button on one of your own listings and say what happened
 - [ ] FGCMLS API access: do you have it, or have you applied?
 - [ ] Resend account (email) and Twilio account (texting) when we reach the features that need them
 - [ ] Which video model account estate-vision uses, for the promo video

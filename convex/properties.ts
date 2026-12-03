@@ -285,6 +285,7 @@ export const create = mutation({
     const { org } = await getWritableOrg(ctx);
     const fields = cleanFields(args);
     if (!fields.address) throw new Error("Enter the property address");
+    if (/^https?:\/\//i.test(fields.address)) throw new Error("That is a link, not an address");
     await assertOwnedContact(ctx, org._id, args.sellerContactId);
     const now = Date.now();
     return await ctx.db.insert("properties", {
@@ -316,6 +317,9 @@ export const update = mutation({
     await ownedProperty(ctx, org._id, args.id);
     await assertOwnedContact(ctx, org._id, args.sellerContactId);
     if (args.address !== undefined && !args.address.trim()) throw new Error("Enter the property address");
+    if (args.address !== undefined && /^https?:\/\//i.test(args.address.trim())) {
+      throw new Error("That is a link, not an address");
+    }
 
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries({ ...cleanFields(args), sellerContactId: args.sellerContactId })) {

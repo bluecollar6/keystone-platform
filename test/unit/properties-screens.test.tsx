@@ -165,7 +165,7 @@ describe("Properties list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add property" }));
     fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
     expect(toast.error).toHaveBeenCalledWith("Paste the listing text or choose a file first.");
-    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: " https://www.zillow.com/homedetails/1-A-St/123_zpid/ " } });
+    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: " https://www.homes.com/property/abc/ " } });
     fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("That is a link"));
     expect(state.calls).toEqual([]);
@@ -173,6 +173,83 @@ describe("Properties list", () => {
     fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No property details were found in that."));
     expect(screen.getByLabelText("Street address")).toHaveValue("");
+  });
+
+  const ZILLOW = "https://www.zillow.com/homedetails/3609-Valle-Santa-Cir-Cape-Coral-FL-33909/103186753_zpid/?utm_source=nativeshare_activation_v1";
+
+  it("fills the address from a pasted listing link for free, wherever the link is pasted", async () => {
+    const { toast } = await import("sonner");
+    state.list = [];
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    render(<PropertiesList />);
+    fireEvent.click(screen.getByRole("button", { name: "Add property" }));
+    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: ZILLOW } });
+    fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
+    expect(screen.getByLabelText("Street address")).toHaveValue("3609 Valle Santa Cir");
+    expect(screen.getByLabelText("City")).toHaveValue("Cape Coral");
+    expect(screen.getByLabelText("State")).toHaveValue("FL");
+    expect(screen.getByLabelText("ZIP")).toHaveValue("33909");
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Address filled in from the Zillow link"));
+    expect(state.calls).toEqual([]);
+
+    // Pasted into the address box and submitted: it becomes the address, and nothing is saved yet.
+    fireEvent.change(screen.getByLabelText("Street address"), { target: { value: ZILLOW } });
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+    expect(screen.getByLabelText("Street address")).toHaveValue("3609 Valle Santa Cir");
+    expect(state.calls).toEqual([]);
+  });
+
+  it("takes a listing handed over by the browser button, and will not add its photos until the agent confirms the rights", async () => {
+    const { toast } = await import("sonner");
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    state.results["properties:create"] = "new-id";
+    state.results["properties:generatePhotoUploadUrl"] = "https://upload.test/u";
+    state.results["properties:addPhotos"] = { added: 2, rejected: [] };
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ storageId: "s1" }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    const photo = (name: string) => new File([new Uint8Array(10)], name, { type: "image/jpeg" });
+    render(
+      <PropertyAddForm
+        onCancel={() => {}}
+        incoming={{ text: "Listing page text", url: ZILLOW, photos: [photo("a.jpg"), photo("b.jpg")], skipped: 3 }}
+      />,
+    );
+    expect(screen.getByText(/Received the listing from your browser with 2 photos\. 3 photos could not be copied/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Listing text")).toHaveValue("Listing page text");
+    expect(screen.getByLabelText("Street address")).toHaveValue("3609 Valle Santa Cir");
+
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Tick the box"));
+    expect(state.calls).toEqual([]);
+
+    fireEvent.click(screen.getByLabelText("This is my own listing and I have the right to use these photos."));
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id"));
+    expect(state.calls.map((call) => call.name)).toEqual([
+      "properties:create", "properties:generatePhotoUploadUrl", "properties:generatePhotoUploadUrl", "properties:addPhotos",
+    ]);
+    expect(state.calls[0].args).toEqual({ address: "3609 Valle Santa Cir", city: "Cape Coral", state: "FL", zip: "33909" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledWith("Property added with 2 photos.");
+    vi.unstubAllGlobals();
+  });
+
+  it("lets the agent drop the copied photos and use their own instead", async () => {
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.results["properties:create"] = "new-id";
+    render(
+      <PropertyAddForm
+        onCancel={() => {}}
+        incoming={{ text: "t", photos: [new File([new Uint8Array(10)], "a.jpg", { type: "image/jpeg" })], skipped: 0 }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove the copied photos" }));
+    expect(screen.queryByText(/copied from the listing page/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Street address"), { target: { value: "9 Bay St" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+    await waitFor(() => expect(state.push).toHaveBeenCalled());
+    expect(state.calls.map((call) => call.name)).toEqual(["properties:create"]);
   });
 
   it("hides the add button from read-only members", () => {
