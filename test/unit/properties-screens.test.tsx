@@ -166,8 +166,8 @@ describe("Properties list", () => {
     fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
     expect(toast.error).toHaveBeenCalledWith("Paste the listing text or choose a file first.");
     fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: " https://www.homes.com/property/abc/ " } });
-    fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("That is a link"));
+    expect(screen.getByText("Three quick steps bring this listing in.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Listing text")).toHaveValue("");
     expect(state.calls).toEqual([]);
     fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: "hello" } });
     fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
@@ -184,13 +184,38 @@ describe("Properties list", () => {
     render(<PropertiesList />);
     fireEvent.click(screen.getByRole("button", { name: "Add property" }));
     fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: ZILLOW } });
-    fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
     expect(screen.getByLabelText("Street address")).toHaveValue("3609 Valle Santa Cir");
     expect(screen.getByLabelText("City")).toHaveValue("Cape Coral");
     expect(screen.getByLabelText("State")).toHaveValue("FL");
     expect(screen.getByLabelText("ZIP")).toHaveValue("33909");
-    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Address filled in from the Zillow link"));
+    expect(screen.getByText(/The address is filled in from your Zillow link\. Three quick steps/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the listing" })).toHaveAttribute("href", ZILLOW);
     expect(state.calls).toEqual([]);
+
+    // Clicking before anything is copied from the page spends nothing and says what to do.
+    const clipboard = { read: vi.fn(async () => { throw new Error("no"); }), readText: vi.fn(async () => ZILLOW) };
+    Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: /Paste and fill in for about \$0\.03/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Nothing from the listing page is copied yet")));
+    expect(state.calls).toEqual([]);
+
+    // With the page copied, one click pastes it, fills the form and offers the photos.
+    const page = "3609 Valle Santa Cir, Cape Coral, FL 33909 $389,000 3 bd 2 ba 1,712 sqft. ".repeat(5);
+    const blob = (text: string) => ({ text: async () => text });
+    clipboard.read = vi.fn(async () => [{
+      types: ["text/plain", "text/html"],
+      getType: async (type: string) =>
+        blob(type === "text/html" ? '<img src="https://photos.example.com/1.jpg">' : page),
+    }]) as never;
+    state.results["propertyAssistantActions:extractListing"] = {
+      ok: true, costUsd: 0.02, fields: { address: "3609 Valle Santa Cir", city: "Cape Coral", listPrice: 389000, beds: 3, baths: 2, sqft: 1712 },
+    };
+    fireEvent.click(screen.getByRole("button", { name: /Paste and fill in/ }));
+    await waitFor(() => expect(screen.getByLabelText("Asking price ($)")).toHaveValue("389000"));
+    expect(state.calls).toEqual([{ name: "propertyAssistantActions:extractListing", args: { text: page.trim(), files: undefined } }]);
+    expect(screen.queryByText(/Three quick steps/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Also bring in the 1 photo from this listing/)).toBeInTheDocument();
+    state.calls.length = 0;
 
     // Pasted into the address box and submitted: it becomes the address, and nothing is saved yet.
     fireEvent.change(screen.getByLabelText("Street address"), { target: { value: ZILLOW } });

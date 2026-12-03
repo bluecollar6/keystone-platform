@@ -13,6 +13,7 @@ bottom of the section they belong to. Last updated 2026-12-03.
 - [x] Pasted listing link: the address is read from the link for free (Zillow, Realtor.com, Redfin) and a link can no longer be saved as an address. This was why Colin's first import had no price: the link itself was saved, the assistant never ran.
 - [x] Photos from a pasted listing page: copy the whole page, paste it, and a tick box ("bring in the photos, it is my own listing and I have the rights") copies the photos too. Replaced the drag-to-bookmarks button, which Colin did not want (the form no longer shows it)
 - [x] Choose photos while adding a property
+- [x] Pasted link walks the agent through it: "Open the listing", select all and copy, then one "Paste and fill in" button (no hunting for the box). Colin pasted a link twice and got only the address, so the written instructions were not enough
 - [x] Paste or upload a listing to fill in a new property: captures every stated fact, says what it could not find, cuts long screenshots into readable pieces, accepts pasted screenshots
 
 ## Getting started without typing (seamless ways in)
@@ -23,6 +24,7 @@ bottom of the section they belong to. Last updated 2026-12-03.
 - [ ] If the agent is signed out when the button opens Estate Vision, the listing is lost after sign-in. Keep it across sign-in.
 - [ ] **Try a real PDF and a real long screenshot** through the import; so far only pasted text has been run against the real assistant.
 
+- [ ] **Make a link or address enough on its own** for the facts (price, beds, baths, size, year built), with no copying. Needs a licensed property-data service (for example RentCast or ATTOM, an account and a monthly fee) or the MLS feed. This is the real answer to "I pasted the link and the fields were empty". Photos would still come from the agent.
 - [ ] **Type the address, facts fill in** from county property records. The codebase has a Lee County (LEEPA) lookup stub in `src/lib/leepa.ts`; check what it really does first. Other counties later.
 - [ ] **MLS number import**: facts and photos straight from the MLS. Blocked on FGCMLS API access (see "Needs Colin"). This is the proper replacement for "paste a Zillow link".
 - [ ] **Bring your contacts**: presets for Follow Up Boss, kvCORE and Google Contacts exports so the columns match themselves. Builds on the Excel/CSV import that exists.

@@ -40,6 +40,10 @@ const NUMBERS = [
   ["yearBuilt", "Year built"],
 ] as const;
 
+const ON_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+const COPY_KEYS = ON_MAC ? "⌘A then ⌘C" : "Ctrl+A then Ctrl+C";
+const PASTE_KEYS = ON_MAC ? "⌘V" : "Ctrl+V";
+
 /** The fields worth telling the agent about when a listing did not state them. */
 const EXPECTED: [keyof Form, string][] = [
   ["address", "street address"], ["city", "city"], ["listPrice", "asking price"], ["beds", "beds"],
@@ -77,7 +81,7 @@ export function PropertyAddForm({
     address: fromLink?.address ?? "", city: fromLink?.city ?? "",
     state: fromLink?.state ?? "", zip: fromLink?.zip ?? "",
   }));
-  const [pasted, setPasted] = useState(incoming?.text.slice(0, MAX_IMPORT_TEXT_CHARS) ?? "");
+  const [pastedText, setPasted] = useState(incoming?.text.slice(0, MAX_IMPORT_TEXT_CHARS) ?? "");
   // Photos the agent chose themselves, and photos copied from a listing page by the browser button.
   const [ownPhotos, setOwnPhotos] = useState<File[]>([]);
   const [copiedPhotos, setCopiedPhotos] = useState<File[]>(incoming?.photos ?? []);
@@ -113,6 +117,9 @@ export function PropertyAddForm({
     }
   }
 
+  // A pasted link gives only the address. This holds the link so the form can walk the agent through the rest.
+  const [linkHelp, setLinkHelp] = useState<{ url: string; site: string; gotAddress: boolean } | null>(null);
+
   /** A pasted link cannot be opened, but its address can be read for free. Returns true if it was a link. */
   function fillFromLink(text: string): boolean {
     const link = parseListingLink(text);
@@ -121,15 +128,41 @@ export function PropertyAddForm({
       setForm((f) => ({
         ...f, address: link.address ?? "", city: link.city ?? f.city, state: link.state ?? f.state, zip: link.zip ?? f.zip,
       }));
-      toast.success(
-        `Address filled in from the ${link.site} link. For the price, details and photos, use the Estate Vision button on that page, or paste the page's text here.`,
-      );
-    } else {
-      toast.error(
-        "That is a link, and listing sites do not let Estate Vision open their pages. Use the Estate Vision button on that page, or paste the page's text here.",
-      );
     }
+    setLinkHelp({ url: text.trim(), site: link.site, gotAddress: Boolean(link.address) });
     return true;
+  }
+
+  /** One click instead of "click in the box and paste": read what the agent copied, then fill in. */
+  async function pasteAndFill() {
+    let text = "";
+    let html = "";
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        if (item.types.includes("text/plain")) text ||= await (await item.getType("text/plain")).text();
+        if (item.types.includes("text/html")) html ||= await (await item.getType("text/html")).text();
+      }
+    } catch {
+      try {
+        text = await navigator.clipboard.readText();
+      } catch {
+        toast.error(`Your browser would not share what you copied. Click in the box below and press ${PASTE_KEYS}.`);
+        return;
+      }
+    }
+    text = text.trim();
+    if (!text || isLink(text) || text.length < 200) {
+      toast.error(
+        `Nothing from the listing page is copied yet. Open the listing, press ${COPY_KEYS} on that page, then come back and click this again.`,
+      );
+      return;
+    }
+    const found = photoUrlsFromHtml(html);
+    if (found.length > 0) setPhotoUrls(found);
+    const clipped = text.slice(0, MAX_IMPORT_TEXT_CHARS);
+    setPasted(clipped);
+    setLinkHelp(null);
+    await fill(clipped);
   }
   const [files, setFiles] = useState<File[]>([]);
   const [missing, setMissing] = useState<string[]>([]);
@@ -138,7 +171,8 @@ export function PropertyAddForm({
   const [saving, setSaving] = useState(false);
   const set = (key: keyof Form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
-  async function fill() {
+  async function fill(text?: string) {
+    const pasted = text ?? pastedText;
     if (!pasted.trim() && files.length === 0) {
       toast.error("Paste the listing text or choose a file first.");
       return;
@@ -148,6 +182,7 @@ export function PropertyAddForm({
       setPasted("");
       return;
     }
+    setLinkHelp(null);
     if (pasted.length > MAX_IMPORT_TEXT_CHARS) {
       toast.error("That is too much text. Paste just the listing's details and description.");
       return;
@@ -205,8 +240,9 @@ export function PropertyAddForm({
     }
     // A link pasted into the address box becomes the address it names, never the address itself.
     if (isLink(form.address)) {
+      const named = parseListingLink(form.address)?.address;
       fillFromLink(form.address);
-      if (!parseListingLink(form.address)?.address) set("address")("");
+      if (!named) set("address")("");
       return;
     }
     if (copiedPhotos.length > 0 && !rights) {
@@ -301,15 +337,55 @@ export function PropertyAddForm({
             too, and you can paste a screenshot straight in. The assistant fills in
             the form below with everything it finds. Nothing is saved until you add it.
           </p>
+          {linkHelp ? (
+            <div role="status" className="mt-3 rounded-md border-2 border-primary p-3 text-sm">
+              <p className="font-semibold">
+                {linkHelp.gotAddress
+                  ? `The address is filled in from your ${linkHelp.site} link. Three quick steps get the price, details and photos.`
+                  : "Three quick steps bring this listing in."}
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                A link on its own only gives the address: {linkHelp.site} does not let other services open its pages,
+                so the listing has to come from your own screen.
+              </p>
+              <ol className="mt-2 list-decimal space-y-2 pl-5">
+                <li>
+                  <a
+                    href={linkHelp.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-primary underline"
+                  >
+                    Open the listing
+                  </a>{" "}
+                  (it opens in a new tab).
+                </li>
+                <li>
+                  On that page press <kbd className="rounded border px-1">{COPY_KEYS}</kbd> to select everything and
+                  copy it.
+                </li>
+                <li>
+                  Come back to this tab and click{" "}
+                  <Button type="button" size="sm" disabled={filling} onClick={() => void pasteAndFill()}>
+                    {filling ? "Reading the listing…" : `Paste and fill in for about $${status.importEstimateUsd.toFixed(2)}`}
+                  </Button>
+                </li>
+              </ol>
+            </div>
+          ) : null}
           <Label htmlFor="import-text" className="mt-3 block">
             Listing text
           </Label>
           <Textarea
             id="import-text"
             className="mt-1.5 max-h-60 min-h-24"
-            value={pasted}
+            value={pastedText}
             maxLength={MAX_IMPORT_TEXT_CHARS}
-            onChange={(e) => setPasted(e.target.value)}
+            onChange={(e) => {
+              // A link is dealt with the moment it lands, without waiting for a button.
+              if (isLink(e.target.value) && fillFromLink(e.target.value)) setPasted("");
+              else setPasted(e.target.value);
+            }}
             onPaste={(e) => {
               // A screenshot on the clipboard pastes in as a file instead of text.
               const images = Array.from(e.clipboardData?.files ?? []).filter((item) => item.type.startsWith("image/"));
