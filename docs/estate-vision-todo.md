@@ -41,7 +41,10 @@ Think through every place an agent could get stuck, and solve it in the product,
 
 ## Launch kit (the Marketing stage of a property)
 
-- [ ] Property flyer (printable one page) from the approved description and photos
+- [x] Property flyer: one-page PDF from the first four photos, the details, the approved description and the agent's contact line. Free, made in the browser
+- [ ] Try the flyer on a real property with real photos (so far only a sample render has been looked at)
+- [ ] A place for the agent to save their phone, brokerage and licence number, so the flyer's contact line is complete (check whether Settings already has one)
+- [ ] Flyer extras: agent headshot and logo, open house date line, a QR code to the listing, a choice of layouts
 - [ ] Social posts: captions for launch, open house and price change
 - [ ] Open house sign-in QR code tied to the property, visitors land in contacts
 - [ ] Just-listed announcement email. Needs a Resend account.

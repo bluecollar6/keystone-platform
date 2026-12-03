@@ -2,7 +2,7 @@ import { query, mutation } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { propertyStage } from "./schema";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
@@ -120,7 +120,7 @@ export const list = query({
 export const get = query({
   args: { id: v.id("properties") },
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org, identity } = await getAuthenticatedOrg(ctx);
     const property = await ctx.db.get(args.id);
     if (!property || property.organizationId !== org._id) return null;
 
@@ -145,10 +145,20 @@ export const get = query({
     }
 
     const unread = photoRows.filter((photo) => !photo.reading).length;
+    const me = await getOrgUser(ctx, org._id, identity.subject);
     return {
       property,
       photos,
       seller,
+      // The signed-in agent, for the contact line on anything made from this property.
+      // Falls back to the sign-in's own name and email when no profile has been saved yet.
+      agent: {
+        name: me?.name ?? identity.name,
+        phone: me?.phone,
+        email: me?.email ?? identity.email,
+        brokerageName: me?.brokerageName ?? org.name,
+        licenseNumber: me?.licenseNumber,
+      },
       steps: stepsFor(property),
       progress: stageProgress(property),
       assistant: {

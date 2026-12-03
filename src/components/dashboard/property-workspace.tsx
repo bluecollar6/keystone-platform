@@ -15,6 +15,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { usePhotoUpload } from "@/hooks/use-photo-upload";
+import { FLYER_PHOTOS, flyerContent, flyerGaps } from "@/lib/flyer-content";
+import { makeSmallCopy } from "@/lib/image-resize";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
@@ -108,6 +110,7 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
         data={data}
         canEdit={canEdit}
       />
+      <FlyerSection data={data} />
       <ArchiveSection property={property} canEdit={canEdit} />
     </div>
   );
@@ -837,6 +840,77 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
 }
 
 // ─── Archive ────────────────────────────────────────────────────────
+
+/** A flyer needs JPEG or PNG; photos may be anything, so each is redrawn as a JPEG first. */
+async function photoForPdf(url: string): Promise<string | null> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const original = await response.blob();
+    const jpeg = (await makeSmallCopy(original, 1600)) ?? (/^image\/(jpeg|png)$/.test(original.type) ? original : null);
+    if (!jpeg) return null;
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(jpeg);
+    });
+  } catch {
+    return null;
+  }
+}
+
+function FlyerSection({ data }: { data: Workspace }) {
+  const { property, photos, agent } = data;
+  const [making, setMaking] = useState(false);
+  const gaps = flyerGaps(property, photos.length, agent);
+
+  async function download() {
+    setMaking(true);
+    try {
+      // The first photos in the agent's order: the first is the large one.
+      const chosen = photos.slice(0, FLYER_PHOTOS).flatMap((photo) => (photo.url ? [photo.url] : []));
+      const images = (await Promise.all(chosen.map(photoForPdf))).filter((image): image is string => image !== null);
+      const content = flyerContent(property, agent);
+      const { renderFlyer } = await import("@/components/dashboard/property-flyer-pdf");
+      const blob = await renderFlyer(content, images);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = content.fileName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+      if (images.length < chosen.length) {
+        toast.message("The flyer was made, but some photos could not be placed on it.");
+      } else {
+        toast.success("Flyer downloaded. Open it to print or send.");
+      }
+    } catch (error) {
+      toast.error(errorText(error, "The flyer could not be made. Try again."));
+    } finally {
+      setMaking(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="flyer-heading" className="mt-10 border-t pt-6">
+      <h2 id="flyer-heading" className="text-lg font-semibold">
+        Flyer
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        A one-page flyer to print or send, made from the first {FLYER_PHOTOS} photos, the details and the
+        approved description above. Free, and you can make it again whenever something changes.
+      </p>
+      {gaps.length > 0 ? (
+        <p role="status" className="mt-2 text-sm">
+          It will look better with {gaps.join(", ")}. You can still make it now.
+        </p>
+      ) : null}
+      <Button type="button" className="mt-3" disabled={making} onClick={() => void download()}>
+        {making ? "Making the flyer…" : "Download the flyer (PDF)"}
+      </Button>
+    </section>
+  );
+}
 
 function ArchiveSection({ property, canEdit }: { property: Property; canEdit: boolean }) {
   const setArchived = useMutation(api.properties.setArchived);

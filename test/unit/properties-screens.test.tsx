@@ -67,6 +67,7 @@ function workspace(overrides: Record<string, unknown> = {}) {
     property,
     photos: [],
     seller: null,
+    agent: { name: "Sam Agent", phone: "239-555-0100", email: "sam@example.com", brokerageName: "Sample Realty" },
     steps: stepsFor(property),
     progress: stageProgress(property),
     assistant: { configured: false, unreadPhotos: 0, readEstimateUsd: 0, descriptionEstimateUsd: 0.05, spentUsd: 0 },

@@ -93,6 +93,15 @@ describe("properties: create, edit and list", () => {
     const id = await asA.mutation(api.properties.create, { address: "1 A St", sellerContactId: seller });
     expect((await asA.query(api.properties.get, { id }))?.seller?.name).toBe("Dana Seller");
   });
+
+  it("hands over the signed-in agent's own contact details for the flyer, never another workspace's", async () => {
+    const { asA, asB } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    const mine = (await asA.query(api.properties.get, { id }))?.agent;
+    // No saved profile yet: the sign-in's own name and email are used, and the workspace name as the brokerage.
+    expect(mine).toMatchObject({ name: "Test User", email: "test@example.com", brokerageName: expect.any(String) });
+    expect(await asB.query(api.properties.get, { id })).toBeNull();
+  });
 });
 
 describe("properties: description", () => {
