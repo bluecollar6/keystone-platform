@@ -152,6 +152,7 @@ describe("property assistant: drafting the description", () => {
   it("parks a draft for approval and leaves the approved description alone", async () => {
     const { asA, propertyId, photoId } = await setup();
     await asA.mutation(api.properties.saveDescription, { id: propertyId, description: "The agent's own words." });
+    await asA.mutation(api.properties.update, { id: propertyId, extraFacts: [{ label: "HOA fee", value: "$120 a month" }] });
     sdk.create.mockResolvedValueOnce(reply(READING)).mockResolvedValueOnce(reply(DRAFT));
     await asA.action(api.propertyAssistantActions.readPhoto, { photoId });
     const result = await asA.action(api.propertyAssistantActions.draftDescription, { propertyId });
@@ -164,6 +165,7 @@ describe("property assistant: drafting the description", () => {
 
     const brief = sdk.create.mock.calls[1][0].messages[0].content[0].text as string;
     expect(brief).toContain("Bedrooms: 3");
+    expect(brief).toContain("HOA fee: $120 a month");
     expect(brief).toContain("Photo 1: kitchen (interior, hero)");
     expect(brief).toContain("Fixed features: island with sink");
     // Staging furniture is not a feature of the home, so it is not sent.
@@ -188,6 +190,7 @@ describe("property assistant: importing a listing", () => {
     address: " 12 Palm Way ", city: "Cape Coral", state: "FL", zip: "33904", listPrice: 425000, beds: 3, baths: 2.5,
     sqft: 1850, yearBuilt: null, propertyType: "Single family", headline: null,
     description: "Canal-front home.", sellingPoints: ["Pool", " "],
+    extraFacts: [{ label: "Lot size:", value: " 0.23 acres " }, { label: "lot size", value: "dup" }, { label: "HOA fee", value: "" }],
   };
 
   it("returns the fields it found, drops what is missing, and saves nothing", async () => {
@@ -199,6 +202,7 @@ describe("property assistant: importing a listing", () => {
       fields: {
         address: "12 Palm Way", city: "Cape Coral", state: "FL", zip: "33904", listPrice: 425000, beds: 3,
         baths: 2.5, sqft: 1850, propertyType: "Single family", description: "Canal-front home.", sellingPoints: ["Pool"],
+        extraFacts: [{ label: "Lot size", value: "0.23 acres" }],
       },
     });
     const request = sdk.create.mock.calls[0][0];
@@ -211,12 +215,16 @@ describe("property assistant: importing a listing", () => {
     const { asA } = await setup();
     sdk.create.mockResolvedValue(reply(FOUND));
     const data = new Uint8Array([1, 2, 3]).buffer;
-    await asA.action(api.propertyAssistantActions.extractListing, { file: { data, contentType: "application/pdf" } });
-    await asA.action(api.propertyAssistantActions.extractListing, { file: { data, contentType: "image/png" } });
+    await asA.action(api.propertyAssistantActions.extractListing, { files: [{ data, contentType: "application/pdf" }] });
+    await asA.action(api.propertyAssistantActions.extractListing, {
+      files: [{ data, contentType: "image/png" }, { data, contentType: "image/jpeg" }],
+    });
     expect(sdk.create.mock.calls[0][0].messages[0].content[0]).toMatchObject({
       type: "document", source: { type: "base64", media_type: "application/pdf", data: "AQID" },
     });
-    expect(sdk.create.mock.calls[1][0].messages[0].content[0]).toMatchObject({ type: "image", source: { media_type: "image/png" } });
+    const second = sdk.create.mock.calls[1][0].messages[0].content;
+    expect(second.map((block: { type: string }) => block.type)).toEqual(["image", "image", "text"]);
+    expect(second[2].text).toContain("consecutive parts of one page");
   });
 
   it("refuses empty, oversized and unsupported input without calling the model", async () => {
@@ -225,17 +233,22 @@ describe("property assistant: importing a listing", () => {
       asA.action(api.propertyAssistantActions.extractListing, args);
     expect((await act({ text: "   " })).ok).toBe(false);
     expect((await act({ text: "x".repeat(30_001) })).ok).toBe(false);
-    expect((await act({ file: { data: new ArrayBuffer(5 * 1024 * 1024 + 1), contentType: "application/pdf" } })).ok).toBe(false);
-    expect(await act({ file: { data: new ArrayBuffer(4), contentType: "application/zip" } })).toMatchObject({
+    expect((await act({ files: [{ data: new ArrayBuffer(5 * 1024 * 1024 + 1), contentType: "application/pdf" }] })).ok).toBe(false);
+    expect(await act({ files: [{ data: new ArrayBuffer(4), contentType: "application/zip" }] })).toMatchObject({
       ok: false, message: expect.stringContaining("PDF"),
     });
+    expect(await act({ text: "https://www.zillow.com/homedetails/1-A-St/123_zpid/" })).toMatchObject({
+      ok: false, message: expect.stringContaining("That is a link"),
+    });
+    const tiny = { data: new ArrayBuffer(4), contentType: "image/png" };
+    expect((await act({ files: Array(7).fill(tiny) })).ok).toBe(false);
     expect(sdk.create).not.toHaveBeenCalled();
   });
 
   it("says so when nothing was found, requires a signed-in member, and limits imports per hour", async () => {
     const { t, asA } = await setup();
     sdk.create.mockResolvedValue(reply({ ...FOUND, address: null, city: null, state: null, zip: null, listPrice: null,
-      beds: null, baths: null, sqft: null, propertyType: null, description: null, sellingPoints: [] }));
+      beds: null, baths: null, sqft: null, propertyType: null, description: null, sellingPoints: [], extraFacts: [] }));
     expect(await asA.action(api.propertyAssistantActions.extractListing, { text: "a recipe" })).toMatchObject({
       ok: false, message: expect.stringContaining("No property details"),
     });

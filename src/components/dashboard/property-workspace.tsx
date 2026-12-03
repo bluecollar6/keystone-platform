@@ -23,7 +23,9 @@ import {
   PROPERTY_STAGES,
   STAGE_BLURBS,
   STAGE_LABELS,
+  extraFactsToText,
   nextStage,
+  textToExtraFacts,
   type PropertyStep,
 } from "../../../convex/lib/propertyStages";
 
@@ -278,6 +280,7 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
     sqft: property.sqft?.toString() ?? "",
     yearBuilt: property.yearBuilt?.toString() ?? "",
     sellerContactId: (property.sellerContactId ?? "") as string,
+    extraFacts: extraFactsToText(property.extraFacts),
   }));
   const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -314,7 +317,14 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
 
     setSaving(true);
     try {
-      await update({ id: property._id, address: form.address, ...args, sellerContactId, clearFields });
+      await update({
+        id: property._id,
+        address: form.address,
+        ...args,
+        sellerContactId,
+        extraFacts: textToExtraFacts(form.extraFacts),
+        clearFields,
+      });
       toast.success("Details saved.");
     } catch (error) {
       toast.error(errorText(error, "The details could not be saved. Try again."));
@@ -364,6 +374,20 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
             </div>
           ))}
           {text("propertyType", "Property type", 80)}
+          <div className="sm:col-span-2">
+            <Label htmlFor="detail-facts">More facts, one per line</Label>
+            <Textarea
+              id="detail-facts"
+              className="mt-1.5 min-h-24"
+              placeholder={"Lot size: 0.23 acres\nHOA fee: $120 a month"}
+              value={form.extraFacts}
+              disabled={!canEdit}
+              onChange={(e) => set("extraFacts")(e.target.value)}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              The assistant uses these when it drafts the description.
+            </p>
+          </div>
           <div className="sm:col-span-2">
             <Label htmlFor="detail-seller">Seller</Label>
             <NativeSelect

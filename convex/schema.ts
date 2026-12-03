@@ -618,6 +618,9 @@ export default defineSchema({
     sqft: v.optional(v.number()),
     yearBuilt: v.optional(v.number()),
     propertyType: v.optional(v.string()),
+    // Everything else known about the home that has no field of its own
+    // (lot size, HOA fee, garage, MLS number...), as the agent confirmed it.
+    extraFacts: v.optional(v.array(v.object({ label: v.string(), value: v.string() }))),
     // Approved marketing copy. Only a person puts text here.
     headline: v.optional(v.string()),
     description: v.optional(v.string()),

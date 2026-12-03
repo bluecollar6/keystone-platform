@@ -10,9 +10,14 @@ bottom of the section they belong to. Last updated 2026-12-03.
 - [x] Properties: list, six stages, checklist per stage, details, photos, description
 - [x] Today screen: tasks due this week and the next step on each property
 - [x] Assistant reads photos and drafts the listing description (price shown first, $5 limit per property)
-- [x] Paste or upload a listing to fill in a new property
+- [x] Paste or upload a listing to fill in a new property: captures every stated fact, says what it could not find, cuts long screenshots into readable pieces, accepts pasted screenshots
 
 ## Getting started without typing (seamless ways in)
+
+- [ ] **Find out why Colin's first real import missed the asking price.** Needs the text or screenshot he used. The import was widened on 2026-12-03 but the actual cause is not confirmed.
+- [ ] **"Send to Estate Vision" browser button**: one click on a listing page the agent has open (Zillow, Realtor.com, the MLS) sends the page's text and its photos to Estate Vision, running in the agent's own browser. This is the closest safe thing to "paste a Zillow link, photos included". Needs Colin's decision (see "Needs Colin") because the photos on a listing site belong to the photographer or the listing broker.
+- [ ] **Photos in the add-property form**: choose the photos while adding the property instead of on the next screen. Offer "use these instead" when better photos arrive later.
+- [ ] **Try a real PDF and a real long screenshot** through the import; so far only pasted text has been run against the real assistant.
 
 - [ ] **Type the address, facts fill in** from county property records. The codebase has a Lee County (LEEPA) lookup stub in `src/lib/leepa.ts`; check what it really does first. Other counties later.
 - [ ] **MLS number import**: facts and photos straight from the MLS. Blocked on FGCMLS API access (see "Needs Colin"). This is the proper replacement for "paste a Zillow link".
@@ -23,6 +28,10 @@ bottom of the section they belong to. Last updated 2026-12-03.
 - [ ] **Done-for-you setup** for the first customers: they send their files, we set the account up by hand. No build needed, just a process.
 
 Decided against: importing by fetching a Zillow page. Zillow's terms forbid automated copying and it blocks tools that try. Pasting the page's text covers the same need. (Have a lawyer confirm before saying anything public about this.)
+
+## Standing rule
+
+Think through every place an agent could get stuck, and solve it in the product, so using Estate Vision takes as little thought as possible (Colin, 2026-12-03). Before a feature is called done: take every form the input might come in, capture everything the source offers, say plainly what was not found, and do a step for the agent instead of explaining it.
 
 ## Launch kit (the Marketing stage of a property)
 
@@ -66,6 +75,9 @@ Decided against: importing by fetching a Zillow page. Zillow's terms forbid auto
 - [ ] Push the `murging` branch to GitHub and decide how it merges
 
 ## Needs Colin
+
+- [ ] The exact text or screenshot from the import that missed the asking price
+- [ ] Decision on the browser button importing photos from listing sites: only for the agent's own listings with a "I have the rights to these photos" tick box (recommended), or not at all
 
 - [ ] FGCMLS API access: do you have it, or have you applied?
 - [ ] Resend account (email) and Twilio account (texting) when we reach the features that need them

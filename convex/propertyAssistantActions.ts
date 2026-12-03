@@ -6,7 +6,12 @@ import { action } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { logger } from "./lib/logger";
-import { MAX_IMPORT_FILE_BYTES, MAX_IMPORT_TEXT_CHARS } from "./lib/propertyStages";
+import {
+  MAX_IMPORT_FILE_BYTES,
+  MAX_IMPORT_FILES,
+  MAX_IMPORT_TEXT_CHARS,
+  cleanExtraFacts,
+} from "./lib/propertyStages";
 
 /**
  * The property assistant: reads listing photos and drafts the description.
@@ -261,7 +266,10 @@ const LISTING_SCHEMA = {
     city: nullable("string", "City or town."),
     state: nullable("string", "State as a two-letter code when it can be told, otherwise as written."),
     zip: nullable("string", "ZIP or postal code."),
-    listPrice: nullable("number", "Asking price in whole dollars, no symbols. Not a sold price, estimate or price per square foot."),
+    listPrice: nullable(
+      "number",
+      'The asking price in whole dollars, no symbols. On a listing page it is usually the most prominent dollar figure, next to the address or the bed and bath counts, and often has no label at all; it may also be labelled "List price", "Listed for", "Offered at", "Price" or "Asking". Always take it when it is there. Never use an automated estimate (Zestimate, Redfin Estimate), a previous sold price, a price per square foot, a monthly payment, or a tax or assessed value.',
+    ),
     beds: nullable("number", "Number of bedrooms."),
     baths: nullable("number", "Number of bathrooms. Count a half bath as 0.5."),
     sqft: nullable("number", "Interior living area in square feet. Not lot size."),
@@ -274,15 +282,28 @@ const LISTING_SCHEMA = {
       items: { type: "string" },
       description: "Up to eight short features the source itself lists (pool, garage spaces, waterfront, new roof and year). Empty when it lists none.",
     },
+    extraFacts: {
+      type: "array",
+      description:
+        'Every other fact the source states about this property that has no field above, one entry each, so that nothing the listing offers is lost. For example: lot size, garage and parking, stories, pool and spa, waterfront and view, HOA fee and what it covers, annual taxes, MLS number, parcel number, subdivision, county, zoning, heating, cooling, flooring, roof, construction, appliances included, utilities, flood zone, days on market, listing date, status, open house times. Use a short plain label and the value as written. Do not repeat a fact that already has its own field, and leave out anything about other properties, estimates, price history, mortgage offers, and the names or contact details of agents and brokerages.',
+      items: {
+        type: "object",
+        properties: { label: { type: "string" }, value: { type: "string" } },
+        required: ["label", "value"],
+        additionalProperties: false,
+      },
+    },
   },
   required: [
     "address", "city", "state", "zip", "listPrice", "beds", "baths", "sqft",
-    "yearBuilt", "propertyType", "headline", "description", "sellingPoints",
+    "yearBuilt", "propertyType", "headline", "description", "sellingPoints", "extraFacts",
   ],
   additionalProperties: false,
 } as const;
 
 const LISTING_SYSTEM = `You fill in a form about one property for sale from material a real estate agent supplies: text pasted from a listing web page or an MLS sheet, a PDF, or a screenshot. The agent checks every field before anything is saved.
+
+Be thorough: capture every fact the source states about the property. Go through the whole of it, including tables and "facts and features" sections, and when several screenshots are attached treat them as parts of the same page in order. Anything without its own field belongs in extraFacts.
 
 Copy what the source says. Use null for anything it does not state; never estimate, calculate or guess a value, and never fill a gap from general knowledge of the area. Pasted web pages are messy: ignore navigation, adverts, mortgage calculators, price history, tax history, estimates, agent contact details and other properties shown as "similar homes" or "nearby". If the source covers more than one property, use the main one the page is about.
 
@@ -302,6 +323,7 @@ const listingFields = v.object({
   headline: v.optional(v.string()),
   description: v.optional(v.string()),
   sellingPoints: v.optional(v.array(v.string())),
+  extraFacts: v.optional(v.array(v.object({ label: v.string(), value: v.string() }))),
 });
 type ListingFields = typeof listingFields.type;
 
@@ -319,6 +341,17 @@ function cleanListing(value: unknown): ListingFields | null {
   const points = isStringArray(raw.sellingPoints)
     ? raw.sellingPoints.map((point) => point.trim().slice(0, 200)).filter(Boolean).slice(0, 12)
     : [];
+  const facts = cleanExtraFacts(
+    Array.isArray(raw.extraFacts)
+      ? raw.extraFacts.flatMap((fact) =>
+          fact && typeof fact === "object" &&
+          typeof (fact as { label?: unknown }).label === "string" &&
+          typeof (fact as { value?: unknown }).value === "string"
+            ? [fact as { label: string; value: string }]
+            : [],
+        )
+      : [],
+  );
   return {
     address: text("address", 300),
     city: text("city", 120),
@@ -333,7 +366,13 @@ function cleanListing(value: unknown): ListingFields | null {
     headline: text("headline", 200),
     description: text("description", 10_000),
     sellingPoints: points.length ? points : undefined,
+    extraFacts: facts.length ? facts : undefined,
   };
+}
+
+/** A pasted web address and nothing else: there is no listing in it to read. */
+function isOnlyALink(text: string): boolean {
+  return /^https?:\/\/\S+$/i.test(text);
 }
 
 /**
@@ -343,7 +382,8 @@ function cleanListing(value: unknown): ListingFields | null {
 export const extractListing = action({
   args: {
     text: v.optional(v.string()),
-    file: v.optional(v.object({ data: v.bytes(), contentType: v.string() })),
+    // One PDF, or up to MAX_IMPORT_FILES screenshots (a long page cut into pieces, in order).
+    files: v.optional(v.array(v.object({ data: v.bytes(), contentType: v.string() }))),
   },
   returns: v.union(
     v.object({ ok: v.literal(true), costUsd: v.number(), fields: listingFields }),
@@ -354,17 +394,25 @@ export const extractListing = action({
     args,
   ): Promise<{ ok: true; costUsd: number; fields: ListingFields } | { ok: false; message: string }> => {
     const text = args.text?.trim() ?? "";
-    if (!text && !args.file) return { ok: false, message: "Paste the listing text or choose a file first." };
+    const files = args.files ?? [];
+    if (!text && files.length === 0) return { ok: false, message: "Paste the listing text or choose a file first." };
+    if (isOnlyALink(text) && files.length === 0) {
+      return {
+        ok: false,
+        message: "That is a link, and listing sites do not let Estate Vision open their pages. Open the listing, select everything on the page, copy it and paste it here. Nothing was charged.",
+      };
+    }
+    if (files.length > MAX_IMPORT_FILES) return { ok: false, message: `Use at most ${MAX_IMPORT_FILES} files at once.` };
     if (text.length > MAX_IMPORT_TEXT_CHARS) {
       return { ok: false, message: "That is too much text. Paste just the listing's details and description." };
     }
     const content: Anthropic.Beta.BetaContentBlockParam[] = [];
-    if (args.file) {
-      if (args.file.data.byteLength > MAX_IMPORT_FILE_BYTES) {
+    for (const file of files) {
+      if (file.data.byteLength > MAX_IMPORT_FILE_BYTES) {
         return { ok: false, message: "That file is larger than 5 MB. Use a smaller PDF or a screenshot." };
       }
-      const data = Buffer.from(args.file.data).toString("base64");
-      const type = args.file.contentType;
+      const data = Buffer.from(file.data).toString("base64");
+      const type = file.contentType;
       if (type === "application/pdf") {
         content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data } });
       } else if (IMAGE_TYPES.includes(type as ImageType)) {
@@ -377,7 +425,7 @@ export const extractListing = action({
       type: "text",
       text: text
         ? `Fill in the form from this listing material.\n\n<listing>\n${text}\n</listing>`
-        : "Fill in the form from the attached listing.",
+        : "Fill in the form from the attached listing. When there are several images they are consecutive parts of one page.",
     });
 
     const allowed = await ctx.runMutation(internal.propertyAssistant.startListingImport, {});
@@ -387,7 +435,7 @@ export const extractListing = action({
       system: LISTING_SYSTEM,
       schema: LISTING_SCHEMA,
       effort: "low",
-      maxTokens: 6000,
+      maxTokens: 12000,
       content,
     });
     if (!answer.ok) return answer;

@@ -125,7 +125,8 @@ describe("Properties list", () => {
     state.results["propertyAssistantActions:extractListing"] = {
       ok: true, costUsd: 0.02,
       fields: { address: "12 Palm Way", city: "Cape Coral", listPrice: 425000, beds: 3, baths: 2.5,
-        description: "Canal-front home.", sellingPoints: ["Pool", "New roof 2023"] },
+        description: "Canal-front home.", sellingPoints: ["Pool", "New roof 2023"],
+        extraFacts: [{ label: "Lot size", value: "0.23 acres" }, { label: "HOA fee", value: "$120 a month" }] },
     };
     render(<PropertiesList />);
     fireEvent.click(screen.getByRole("button", { name: "Add property" }));
@@ -135,8 +136,11 @@ describe("Properties list", () => {
     expect(toast.success).toHaveBeenCalledWith("Filled in for $0.02. Check each field before you add it.");
     expect(screen.getByLabelText("Baths")).toHaveValue("2.5");
     expect(screen.getByLabelText("Listing description")).toHaveValue("Canal-front home.");
+    expect(screen.getByLabelText("More facts, one per line")).toHaveValue("Lot size: 0.23 acres\nHOA fee: $120 a month");
+    // The agent is told what the listing did not state, instead of finding silent gaps.
+    expect(screen.getByText(/Not found in what you gave it: square feet, year built\./)).toBeInTheDocument();
     expect(state.calls).toEqual([
-      { name: "propertyAssistantActions:extractListing", args: { text: "12 Palm Way ... $425,000 3 bd", file: undefined } },
+      { name: "propertyAssistantActions:extractListing", args: { text: "12 Palm Way ... $425,000 3 bd", files: undefined } },
     ]);
 
     // The agent corrects a field before saving.
@@ -144,7 +148,10 @@ describe("Properties list", () => {
     fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
     await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id"));
     expect(state.calls.slice(1)).toEqual([
-      { name: "properties:create", args: { address: "12 Palm Way", city: "Cape Coral", listPrice: 425000, beds: 4, baths: 2.5 } },
+      { name: "properties:create", args: {
+        address: "12 Palm Way", city: "Cape Coral", listPrice: 425000, beds: 4, baths: 2.5,
+        extraFacts: [{ label: "Lot size", value: "0.23 acres" }, { label: "HOA fee", value: "$120 a month" }],
+      } },
       { name: "properties:saveDescription", args: { id: "new-id", headline: undefined, description: "Canal-front home.", sellingPoints: ["Pool", "New roof 2023"] } },
     ]);
   });
@@ -158,6 +165,10 @@ describe("Properties list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add property" }));
     fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
     expect(toast.error).toHaveBeenCalledWith("Paste the listing text or choose a file first.");
+    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: " https://www.zillow.com/homedetails/1-A-St/123_zpid/ " } });
+    fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("That is a link"));
+    expect(state.calls).toEqual([]);
     fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: "hello" } });
     fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No property details were found in that."));
@@ -207,11 +218,15 @@ describe("Property page", () => {
     fireEvent.change(details.getByLabelText("Asking price ($)"), { target: { value: "" } });
     fireEvent.change(details.getByLabelText("Beds"), { target: { value: "3" } });
     fireEvent.change(details.getByLabelText("Seller"), { target: { value: "c1" } });
+    fireEvent.change(details.getByLabelText("More facts, one per line"), { target: { value: "Lot size:  0.23 acres\nnot a fact" } });
     fireEvent.click(details.getByRole("button", { name: "Save details" }));
     await waitFor(() => expect(state.calls).toHaveLength(1));
     expect(state.calls[0]).toEqual({
       name: "properties:update",
-      args: { id: "p1", address: "12 Palm Way", city: "Cape Coral", beds: 3, sellerContactId: "c1", clearFields: ["listPrice"] },
+      args: {
+        id: "p1", address: "12 Palm Way", city: "Cape Coral", beds: 3, sellerContactId: "c1",
+        extraFacts: [{ label: "Lot size", value: "0.23 acres" }], clearFields: ["listPrice"],
+      },
     });
   });
 

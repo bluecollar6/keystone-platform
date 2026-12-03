@@ -8,6 +8,7 @@ import {
   AI_BUDGET_PER_PROPERTY_USD,
   DESCRIPTION_ESTIMATE_USD,
   LISTING_IMPORT_ESTIMATE_USD,
+  cleanExtraFacts,
   MAX_READABLE_PHOTO_BYTES,
   MAX_PHOTOS_PER_PROPERTY,
   MAX_PHOTO_BYTES,
@@ -256,6 +257,7 @@ const editableFields = {
   sqft: v.optional(v.number()),
   yearBuilt: v.optional(v.number()),
   propertyType: v.optional(v.string()),
+  extraFacts: v.optional(v.array(v.object({ label: v.string(), value: v.string() }))),
 };
 
 function cleanFields(args: {
@@ -290,6 +292,7 @@ export const create = mutation({
       ...fields,
       address: fields.address,
       sellerContactId: args.sellerContactId,
+      extraFacts: cleanExtraFacts(args.extraFacts).length ? cleanExtraFacts(args.extraFacts) : undefined,
       stage: args.stage ?? "prospect",
       stageChangedAt: now,
       photoCount: 0,
@@ -317,6 +320,11 @@ export const update = mutation({
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries({ ...cleanFields(args), sellerContactId: args.sellerContactId })) {
       if (value !== undefined) patch[key] = value;
+    }
+    if (args.extraFacts !== undefined) {
+      // The whole list is replaced; an empty list clears it.
+      const facts = cleanExtraFacts(args.extraFacts);
+      patch.extraFacts = facts.length ? facts : undefined;
     }
     for (const field of args.clearFields ?? []) {
       if (args[field] !== undefined) throw new Error("Cannot set and clear the same field");

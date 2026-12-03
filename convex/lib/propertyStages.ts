@@ -287,6 +287,42 @@ export const DESCRIPTION_ESTIMATE_USD = 0.05;
 export const LISTING_IMPORT_ESTIMATE_USD = 0.03;
 export const MAX_IMPORT_TEXT_CHARS = 30_000;
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+/** Screenshots or PDF pages sent with one import. A long screenshot is cut into several. */
+export const MAX_IMPORT_FILES = 6;
+export const MAX_EXTRA_FACTS = 60;
+
+/** A fact about a property that has no field of its own: "HOA fee: $120 a month". */
+export type ExtraFact = { label: string; value: string };
+
+/** Trim, drop blanks and duplicates, and cap the list. Shared by the server and the forms. */
+export function cleanExtraFacts(facts: ExtraFact[] | undefined): ExtraFact[] {
+  const seen = new Set<string>();
+  const out: ExtraFact[] = [];
+  for (const fact of facts ?? []) {
+    const label = fact.label.trim().replace(/:+$/, "").slice(0, 80);
+    const value = fact.value.trim().slice(0, 300);
+    const key = label.toLowerCase();
+    if (!label || !value || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label, value });
+    if (out.length === MAX_EXTRA_FACTS) break;
+  }
+  return out;
+}
+
+/** "Lot size: 0.23 acres", one fact per line, for a plain text box. */
+export function extraFactsToText(facts: ExtraFact[] | undefined): string {
+  return (facts ?? []).map((fact) => `${fact.label}: ${fact.value}`).join("\n");
+}
+
+export function textToExtraFacts(text: string): ExtraFact[] {
+  return cleanExtraFacts(
+    text.split("\n").flatMap((line) => {
+      const at = line.indexOf(":");
+      return at > 0 ? [{ label: line.slice(0, at), value: line.slice(at + 1) }] : [];
+    }),
+  );
+}
 /** How many listing imports one workspace may run in an hour. */
 export const LISTING_IMPORTS_PER_HOUR = 20;
 /** The most the assistant may spend on one property before it stops and says so. */

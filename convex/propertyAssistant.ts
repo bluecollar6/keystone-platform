@@ -121,7 +121,7 @@ export const descriptionContext = internalQuery({
       ["Square feet", property.sqft?.toLocaleString("en-US")],
       ["Year built", property.yearBuilt],
     ].filter(([, value]) => value !== undefined && value !== "");
-    if (facts.length <= 1 && read.length === 0) {
+    if (facts.length <= 1 && read.length === 0 && !property.extraFacts?.length) {
       return {
         ok: false as const,
         message: "Fill in the details or have the photos read first, so the draft has facts to work from.",
@@ -131,6 +131,7 @@ export const descriptionContext = internalQuery({
     const lines = [
       "FACTS ENTERED BY THE AGENT",
       ...facts.map(([label, value]) => `${label}: ${value}`),
+      ...(property.extraFacts ?? []).map((fact) => `${fact.label}: ${fact.value}`),
       "",
       read.length
         ? `WHAT IS VISIBLE IN THE PHOTOS (${read.length} of ${photos.length} read)`
