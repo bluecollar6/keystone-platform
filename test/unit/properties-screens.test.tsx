@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   workspace: undefined as unknown,
   role: "owner",
   push: vi.fn(),
+  assistant: undefined as unknown,
   calls: [] as { name: string; args: unknown }[],
   results: {} as Record<string, unknown>,
 }));
@@ -33,6 +34,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "properties:list") return state.list;
     if (name === "properties:get") return state.workspace;
+    if (name === "properties:assistantStatus") return state.assistant;
     if (name === "contacts:list") return [{ _id: "c1", primaryName: "Dana Seller" }];
     return undefined;
   },
@@ -43,6 +45,7 @@ afterEach(() => {
   vi.clearAllMocks();
   state.list = undefined;
   state.workspace = undefined;
+  state.assistant = undefined;
   state.role = "owner";
   state.calls = [];
   state.results = {};
@@ -109,7 +112,56 @@ describe("Properties list", () => {
     fireEvent.change(screen.getByLabelText("Street address"), { target: { value: "9 Bay St" } });
     fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
     await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id"));
-    expect(state.calls).toEqual([{ name: "properties:create", args: { address: "9 Bay St", city: undefined } }]);
+    expect(state.calls).toEqual([{ name: "properties:create", args: { address: "9 Bay St" } }]);
+    // No assistant connected in this test, so no import section is offered.
+    expect(screen.queryByText(/Already listed somewhere/)).not.toBeInTheDocument();
+  });
+
+  it("fills the form from a pasted listing, shows the price first, and saves only what the agent confirms", async () => {
+    const { toast } = await import("sonner");
+    state.list = [];
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    state.results["properties:create"] = "new-id";
+    state.results["propertyAssistantActions:extractListing"] = {
+      ok: true, costUsd: 0.02,
+      fields: { address: "12 Palm Way", city: "Cape Coral", listPrice: 425000, beds: 3, baths: 2.5,
+        description: "Canal-front home.", sellingPoints: ["Pool", "New roof 2023"] },
+    };
+    render(<PropertiesList />);
+    fireEvent.click(screen.getByRole("button", { name: "Add property" }));
+    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: "12 Palm Way ... $425,000 3 bd" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fill in the form for about $0.03" }));
+    await waitFor(() => expect(screen.getByLabelText("Street address")).toHaveValue("12 Palm Way"));
+    expect(toast.success).toHaveBeenCalledWith("Filled in for $0.02. Check each field before you add it.");
+    expect(screen.getByLabelText("Baths")).toHaveValue("2.5");
+    expect(screen.getByLabelText("Listing description")).toHaveValue("Canal-front home.");
+    expect(state.calls).toEqual([
+      { name: "propertyAssistantActions:extractListing", args: { text: "12 Palm Way ... $425,000 3 bd", file: undefined } },
+    ]);
+
+    // The agent corrects a field before saving.
+    fireEvent.change(screen.getByLabelText("Beds"), { target: { value: "4" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id"));
+    expect(state.calls.slice(1)).toEqual([
+      { name: "properties:create", args: { address: "12 Palm Way", city: "Cape Coral", listPrice: 425000, beds: 4, baths: 2.5 } },
+      { name: "properties:saveDescription", args: { id: "new-id", headline: undefined, description: "Canal-front home.", sellingPoints: ["Pool", "New roof 2023"] } },
+    ]);
+  });
+
+  it("shows the assistant's reason when an import is refused and leaves the form empty", async () => {
+    const { toast } = await import("sonner");
+    state.list = [];
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    state.results["propertyAssistantActions:extractListing"] = { ok: false, message: "No property details were found in that." };
+    render(<PropertiesList />);
+    fireEvent.click(screen.getByRole("button", { name: "Add property" }));
+    fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
+    expect(toast.error).toHaveBeenCalledWith("Paste the listing text or choose a file first.");
+    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: "hello" } });
+    fireEvent.click(screen.getByRole("button", { name: /Fill in the form/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No property details were found in that."));
+    expect(screen.getByLabelText("Street address")).toHaveValue("");
   });
 
   it("hides the add button from read-only members", () => {

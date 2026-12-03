@@ -1,3 +1,5 @@
+import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
+import { components } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { getWritableOrg } from "./auth";
@@ -5,6 +7,7 @@ import { photoReading } from "./schema";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
   DESCRIPTION_ESTIMATE_USD,
+  LISTING_IMPORTS_PER_HOUR,
   MAX_PHOTOS_PER_PROPERTY,
   MAX_READABLE_PHOTO_BYTES,
   PHOTO_READING_ESTIMATE_USD,
@@ -173,6 +176,30 @@ export const saveDescriptionDraft = internalMutation({
       aiSpendUsd: roundUsd((property.aiSpendUsd ?? 0) + args.costUsd),
     });
     return null;
+  },
+});
+
+const assistantLimits = new RateLimiter(components.rateLimiter, {
+  listingImport: { kind: "fixed window", rate: LISTING_IMPORTS_PER_HOUR, period: 60 * MINUTE },
+});
+
+/**
+ * Check the caller may run a listing import, and count it. An import has no
+ * property yet to hold a budget, so the limit is per workspace per hour.
+ */
+export const startListingImport = internalMutation({
+  args: {},
+  returns: v.union(refusal, v.object({ ok: v.literal(true) })),
+  handler: async (ctx) => {
+    const { org } = await getWritableOrg(ctx);
+    const allowed = await assistantLimits.limit(ctx, "listingImport", { key: org._id });
+    if (!allowed.ok) {
+      return {
+        ok: false as const,
+        message: `You have reached ${LISTING_IMPORTS_PER_HOUR} imports this hour. Try again later, or type the details in.`,
+      };
+    }
+    return { ok: true as const };
   },
 });
 

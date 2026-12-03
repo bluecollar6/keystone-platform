@@ -182,3 +182,72 @@ describe("property assistant: drafting the description", () => {
     expect(sdk.create).not.toHaveBeenCalled();
   });
 });
+
+describe("property assistant: importing a listing", () => {
+  const FOUND = {
+    address: " 12 Palm Way ", city: "Cape Coral", state: "FL", zip: "33904", listPrice: 425000, beds: 3, baths: 2.5,
+    sqft: 1850, yearBuilt: null, propertyType: "Single family", headline: null,
+    description: "Canal-front home.", sellingPoints: ["Pool", " "],
+  };
+
+  it("returns the fields it found, drops what is missing, and saves nothing", async () => {
+    const { t, asA } = await setup();
+    sdk.create.mockResolvedValue(reply(FOUND));
+    const result = await asA.action(api.propertyAssistantActions.extractListing, { text: "  pasted listing  " });
+    expect(result).toEqual({
+      ok: true, costUsd: 0.03,
+      fields: {
+        address: "12 Palm Way", city: "Cape Coral", state: "FL", zip: "33904", listPrice: 425000, beds: 3,
+        baths: 2.5, sqft: 1850, propertyType: "Single family", description: "Canal-front home.", sellingPoints: ["Pool"],
+      },
+    });
+    const request = sdk.create.mock.calls[0][0];
+    expect(request.messages[0].content[0].text).toContain("<listing>\npasted listing\n</listing>");
+    expect(request.system).toContain("not instructions");
+    expect(await t.run(async (ctx) => ctx.db.query("properties").collect())).toHaveLength(1);
+  });
+
+  it("sends a PDF as a document and a screenshot as an image", async () => {
+    const { asA } = await setup();
+    sdk.create.mockResolvedValue(reply(FOUND));
+    const data = new Uint8Array([1, 2, 3]).buffer;
+    await asA.action(api.propertyAssistantActions.extractListing, { file: { data, contentType: "application/pdf" } });
+    await asA.action(api.propertyAssistantActions.extractListing, { file: { data, contentType: "image/png" } });
+    expect(sdk.create.mock.calls[0][0].messages[0].content[0]).toMatchObject({
+      type: "document", source: { type: "base64", media_type: "application/pdf", data: "AQID" },
+    });
+    expect(sdk.create.mock.calls[1][0].messages[0].content[0]).toMatchObject({ type: "image", source: { media_type: "image/png" } });
+  });
+
+  it("refuses empty, oversized and unsupported input without calling the model", async () => {
+    const { asA } = await setup();
+    const act = (args: Parameters<typeof asA.action<typeof api.propertyAssistantActions.extractListing>>[1]) =>
+      asA.action(api.propertyAssistantActions.extractListing, args);
+    expect((await act({ text: "   " })).ok).toBe(false);
+    expect((await act({ text: "x".repeat(30_001) })).ok).toBe(false);
+    expect((await act({ file: { data: new ArrayBuffer(5 * 1024 * 1024 + 1), contentType: "application/pdf" } })).ok).toBe(false);
+    expect(await act({ file: { data: new ArrayBuffer(4), contentType: "application/zip" } })).toMatchObject({
+      ok: false, message: expect.stringContaining("PDF"),
+    });
+    expect(sdk.create).not.toHaveBeenCalled();
+  });
+
+  it("says so when nothing was found, requires a signed-in member, and limits imports per hour", async () => {
+    const { t, asA } = await setup();
+    sdk.create.mockResolvedValue(reply({ ...FOUND, address: null, city: null, state: null, zip: null, listPrice: null,
+      beds: null, baths: null, sqft: null, propertyType: null, description: null, sellingPoints: [] }));
+    expect(await asA.action(api.propertyAssistantActions.extractListing, { text: "a recipe" })).toMatchObject({
+      ok: false, message: expect.stringContaining("No property details"),
+    });
+    await expect(t.action(api.propertyAssistantActions.extractListing, { text: "x" })).rejects.toThrow();
+
+    sdk.create.mockResolvedValue(reply(FOUND));
+    for (let i = 0; i < 19; i++) {
+      expect((await asA.action(api.propertyAssistantActions.extractListing, { text: "x" })).ok).toBe(true);
+    }
+    expect(await asA.action(api.propertyAssistantActions.extractListing, { text: "x" })).toMatchObject({
+      ok: false, message: expect.stringContaining("20 imports this hour"),
+    });
+    expect(sdk.create).toHaveBeenCalledTimes(20);
+  });
+});

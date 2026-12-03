@@ -7,6 +7,7 @@ import { propertyStage } from "./schema";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
   DESCRIPTION_ESTIMATE_USD,
+  LISTING_IMPORT_ESTIMATE_USD,
   MAX_READABLE_PHOTO_BYTES,
   MAX_PHOTOS_PER_PROPERTY,
   MAX_PHOTO_BYTES,
@@ -158,6 +159,19 @@ export const get = query({
         spentUsd: property.aiSpendUsd ?? 0,
         budgetUsd: AI_BUDGET_PER_PROPERTY_USD,
       },
+    };
+  },
+});
+
+/** Whether the assistant can be used from the add-property form, and what an import costs. */
+export const assistantStatus = query({
+  args: {},
+  returns: v.object({ configured: v.boolean(), importEstimateUsd: v.number() }),
+  handler: async (ctx) => {
+    await getAuthenticatedOrg(ctx);
+    return {
+      configured: Boolean(process.env.ANTHROPIC_API_KEY),
+      importEstimateUsd: LISTING_IMPORT_ESTIMATE_USD,
     };
   },
 });

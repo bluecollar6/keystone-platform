@@ -283,6 +283,12 @@ export function nextStage(stage: PropertyStage): PropertyStage | null {
 export const PHOTO_READING_ESTIMATE_USD = 0.04;
 /** What drafting a description costs, rounded up. Measured 2026-12-03: $0.029 with one photo read. */
 export const DESCRIPTION_ESTIMATE_USD = 0.05;
+/** What filling in a property from pasted text or one uploaded file costs, rounded up. Measured 2026-12-03: $0.013 for pasted text. */
+export const LISTING_IMPORT_ESTIMATE_USD = 0.03;
+export const MAX_IMPORT_TEXT_CHARS = 30_000;
+export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+/** How many listing imports one workspace may run in an hour. */
+export const LISTING_IMPORTS_PER_HOUR = 20;
 /** The most the assistant may spend on one property before it stops and says so. */
 export const AI_BUDGET_PER_PROPERTY_USD = 5;
 /** The largest image the assistant can be sent. */

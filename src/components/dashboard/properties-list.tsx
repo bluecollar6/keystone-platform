@@ -1,16 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { useMutation } from "convex/react";
+import { useState } from "react";
 import type { FunctionReturnType } from "convex/server";
-import { toast } from "sonner";
 import { Home, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { PropertyAddForm } from "@/components/dashboard/property-add-form";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { api } from "../../../convex/_generated/api";
@@ -39,30 +35,8 @@ export function PropertiesList() {
   const properties = useAuthedQuery(api.properties.list, { includeArchived: showArchived }) as
     | PropertyRow[]
     | undefined;
-  const createProperty = useMutation(api.properties.create);
   const canEdit = useCanEdit();
-  const router = useRouter();
   const [adding, setAdding] = useState(false);
-  const [address, setAddress] = useState("");
-  const [city, setCity] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  async function add(event: FormEvent) {
-    event.preventDefault();
-    if (!address.trim()) {
-      toast.error("Enter the property address.");
-      return;
-    }
-    setSaving(true);
-    try {
-      const id = await createProperty({ address, city: city.trim() || undefined });
-      toast.success("Property added.");
-      router.push(`/dashboard/properties/${id}`);
-    } catch {
-      toast.error("The property could not be added. Try again.");
-      setSaving(false);
-    }
-  }
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -81,42 +55,7 @@ export function PropertiesList() {
         )}
       </div>
 
-      {adding && (
-        <form onSubmit={add} className="mt-6 rounded-xl border p-4" aria-label="Add a property">
-          <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
-            <div>
-              <Label htmlFor="new-address">Street address</Label>
-              <Input
-                id="new-address"
-                className="mt-1.5"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                maxLength={300}
-                autoFocus
-                required
-              />
-            </div>
-            <div>
-              <Label htmlFor="new-city">City</Label>
-              <Input
-                id="new-city"
-                className="mt-1.5"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                maxLength={120}
-              />
-            </div>
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button type="submit" disabled={saving}>
-              {saving ? "Adding…" : "Add property"}
-            </Button>
-            <Button type="button" variant="outline" disabled={saving} onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
+      {adding && <PropertyAddForm onCancel={() => setAdding(false)} />}
 
       {properties === undefined ? (
         <p role="status" className="mt-8 border-y px-2 py-6 text-sm text-muted-foreground">
