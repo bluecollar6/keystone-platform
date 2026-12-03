@@ -10,6 +10,8 @@ const ready = [
   "/dashboard/contacts",
   "/dashboard/contacts/import",
   "/dashboard/contacts/sample-id",
+  "/dashboard/properties",
+  "/dashboard/properties/sample-id",
   "/dashboard/tasks",
   "/dashboard/settings",
   "/dashboard/settings/tags",
@@ -79,7 +81,8 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
   vi.resetModules();
   const beta = await import("@/lib/navigation");
   expect(beta.CORE_NAVIGATION.map((item) => item.label)).toEqual([
-    "Overview",
+    "Today",
+    "Properties",
     "Contacts",
     "Tasks",
     "Settings",

@@ -1,4 +1,4 @@
-export const PLATFORM_NAME = "RealPlatform"; // TODO: Replace with final product name
+export const PLATFORM_NAME = "Estate Vision";
 
 export const SUBSCRIPTION_TIERS = {
   solo: {

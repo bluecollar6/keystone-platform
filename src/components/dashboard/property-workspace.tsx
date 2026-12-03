@@ -1,0 +1,887 @@
+"use client";
+
+import Link from "next/link";
+import { useRef, useState, type FormEvent } from "react";
+import { useAction, useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { toast } from "sonner";
+import { ArrowLeft, ArrowRight, Check, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { useCanEdit } from "@/hooks/use-can-edit";
+import { makeSmallCopy } from "@/lib/image-resize";
+import { api } from "../../../convex/_generated/api";
+import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import {
+  MAX_PHOTOS_PER_PROPERTY,
+  MAX_PHOTO_BYTES,
+  PROPERTY_STAGES,
+  STAGE_BLURBS,
+  STAGE_LABELS,
+  nextStage,
+  type PropertyStep,
+} from "../../../convex/lib/propertyStages";
+
+type Workspace = NonNullable<FunctionReturnType<typeof api.properties.get>>;
+type Property = Workspace["property"];
+type Photo = Workspace["photos"][number];
+
+const SECTION_FOR_TOOL: Record<NonNullable<PropertyStep["tool"]>, { href: string; label: string }> = {
+  details: { href: "#details", label: "Go to details" },
+  photos: { href: "#photos", label: "Go to photos" },
+  assistant: { href: "#photos", label: "Go to photos" },
+  description: { href: "#description", label: "Go to description" },
+};
+
+function errorText(error: unknown, fallback: string): string {
+  // Convex wraps a thrown message as "... Uncaught Error: <message>\n at ...".
+  const message = error instanceof Error ? error.message : "";
+  const match = message.match(/Uncaught Error: ([^\n]+)/);
+  return match ? match[1].trim() : fallback;
+}
+
+/** One property: its stage, the short list for that stage, and the tools that fill it in. */
+export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
+  const data = useAuthedQuery(api.properties.get, { id }) as Workspace | null | undefined;
+  const canEdit = useCanEdit();
+
+  if (data === undefined) {
+    return (
+      <p role="status" className="mx-auto max-w-4xl text-sm text-muted-foreground">
+        Loading property…
+      </p>
+    );
+  }
+  if (data === null) {
+    return (
+      <div className="mx-auto max-w-4xl">
+        <h1 className="text-2xl font-semibold tracking-tight">Property not found</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          It may have been removed, or the link is wrong.
+        </p>
+        <Link href="/dashboard/properties" className="mt-4 inline-block text-sm font-medium text-primary hover:underline">
+          Back to properties
+        </Link>
+      </div>
+    );
+  }
+
+  const { property } = data;
+  return (
+    <div className="mx-auto max-w-4xl">
+      <Link
+        href="/dashboard/properties"
+        className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+      >
+        <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+        Properties
+      </Link>
+      <h1 className="mt-3 text-2xl font-semibold tracking-tight">{property.address}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {[property.city, property.state, property.zip].filter(Boolean).join(", ") || "No city yet"}
+        {data.seller ? (
+          <>
+            {" · Seller: "}
+            <Link href={`/dashboard/contacts/${data.seller._id}`} className="font-medium text-primary hover:underline">
+              {data.seller.name}
+            </Link>
+          </>
+        ) : null}
+      </p>
+      {property.archivedAt ? (
+        <p className="mt-3 rounded-md border px-3 py-2 text-sm">
+          This property is archived. It is hidden from your list and from Today.
+        </p>
+      ) : null}
+
+      <StageSection data={data} canEdit={canEdit} />
+      <DetailsSection key={`details-${property._id}`} data={data} canEdit={canEdit} />
+      <PhotosSection data={data} canEdit={canEdit} />
+      <DescriptionSection
+        key={`description-${property._id}-${property.descriptionDraft?.generatedAt ?? 0}`}
+        data={data}
+        canEdit={canEdit}
+      />
+      <ArchiveSection property={property} canEdit={canEdit} />
+    </div>
+  );
+}
+
+// ─── Stage rail and checklist ───────────────────────────────────────
+
+function StageSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
+  const { property, steps, progress } = data;
+  const setStage = useMutation(api.properties.setStage);
+  const setStepDone = useMutation(api.properties.setStepDone);
+  const [busy, setBusy] = useState(false);
+  const following = nextStage(property.stage);
+  const stageDone = progress.total > 0 && progress.done === progress.total;
+
+  async function moveTo(stage: Property["stage"]) {
+    if (stage === property.stage) return;
+    setBusy(true);
+    try {
+      await setStage({ id: property._id, stage });
+      toast.success(`Moved to ${STAGE_LABELS[stage]}.`);
+    } catch (error) {
+      toast.error(errorText(error, "The stage could not be changed. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function tick(step: PropertyStep, done: boolean) {
+    try {
+      await setStepDone({ id: property._id, key: step.key, done });
+    } catch (error) {
+      toast.error(errorText(error, "That step could not be updated. Try again."));
+    }
+  }
+
+  return (
+    <section aria-labelledby="stage-heading" className="mt-8">
+      <h2 id="stage-heading" className="sr-only">
+        Stage
+      </h2>
+      <ol className="flex flex-wrap gap-2">
+        {PROPERTY_STAGES.map((stage, index) => {
+          const current = stage === property.stage;
+          return (
+            <li key={stage}>
+              <button
+                type="button"
+                aria-current={current ? "step" : undefined}
+                disabled={!canEdit || busy}
+                onClick={() => void moveTo(stage)}
+                className={`rounded-full border px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed ${
+                  current
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "bg-background text-muted-foreground hover:bg-accent disabled:hover:bg-background"
+                }`}
+              >
+                {index + 1}. {STAGE_LABELS[stage]}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="mt-5 rounded-xl border p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-base font-semibold">{STAGE_LABELS[property.stage]}</h3>
+          <p className="text-sm text-muted-foreground">
+            {progress.done} of {progress.total} done
+          </p>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">{STAGE_BLURBS[property.stage]}</p>
+
+        <ul className="mt-4 divide-y border-y">
+          {steps.map((step) => {
+            const section = step.tool ? SECTION_FOR_TOOL[step.tool] : null;
+            return (
+              <li key={step.key} className="flex items-start gap-3 py-3">
+                {step.manual ? (
+                  <Checkbox
+                    className="mt-0.5"
+                    aria-label={step.label}
+                    checked={step.done}
+                    disabled={!canEdit}
+                    onCheckedChange={(checked) => void tick(step, checked === true)}
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                      step.done ? "border-primary bg-primary text-primary-foreground" : ""
+                    }`}
+                  >
+                    {step.done ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">
+                    {step.label}
+                    {!step.manual ? (
+                      <span className="sr-only">{step.done ? " (done)" : " (not done yet)"}</span>
+                    ) : null}
+                    {step.comingSoon ? (
+                      <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                        Tool coming soon
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">{step.hint}</p>
+                </div>
+                {section && !step.done ? (
+                  <a href={section.href} className="shrink-0 text-sm font-medium text-primary hover:underline">
+                    {section.label}
+                  </a>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+
+        {following && canEdit ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              variant={stageDone ? "default" : "outline"}
+              disabled={busy}
+              onClick={() => void moveTo(following)}
+            >
+              Move to {STAGE_LABELS[following]}
+              <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Button>
+            {!stageDone ? (
+              <p className="text-sm text-muted-foreground">
+                You can move on before everything is ticked.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+// ─── Details ────────────────────────────────────────────────────────
+
+const TEXT_FIELDS = ["city", "state", "zip", "propertyType"] as const;
+const NUMBER_FIELDS = ["listPrice", "beds", "baths", "sqft", "yearBuilt"] as const;
+const NUMBER_LABELS: Record<(typeof NUMBER_FIELDS)[number], string> = {
+  listPrice: "Asking price ($)",
+  beds: "Beds",
+  baths: "Baths",
+  sqft: "Square feet",
+  yearBuilt: "Year built",
+};
+
+function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
+  const { property } = data;
+  const update = useMutation(api.properties.update);
+  const contacts = useAuthedQuery(api.contacts.list, { limit: 500 }) as Doc<"contacts">[] | undefined;
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState(() => ({
+    address: property.address,
+    city: property.city ?? "",
+    state: property.state ?? "",
+    zip: property.zip ?? "",
+    propertyType: property.propertyType ?? "",
+    listPrice: property.listPrice?.toString() ?? "",
+    beds: property.beds?.toString() ?? "",
+    baths: property.baths?.toString() ?? "",
+    sqft: property.sqft?.toString() ?? "",
+    yearBuilt: property.yearBuilt?.toString() ?? "",
+    sellerContactId: (property.sellerContactId ?? "") as string,
+  }));
+  const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!form.address.trim()) {
+      toast.error("Enter the property address.");
+      return;
+    }
+    type Clearable = (typeof TEXT_FIELDS)[number] | (typeof NUMBER_FIELDS)[number] | "sellerContactId";
+    const clearFields: Clearable[] = [];
+    const args: Partial<Record<(typeof TEXT_FIELDS)[number], string>> &
+      Partial<Record<(typeof NUMBER_FIELDS)[number], number>> = {};
+    for (const key of TEXT_FIELDS) {
+      const value = form[key].trim();
+      if (value) args[key] = value;
+      else if (property[key] !== undefined) clearFields.push(key);
+    }
+    for (const key of NUMBER_FIELDS) {
+      const raw = form[key].replace(/[$,\s]/g, "");
+      if (!raw) {
+        if (property[key] !== undefined) clearFields.push(key);
+        continue;
+      }
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0) {
+        toast.error(`${NUMBER_LABELS[key]} needs to be a number.`);
+        return;
+      }
+      args[key] = value;
+    }
+    const sellerContactId = (form.sellerContactId || undefined) as Id<"contacts"> | undefined;
+    if (!sellerContactId && property.sellerContactId) clearFields.push("sellerContactId");
+
+    setSaving(true);
+    try {
+      await update({ id: property._id, address: form.address, ...args, sellerContactId, clearFields });
+      toast.success("Details saved.");
+    } catch (error) {
+      toast.error(errorText(error, "The details could not be saved. Try again."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const text = (key: "address" | (typeof TEXT_FIELDS)[number], label: string, max: number) => (
+    <div>
+      <Label htmlFor={`detail-${key}`}>{label}</Label>
+      <Input
+        id={`detail-${key}`}
+        className="mt-1.5"
+        value={form[key]}
+        maxLength={max}
+        disabled={!canEdit}
+        onChange={(e) => set(key)(e.target.value)}
+      />
+    </div>
+  );
+
+  return (
+    <section id="details" aria-labelledby="details-heading" className="mt-10 scroll-mt-6">
+      <h2 id="details-heading" className="text-base font-semibold">
+        Details
+      </h2>
+      <form onSubmit={save} className="mt-3 rounded-xl border p-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">{text("address", "Street address", 300)}</div>
+          {text("city", "City", 120)}
+          <div className="grid grid-cols-2 gap-4">
+            {text("state", "State", 60)}
+            {text("zip", "ZIP", 20)}
+          </div>
+          {NUMBER_FIELDS.map((key) => (
+            <div key={key}>
+              <Label htmlFor={`detail-${key}`}>{NUMBER_LABELS[key]}</Label>
+              <Input
+                id={`detail-${key}`}
+                className="mt-1.5"
+                inputMode="decimal"
+                value={form[key]}
+                disabled={!canEdit}
+                onChange={(e) => set(key)(e.target.value)}
+              />
+            </div>
+          ))}
+          {text("propertyType", "Property type", 80)}
+          <div className="sm:col-span-2">
+            <Label htmlFor="detail-seller">Seller</Label>
+            <NativeSelect
+              id="detail-seller"
+              className="mt-1.5"
+              value={form.sellerContactId}
+              disabled={!canEdit || contacts === undefined}
+              onChange={(e) => set("sellerContactId")(e.target.value)}
+            >
+              <option value="">No seller linked</option>
+              {/* Keep the saved seller selectable while the contact list is still loading. */}
+              {data.seller && !contacts?.some((c) => c._id === data.seller?._id) ? (
+                <option value={data.seller._id}>{data.seller.name}</option>
+              ) : null}
+              {contacts?.map((contact) => (
+                <option key={contact._id} value={contact._id}>
+                  {contact.primaryName}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        </div>
+        {canEdit ? (
+          <Button type="submit" className="mt-4" disabled={saving}>
+            {saving ? "Saving…" : "Save details"}
+          </Button>
+        ) : null}
+      </form>
+    </section>
+  );
+}
+
+// ─── Photos ─────────────────────────────────────────────────────────
+
+function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
+  const { property, photos } = data;
+  const generateUploadUrl = useMutation(api.properties.generatePhotoUploadUrl);
+  const addPhotos = useMutation(api.properties.addPhotos);
+  const removePhoto = useMutation(api.properties.removePhoto);
+  const reorderPhotos = useMutation(api.properties.reorderPhotos);
+  const input = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const room = MAX_PHOTOS_PER_PROPERTY - photos.length;
+  const readPhoto = useAction(api.propertyAssistantActions.readPhoto);
+  const [reading, setReading] = useState<string | null>(null);
+  const unread = photos.filter((photo) => !photo.reading);
+
+  /** Read every unread photo, one at a time, and stop at the first refusal so no money is wasted. */
+  async function readAll() {
+    let done = 0;
+    let spent = 0;
+    try {
+      for (const [index, photo] of unread.entries()) {
+        setReading(`Reading ${index + 1} of ${unread.length}…`);
+        const result = await readPhoto({ photoId: photo._id });
+        if (!result.ok) {
+          toast.error(result.message);
+          break;
+        }
+        done++;
+        spent += result.costUsd;
+      }
+    } catch (error) {
+      toast.error(errorText(error, "The assistant stopped. Try again."));
+    } finally {
+      setReading(null);
+    }
+    if (done > 0) {
+      toast.success(`${done} ${done === 1 ? "photo" : "photos"} read for $${spent.toFixed(2)}.`);
+    }
+  }
+
+  async function upload(files: File[]) {
+    const problems: string[] = [];
+    const usable = files.filter((file) => {
+      if (!file.type.startsWith("image/")) problems.push(`${file.name} is not an image.`);
+      else if (file.size > MAX_PHOTO_BYTES) problems.push(`${file.name} is larger than 25 MB.`);
+      else return true;
+      return false;
+    });
+    if (usable.length > room) {
+      problems.push(`Only ${room} more ${room === 1 ? "photo fits" : "photos fit"} on this property.`);
+      usable.length = Math.max(room, 0);
+    }
+
+    const storageIds: Id<"_storage">[] = [];
+    const smallStorageIds: (Id<"_storage"> | null)[] = [];
+    const store = async (body: Blob, type: string): Promise<Id<"_storage"> | null> => {
+      const url = await generateUploadUrl({ propertyId: property._id });
+      const response = await fetch(url, { method: "POST", headers: { "Content-Type": type }, body });
+      if (!response.ok) return null;
+      return ((await response.json()) as { storageId: Id<"_storage"> }).storageId;
+    };
+    try {
+      for (const [index, file] of usable.entries()) {
+        setProgress(`Uploading ${index + 1} of ${usable.length}…`);
+        const storageId = await store(file, file.type);
+        if (!storageId) {
+          problems.push(`${file.name} did not upload.`);
+          continue;
+        }
+        // A reduced copy for the assistant. Losing it is harmless, so it never fails the upload.
+        const small = await makeSmallCopy(file);
+        storageIds.push(storageId);
+        smallStorageIds.push(small ? await store(small, "image/jpeg").catch(() => null) : null);
+      }
+      if (storageIds.length > 0) {
+        const result = await addPhotos({ propertyId: property._id, storageIds, smallStorageIds });
+        problems.push(...result.rejected);
+        if (result.added > 0) {
+          toast.success(`${result.added} ${result.added === 1 ? "photo" : "photos"} added.`);
+        }
+      }
+    } catch (error) {
+      problems.push(errorText(error, "The upload stopped. Try again."));
+    } finally {
+      setProgress(null);
+      if (input.current) input.current.value = "";
+    }
+    for (const problem of new Set(problems)) toast.error(problem);
+  }
+
+  async function run(action: () => Promise<unknown>, fallback: string) {
+    setBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      toast.error(errorText(error, fallback));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function move(index: number, by: -1 | 1) {
+    const ids = photos.map((photo) => photo._id);
+    [ids[index], ids[index + by]] = [ids[index + by], ids[index]];
+    void run(
+      () => reorderPhotos({ propertyId: property._id, orderedIds: ids }),
+      "The photo order could not be saved. Try again.",
+    );
+  }
+
+  function remove(photo: Photo) {
+    if (!window.confirm("Remove this photo from the property?")) return;
+    void run(() => removePhoto({ id: photo._id }), "The photo could not be removed. Try again.");
+  }
+
+  return (
+    <section id="photos" aria-labelledby="photos-heading" className="mt-10 scroll-mt-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="photos-heading" className="text-base font-semibold">
+          Photos
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {photos.length} of {MAX_PHOTOS_PER_PROPERTY}. The first photo is the cover.
+        </p>
+      </div>
+
+      {canEdit ? (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <input
+            ref={input}
+            id="photo-files"
+            type="file"
+            accept="image/*"
+            multiple
+            className="sr-only"
+            disabled={progress !== null || room <= 0}
+            onChange={(e) => void upload(Array.from(e.target.files ?? []))}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={progress !== null || room <= 0}
+            onClick={() => input.current?.click()}
+          >
+            {progress ?? "Add photos"}
+          </Button>
+          <label htmlFor="photo-files" className="text-sm text-muted-foreground">
+            JPG or PNG, up to 25 MB each.
+          </label>
+        </div>
+      ) : null}
+
+      {photos.length > 0 ? (
+        <div className="mt-4 rounded-xl border p-4">
+          <p className="text-sm font-semibold">Have the assistant read the photos</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            It writes down exactly what is in each photo, so the description and
+            later marketing only claim what a buyer will actually see. You can
+            correct anything it gets wrong.
+          </p>
+          {!data.assistant.configured ? (
+            <p className="mt-3 text-sm">The assistant is not connected yet.</p>
+          ) : unread.length === 0 ? (
+            <p className="mt-3 text-sm">All {photos.length} photos have been read.</p>
+          ) : canEdit ? (
+            <Button
+              type="button"
+              className="mt-3"
+              disabled={reading !== null || progress !== null}
+              onClick={() => void readAll()}
+            >
+              {reading ??
+                `Read ${unread.length} ${unread.length === 1 ? "photo" : "photos"} for about $${data.assistant.readEstimateUsd.toFixed(2)}`}
+            </Button>
+          ) : null}
+          {data.assistant.spentUsd > 0 ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Spent on this property so far: ${data.assistant.spentUsd.toFixed(2)} of a $
+              {data.assistant.budgetUsd} limit.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {photos.length === 0 ? (
+        <p className="mt-3 border-y px-2 py-6 text-sm text-muted-foreground">
+          No photos yet. Upload the photographer&apos;s originals; 8 to 15 good ones is plenty.
+        </p>
+      ) : (
+        <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {photos.map((photo, index) => (
+            <li key={photo._id} className="overflow-hidden rounded-lg border">
+              {photo.url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={photo.url}
+                  alt={photo.caption ?? photo.reading?.roomType ?? `Photo ${index + 1}`}
+                  className="aspect-[4/3] w-full object-cover"
+                />
+              ) : (
+                <div className="flex aspect-[4/3] items-center justify-center bg-muted text-sm text-muted-foreground">
+                  Photo unavailable
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+                <span className="truncate text-xs text-muted-foreground">
+                  {index === 0 ? "Cover" : `Photo ${index + 1}`}
+                  {photo.reading ? ` · ${photo.reading.roomType}` : ""}
+                </span>
+                {canEdit ? (
+                  <span className="flex shrink-0 items-center">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Move photo ${index + 1} earlier`}
+                      disabled={busy || index === 0}
+                      onClick={() => move(index, -1)}
+                    >
+                      <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Move photo ${index + 1} later`}
+                      disabled={busy || index === photos.length - 1}
+                      onClick={() => move(index, 1)}
+                    >
+                      <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Remove photo ${index + 1}`}
+                      disabled={busy}
+                      onClick={() => remove(photo)}
+                    >
+                      <Trash2 aria-hidden="true" className="h-4 w-4" />
+                    </Button>
+                  </span>
+                ) : null}
+              </div>
+              {photo.reading ? (
+                <PhotoReading key={photo.readingEditedAt ?? photo.reading.readAt} photo={photo} canEdit={canEdit} />
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** What the assistant saw in one photo, and a way to correct it for free. */
+function PhotoReading({ photo, canEdit }: { photo: Photo; canEdit: boolean }) {
+  const editReading = useMutation(api.properties.editPhotoReading);
+  const reading = photo.reading;
+  const [roomType, setRoomType] = useState(reading?.roomType ?? "");
+  const [scene, setScene] = useState(reading?.sceneDescription ?? "");
+  const [saving, setSaving] = useState(false);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await editReading({ id: photo._id, roomType, sceneDescription: scene });
+      toast.success("Correction saved.");
+    } catch (error) {
+      toast.error(errorText(error, "The correction could not be saved. Try again."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!reading) return null;
+  return (
+    <details className="border-t px-2 py-1.5 text-xs">
+      <summary className="cursor-pointer font-medium text-primary">What the assistant saw</summary>
+      <form onSubmit={save} className="mt-2 space-y-2">
+        <Label htmlFor={`room-${photo._id}`} className="text-xs">
+          Room
+        </Label>
+        <Input
+          id={`room-${photo._id}`}
+          value={roomType}
+          maxLength={120}
+          disabled={!canEdit}
+          onChange={(e) => setRoomType(e.target.value)}
+        />
+        <Label htmlFor={`scene-${photo._id}`} className="text-xs">
+          What is in the photo
+        </Label>
+        <Textarea
+          id={`scene-${photo._id}`}
+          className="min-h-28 text-xs"
+          value={scene}
+          maxLength={2000}
+          disabled={!canEdit}
+          onChange={(e) => setScene(e.target.value)}
+        />
+        {reading.fixedFeatures.length > 0 ? (
+          <p className="text-muted-foreground">Built in: {reading.fixedFeatures.join("; ")}</p>
+        ) : null}
+        {canEdit ? (
+          <Button type="submit" size="sm" variant="outline" disabled={saving}>
+            {saving ? "Saving…" : "Save correction"}
+          </Button>
+        ) : null}
+      </form>
+    </details>
+  );
+}
+
+// ─── Description ────────────────────────────────────────────────────
+
+function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
+  const { property } = data;
+  const saveDescription = useMutation(api.properties.saveDescription);
+  const discardDraft = useMutation(api.properties.discardDescriptionDraft);
+  const draft = property.descriptionDraft;
+  const draftDescription = useAction(api.propertyAssistantActions.draftDescription);
+  const [drafting, setDrafting] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  async function writeDraft() {
+    setDrafting(true);
+    try {
+      const result = await draftDescription({ propertyId: property._id });
+      if (result.ok) toast.success(`Draft ready for $${result.costUsd.toFixed(2)}. Review it below.`);
+      else toast.error(result.message);
+    } catch (error) {
+      toast.error(errorText(error, "The assistant stopped. Try again."));
+    } finally {
+      setDrafting(false);
+    }
+  }
+  const [headline, setHeadline] = useState(property.headline ?? "");
+  const [description, setDescription] = useState(property.description ?? "");
+  const [points, setPoints] = useState((property.sellingPoints ?? []).join("\n"));
+
+  function copyDraft() {
+    if (!draft) return;
+    setHeadline(draft.headline);
+    setDescription(draft.description);
+    setPoints(draft.sellingPoints.join("\n"));
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await saveDescription({
+        id: property._id,
+        headline: headline.trim() || undefined,
+        description,
+        sellingPoints: points.split("\n").map((line) => line.trim()).filter(Boolean),
+      });
+      toast.success(description.trim() ? "Description approved and saved." : "Description cleared.");
+    } catch (error) {
+      toast.error(errorText(error, "The description could not be saved. Try again."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function discard() {
+    try {
+      await discardDraft({ id: property._id });
+    } catch (error) {
+      toast.error(errorText(error, "The draft could not be discarded. Try again."));
+    }
+  }
+
+  return (
+    <section id="description" aria-labelledby="description-heading" className="mt-10 scroll-mt-6">
+      <h2 id="description-heading" className="text-base font-semibold">
+        Listing description
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Nothing is used in flyers, posts or emails until you save it here.
+      </p>
+
+      {canEdit && data.assistant.configured ? (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Button type="button" variant="outline" disabled={drafting} onClick={() => void writeDraft()}>
+            {drafting
+              ? "Writing a draft…"
+              : `${draft ? "Write a new draft" : "Draft with the assistant"} for about $${data.assistant.descriptionEstimateUsd.toFixed(2)}`}
+          </Button>
+          {data.assistant.unreadPhotos > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {data.assistant.unreadPhotos} {data.assistant.unreadPhotos === 1 ? "photo has" : "photos have"} not
+              been read yet, so the draft will not know what is in {data.assistant.unreadPhotos === 1 ? "it" : "them"}.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {draft ? (
+        <div className="mt-3 rounded-xl border p-4">
+          <p className="text-sm font-semibold">The assistant wrote a draft for you to review</p>
+          <p className="mt-2 text-sm font-medium">{draft.headline}</p>
+          <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{draft.description}</p>
+          {canEdit ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={copyDraft}>
+                Copy draft into the editor
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => void discard()}>
+                Discard draft
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <form onSubmit={save} className="mt-3 rounded-xl border p-4">
+        <Label htmlFor="description-headline">Headline</Label>
+        <Input
+          id="description-headline"
+          className="mt-1.5"
+          value={headline}
+          maxLength={200}
+          disabled={!canEdit}
+          onChange={(e) => setHeadline(e.target.value)}
+        />
+        <Label htmlFor="description-body" className="mt-4 block">
+          Description
+        </Label>
+        <Textarea
+          id="description-body"
+          className="mt-1.5 min-h-40"
+          value={description}
+          maxLength={10000}
+          disabled={!canEdit}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+        <Label htmlFor="description-points" className="mt-4 block">
+          Selling points, one per line
+        </Label>
+        <Textarea
+          id="description-points"
+          className="mt-1.5 min-h-24"
+          value={points}
+          disabled={!canEdit}
+          onChange={(e) => setPoints(e.target.value)}
+        />
+        {canEdit ? (
+          <Button type="submit" className="mt-4" disabled={saving}>
+            {saving ? "Saving…" : "Approve and save"}
+          </Button>
+        ) : null}
+      </form>
+    </section>
+  );
+}
+
+// ─── Archive ────────────────────────────────────────────────────────
+
+function ArchiveSection({ property, canEdit }: { property: Property; canEdit: boolean }) {
+  const setArchived = useMutation(api.properties.setArchived);
+  if (!canEdit) return null;
+  const archived = Boolean(property.archivedAt);
+
+  async function toggle() {
+    try {
+      await setArchived({ id: property._id, archived: !archived });
+      toast.success(archived ? "Property restored." : "Property archived.");
+    } catch (error) {
+      toast.error(errorText(error, "That did not work. Try again."));
+    }
+  }
+
+  return (
+    <section className="mt-10 border-t pt-6">
+      <Button type="button" variant="outline" onClick={() => void toggle()}>
+        {archived ? "Restore this property" : "Archive this property"}
+      </Button>
+      {!archived ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Archiving hides it from your list. Nothing is deleted, and you can restore it.
+        </p>
+      ) : null}
+    </section>
+  );
+}

@@ -4,7 +4,8 @@ import {
 } from "./feature-readiness";
 
 export const CORE_NAVIGATION = [
-  { href: "/dashboard", label: "Overview" },
+  { href: "/dashboard", label: "Today" },
+  { href: "/dashboard/properties", label: "Properties" },
   { href: "/dashboard/contacts", label: "Contacts" },
   { href: "/dashboard/tasks", label: "Tasks" },
   { href: "/dashboard/transactions", label: "Transactions" },

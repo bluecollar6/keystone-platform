@@ -1,5 +1,6 @@
 "use client";
 
+import { PLATFORM_NAME } from "@/lib/constants";
 import { logger } from "@/lib/logger";
 import { useState } from "react";
 import { FileText, Loader2 } from "lucide-react";
@@ -149,7 +150,7 @@ export function QRPrintableButton({
             <Text style={styles.url}>{scanUrl}</Text>
 
             <Text style={styles.footer}>
-              Powered by RealPlatform
+              Powered by {PLATFORM_NAME}
             </Text>
           </Page>
         </Document>

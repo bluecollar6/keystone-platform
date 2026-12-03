@@ -8,9 +8,10 @@ import type { Id } from "./_generated/dataModel";
 async function validateLinks(ctx: MutationCtx, organizationId: Id<"organizations">, args: {
   linkedContactId?: Id<"contacts">;
   linkedTransactionId?: Id<"transactions">;
+  linkedPropertyId?: Id<"properties">;
   assignedTo?: Id<"users">;
 }) {
-  for (const id of [args.linkedContactId, args.linkedTransactionId, args.assignedTo]) {
+  for (const id of [args.linkedContactId, args.linkedTransactionId, args.linkedPropertyId, args.assignedTo]) {
     if (!id) continue;
     const linked = await ctx.db.get(id);
     if (!linked || linked.organizationId !== organizationId) throw new Error("Linked record not found");
@@ -27,6 +28,7 @@ export const create = mutation({
     dueDate: v.optional(v.number()),
     linkedContactId: v.optional(v.id("contacts")),
     linkedTransactionId: v.optional(v.id("transactions")),
+    linkedPropertyId: v.optional(v.id("properties")),
     assignedTo: v.optional(v.id("users")),
     priority: v.optional(
       v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
@@ -44,6 +46,7 @@ export const create = mutation({
       dueDate: args.dueDate,
       linkedContactId: args.linkedContactId,
       linkedTransactionId: args.linkedTransactionId,
+      linkedPropertyId: args.linkedPropertyId,
       assignedTo: args.assignedTo,
       priority: args.priority ?? "medium",
       status: "pending",
@@ -156,6 +159,7 @@ export const list = query({
       v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
     ),
     linkedTransactionId: v.optional(v.id("transactions")),
+    linkedPropertyId: v.optional(v.id("properties")),
     linkedContactId: v.optional(v.id("contacts")),
     search: v.optional(v.string()),
   },
@@ -183,6 +187,10 @@ export const list = query({
 
     if (args.linkedContactId) {
       tasks = tasks.filter((t) => t.linkedContactId === args.linkedContactId);
+    }
+
+    if (args.linkedPropertyId) {
+      tasks = tasks.filter((t) => t.linkedPropertyId === args.linkedPropertyId);
     }
 
     if (args.search) {

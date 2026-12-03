@@ -1,0 +1,578 @@
+import { query, mutation } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { v } from "convex/values";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { propertyStage } from "./schema";
+import {
+  AI_BUDGET_PER_PROPERTY_USD,
+  DESCRIPTION_ESTIMATE_USD,
+  MAX_READABLE_PHOTO_BYTES,
+  MAX_PHOTOS_PER_PROPERTY,
+  MAX_PHOTO_BYTES,
+  PHOTO_READING_ESTIMATE_USD,
+  STAGE_LABELS,
+  isManualStep,
+  nextStep,
+  stageProgress,
+  stepsFor,
+} from "./lib/propertyStages";
+
+/**
+ * Properties: the agent's own listings, and the spine of the workspace.
+ *
+ * Every function here resolves the caller's organization first and refuses a
+ * property, photo or contact that belongs to a different one.
+ */
+
+const MAX_PROPERTIES_LISTED = 200;
+const MAX_TEXT = 10_000;
+
+async function ownedProperty(
+  ctx: QueryCtx | MutationCtx,
+  organizationId: Id<"organizations">,
+  id: Id<"properties">,
+): Promise<Doc<"properties">> {
+  const property = await ctx.db.get(id);
+  if (!property || property.organizationId !== organizationId) {
+    throw new Error("Property not found");
+  }
+  return property;
+}
+
+async function assertOwnedContact(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  contactId: Id<"contacts"> | undefined,
+) {
+  if (!contactId) return;
+  const contact = await ctx.db.get(contactId);
+  if (!contact || contact.deletedAt || contact.organizationId !== organizationId) {
+    throw new Error("Contact not found");
+  }
+}
+
+function cleanText(value: string | undefined, label: string, max = 300): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length > max) throw new Error(`${label} is too long`);
+  return trimmed || undefined;
+}
+
+function cleanNumber(value: number | undefined, label: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isFinite(value) || value < 0) throw new Error(`${label} must be a positive number`);
+  return value;
+}
+
+async function photosOf(ctx: QueryCtx | MutationCtx, propertyId: Id<"properties">) {
+  return await ctx.db
+    .query("propertyPhotos")
+    .withIndex("by_propertyId_and_position", (q) => q.eq("propertyId", propertyId))
+    .take(MAX_PHOTOS_PER_PROPERTY);
+}
+
+async function coverUrl(ctx: QueryCtx, propertyId: Id<"properties">): Promise<string | null> {
+  const first = await ctx.db
+    .query("propertyPhotos")
+    .withIndex("by_propertyId_and_position", (q) => q.eq("propertyId", propertyId))
+    .first();
+  return first ? await ctx.storage.getUrl(first.storageId) : null;
+}
+
+// ─── Queries ────────────────────────────────────────────────────────
+
+/** The agent's properties, newest first, each with its cover photo and next step. */
+export const list = query({
+  args: { includeArchived: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const rows = await ctx.db
+      .query("properties")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .order("desc")
+      .take(MAX_PROPERTIES_LISTED);
+    const visible = rows.filter((p) => args.includeArchived || !p.archivedAt);
+    return await Promise.all(
+      visible.map(async (p) => ({
+        _id: p._id,
+        address: p.address,
+        city: p.city,
+        state: p.state,
+        stage: p.stage,
+        listPrice: p.listPrice,
+        beds: p.beds,
+        baths: p.baths,
+        sqft: p.sqft,
+        photoCount: p.photoCount,
+        archivedAt: p.archivedAt,
+        coverUrl: await coverUrl(ctx, p._id),
+        progress: stageProgress(p),
+        nextStep: nextStep(p),
+      })),
+    );
+  },
+});
+
+/** One property with its photos, the checklist for its stage, and AI cost estimates. */
+export const get = query({
+  args: { id: v.id("properties") },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const property = await ctx.db.get(args.id);
+    if (!property || property.organizationId !== org._id) return null;
+
+    const photoRows = await photosOf(ctx, property._id);
+    const photos = await Promise.all(
+      photoRows.map(async (photo) => ({
+        _id: photo._id,
+        position: photo.position,
+        caption: photo.caption,
+        reading: photo.reading,
+        readingEditedAt: photo.readingEditedAt,
+        url: await ctx.storage.getUrl(photo.storageId),
+      })),
+    );
+
+    let seller: { _id: Id<"contacts">; name: string } | null = null;
+    if (property.sellerContactId) {
+      const contact = await ctx.db.get(property.sellerContactId);
+      if (contact && !contact.deletedAt && contact.organizationId === org._id) {
+        seller = { _id: contact._id, name: contact.primaryName };
+      }
+    }
+
+    const unread = photoRows.filter((photo) => !photo.reading).length;
+    return {
+      property,
+      photos,
+      seller,
+      steps: stepsFor(property),
+      progress: stageProgress(property),
+      assistant: {
+        // Whether the server has a key. Never the key itself.
+        configured: Boolean(process.env.ANTHROPIC_API_KEY),
+        unreadPhotos: unread,
+        readEstimateUsd: Number((unread * PHOTO_READING_ESTIMATE_USD).toFixed(2)),
+        descriptionEstimateUsd: DESCRIPTION_ESTIMATE_USD,
+        spentUsd: property.aiSpendUsd ?? 0,
+        budgetUsd: AI_BUDGET_PER_PROPERTY_USD,
+      },
+    };
+  },
+});
+
+/**
+ * The Today list: what is due, and the single next step on each open property.
+ * `now` comes from the browser so the query stays cacheable.
+ */
+export const today = query({
+  args: { now: v.number() },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const weekAhead = args.now + 7 * 24 * 60 * 60 * 1000;
+
+    const taskRows = await ctx.db
+      .query("tasks")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .take(1000);
+    const due = taskRows
+      .filter((t) => t.status !== "completed" && t.dueDate !== undefined && t.dueDate <= weekAhead)
+      .sort((a, b) => (a.dueDate ?? 0) - (b.dueDate ?? 0))
+      .slice(0, 25);
+    const tasks = await Promise.all(
+      due.map(async (t) => {
+        let propertyAddress: string | undefined;
+        if (t.linkedPropertyId) {
+          const property = await ctx.db.get(t.linkedPropertyId);
+          if (property?.organizationId === org._id) propertyAddress = property.address;
+        }
+        let contactName: string | undefined;
+        if (t.linkedContactId) {
+          const contact = await ctx.db.get(t.linkedContactId);
+          if (contact?.organizationId === org._id && !contact.deletedAt) contactName = contact.primaryName;
+        }
+        return {
+          _id: t._id,
+          title: t.title,
+          dueDate: t.dueDate as number,
+          overdue: (t.dueDate as number) < args.now,
+          priority: t.priority ?? "medium",
+          linkedPropertyId: propertyAddress ? t.linkedPropertyId : undefined,
+          propertyAddress,
+          linkedContactId: contactName ? t.linkedContactId : undefined,
+          contactName,
+        };
+      }),
+    );
+
+    const propertyRows = await ctx.db
+      .query("properties")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .order("desc")
+      .take(MAX_PROPERTIES_LISTED);
+    const open = propertyRows.filter((p) => !p.archivedAt);
+    const propertySteps = open.flatMap((p) => {
+      const step = nextStep(p);
+      if (!step) return [];
+      return [{
+        propertyId: p._id,
+        address: p.address,
+        stage: p.stage,
+        stageLabel: STAGE_LABELS[p.stage],
+        step,
+      }];
+    });
+
+    return { tasks, propertySteps, propertyCount: open.length };
+  },
+});
+
+// ─── Property mutations ─────────────────────────────────────────────
+
+const editableFields = {
+  address: v.optional(v.string()),
+  city: v.optional(v.string()),
+  state: v.optional(v.string()),
+  zip: v.optional(v.string()),
+  sellerContactId: v.optional(v.id("contacts")),
+  listPrice: v.optional(v.number()),
+  beds: v.optional(v.number()),
+  baths: v.optional(v.number()),
+  sqft: v.optional(v.number()),
+  yearBuilt: v.optional(v.number()),
+  propertyType: v.optional(v.string()),
+};
+
+function cleanFields(args: {
+  address?: string; city?: string; state?: string; zip?: string; propertyType?: string;
+  listPrice?: number; beds?: number; baths?: number; sqft?: number; yearBuilt?: number;
+}) {
+  return {
+    address: cleanText(args.address, "Address"),
+    city: cleanText(args.city, "City", 120),
+    state: cleanText(args.state, "State", 60),
+    zip: cleanText(args.zip, "ZIP", 20),
+    propertyType: cleanText(args.propertyType, "Property type", 80),
+    listPrice: cleanNumber(args.listPrice, "Price"),
+    beds: cleanNumber(args.beds, "Beds"),
+    baths: cleanNumber(args.baths, "Baths"),
+    sqft: cleanNumber(args.sqft, "Square feet"),
+    yearBuilt: cleanNumber(args.yearBuilt, "Year built"),
+  };
+}
+
+export const create = mutation({
+  args: { ...editableFields, address: v.string(), stage: v.optional(propertyStage) },
+  returns: v.id("properties"),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const fields = cleanFields(args);
+    if (!fields.address) throw new Error("Enter the property address");
+    await assertOwnedContact(ctx, org._id, args.sellerContactId);
+    const now = Date.now();
+    return await ctx.db.insert("properties", {
+      organizationId: org._id,
+      ...fields,
+      address: fields.address,
+      sellerContactId: args.sellerContactId,
+      stage: args.stage ?? "prospect",
+      stageChangedAt: now,
+      photoCount: 0,
+      photosReadCount: 0,
+      createdAt: now,
+    });
+  },
+});
+
+const clearable = v.union(
+  v.literal("city"), v.literal("state"), v.literal("zip"), v.literal("sellerContactId"),
+  v.literal("listPrice"), v.literal("beds"), v.literal("baths"), v.literal("sqft"),
+  v.literal("yearBuilt"), v.literal("propertyType"),
+);
+
+export const update = mutation({
+  args: { id: v.id("properties"), ...editableFields, clearFields: v.optional(v.array(clearable)) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    await ownedProperty(ctx, org._id, args.id);
+    await assertOwnedContact(ctx, org._id, args.sellerContactId);
+    if (args.address !== undefined && !args.address.trim()) throw new Error("Enter the property address");
+
+    const patch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries({ ...cleanFields(args), sellerContactId: args.sellerContactId })) {
+      if (value !== undefined) patch[key] = value;
+    }
+    for (const field of args.clearFields ?? []) {
+      if (args[field] !== undefined) throw new Error("Cannot set and clear the same field");
+      patch[field] = undefined;
+    }
+    await ctx.db.patch(args.id, patch);
+    return null;
+  },
+});
+
+export const setStage = mutation({
+  args: { id: v.id("properties"), stage: propertyStage },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const property = await ownedProperty(ctx, org._id, args.id);
+    if (property.stage !== args.stage) {
+      await ctx.db.patch(args.id, { stage: args.stage, stageChangedAt: Date.now() });
+    }
+    return null;
+  },
+});
+
+/** Tick or untick a manual checklist step. Automatic steps follow the data and cannot be ticked. */
+export const setStepDone = mutation({
+  args: { id: v.id("properties"), key: v.string(), done: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const property = await ownedProperty(ctx, org._id, args.id);
+    if (!isManualStep(args.key)) throw new Error("That step updates on its own");
+    const ticked = new Set(property.completedSteps ?? []);
+    if (args.done) ticked.add(args.key);
+    else ticked.delete(args.key);
+    await ctx.db.patch(args.id, { completedSteps: [...ticked] });
+    return null;
+  },
+});
+
+export const setArchived = mutation({
+  args: { id: v.id("properties"), archived: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    await ownedProperty(ctx, org._id, args.id);
+    await ctx.db.patch(args.id, { archivedAt: args.archived ? Date.now() : undefined });
+    return null;
+  },
+});
+
+// ─── Description: a person approves, the assistant only drafts ──────
+
+export const saveDescription = mutation({
+  args: {
+    id: v.id("properties"),
+    headline: v.optional(v.string()),
+    description: v.string(),
+    sellingPoints: v.optional(v.array(v.string())),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    await ownedProperty(ctx, org._id, args.id);
+    const description = cleanText(args.description, "Description", MAX_TEXT);
+    const points = (args.sellingPoints ?? [])
+      .map((point) => point.trim())
+      .filter(Boolean)
+      .slice(0, 12);
+    if (points.some((point) => point.length > 200)) throw new Error("A selling point is too long");
+    await ctx.db.patch(args.id, {
+      headline: cleanText(args.headline, "Headline", 200),
+      description,
+      sellingPoints: points.length ? points : undefined,
+      // Approving (or rewriting) settles the draft either way.
+      descriptionDraft: undefined,
+    });
+    return null;
+  },
+});
+
+export const discardDescriptionDraft = mutation({
+  args: { id: v.id("properties") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    await ownedProperty(ctx, org._id, args.id);
+    await ctx.db.patch(args.id, { descriptionDraft: undefined });
+    return null;
+  },
+});
+
+// ─── Photos ─────────────────────────────────────────────────────────
+
+export const generatePhotoUploadUrl = mutation({
+  args: { propertyId: v.id("properties") },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const property = await ownedProperty(ctx, org._id, args.propertyId);
+    if (property.photoCount >= MAX_PHOTOS_PER_PROPERTY) {
+      throw new Error(`A property holds up to ${MAX_PHOTOS_PER_PROPERTY} photos`);
+    }
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/**
+ * Attach uploaded files to a property. Each file must be an image, within the
+ * size limit, and not already attached anywhere (which stops one organization
+ * claiming another's upload by guessing its storage id).
+ */
+export const addPhotos = mutation({
+  args: {
+    propertyId: v.id("properties"),
+    storageIds: v.array(v.id("_storage")),
+    // Optional reduced copies for the assistant, in the same order as storageIds.
+    smallStorageIds: v.optional(v.array(v.union(v.id("_storage"), v.null()))),
+  },
+  returns: v.object({ added: v.number(), rejected: v.array(v.string()) }),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const property = await ownedProperty(ctx, org._id, args.propertyId);
+    if (args.storageIds.length > MAX_PHOTOS_PER_PROPERTY) throw new Error("Too many photos at once");
+    if (args.smallStorageIds && args.smallStorageIds.length !== args.storageIds.length) {
+      throw new Error("The reduced copies do not match the photos");
+    }
+    const smallFor = new Map(args.storageIds.map((id, index) => [id, args.smallStorageIds?.[index] ?? null]));
+
+    const last = await ctx.db
+      .query("propertyPhotos")
+      .withIndex("by_propertyId_and_position", (q) => q.eq("propertyId", property._id))
+      .order("desc")
+      .first();
+    let position = last ? last.position + 1 : 0;
+    let count = property.photoCount;
+    const rejected: string[] = [];
+    let added = 0;
+
+    for (const storageId of new Set(args.storageIds)) {
+      const claimed = await ctx.db
+        .query("propertyPhotos")
+        .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
+        .first();
+      if (claimed) {
+        rejected.push("A file was already attached to a property");
+        continue;
+      }
+      const file = await ctx.db.system.get("_storage", storageId);
+      let reason: string | null = null;
+      if (!file) reason = "A file did not finish uploading";
+      else if (!file.contentType?.startsWith("image/")) reason = "Only image files can be added";
+      else if (file.size > MAX_PHOTO_BYTES) reason = "A photo is larger than 25 MB";
+      else if (count >= MAX_PHOTOS_PER_PROPERTY) reason = `Only ${MAX_PHOTOS_PER_PROPERTY} photos fit on one property`;
+      // The reduced copy is a convenience: a bad one is dropped, not a reason to refuse the photo.
+      let smallStorageId = smallFor.get(storageId) ?? undefined;
+      if (smallStorageId) {
+        const small = await ctx.db.system.get("_storage", smallStorageId);
+        const smallClaimed = await ctx.db
+          .query("propertyPhotos")
+          .withIndex("by_smallStorageId", (q) => q.eq("smallStorageId", smallStorageId))
+          .first();
+        const usable =
+          small && !smallClaimed && smallStorageId !== storageId &&
+          small.contentType?.startsWith("image/") && small.size <= MAX_READABLE_PHOTO_BYTES;
+        if (!usable) {
+          if (small && !smallClaimed && smallStorageId !== storageId) await ctx.storage.delete(smallStorageId);
+          smallStorageId = undefined;
+        }
+      }
+      if (reason) {
+        rejected.push(reason);
+        if (file) await ctx.storage.delete(storageId);
+        if (smallStorageId) await ctx.storage.delete(smallStorageId);
+        continue;
+      }
+      await ctx.db.insert("propertyPhotos", {
+        organizationId: org._id,
+        propertyId: property._id,
+        storageId,
+        smallStorageId,
+        position: position++,
+        createdAt: Date.now(),
+      });
+      count++;
+      added++;
+    }
+
+    await ctx.db.patch(property._id, { photoCount: count });
+    return { added, rejected };
+  },
+});
+
+async function ownedPhoto(ctx: MutationCtx, organizationId: Id<"organizations">, id: Id<"propertyPhotos">) {
+  const photo = await ctx.db.get(id);
+  if (!photo || photo.organizationId !== organizationId) throw new Error("Photo not found");
+  return photo;
+}
+
+export const removePhoto = mutation({
+  args: { id: v.id("propertyPhotos") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const photo = await ownedPhoto(ctx, org._id, args.id);
+    const property = await ownedProperty(ctx, org._id, photo.propertyId);
+    await ctx.db.delete(photo._id);
+    await ctx.storage.delete(photo.storageId);
+    if (photo.smallStorageId) await ctx.storage.delete(photo.smallStorageId);
+    await ctx.db.patch(property._id, {
+      photoCount: Math.max(0, property.photoCount - 1),
+      photosReadCount: Math.max(0, property.photosReadCount - (photo.reading ? 1 : 0)),
+    });
+    return null;
+  },
+});
+
+/** Put the photos in a new order. The first photo is the cover. */
+export const reorderPhotos = mutation({
+  args: { propertyId: v.id("properties"), orderedIds: v.array(v.id("propertyPhotos")) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const property = await ownedProperty(ctx, org._id, args.propertyId);
+    const photos = await photosOf(ctx, property._id);
+    const known = new Set(photos.map((photo) => photo._id));
+    const unique = new Set(args.orderedIds);
+    if (unique.size !== photos.length || args.orderedIds.some((id) => !known.has(id))) {
+      throw new Error("The photo order is out of date. Reload and try again.");
+    }
+    for (const [position, id] of args.orderedIds.entries()) {
+      await ctx.db.patch(id, { position });
+    }
+    return null;
+  },
+});
+
+/**
+ * Correct what the assistant saw. Free and instant, and more reliable than
+ * paying to read the photo again and hoping for a different answer.
+ */
+export const editPhotoReading = mutation({
+  args: {
+    id: v.id("propertyPhotos"),
+    caption: v.optional(v.string()),
+    roomType: v.optional(v.string()),
+    sceneDescription: v.optional(v.string()),
+    fixedFeatures: v.optional(v.array(v.string())),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const photo = await ownedPhoto(ctx, org._id, args.id);
+    const patch: Partial<Doc<"propertyPhotos">> = {};
+    if (args.caption !== undefined) patch.caption = cleanText(args.caption, "Caption", 200);
+    const editsReading =
+      args.roomType !== undefined || args.sceneDescription !== undefined || args.fixedFeatures !== undefined;
+    if (editsReading) {
+      if (!photo.reading) throw new Error("This photo has not been read yet");
+      patch.reading = {
+        ...photo.reading,
+        roomType: cleanText(args.roomType, "Room", 120) ?? photo.reading.roomType,
+        sceneDescription:
+          cleanText(args.sceneDescription, "Scene", 2000) ?? photo.reading.sceneDescription,
+        fixedFeatures: args.fixedFeatures
+          ? args.fixedFeatures.map((item) => item.trim()).filter(Boolean).slice(0, 40)
+          : photo.reading.fixedFeatures,
+      };
+      patch.readingEditedAt = Date.now();
+    }
+    await ctx.db.patch(photo._id, patch);
+    return null;
+  },
+});

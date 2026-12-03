@@ -2,6 +2,35 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { onboardingStepValidator } from "./lib/onboarding";
 
+export const propertyStage = v.union(
+  v.literal("prospect"),
+  v.literal("prep"),
+  v.literal("marketing"),
+  v.literal("live"),
+  v.literal("under_contract"),
+  v.literal("closed")
+);
+
+export const photoReading = v.object({
+  roomType: v.string(),
+  isExterior: v.boolean(),
+  fixedFeatures: v.array(v.string()),
+  materials: v.array(v.string()),
+  furniture: v.array(v.string()),
+  palette: v.array(v.string()),
+  light: v.string(),
+  exits: v.array(v.string()),
+  appeal: v.union(
+    v.literal("hero"),
+    v.literal("supporting"),
+    v.literal("utility")
+  ),
+  sceneDescription: v.string(),
+  model: v.string(),
+  readAt: v.number(),
+  costUsd: v.number(),
+});
+
 export default defineSchema({
   membershipEvents: defineTable({
     clerkOrgId: v.string(), clerkUserId: v.string(), timestamp: v.number(), accessRank: v.number(),
@@ -556,6 +585,7 @@ export default defineSchema({
     dueDate: v.optional(v.number()),
     linkedContactId: v.optional(v.id("contacts")),
     linkedTransactionId: v.optional(v.id("transactions")),
+    linkedPropertyId: v.optional(v.id("properties")),
     assignedTo: v.optional(v.id("users")),
     priority: v.optional(
       v.union(v.literal("low"), v.literal("medium"), v.literal("high"))
@@ -567,6 +597,72 @@ export default defineSchema({
     ),
     createdAt: v.number(),
   }).index("by_organizationId", ["organizationId"]),
+
+  // ─── Properties (the agent's own listings) ────────────────────────
+  // The spine of the product: one row per property the agent is working,
+  // moving through stages from winning the listing to after the sale.
+  // Distinct from `listings`, which is a per-org copy of MLS search data.
+  properties: defineTable({
+    organizationId: v.id("organizations"),
+    address: v.string(),
+    city: v.optional(v.string()),
+    state: v.optional(v.string()),
+    zip: v.optional(v.string()),
+    stage: propertyStage,
+    stageChangedAt: v.number(),
+    sellerContactId: v.optional(v.id("contacts")),
+    transactionId: v.optional(v.id("transactions")),
+    listPrice: v.optional(v.number()),
+    beds: v.optional(v.number()),
+    baths: v.optional(v.number()),
+    sqft: v.optional(v.number()),
+    yearBuilt: v.optional(v.number()),
+    propertyType: v.optional(v.string()),
+    // Approved marketing copy. Only a person puts text here.
+    headline: v.optional(v.string()),
+    description: v.optional(v.string()),
+    sellingPoints: v.optional(v.array(v.string())),
+    // What the assistant wrote, waiting for the agent to approve or discard.
+    descriptionDraft: v.optional(
+      v.object({
+        headline: v.string(),
+        description: v.string(),
+        sellingPoints: v.array(v.string()),
+        generatedAt: v.number(),
+        model: v.string(),
+      })
+    ),
+    // Checklist steps the agent ticked by hand (keys from lib/propertyStages).
+    completedSteps: v.optional(v.array(v.string())),
+    photoCount: v.number(),
+    photosReadCount: v.number(),
+    // Running total of AI spend on this property, in US dollars. Only goes up.
+    aiSpendUsd: v.optional(v.number()),
+    archivedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_and_stage", ["organizationId", "stage"]),
+
+  propertyPhotos: defineTable({
+    organizationId: v.id("organizations"),
+    propertyId: v.id("properties"),
+    storageId: v.id("_storage"),
+    // A browser-made copy, at most 1568px on its long edge, that the assistant
+    // reads instead of the multi-megabyte original.
+    smallStorageId: v.optional(v.id("_storage")),
+    position: v.number(),
+    caption: v.optional(v.string()),
+    // What the assistant saw in the photo. Editable by the agent; the same
+    // structure estate-vision uses to keep a video model from inventing things.
+    reading: v.optional(photoReading),
+    readingEditedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_propertyId_and_position", ["propertyId", "position"])
+    .index("by_organizationId", ["organizationId"])
+    .index("by_storageId", ["storageId"])
+    .index("by_smallStorageId", ["smallStorageId"]),
 
   // ─── Newsletters ────────────────────────────────────────────────────
   newsletters: defineTable({

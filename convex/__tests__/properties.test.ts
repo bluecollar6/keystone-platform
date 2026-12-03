@@ -1,0 +1,269 @@
+
+import { describe, it, expect } from "vitest";
+import { api } from "../_generated/api";
+import {
+  createTestConvex,
+  createTestOrg,
+  createTestContact,
+  makeIdentity,
+} from "./helpers.test";
+
+async function twoOrgs() {
+  const t = createTestConvex();
+  const orgA = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const orgB = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+  return {
+    t,
+    orgA,
+    orgB,
+    asA: t.withIdentity(makeIdentity("org_a")),
+    asB: t.withIdentity(makeIdentity("org_b", "user_b")),
+  };
+}
+
+async function storeFile(t: ReturnType<typeof createTestConvex>, type: string, bytes = 10) {
+  return await t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(new Blob([new Uint8Array(bytes)], { type }));
+    // The real backend records the upload's Content-Type; convex-test does not,
+    // so write it onto the stored file's row the way production would have.
+    await (ctx.db as unknown as {
+      patch: (id: string, value: { contentType: string }) => Promise<void>;
+    }).patch(storageId, { contentType: type });
+    return storageId;
+  });
+}
+
+describe("properties: create, edit and list", () => {
+  it("creates a property in the first stage and lists it with its next step", async () => {
+    const { asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "  12 Palm Way  ", city: "Cape Coral" });
+    const list = await asA.query(api.properties.list, {});
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ _id: id, address: "12 Palm Way", stage: "prospect", photoCount: 0 });
+    expect(list[0].nextStep?.key).toBe("seller_linked");
+  });
+
+  it("rejects a blank address and negative numbers", async () => {
+    const { asA } = await twoOrgs();
+    await expect(asA.mutation(api.properties.create, { address: "   " })).rejects.toThrow("address");
+    await expect(
+      asA.mutation(api.properties.create, { address: "1 A St", listPrice: -5 }),
+    ).rejects.toThrow("Price");
+  });
+
+  it("updates and clears fields, and refuses to set and clear the same one", async () => {
+    const { asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St", listPrice: 400000, beds: 3 });
+    await asA.mutation(api.properties.update, { id, beds: 4, clearFields: ["listPrice"] });
+    const got = await asA.query(api.properties.get, { id });
+    expect(got?.property.beds).toBe(4);
+    expect(got?.property.listPrice).toBeUndefined();
+    await expect(
+      asA.mutation(api.properties.update, { id, beds: 2, clearFields: ["beds"] }),
+    ).rejects.toThrow("set and clear");
+  });
+
+  it("moves stage, and hides archived properties unless asked", async () => {
+    const { asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    await asA.mutation(api.properties.setStage, { id, stage: "prep" });
+    expect((await asA.query(api.properties.get, { id }))?.property.stage).toBe("prep");
+    await asA.mutation(api.properties.setArchived, { id, archived: true });
+    expect(await asA.query(api.properties.list, {})).toHaveLength(0);
+    expect(await asA.query(api.properties.list, { includeArchived: true })).toHaveLength(1);
+  });
+
+  it("ticks manual steps only", async () => {
+    const { asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    await asA.mutation(api.properties.setStepDone, { id, key: "agreement_signed", done: true });
+    const got = await asA.query(api.properties.get, { id });
+    expect(got?.steps.find((s) => s.key === "agreement_signed")?.done).toBe(true);
+    await expect(
+      asA.mutation(api.properties.setStepDone, { id, key: "seller_linked", done: true }),
+    ).rejects.toThrow("on its own");
+  });
+
+  it("links a seller from the same organization and shows the name", async () => {
+    const { t, asA, orgA } = await twoOrgs();
+    const seller = await createTestContact(t, orgA, { primaryName: "Dana Seller" });
+    const id = await asA.mutation(api.properties.create, { address: "1 A St", sellerContactId: seller });
+    expect((await asA.query(api.properties.get, { id }))?.seller?.name).toBe("Dana Seller");
+  });
+});
+
+describe("properties: description", () => {
+  it("saving a description clears any draft and completes the step", async () => {
+    const { t, asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St", stage: "prep" });
+    await t.run(async (ctx) =>
+      ctx.db.patch(id, {
+        descriptionDraft: {
+          headline: "Draft", description: "Draft body", sellingPoints: [], generatedAt: 1, model: "test",
+        },
+      }),
+    );
+    await asA.mutation(api.properties.saveDescription, {
+      id, headline: "Light-filled ranch", description: "  Three bedrooms on a quiet street.  ",
+      sellingPoints: ["  Pool ", "", "New roof"],
+    });
+    const got = await asA.query(api.properties.get, { id });
+    expect(got?.property.description).toBe("Three bedrooms on a quiet street.");
+    expect(got?.property.sellingPoints).toEqual(["Pool", "New roof"]);
+    expect(got?.property.descriptionDraft).toBeUndefined();
+    expect(got?.steps.find((s) => s.key === "description_approved")?.done).toBe(true);
+  });
+});
+
+describe("properties: photos", () => {
+  it("attaches images, rejects other files, and keeps counts right", async () => {
+    const { t, asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    const image1 = await storeFile(t, "image/jpeg");
+    const image2 = await storeFile(t, "image/png");
+    const pdf = await storeFile(t, "application/pdf");
+    const result = await asA.mutation(api.properties.addPhotos, {
+      propertyId: id, storageIds: [image1, image2, pdf],
+    });
+    expect(result.added).toBe(2);
+    expect(result.rejected).toEqual(["Only image files can be added"]);
+    const got = await asA.query(api.properties.get, { id });
+    expect(got?.photos.map((p) => p.position)).toEqual([0, 1]);
+    expect(got?.property.photoCount).toBe(2);
+    expect(got?.assistant.unreadPhotos).toBe(2);
+    expect(got?.assistant.readEstimateUsd).toBe(0.08);
+  });
+
+  it("will not attach a file that is already attached to a property", async () => {
+    const { t, asA, asB } = await twoOrgs();
+    const a = await asA.mutation(api.properties.create, { address: "1 A St" });
+    const b = await asB.mutation(api.properties.create, { address: "2 B St" });
+    const image = await storeFile(t, "image/jpeg");
+    await asA.mutation(api.properties.addPhotos, { propertyId: a, storageIds: [image] });
+    const stolen = await asB.mutation(api.properties.addPhotos, { propertyId: b, storageIds: [image] });
+    expect(stolen.added).toBe(0);
+    // The original owner's photo is untouched.
+    expect((await asA.query(api.properties.get, { id: a }))?.photos).toHaveLength(1);
+  });
+
+  it("reorders and removes photos", async () => {
+    const { t, asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    const files = [await storeFile(t, "image/jpeg"), await storeFile(t, "image/jpeg")];
+    await asA.mutation(api.properties.addPhotos, { propertyId: id, storageIds: files });
+    const before = (await asA.query(api.properties.get, { id }))!.photos;
+    await asA.mutation(api.properties.reorderPhotos, {
+      propertyId: id, orderedIds: [before[1]._id, before[0]._id],
+    });
+    const after = (await asA.query(api.properties.get, { id }))!.photos;
+    expect(after.map((p) => p._id)).toEqual([before[1]._id, before[0]._id]);
+    await expect(
+      asA.mutation(api.properties.reorderPhotos, { propertyId: id, orderedIds: [before[0]._id] }),
+    ).rejects.toThrow("out of date");
+    await asA.mutation(api.properties.removePhoto, { id: before[0]._id });
+    const final = await asA.query(api.properties.get, { id });
+    expect(final?.photos).toHaveLength(1);
+    expect(final?.property.photoCount).toBe(1);
+  });
+
+  it("lets the agent correct a reading, but only once one exists", async () => {
+    const { t, asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    await asA.mutation(api.properties.addPhotos, { propertyId: id, storageIds: [await storeFile(t, "image/jpeg")] });
+    const photo = (await asA.query(api.properties.get, { id }))!.photos[0];
+    await expect(
+      asA.mutation(api.properties.editPhotoReading, { id: photo._id, roomType: "Kitchen" }),
+    ).rejects.toThrow("not been read");
+    await t.run(async (ctx) =>
+      ctx.db.patch(photo._id, {
+        reading: {
+          roomType: "kitchn", isExterior: false, fixedFeatures: ["three windows"], materials: [],
+          furniture: [], palette: [], light: "", exits: [], appeal: "hero",
+          sceneDescription: "A kitchen.", model: "test", readAt: 1, costUsd: 0.04,
+        },
+      }),
+    );
+    await asA.mutation(api.properties.editPhotoReading, {
+      id: photo._id, roomType: "Kitchen", fixedFeatures: ["two windows", " "],
+    });
+    const edited = (await asA.query(api.properties.get, { id }))!.photos[0];
+    expect(edited.reading?.roomType).toBe("Kitchen");
+    expect(edited.reading?.fixedFeatures).toEqual(["two windows"]);
+    expect(edited.reading?.sceneDescription).toBe("A kitchen.");
+    expect(edited.readingEditedAt).toBeDefined();
+  });
+});
+
+describe("properties: Today list", () => {
+  it("returns tasks due within a week and one next step per open property", async () => {
+    const { t, asA, orgA } = await twoOrgs();
+    const now = 1_800_000_000_000;
+    const day = 24 * 60 * 60 * 1000;
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    await asA.mutation(api.properties.create, { address: "9 Archived Ct" }).then((archived) =>
+      asA.mutation(api.properties.setArchived, { id: archived, archived: true }),
+    );
+    await t.run(async (ctx) => {
+      const base = { organizationId: orgA, status: "pending" as const, createdAt: now };
+      await ctx.db.insert("tasks", { ...base, title: "Late", dueDate: now - day, linkedPropertyId: id });
+      await ctx.db.insert("tasks", { ...base, title: "Soon", dueDate: now + 2 * day });
+      await ctx.db.insert("tasks", { ...base, title: "Far", dueDate: now + 30 * day });
+      await ctx.db.insert("tasks", { ...base, title: "Done", dueDate: now, status: "completed" });
+      await ctx.db.insert("tasks", { ...base, title: "No date" });
+    });
+    const today = await asA.query(api.properties.today, { now });
+    expect(today.tasks.map((task) => task.title)).toEqual(["Late", "Soon"]);
+    expect(today.tasks[0]).toMatchObject({ overdue: true, propertyAddress: "1 A St" });
+    expect(today.propertySteps).toHaveLength(1);
+    expect(today.propertySteps[0]).toMatchObject({ address: "1 A St", stageLabel: "Win the listing" });
+    expect(today.propertyCount).toBe(1);
+  });
+});
+
+describe("properties: organization isolation", () => {
+  it("Org B cannot read, change, or attach to Org A's property", async () => {
+    const { t, asA, asB, orgB } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    await asA.mutation(api.properties.addPhotos, { propertyId: id, storageIds: [await storeFile(t, "image/jpeg")] });
+    const photo = (await asA.query(api.properties.get, { id }))!.photos[0];
+
+    expect(await asB.query(api.properties.get, { id })).toBeNull();
+    expect(await asB.query(api.properties.list, {})).toHaveLength(0);
+    expect((await asB.query(api.properties.today, { now: 0 })).propertySteps).toHaveLength(0);
+
+    const denied = "Property not found";
+    await expect(asB.mutation(api.properties.update, { id, beds: 9 })).rejects.toThrow(denied);
+    await expect(asB.mutation(api.properties.setStage, { id, stage: "closed" })).rejects.toThrow(denied);
+    await expect(asB.mutation(api.properties.setStepDone, { id, key: "agreement_signed", done: true })).rejects.toThrow(denied);
+    await expect(asB.mutation(api.properties.setArchived, { id, archived: true })).rejects.toThrow(denied);
+    await expect(asB.mutation(api.properties.saveDescription, { id, description: "x" })).rejects.toThrow(denied);
+    await expect(asB.mutation(api.properties.discardDescriptionDraft, { id })).rejects.toThrow(denied);
+    await expect(asB.mutation(api.properties.generatePhotoUploadUrl, { propertyId: id })).rejects.toThrow(denied);
+    await expect(asB.mutation(api.properties.addPhotos, { propertyId: id, storageIds: [] })).rejects.toThrow(denied);
+    await expect(asB.mutation(api.properties.reorderPhotos, { propertyId: id, orderedIds: [] })).rejects.toThrow(denied);
+    await expect(asB.mutation(api.properties.removePhoto, { id: photo._id })).rejects.toThrow("Photo not found");
+    await expect(asB.mutation(api.properties.editPhotoReading, { id: photo._id, caption: "x" })).rejects.toThrow("Photo not found");
+
+    // Org A cannot link Org B's contact as its seller, and tasks cannot link across either.
+    const foreign = await createTestContact(t, orgB, { primaryName: "Other Org" });
+    await expect(asA.mutation(api.properties.update, { id, sellerContactId: foreign })).rejects.toThrow("Contact not found");
+    await expect(
+      asB.mutation(api.tasksCrud.create, { title: "Sneaky", linkedPropertyId: id }),
+    ).rejects.toThrow("Linked record not found");
+  });
+
+  it("a read-only assistant cannot create or change properties", async () => {
+    const { t, orgA, asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    await t.run(async (ctx) =>
+      ctx.db.insert("users", {
+        organizationId: orgA, clerkUserId: "user_assistant", role: "assistant",
+        email: "assistant@example.com", name: "Assistant", createdAt: Date.now(),
+      } as never),
+    );
+    const asAssistant = t.withIdentity(makeIdentity("org_a", "user_assistant"));
+    expect(await asAssistant.query(api.properties.get, { id })).not.toBeNull();
+    await expect(asAssistant.mutation(api.properties.create, { address: "2 B St" })).rejects.toThrow("Forbidden");
+    await expect(asAssistant.mutation(api.properties.setStage, { id, stage: "prep" })).rejects.toThrow("Forbidden");
+  });
+});

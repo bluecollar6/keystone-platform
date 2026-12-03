@@ -1,0 +1,267 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
+import { PropertiesList, formatFacts, formatPrice } from "@/components/dashboard/properties-list";
+import { PropertyWorkspace } from "@/components/dashboard/property-workspace";
+import { stageProgress, stepsFor } from "../../convex/lib/propertyStages";
+import type { Id } from "../../convex/_generated/dataModel";
+
+const state = vi.hoisted(() => ({
+  list: undefined as unknown,
+  workspace: undefined as unknown,
+  role: "owner",
+  push: vi.fn(),
+  calls: [] as { name: string; args: unknown }[],
+  results: {} as Record<string, unknown>,
+}));
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
+vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "someone-else" } }) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("convex/react", () => {
+  const call = (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+    const name = getFunctionName(ref);
+    state.calls.push({ name, args });
+    return state.results[name] ?? null;
+  };
+  return { useMutation: call, useAction: call };
+});
+vi.mock("@/hooks/use-authed-query", () => ({
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(ref);
+    if (name === "organizations:getCurrent") return { ownerId: "owner" };
+    if (name === "users:getCurrent") return { role: state.role };
+    if (name === "properties:list") return state.list;
+    if (name === "properties:get") return state.workspace;
+    if (name === "contacts:list") return [{ _id: "c1", primaryName: "Dana Seller" }];
+    return undefined;
+  },
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  state.list = undefined;
+  state.workspace = undefined;
+  state.role = "owner";
+  state.calls = [];
+  state.results = {};
+});
+
+function workspace(overrides: Record<string, unknown> = {}) {
+  const property = {
+    _id: "p1" as Id<"properties">,
+    address: "12 Palm Way",
+    city: "Cape Coral",
+    stage: "prospect" as const,
+    listPrice: 400000,
+    photoCount: 0,
+    photosReadCount: 0,
+    completedSteps: [] as string[],
+    ...overrides,
+  };
+  return {
+    property,
+    photos: [],
+    seller: null,
+    steps: stepsFor(property),
+    progress: stageProgress(property),
+    assistant: { configured: false, unreadPhotos: 0, readEstimateUsd: 0, descriptionEstimateUsd: 0.05, spentUsd: 0 },
+  };
+}
+
+describe("formatting", () => {
+  it("writes price and facts the way a listing would", () => {
+    expect(formatPrice(425000)).toBe("$425,000");
+    expect(formatPrice(undefined)).toBeNull();
+    expect(formatFacts({ beds: 3, baths: 2, sqft: 1850 })).toBe("3 bd · 2 ba · 1,850 sq ft");
+    expect(formatFacts({ beds: 3 })).toBe("3 bd");
+  });
+});
+
+describe("Properties list", () => {
+  it("shows loading, then an empty message", () => {
+    const { rerender } = render(<PropertiesList />);
+    expect(screen.getByText("Loading your properties…")).toBeInTheDocument();
+    state.list = [];
+    rerender(<PropertiesList />);
+    expect(screen.getByText(/No properties yet/)).toBeInTheDocument();
+  });
+
+  it("lists each property with its stage and next step", () => {
+    state.list = [{
+      _id: "p1", address: "12 Palm Way", city: "Cape Coral", stage: "prep", listPrice: 400000,
+      beds: 3, photoCount: 0, coverUrl: null, progress: { done: 1, total: 4 },
+      nextStep: { label: "Add the listing photos" },
+    }];
+    render(<PropertiesList />);
+    const link = screen.getByRole("link", { name: /12 Palm Way/ });
+    expect(link).toHaveAttribute("href", "/dashboard/properties/p1");
+    expect(link).toHaveTextContent("Cape Coral · $400,000 · 3 bd");
+    expect(link).toHaveTextContent("Prep · 1 of 4 done · Next: Add the listing photos");
+  });
+
+  it("adds a property and opens it", async () => {
+    state.list = [];
+    state.results["properties:create"] = "new-id";
+    render(<PropertiesList />);
+    fireEvent.click(screen.getByRole("button", { name: "Add property" }));
+    fireEvent.change(screen.getByLabelText("Street address"), { target: { value: "9 Bay St" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id"));
+    expect(state.calls).toEqual([{ name: "properties:create", args: { address: "9 Bay St", city: undefined } }]);
+  });
+
+  it("hides the add button from read-only members", () => {
+    state.list = [];
+    state.role = "viewer";
+    render(<PropertiesList />);
+    expect(screen.queryByRole("button", { name: "Add property" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Property page", () => {
+  it("says when a property cannot be found", () => {
+    state.workspace = null;
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.getByRole("heading", { name: "Property not found" })).toBeInTheDocument();
+  });
+
+  it("shows the current stage, its checklist, and which steps the data has already settled", () => {
+    state.workspace = workspace();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.getByRole("button", { name: "1. Win the listing" })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByText("1 of 4 done")).toBeInTheDocument();
+    expect(screen.getByText("Set the asking price").closest("li")).toHaveTextContent("(done)");
+    expect(screen.getByText("Link the seller").closest("li")).toHaveTextContent("(not done yet)");
+  });
+
+  it("ticks a manual step and moves to the next stage", async () => {
+    state.workspace = workspace();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Listing agreement signed" }));
+    fireEvent.click(screen.getByRole("button", { name: /Move to Prep/ }));
+    await waitFor(() => expect(state.calls).toHaveLength(2));
+    expect(state.calls).toEqual([
+      { name: "properties:setStepDone", args: { id: "p1", key: "agreement_signed", done: true } },
+      { name: "properties:setStage", args: { id: "p1", stage: "prep" } },
+    ]);
+  });
+
+  it("saves details, clearing a field that was emptied and linking the seller", async () => {
+    state.workspace = workspace();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    const details = within(screen.getByRole("region", { name: "Details" }));
+    fireEvent.change(details.getByLabelText("Asking price ($)"), { target: { value: "" } });
+    fireEvent.change(details.getByLabelText("Beds"), { target: { value: "3" } });
+    fireEvent.change(details.getByLabelText("Seller"), { target: { value: "c1" } });
+    fireEvent.click(details.getByRole("button", { name: "Save details" }));
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    expect(state.calls[0]).toEqual({
+      name: "properties:update",
+      args: { id: "p1", address: "12 Palm Way", city: "Cape Coral", beds: 3, sellerContactId: "c1", clearFields: ["listPrice"] },
+    });
+  });
+
+  it("refuses a price that is not a number", async () => {
+    state.workspace = workspace();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    fireEvent.change(screen.getByLabelText("Asking price ($)"), { target: { value: "lots" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save details" })).toBeEnabled());
+    expect(state.calls).toEqual([]);
+  });
+
+  it("saves the description with one selling point per line", async () => {
+    state.workspace = workspace();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Three bedrooms." } });
+    fireEvent.change(screen.getByLabelText("Selling points, one per line"), { target: { value: "Pool\n\n New roof " } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve and save" }));
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    expect(state.calls[0].args).toEqual({
+      id: "p1", headline: undefined, description: "Three bedrooms.", sellingPoints: ["Pool", "New roof"],
+    });
+  });
+
+  const READING = {
+    roomType: "kitchen", isExterior: false, fixedFeatures: ["island with sink"], materials: [], furniture: [],
+    palette: [], light: "", exits: [], appeal: "hero", sceneDescription: "A white kitchen.",
+    model: "m", readAt: 1, costUsd: 0.03,
+  };
+  function withPhotos(assistant: Record<string, unknown> = {}) {
+    const base = workspace({ photoCount: 2, photosReadCount: 1 });
+    return {
+      ...base,
+      photos: [
+        { _id: "ph1", position: 0, url: "https://files.test/1.jpg", reading: READING },
+        { _id: "ph2", position: 1, url: "https://files.test/2.jpg" },
+      ],
+      assistant: {
+        configured: true, unreadPhotos: 1, readEstimateUsd: 0.04, descriptionEstimateUsd: 0.08,
+        spentUsd: 0.03, budgetUsd: 5, ...assistant,
+      },
+    };
+  }
+
+  it("shows the price before reading, reads only unread photos, and reports what was spent", async () => {
+    const { toast } = await import("sonner");
+    state.workspace = withPhotos();
+    state.results["propertyAssistantActions:readPhoto"] = { ok: true, costUsd: 0.03 };
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.getByText(/Spent on this property so far: \$0.03 of a \$5 limit/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Read 1 photo for about $0.04" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 photo read for $0.03."));
+    expect(state.calls).toEqual([{ name: "propertyAssistantActions:readPhoto", args: { photoId: "ph2" } }]);
+  });
+
+  it("shows the assistant's reason when it refuses, and offers no button when it is not connected", async () => {
+    const { toast } = await import("sonner");
+    state.workspace = withPhotos();
+    state.results["propertyAssistantActions:readPhoto"] = { ok: false, message: "Budget reached." };
+    const { unmount } = render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    fireEvent.click(screen.getByRole("button", { name: /Read 1 photo/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Budget reached."));
+    unmount();
+
+    state.workspace = withPhotos({ configured: false });
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.getByText("The assistant is not connected yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Read 1 photo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Draft with the assistant/ })).not.toBeInTheDocument();
+  });
+
+  it("lets the agent correct what the assistant saw", async () => {
+    state.workspace = withPhotos();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    fireEvent.change(screen.getByLabelText("Room"), { target: { value: "kitchen and dining" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    expect(state.calls[0]).toEqual({
+      name: "properties:editPhotoReading",
+      args: { id: "ph1", roomType: "kitchen and dining", sceneDescription: "A white kitchen." },
+    });
+  });
+
+  it("drafts a description for a stated price and warns about unread photos", async () => {
+    const { toast } = await import("sonner");
+    state.workspace = withPhotos();
+    state.results["propertyAssistantActions:draftDescription"] = { ok: true, costUsd: 0.05 };
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.getByText(/1 photo has not been read yet/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Draft with the assistant for about $0.08" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Draft ready for $0.05. Review it below."));
+    expect(state.calls).toEqual([{ name: "propertyAssistantActions:draftDescription", args: { propertyId: "p1" } }]);
+  });
+
+  it("is read-only for members who cannot edit", () => {
+    state.workspace = workspace();
+    state.role = "viewer";
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.getByRole("checkbox", { name: "Listing agreement signed" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText("Street address")).toBeDisabled();
+    for (const name of ["Save details", "Add photos", "Approve and save", "Archive this property"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+});

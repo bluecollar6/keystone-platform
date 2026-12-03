@@ -6,6 +6,7 @@ export const developmentFeaturesEnabled =
 
 export const READY_DASHBOARD_ROUTES = [
   "/dashboard",
+  "/dashboard/properties",
   "/dashboard/contacts",
   "/dashboard/contacts/import",
   "/dashboard/tasks",
@@ -23,7 +24,7 @@ export function isFeatureRouteAvailable(
   if (path === "/dashboard" || path.startsWith("/dashboard/")) {
     return (
       (READY_DASHBOARD_ROUTES as readonly string[]).includes(path) ||
-      /^\/dashboard\/contacts\/[^/]+$/.test(path)
+      /^\/dashboard\/(contacts|properties)\/[^/]+$/.test(path)
     );
   }
   return !["/admin", "/portal", "/qr", "/features", "/pricing"].some(
