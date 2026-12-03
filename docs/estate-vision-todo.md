@@ -11,13 +11,14 @@ bottom of the section they belong to. Last updated 2026-12-03.
 - [x] Today screen: tasks due this week and the next step on each property
 - [x] Assistant reads photos and drafts the listing description (price shown first, $5 limit per property)
 - [x] Pasted listing link: the address is read from the link for free (Zillow, Realtor.com, Redfin) and a link can no longer be saved as an address. This was why Colin's first import had no price: the link itself was saved, the assistant never ran.
-- [x] "Send to Estate Vision" browser button: one click on the agent's own listing page sends its text and photos; photos need the "my own listing, I have the rights" tick
+- [x] Photos from a pasted listing page: copy the whole page, paste it, and a tick box ("bring in the photos, it is my own listing and I have the rights") copies the photos too. Replaced the drag-to-bookmarks button, which Colin did not want (the form no longer shows it)
 - [x] Choose photos while adding a property
 - [x] Paste or upload a listing to fill in a new property: captures every stated fact, says what it could not find, cuts long screenshots into readable pieces, accepts pasted screenshots
 
 ## Getting started without typing (seamless ways in)
 
-- [ ] **Try the "Send to Estate Vision" button on real listing pages** (Zillow, Realtor.com, the MLS). It is built and tested with stand-in pages only. A site can block the photo copy or the hand-over; when it does, the text is still copied to paste in. Note which sites work.
+- [ ] **Try the photo tick box on real listing pages** (Zillow, Realtor.com, the MLS). Tested with stand-in pages only. A site can refuse to hand its photos to another site; then the form says so and the agent adds them from their computer. Note which sites work.
+- [ ] Remove the unused browser-button code (`src/lib/import-button.ts` and the `?receive=1` path) once the tick box is proven on real pages
 - [ ] Replace imported photos in one step when better ones arrive later ("use these instead").
 - [ ] If the agent is signed out when the button opens Estate Vision, the listing is lost after sign-in. Keep it across sign-in.
 - [ ] **Try a real PDF and a real long screenshot** through the import; so far only pasted text has been run against the real assistant.
@@ -79,7 +80,7 @@ Think through every place an agent could get stuck, and solve it in the product,
 
 ## Needs Colin
 
-- [ ] Try the browser button on one of your own listings and say what happened
+- [ ] Paste one of your own listing pages, tick the photo box, and say what happened
 - [ ] FGCMLS API access: do you have it, or have you applied?
 - [ ] Resend account (email) and Twilio account (texting) when we reach the features that need them
 - [ ] Which video model account estate-vision uses, for the promo video

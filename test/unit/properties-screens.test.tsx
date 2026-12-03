@@ -235,6 +235,36 @@ describe("Properties list", () => {
     vi.unstubAllGlobals();
   });
 
+  it("offers one tick box to bring in the photos from a pasted listing page", async () => {
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    state.results["properties:create"] = "new-id";
+    state.results["properties:generatePhotoUploadUrl"] = "https://upload.test/u";
+    state.results["properties:addPhotos"] = { added: 2, rejected: [] };
+    const photo = new Blob([new Uint8Array(20_000)], { type: "image/jpeg" });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url.startsWith("https://photos.") ? { ok: true, blob: async () => photo } : { ok: true, json: async () => ({ storageId: "s1" }) },
+    ));
+    render(<PropertyAddForm onCancel={() => {}} />);
+    expect(screen.queryByText(/Also bring in/)).not.toBeInTheDocument();
+    fireEvent.paste(screen.getByLabelText("Listing text"), {
+      clipboardData: {
+        files: [],
+        getData: (type: string) =>
+          type === "text/html" ? '<img src="https://photos.example.com/1.jpg"><img src="https://photos.example.com/2.jpg">' : "",
+      },
+    });
+    fireEvent.click(screen.getByLabelText(/Also bring in the 2 photos from this listing\. It is my own listing/));
+    expect(await screen.findByText("2 photos copied from the listing page")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Street address"), { target: { value: "9 Bay St" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id"));
+    expect(state.calls.map((call) => call.name)).toEqual([
+      "properties:create", "properties:generatePhotoUploadUrl", "properties:generatePhotoUploadUrl", "properties:addPhotos",
+    ]);
+    vi.unstubAllGlobals();
+  });
+
   it("lets the agent drop the copied photos and use their own instead", async () => {
     const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
     state.results["properties:create"] = "new-id";

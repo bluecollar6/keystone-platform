@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useAction, useMutation } from "convex/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { usePhotoUpload } from "@/hooks/use-photo-upload";
-import { importButtonHref, type IncomingListing } from "@/lib/import-button";
+import type { IncomingListing } from "@/lib/import-button";
+import { fetchPhotos, photoUrlsFromHtml } from "@/lib/listing-photos";
 import { isLink, parseListingLink } from "@/lib/listing-link";
 import { sliceForReading } from "@/lib/image-resize";
 import { api } from "../../../convex/_generated/api";
@@ -18,6 +19,7 @@ import {
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_FILES,
   MAX_IMPORT_TEXT_CHARS,
+  MAX_PHOTO_BYTES,
   MAX_PHOTOS_PER_PROPERTY,
   extraFactsToText,
   textToExtraFacts,
@@ -69,7 +71,6 @@ export function PropertyAddForm({
   const extractListing = useAction(api.propertyAssistantActions.extractListing);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadPhotos = usePhotoUpload();
-  const buttonLink = useRef<HTMLAnchorElement>(null);
   const fromLink = incoming?.url ? parseListingLink(incoming.url) : null;
   const [form, setForm] = useState<Form>(() => ({
     ...EMPTY,
@@ -83,10 +84,34 @@ export function PropertyAddForm({
   const [rights, setRights] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
 
-  // React refuses to render a javascript: link, so the bookmark's code is attached after mount.
-  useEffect(() => {
-    buttonLink.current?.setAttribute("href", importButtonHref(window.location.origin));
-  }, [status?.configured]);
+  // Pictures named in the page the agent pasted, waiting for them to tick the box.
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  const [copying, setCopying] = useState(false);
+
+  /** The one tick box: bring the pasted page's photos in, and confirm the right to use them. */
+  async function copyPastedPhotos(checked: boolean) {
+    if (!checked) {
+      setCopiedPhotos([]);
+      setRights(false);
+      return;
+    }
+    setRights(true);
+    setCopying(true);
+    try {
+      const { photos, skipped } = await fetchPhotos(photoUrls, MAX_PHOTO_BYTES);
+      setCopiedPhotos(photos);
+      if (photos.length === 0) {
+        setRights(false);
+        toast.error("That site would not let the photos be copied. Add them from your computer below.");
+      } else if (skipped > 0) {
+        toast.message(`${photos.length} photos copied. ${skipped} could not be copied; add them from your computer below.`);
+      } else {
+        toast.success(`${photos.length} ${photos.length === 1 ? "photo" : "photos"} copied from the listing.`);
+      }
+    } finally {
+      setCopying(false);
+    }
+  }
 
   /** A pasted link cannot be opened, but its address can be read for free. Returns true if it was a link. */
   function fillFromLink(text: string): boolean {
@@ -271,7 +296,8 @@ export function PropertyAddForm({
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Open the listing (MLS, Zillow, an email), select everything on the page,
-            copy it and paste it here. A PDF of the MLS sheet or screenshots work
+            copy it and paste it here. If the page has photos, a tick box appears to
+            bring them in too. A PDF of the MLS sheet or screenshots work
             too, and you can paste a screenshot straight in. The assistant fills in
             the form below with everything it finds. Nothing is saved until you add it.
           </p>
@@ -287,11 +313,30 @@ export function PropertyAddForm({
             onPaste={(e) => {
               // A screenshot on the clipboard pastes in as a file instead of text.
               const images = Array.from(e.clipboardData?.files ?? []).filter((item) => item.type.startsWith("image/"));
+              // A copied web page also names its pictures; remember them for the tick box below.
+              const found = photoUrlsFromHtml(e.clipboardData?.getData("text/html") ?? "");
+              if (found.length > 0) setPhotoUrls(found);
               if (images.length === 0) return;
               e.preventDefault();
               setFiles((current) => [...current, ...images].slice(0, MAX_IMPORT_FILES));
             }}
           />
+          {photoUrls.length > 0 ? (
+            <label className="mt-2 flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                disabled={copying}
+                checked={rights && (copying || copiedPhotos.length > 0)}
+                onChange={(e) => void copyPastedPhotos(e.target.checked)}
+              />
+              <span>
+                {copying
+                  ? "Copying the photos…"
+                  : `Also bring in the ${photoUrls.length} ${photoUrls.length === 1 ? "photo" : "photos"} from this listing. It is my own listing and I have the right to use them.`}
+              </span>
+            </label>
+          ) : null}
           <Label htmlFor="import-file" className="mt-3 block">
             Or a PDF or screenshots
           </Label>
@@ -322,32 +367,6 @@ export function PropertyAddForm({
           <Button type="button" className="mt-4" disabled={filling || saving} onClick={() => void fill()}>
             {filling ? "Reading the listing…" : `Fill in the form for about $${status.importEstimateUsd.toFixed(2)}`}
           </Button>
-
-          <details className="mt-4 text-sm">
-            <summary className="cursor-pointer font-medium text-primary">
-              Do it in one click from the listing page
-            </summary>
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
-              <li>
-                Drag this button to your browser&apos;s bookmarks bar:{" "}
-                <a
-                  ref={buttonLink}
-                  className="inline-block cursor-grab rounded-md border bg-background px-2 py-0.5 font-medium text-foreground"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    toast.message("Drag this button up to your bookmarks bar. Then click it while you are on a listing page.");
-                  }}
-                >
-                  Send to Estate Vision
-                </a>
-              </li>
-              <li>Open your listing on Zillow, Realtor.com or the MLS. Flip through the photos so they load.</li>
-              <li>Click the button in your bookmarks bar. This page opens with the listing&apos;s text and photos.</li>
-            </ol>
-            <p className="mt-2 text-muted-foreground">
-              It runs in your own browser on the page you have open. Use it only for your own listings.
-            </p>
-          </details>
         </section>
       ) : null}
 
