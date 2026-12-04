@@ -225,6 +225,21 @@ export default function BillingPage() {
         </div>
       </Card>
 
+      {/* Receipts */}
+      {org.stripeCustomerId && !STRIPE_BYPASS_MODE && (
+        <Card className="p-4 space-y-2">
+          <h3 className="font-semibold">Receipts for your records</h3>
+          <p className="text-sm text-on-surface-variant">
+            Every payment has an invoice showing the date, the amount and
+            who was paid. Download them for your bookkeeper or your tax
+            return.
+          </p>
+          <Button variant="outline" size="sm" onClick={handleManageBilling}>
+            View and download receipts
+          </Button>
+        </Card>
+      )}
+
       {/* Plan Selection */}
       {showChangePlan && (
         <PlanSelection
