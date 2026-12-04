@@ -8,6 +8,7 @@ import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id, Doc } from "../../../convex/_generated/dataModel";
+import { STAGE_LABELS } from "../../../convex/lib/propertyStages";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -501,6 +502,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             </p>
           )}
         </section>
+        <ContactProperties contactId={contactId} />
         <section className="mt-6 border-t pt-5">
           <h3 className="mb-4 text-sm font-semibold">Recent notes</h3>
           {noteOpen && (
@@ -741,5 +743,30 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
         />
       )}
     </div>
+  );
+}
+
+/** The properties this person is the seller of, each one click away. */
+function ContactProperties({ contactId }: { contactId: Id<"contacts"> }) {
+  const properties = useAuthedQuery(api.properties.forContact, { contactId }) as
+    | { _id: Id<"properties">; address: string; city?: string; stage: keyof typeof STAGE_LABELS; listPrice?: number; archivedAt?: number }[]
+    | undefined;
+  if (!properties || properties.length === 0) return null;
+  return (
+    <section className="mt-6 border-t pt-5">
+      <h3 className="mb-3 text-sm font-semibold">Properties</h3>
+      <ul className="space-y-2">
+        {properties.map((property) => (
+          <li key={property._id}>
+            <Link href={`/dashboard/properties/${property._id}`} className="block rounded-md border px-3 py-2 text-sm hover:bg-accent/50">
+              <span className="block font-medium">{property.address}</span>
+              <span className="block text-muted-foreground">
+                {[property.city, STAGE_LABELS[property.stage], property.archivedAt ? "Archived" : null].filter(Boolean).join(" · ")}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

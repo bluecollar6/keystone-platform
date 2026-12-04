@@ -23,7 +23,9 @@ import {
   MAX_PHOTOS_PER_PROPERTY,
   PROPERTY_STAGES,
   STAGE_BLURBS,
+  SOCIAL_OCCASIONS,
   STAGE_LABELS,
+  type SocialOccasion,
   extraFactsToText,
   nextStage,
   textToExtraFacts,
@@ -111,6 +113,7 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
         canEdit={canEdit}
       />
       <FlyerSection data={data} />
+      <SocialSection data={data} canEdit={canEdit} />
       <ArchiveSection property={property} canEdit={canEdit} />
     </div>
   );
@@ -898,7 +901,11 @@ function FlyerSection({ data }: { data: Workspace }) {
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         A one-page flyer to print or send, made from the first {FLYER_PHOTOS} photos, the details and the
-        approved description above. Free, and you can make it again whenever something changes.
+        approved description above. Free, and you can make it again whenever something changes.{" "}
+        <Link href="/dashboard/personalize" className="font-medium text-primary hover:underline">
+          Change the colour and your contact line
+        </Link>
+        .
       </p>
       {gaps.length > 0 ? (
         <p role="status" className="mt-2 text-sm">
@@ -908,6 +915,125 @@ function FlyerSection({ data }: { data: Workspace }) {
       <Button type="button" className="mt-3" disabled={making} onClick={() => void download()}>
         {making ? "Making the flyer…" : "Download the flyer (PDF)"}
       </Button>
+    </section>
+  );
+}
+
+function SocialSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
+  const { property, assistant } = data;
+  const draft = useAction(api.propertyAssistantActions.draftSocialPosts);
+  const saved = property.socialPosts;
+  // Start on the occasion that fits the stage the property is in.
+  const [occasion, setOccasion] = useState<SocialOccasion>(
+    saved?.occasion ?? (property.stage === "under_contract" ? "under_contract" : property.stage === "closed" ? "sold" : "just_listed"),
+  );
+  const [note, setNote] = useState(saved?.note ?? "");
+  const [working, setWorking] = useState(false);
+  const noteHint: Record<SocialOccasion, string> = {
+    just_listed: "Anything to mention? (optional)",
+    open_house: "Day and time, for example: Saturday 14 June, 1 to 4 pm",
+    price_change: "The new price, for example: now $379,000",
+    under_contract: "Anything to mention? (optional)",
+    sold: "Anything to mention? (optional)",
+  };
+  const needsNote = occasion === "open_house" || occasion === "price_change";
+
+  async function write() {
+    if (needsNote && !note.trim()) {
+      toast.error(occasion === "open_house" ? "Type the open house day and time first." : "Type the new price first.");
+      return;
+    }
+    setWorking(true);
+    try {
+      const result = await draft({ propertyId: property._id, occasion, note: note.trim() || undefined });
+      if (result.ok) toast.success(`Posts written for $${result.costUsd.toFixed(2)}. Read them before you post.`);
+      else toast.error(result.message);
+    } catch (error) {
+      toast.error(errorText(error, "The assistant stopped. Try again."));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function copy(text: string, name: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${name} post copied. Paste it into ${name}.`);
+    } catch {
+      toast.error("Could not copy. Select the text and copy it by hand.");
+    }
+  }
+
+  const posts = saved
+    ? ([["Facebook", saved.facebook], ["Instagram", saved.instagram], ["Short post or text", saved.short]] as const)
+    : [];
+
+  return (
+    <section aria-labelledby="social-heading" className="mt-10 border-t pt-6">
+      <h2 id="social-heading" className="text-lg font-semibold">
+        Social posts
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Three posts written from your approved description: Facebook, Instagram and a short one. You copy and post
+        them yourself; nothing is posted for you.
+      </p>
+      {!assistant.configured ? (
+        <p className="mt-3 text-sm text-muted-foreground">Posts cannot be written until the assistant is connected.</p>
+      ) : !property.description?.trim() ? (
+        <p role="status" className="mt-3 text-sm">Save a listing description above first. The posts are written from it.</p>
+      ) : canEdit ? (
+        <div className="mt-3 grid gap-3 sm:grid-cols-[14rem_1fr]">
+          <div>
+            <Label htmlFor="social-occasion">What is the post about?</Label>
+            <NativeSelect
+              id="social-occasion"
+              className="mt-1.5"
+              value={occasion}
+              onChange={(e) => setOccasion(e.target.value as SocialOccasion)}
+            >
+              {Object.entries(SOCIAL_OCCASIONS).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div>
+            <Label htmlFor="social-note">{needsNote ? "Details" : "Details (optional)"}</Label>
+            <Input
+              id="social-note"
+              className="mt-1.5"
+              maxLength={300}
+              placeholder={noteHint[occasion]}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Button type="button" disabled={working} onClick={() => void write()}>
+              {working
+                ? "Writing the posts…"
+                : `${saved ? "Write new posts" : "Write the posts"} for about $${assistant.socialEstimateUsd.toFixed(2)}`}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {posts.length > 0 && saved ? (
+        <div className="mt-5 space-y-4">
+          <p className="text-sm text-muted-foreground">
+            {SOCIAL_OCCASIONS[saved.occasion]} posts. Check every fact before you post.
+          </p>
+          {posts.map(([name, text]) => (
+            <div key={name} className="rounded-md border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">{name}</h3>
+                <Button type="button" variant="outline" size="sm" onClick={() => void copy(text, name)}>
+                  Copy
+                </Button>
+              </div>
+              <p className="mt-2 whitespace-pre-wrap text-sm">{text}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }

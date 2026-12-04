@@ -8,6 +8,7 @@ export const CORE_NAVIGATION = [
   { href: "/dashboard/properties", label: "Properties" },
   { href: "/dashboard/contacts", label: "Contacts" },
   { href: "/dashboard/tasks", label: "Tasks" },
+  { href: "/dashboard/personalize", label: "Personalize" },
   { href: "/dashboard/transactions", label: "Transactions" },
   ...(!developmentFeaturesEnabled
     ? [{ href: "/dashboard/settings", label: "Settings" }]

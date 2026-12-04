@@ -287,6 +287,15 @@ export const DESCRIPTION_ESTIMATE_USD = 0.05;
 export const LISTING_IMPORT_ESTIMATE_USD = 0.03;
 export const MAX_IMPORT_TEXT_CHARS = 30_000;
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+export const SOCIAL_POSTS_ESTIMATE_USD = 0.04;
+export const SOCIAL_OCCASIONS = {
+  just_listed: "Just listed",
+  open_house: "Open house",
+  price_change: "Price change",
+  under_contract: "Under contract",
+  sold: "Sold",
+} as const;
+export type SocialOccasion = keyof typeof SOCIAL_OCCASIONS;
 /** Screenshots or PDF pages sent with one import. A long screenshot is cut into several. */
 export const MAX_IMPORT_FILES = 6;
 export const MAX_EXTRA_FACTS = 60;

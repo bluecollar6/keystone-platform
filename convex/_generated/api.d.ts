@@ -54,6 +54,7 @@ import type * as newsletterActions from "../newsletterActions.js";
 import type * as newsletters from "../newsletters.js";
 import type * as openHouse from "../openHouse.js";
 import type * as organizations from "../organizations.js";
+import type * as personalize from "../personalize.js";
 import type * as portalData from "../portalData.js";
 import type * as properties from "../properties.js";
 import type * as propertyAssistant from "../propertyAssistant.js";
@@ -139,6 +140,7 @@ declare const fullApi: ApiFromModules<{
   newsletters: typeof newsletters;
   openHouse: typeof openHouse;
   organizations: typeof organizations;
+  personalize: typeof personalize;
   portalData: typeof portalData;
   properties: typeof properties;
   propertyAssistant: typeof propertyAssistant;

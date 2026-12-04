@@ -1,17 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { Home, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PropertyAddForm } from "@/components/dashboard/property-add-form";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
-import { readIncomingListing, type IncomingListing } from "@/lib/import-button";
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { api } from "../../../convex/_generated/api";
-import { MAX_PHOTO_BYTES, STAGE_LABELS } from "../../../convex/lib/propertyStages";
+import { STAGE_LABELS } from "../../../convex/lib/propertyStages";
 
 type PropertyRow = FunctionReturnType<typeof api.properties.list>[number];
 
@@ -38,42 +37,7 @@ export function PropertiesList() {
     | undefined;
   const canEdit = useCanEdit();
   const [adding, setAdding] = useState(false);
-  // Opened by the "Send to Estate Vision" browser button, which is waiting to hand a listing over.
-  const receiving = useSyncExternalStore(
-    () => () => {},
-    () => new URLSearchParams(window.location.search).has("receive"),
-    () => false,
-  );
-  const [incoming, setIncoming] = useState<IncomingListing | null>(null);
-  const [gaveUp, setGaveUp] = useState(false);
-
-  useEffect(() => {
-    if (!receiving) return;
-    const onMessage = (event: MessageEvent) => {
-      const listing = readIncomingListing(event.data, MAX_PHOTO_BYTES);
-      if (listing) setIncoming(listing);
-    };
-    window.addEventListener("message", onMessage);
-    // Tell the listing page this tab is ready, and keep saying so until it answers.
-    const opener = window.opener as Window | null;
-    const knock = () => opener?.postMessage({ type: "estate-vision-ready" }, "*");
-    knock();
-    const knocking = window.setInterval(knock, 500);
-    const timeout = window.setTimeout(() => setGaveUp(true), opener ? 50_000 : 0);
-    return () => {
-      window.removeEventListener("message", onMessage);
-      window.clearInterval(knocking);
-      window.clearTimeout(timeout);
-    };
-  }, [receiving]);
-
-  const showForm = adding || (receiving && canEdit);
-  const notice =
-    !receiving || incoming
-      ? undefined
-      : gaveUp
-        ? "Nothing arrived from the listing page. Its text was copied for you: click in the box below and paste."
-        : "Waiting for the listing from your other tab. Photos can take a few seconds…";
+  const showForm = adding;
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -92,19 +56,7 @@ export function PropertiesList() {
         )}
       </div>
 
-      {showForm && (
-        <PropertyAddForm
-          key={incoming ? "received" : "blank"}
-          incoming={incoming ?? undefined}
-          notice={notice}
-          onCancel={() => {
-            setAdding(false);
-            // A full reload on purpose: it drops ?receive=1 and stops listening for the other tab.
-            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-            if (receiving) window.location.assign("/dashboard/properties");
-          }}
-        />
-      )}
+      {showForm && <PropertyAddForm onCancel={() => setAdding(false)} />}
 
       {properties === undefined ? (
         <p role="status" className="mt-8 border-y px-2 py-6 text-sm text-muted-foreground">

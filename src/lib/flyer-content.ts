@@ -27,6 +27,10 @@ export type FlyerAgent = {
   email?: string;
   brokerageName?: string;
   licenseNumber?: string;
+  website?: string;
+  accentColor?: string;
+  flyerShowPrice?: boolean;
+  flyerSmallPrint?: string;
 };
 
 export type FlyerContent = {
@@ -38,6 +42,8 @@ export type FlyerContent = {
   description: string;
   points: string[];
   agentLines: string[];
+  smallPrint: string;
+  accentColor: string;
   fileName: string;
 };
 
@@ -67,7 +73,10 @@ export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null):
     property.propertyType?.trim() || null,
   ].filter((fact): fact is string => Boolean(fact));
   return {
-    price: typeof property.listPrice === "number" ? `$${property.listPrice.toLocaleString("en-US")}` : null,
+    price:
+      typeof property.listPrice === "number" && agent?.flyerShowPrice !== false
+        ? `$${property.listPrice.toLocaleString("en-US")}`
+        : null,
     address: property.address,
     cityLine: [property.city, stateZip].filter(Boolean).join(", "),
     facts,
@@ -76,9 +85,11 @@ export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null):
     points: (property.sellingPoints ?? []).map((point) => shorten(point, 70)).filter(Boolean).slice(0, FLYER_POINTS),
     agentLines: [
       [agent?.name, agent?.brokerageName].filter(Boolean).join(" · "),
-      [agent?.phone, agent?.email].filter(Boolean).join(" · "),
+      [agent?.phone, agent?.email, agent?.website?.replace(/^https?:\/\//i, "").replace(/\/$/, "")].filter(Boolean).join(" · "),
       agent?.licenseNumber ? `License ${agent.licenseNumber}` : "",
     ].filter(Boolean),
+    smallPrint: agent?.flyerSmallPrint?.trim() ?? "",
+    accentColor: /^#[0-9a-fA-F]{6}$/.test(agent?.accentColor ?? "") ? (agent?.accentColor as string) : "#17403a",
     fileName: `${property.address.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "property"}-flyer.pdf`,
   };
 }
@@ -87,9 +98,9 @@ export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null):
 export function flyerGaps(property: FlyerProperty, photoCount: number, agent: FlyerAgent | null): string[] {
   return [
     photoCount === 0 ? "photos" : null,
-    typeof property.listPrice !== "number" ? "the asking price" : null,
+    typeof property.listPrice !== "number" && agent?.flyerShowPrice !== false ? "the asking price" : null,
     !property.description?.trim() ? "an approved description" : null,
     !property.beds || !property.baths ? "beds and baths" : null,
-    !agent?.phone ? "your phone number" : null,
+    !agent?.phone ? "your phone number (add it in Personalize)" : null,
   ].filter((gap): gap is string => Boolean(gap));
 }

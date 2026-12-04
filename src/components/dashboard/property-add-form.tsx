@@ -10,7 +10,6 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { usePhotoUpload } from "@/hooks/use-photo-upload";
-import type { IncomingListing } from "@/lib/import-button";
 import { fetchPhotos, photoUrlsFromHtml } from "@/lib/listing-photos";
 import { isLink, parseListingLink } from "@/lib/listing-link";
 import { sliceForReading } from "@/lib/image-resize";
@@ -39,6 +38,9 @@ const NUMBERS = [
   ["sqft", "Square feet"],
   ["yearBuilt", "Year built"],
 ] as const;
+
+/** A listing already gathered for the form: its text, where it came from, and its photos. */
+export type IncomingListing = { text: string; url?: string; photos: File[]; skipped: number };
 
 const ON_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 const COPY_KEYS = ON_MAC ? "⌘A then ⌘C" : "Ctrl+A then Ctrl+C";

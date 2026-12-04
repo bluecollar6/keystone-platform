@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { isLink, parseListingLink } from "@/lib/listing-link";
 import { fetchPhotos, photoUrlsFromHtml } from "@/lib/listing-photos";
-import { importButtonHref, importButtonSource, readIncomingListing } from "@/lib/import-button";
 
 describe("reading an address out of a pasted listing link", () => {
   it("reads Zillow links, including the one that was saved as an address by mistake", () => {
@@ -34,72 +33,6 @@ describe("reading an address out of a pasted listing link", () => {
     expect(parseListingLink("12 Palm Way, see https://example.com")).toBeNull();
     expect(isLink("  https://www.zillow.com/x  ")).toBe(true);
     expect(isLink("12 Palm Way")).toBe(false);
-  });
-});
-
-describe("the Send to Estate Vision browser button", () => {
-  it("is valid JavaScript addressed to this app only", () => {
-    const source = importButtonSource("https://app.example.com");
-    expect(() => new Function(source)).not.toThrow();
-    expect(source).toContain('"https://app.example.com"');
-    expect(source).toContain("/dashboard/properties?receive=1");
-    expect(importButtonHref("https://app.example.com").startsWith("javascript:")).toBe(true);
-    expect(decodeURIComponent(importButtonHref("https://app.example.com").slice("javascript:".length))).toBe(source);
-  });
-
-  it("opens Estate Vision, then hands over the page text and the large photos when the tab says it is ready", async () => {
-    document.body.innerHTML = `<main>${"Listing text for 12 Palm Way. ".repeat(80)}</main>
-      <img id="big" src="https://cdn.example.com/a-small.jpg" srcset="https://cdn.example.com/a-small.jpg 400w, https://cdn.example.com/a-large.jpg 1536w">
-      <img id="icon" src="https://cdn.example.com/logo.png">`;
-    // jsdom has no layout, so give the page text the way a browser would.
-    Object.defineProperty(document.querySelector("main"), "innerText", { value: document.querySelector("main")!.textContent });
-    Object.defineProperty(document.getElementById("icon"), "naturalWidth", { value: 64 });
-    const posted: { message: Record<string, unknown>; origin: string }[] = [];
-    const open = vi.spyOn(window, "open").mockReturnValue({} as unknown as Window);
-    // The test stands in for the Estate Vision tab: the "ready" message names this window as its source,
-    // so the hand-over is posted back to it.
-    const reply = vi.spyOn(window, "postMessage").mockImplementation(((message: Record<string, unknown>, origin: string) => {
-      posted.push({ message, origin });
-    }) as typeof window.postMessage);
-    const photo = new Blob([new Uint8Array(20_000)], { type: "image/jpeg" });
-    const fetched: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      fetched.push(url);
-      return { ok: true, blob: async () => photo };
-    }));
-
-    new Function(importButtonSource("https://app.example.com"))();
-    expect(open).toHaveBeenCalledWith("https://app.example.com/dashboard/properties?receive=1", "_blank");
-    await vi.waitFor(() => expect(fetched).toEqual(["https://cdn.example.com/a-large.jpg"]));
-
-    // A message from any other site is ignored; only the app's own tab is answered.
-    window.dispatchEvent(new MessageEvent("message", { origin: "https://evil.example.com", data: { type: "estate-vision-ready" }, source: window }));
-    expect(posted).toHaveLength(0);
-    window.dispatchEvent(new MessageEvent("message", { origin: "https://app.example.com", data: { type: "estate-vision-ready" }, source: window }));
-    await vi.waitFor(() => expect(posted).toHaveLength(1));
-    // The reply goes to the tab that knocked, restricted to the app's origin.
-    expect(posted[0].origin).toBe("https://app.example.com");
-    expect(posted[0].message).toMatchObject({ type: "estate-vision-listing", v: 1, skipped: 0 });
-    expect(posted[0].message.text).toContain("Listing text for 12 Palm Way.");
-    expect(posted[0].message.photos).toHaveLength(1);
-    vi.unstubAllGlobals();
-    open.mockRestore();
-    reply.mockRestore();
-  });
-
-  it("accepts only a well-formed hand-over, and only real image files", () => {
-    const image = new Blob([new Uint8Array(10)], { type: "image/png" });
-    const listing = readIncomingListing(
-      { type: "estate-vision-listing", v: 1, text: "text", url: "https://www.zillow.com/homedetails/x/1_zpid/", skipped: 2,
-        photos: [image, new Blob(["x"], { type: "text/html" }), "not a file", new Blob([new Uint8Array(50)], { type: "image/jpeg" })] },
-      40,
-    );
-    expect(listing).toMatchObject({ text: "text", url: "https://www.zillow.com/homedetails/x/1_zpid/", skipped: 2 });
-    expect(listing!.photos.map((file) => [file.name, file.type])).toEqual([["listing-photo-1.png", "image/png"]]);
-    expect(readIncomingListing({ type: "something-else", v: 1, text: "x" }, 40)).toBeNull();
-    expect(readIncomingListing({ type: "estate-vision-listing", v: 1 }, 40)).toBeNull();
-    expect(readIncomingListing("hello", 40)).toBeNull();
-    expect(readIncomingListing({ type: "estate-vision-listing", v: 1, text: "x", url: "javascript:alert(1)" }, 40)?.url).toBeUndefined();
   });
 });
 

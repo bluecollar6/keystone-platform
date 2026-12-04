@@ -11,7 +11,7 @@ const ACCENT = "#17403a";
 const MUTED = "#5d6b68";
 
 const styles = StyleSheet.create({
-  page: { fontFamily: "Helvetica", color: INK, fontSize: 10.5, backgroundColor: "#ffffff", paddingBottom: 86 },
+  page: { fontFamily: "Helvetica", color: INK, fontSize: 10.5, backgroundColor: "#ffffff", paddingBottom: 96 },
   hero: { width: "100%", height: 262, objectFit: "cover" },
   heroEmpty: { width: "100%", height: 90, backgroundColor: ACCENT },
   band: { backgroundColor: ACCENT, color: "#ffffff", paddingVertical: 14, paddingHorizontal: 36, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
@@ -31,6 +31,7 @@ const styles = StyleSheet.create({
   footer: { position: "absolute", left: 36, right: 36, bottom: 26, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#c9d3d0" },
   agent: { fontFamily: "Helvetica-Bold", fontSize: 11.5 },
   agentLine: { color: MUTED, marginTop: 2 },
+  smallPrint: { color: MUTED, marginTop: 4, fontSize: 7 },
 });
 
 function Flyer({ content, photos }: { content: FlyerContent; photos: string[] }) {
@@ -38,15 +39,15 @@ function Flyer({ content, photos }: { content: FlyerContent; photos: string[] })
   return (
     <Document title={`${content.address} flyer`}>
       <Page size="LETTER" style={styles.page} wrap={false}>
-        {hero ? <PdfImage src={hero} style={styles.hero} /> : <View style={styles.heroEmpty} />}
-        <View style={styles.band}>
+        {hero ? <PdfImage src={hero} style={styles.hero} /> : <View style={[styles.heroEmpty, { backgroundColor: content.accentColor }]} />}
+        <View style={[styles.band, { backgroundColor: content.accentColor }]}>
           <View style={{ flex: 1, paddingRight: 12 }}>
             <Text style={styles.address}>{content.address}</Text>
             {content.cityLine ? <Text style={styles.cityLine}>{content.cityLine}</Text> : null}
           </View>
           {content.price ? <Text style={styles.price}>{content.price}</Text> : null}
         </View>
-        {content.facts.length > 0 ? <Text style={styles.facts}>{content.facts.join("   |   ")}</Text> : null}
+        {content.facts.length > 0 ? <Text style={[styles.facts, { color: content.accentColor }]}>{content.facts.join("   |   ")}</Text> : null}
         <View style={styles.body}>
           <View style={styles.words}>
             {content.headline ? <Text style={styles.headline}>{content.headline}</Text> : null}
@@ -55,7 +56,7 @@ function Flyer({ content, photos }: { content: FlyerContent; photos: string[] })
               <View style={styles.points}>
                 {content.points.map((point) => (
                   <View key={point} style={styles.point}>
-                    <Text style={styles.bullet}>•</Text>
+                    <Text style={[styles.bullet, { color: content.accentColor }]}>•</Text>
                     <Text style={{ flex: 1 }}>{point}</Text>
                   </View>
                 ))}
@@ -70,12 +71,13 @@ function Flyer({ content, photos }: { content: FlyerContent; photos: string[] })
             </View>
           ) : null}
         </View>
-        {content.agentLines.length > 0 ? (
+        {content.agentLines.length > 0 || content.smallPrint ? (
           <View style={styles.footer}>
-            <Text style={styles.agent}>{content.agentLines[0]}</Text>
+            {content.agentLines[0] ? <Text style={styles.agent}>{content.agentLines[0]}</Text> : null}
             {content.agentLines.slice(1).map((line) => (
               <Text key={line} style={styles.agentLine}>{line}</Text>
             ))}
+            {content.smallPrint ? <Text style={styles.smallPrint}>{content.smallPrint}</Text> : null}
           </View>
         ) : null}
       </Page>

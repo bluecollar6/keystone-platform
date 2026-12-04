@@ -31,6 +31,16 @@ export const photoReading = v.object({
   costUsd: v.number(),
 });
 
+export const writingStyle = v.union(v.literal("plain"), v.literal("warm"), v.literal("luxury"));
+export const descriptionLength = v.union(v.literal("short"), v.literal("medium"), v.literal("long"));
+export const socialOccasion = v.union(
+  v.literal("just_listed"),
+  v.literal("open_house"),
+  v.literal("price_change"),
+  v.literal("under_contract"),
+  v.literal("sold"),
+);
+
 export default defineSchema({
   membershipEvents: defineTable({
     clerkOrgId: v.string(), clerkUserId: v.string(), timestamp: v.number(), accessRank: v.number(),
@@ -635,6 +645,17 @@ export default defineSchema({
         model: v.string(),
       })
     ),
+    // Social captions the assistant drafted, kept so they are not paid for twice.
+    socialPosts: v.optional(
+      v.object({
+        occasion: socialOccasion,
+        note: v.optional(v.string()),
+        facebook: v.string(),
+        instagram: v.string(),
+        short: v.string(),
+        generatedAt: v.number(),
+      })
+    ),
     // Checklist steps the agent ticked by hand (keys from lib/propertyStages).
     completedSteps: v.optional(v.array(v.string())),
     photoCount: v.number(),
@@ -646,6 +667,27 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_and_stage", ["organizationId", "stage"]),
+
+  // ─── Personalize: one person's contact line, look and writing style ──
+  agentStyles: defineTable({
+    organizationId: v.id("organizations"),
+    clerkUserId: v.string(),
+    name: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    email: v.optional(v.string()),
+    brokerageName: v.optional(v.string()),
+    licenseNumber: v.optional(v.string()),
+    website: v.optional(v.string()),
+    accentColor: v.optional(v.string()),
+    flyerShowPrice: v.optional(v.boolean()),
+    flyerSmallPrint: v.optional(v.string()),
+    writingStyle: v.optional(writingStyle),
+    descriptionLength: v.optional(descriptionLength),
+    closingLine: v.optional(v.string()),
+    avoidWords: v.optional(v.array(v.string())),
+    hashtags: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_organizationId_and_clerkUserId", ["organizationId", "clerkUserId"]),
 
   propertyPhotos: defineTable({
     organizationId: v.id("organizations"),

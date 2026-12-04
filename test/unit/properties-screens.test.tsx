@@ -431,6 +431,43 @@ describe("Property page", () => {
     expect(screen.queryByRole("button", { name: /Draft with the assistant/ })).not.toBeInTheDocument();
   });
 
+  it("writes social posts for a shown price, needs the open house time, and lets each post be copied", async () => {
+    const { toast } = await import("sonner");
+    const base = workspace() as unknown as { property: Record<string, unknown>; assistant: Record<string, unknown> };
+    state.workspace = {
+      ...base,
+      property: { ...base.property, description: "A canal-front home." },
+      assistant: { ...base.assistant, configured: true, socialEstimateUsd: 0.04 },
+    };
+    state.results["propertyAssistantActions:draftSocialPosts"] = { ok: true, costUsd: 0.03 };
+    const view = render(<PropertyWorkspace id={"p1" as never} />);
+    const social = within(screen.getByRole("region", { name: "Social posts" }));
+    fireEvent.change(social.getByLabelText("What is the post about?"), { target: { value: "open_house" } });
+    fireEvent.click(social.getByRole("button", { name: "Write the posts for about $0.04" }));
+    expect(toast.error).toHaveBeenCalledWith("Type the open house day and time first.");
+    expect(state.calls).toEqual([]);
+    fireEvent.change(social.getByLabelText("Details"), { target: { value: "Saturday 1 to 4 pm" } });
+    fireEvent.click(social.getByRole("button", { name: "Write the posts for about $0.04" }));
+    await waitFor(() => expect(state.calls).toEqual([
+      { name: "propertyAssistantActions:draftSocialPosts", args: { propertyId: "p1", occasion: "open_house", note: "Saturday 1 to 4 pm" } },
+    ]));
+    view.unmount();
+
+    state.workspace = {
+      ...(state.workspace as object),
+      property: { ...base.property, description: "A canal-front home.", socialPosts: {
+        occasion: "open_house", facebook: "Facebook text", instagram: "Instagram text", short: "Short text", generatedAt: 1,
+      } },
+    };
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<PropertyWorkspace id={"p1" as never} />);
+    const again = within(screen.getByRole("region", { name: "Social posts" }));
+    expect(again.getByText("Instagram text")).toBeInTheDocument();
+    fireEvent.click(again.getAllByRole("button", { name: "Copy" })[0]);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Facebook text"));
+  });
+
   it("lets the agent correct what the assistant saw", async () => {
     state.workspace = withPhotos();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);

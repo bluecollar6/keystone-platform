@@ -2,12 +2,14 @@ import { query, mutation } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { agentCard } from "./personalize";
 import { propertyStage } from "./schema";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
   DESCRIPTION_ESTIMATE_USD,
   LISTING_IMPORT_ESTIMATE_USD,
+  SOCIAL_POSTS_ESTIMATE_USD,
   cleanExtraFacts,
   MAX_READABLE_PHOTO_BYTES,
   MAX_PHOTOS_PER_PROPERTY,
@@ -145,20 +147,12 @@ export const get = query({
     }
 
     const unread = photoRows.filter((photo) => !photo.reading).length;
-    const me = await getOrgUser(ctx, org._id, identity.subject);
     return {
       property,
       photos,
       seller,
-      // The signed-in agent, for the contact line on anything made from this property.
-      // Falls back to the sign-in's own name and email when no profile has been saved yet.
-      agent: {
-        name: me?.name ?? identity.name,
-        phone: me?.phone,
-        email: me?.email ?? identity.email,
-        brokerageName: me?.brokerageName ?? org.name,
-        licenseNumber: me?.licenseNumber,
-      },
+      // The signed-in agent's contact line and look, from Personalize.
+      agent: await agentCard(ctx, org, identity),
       steps: stepsFor(property),
       progress: stageProgress(property),
       assistant: {
@@ -167,6 +161,7 @@ export const get = query({
         unreadPhotos: unread,
         readEstimateUsd: Number((unread * PHOTO_READING_ESTIMATE_USD).toFixed(2)),
         descriptionEstimateUsd: DESCRIPTION_ESTIMATE_USD,
+        socialEstimateUsd: SOCIAL_POSTS_ESTIMATE_USD,
         spentUsd: property.aiSpendUsd ?? 0,
         budgetUsd: AI_BUDGET_PER_PROPERTY_USD,
       },
@@ -610,5 +605,20 @@ export const editPhotoReading = mutation({
     }
     await ctx.db.patch(photo._id, patch);
     return null;
+  },
+});
+
+/** The properties a contact is the seller of, for the contact's own page. */
+export const forContact = query({
+  args: { contactId: v.id("contacts") },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const rows = await ctx.db
+      .query("properties")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .take(500);
+    return rows
+      .filter((p) => p.sellerContactId === args.contactId)
+      .map((p) => ({ _id: p._id, address: p.address, city: p.city, stage: p.stage, listPrice: p.listPrice, archivedAt: p.archivedAt }));
   },
 });

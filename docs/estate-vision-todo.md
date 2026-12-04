@@ -19,7 +19,6 @@ bottom of the section they belong to. Last updated 2026-12-03.
 ## Getting started without typing (seamless ways in)
 
 - [ ] **Try the photo tick box on real listing pages** (Zillow, Realtor.com, the MLS). Tested with stand-in pages only. A site can refuse to hand its photos to another site; then the form says so and the agent adds them from their computer. Note which sites work.
-- [ ] Remove the unused browser-button code (`src/lib/import-button.ts` and the `?receive=1` path) once the tick box is proven on real pages
 - [ ] Replace imported photos in one step when better ones arrive later ("use these instead").
 - [ ] If the agent is signed out when the button opens Estate Vision, the listing is lost after sign-in. Keep it across sign-in.
 - [ ] **Try a real PDF and a real long screenshot** through the import; so far only pasted text has been run against the real assistant.
@@ -44,23 +43,27 @@ Think through every place an agent could get stuck, and solve it in the product,
 Colin, 2026-12-03: agents will want flyers made their way, and their style repeated on every new listing without setting it again. One "Personalize" area holds these choices; everything Estate Vision makes reads from it. Where possible, learn the choice from what the agent already did instead of asking.
 
 Who they are
-- [ ] Contact details: name, phone, email, brokerage, licence number, website. Used on flyers, emails, posts and reports
+- [x] Contact details: name, phone, email, brokerage, licence number, website. Used on flyers and posts (a Personalize page in the menu)
 - [ ] Headshot and brokerage logo
 - [ ] Team details, when the listing is shared by more than one agent
-- [ ] Required small print: brokerage disclaimer, equal housing line, state licence wording. Added automatically wherever the rules need it
+- [x] Small print line on flyers, typed by the agent
+- [ ] Required small print added automatically by state and brokerage rules
 
 How their materials look
-- [ ] Brand colours and fonts (offer to pull them from their website or logo)
+- [x] Flyer colour (eight to pick from, or their own) and a switch to hide the price
+- [ ] Fonts, and pulling colours from their website or logo
 - [ ] Flyer layout: a few layouts to pick from, how many photos, what goes on it (price or "call for price", QR code, headshot, open house line)
 - [ ] The same look carried to social posts, emails, the open house sign-in sheet and the seller report
 - [ ] "Use the style from my last listing" as the default, so a change made once sticks
 
 How they write
-- [ ] Writing style for descriptions and posts: plain, warm or luxury, and how long
-- [ ] Words they always use or never use, and a standard closing line ("Call Sam today")
+- [x] Writing style for descriptions and posts: plain, warm or luxury, and how long
+- [x] Words they never use, and a standard closing line ("Call Sam today")
+- [ ] Words they always use
 - [ ] Learn from their edits: when the agent rewrites a draft, keep the changes as their style for next time
 - [ ] Their own past listing descriptions as examples for the assistant to match
-- [ ] Hashtags, the areas they serve, and neighbourhood wording they like
+- [x] Their hashtags
+- [ ] The areas they serve, and neighbourhood wording they like
 - [ ] Language: English, Spanish, or both
 
 How they work
@@ -82,7 +85,9 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [x] Property flyer: one-page PDF from the first four photos, the details, the approved description and the agent's contact line. Free, made in the browser
 - [ ] Try the flyer on a real property with real photos (so far only a sample render has been looked at)
 - [ ] Flyer extras: agent headshot and logo, open house date line, a QR code to the listing, a choice of layouts
-- [ ] Social posts: captions for launch, open house and price change
+- [x] Social posts: Facebook, Instagram and a short post, for just listed, open house, price change, under contract and sold. Written from the approved description; the agent copies and posts them
+- [ ] Run the social posts once against the real assistant and read the result (only tested with the assistant mocked; the test property was gone)
+- [ ] Let the agent edit and save a post, and keep one set per occasion instead of only the latest
 - [ ] Open house sign-in QR code tied to the property, visitors land in contacts
 - [ ] Just-listed announcement email. Needs a Resend account.
 - [ ] Promo video (wide and tall) from the photos, ported from estate-vision. Needs the video model account and a worker to run it.
@@ -105,7 +110,7 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Decide whether Tasks leaves the menu (agreed menu was Today / Properties / Contacts)
 - [ ] Click through the new screens signed in on a phone and fix what feels wrong
 - [ ] Drag to reorder photos (today: arrow buttons)
-- [ ] Show properties on the seller's contact page
+- [x] Show properties on the seller's contact page
 - [ ] Empty-state walkthrough for a brand-new workspace
 
 ## Before real customers

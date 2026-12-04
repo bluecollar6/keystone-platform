@@ -3,7 +3,8 @@ import { components } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { getWritableOrg } from "./auth";
-import { photoReading } from "./schema";
+import { photoReading, socialOccasion } from "./schema";
+import { agentCard, styleOf, writingLines } from "./personalize";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
   DESCRIPTION_ESTIMATE_USD,
@@ -11,6 +12,8 @@ import {
   MAX_PHOTOS_PER_PROPERTY,
   MAX_READABLE_PHOTO_BYTES,
   PHOTO_READING_ESTIMATE_USD,
+  SOCIAL_OCCASIONS,
+  SOCIAL_POSTS_ESTIMATE_USD,
 } from "./lib/propertyStages";
 
 /**
@@ -98,7 +101,7 @@ export const descriptionContext = internalQuery({
   args: { propertyId: v.id("properties") },
   returns: v.union(refusal, v.object({ ok: v.literal(true), brief: v.string() })),
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const property = await ctx.db.get(args.propertyId);
     if (!property || property.organizationId !== org._id) {
       return { ok: false as const, message: "Property not found." };
@@ -148,7 +151,88 @@ export const descriptionContext = internalQuery({
         return [block];
       }),
     ];
+    const preferences = writingLines(await styleOf(ctx, org._id, identity.subject));
+    if (preferences.length) lines.push("", "THE AGENT'S WRITING PREFERENCES (follow them, but never at the cost of accuracy or fair housing)", ...preferences);
     return { ok: true as const, brief: lines.join("\n") };
+  },
+});
+
+/** What the assistant needs to write social captions: the approved copy and facts, never guesses. */
+export const socialContext = internalQuery({
+  args: { propertyId: v.id("properties"), occasion: socialOccasion, note: v.optional(v.string()) },
+  returns: v.union(refusal, v.object({ ok: v.literal(true), brief: v.string() })),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getWritableOrg(ctx);
+    const property = await ctx.db.get(args.propertyId);
+    if (!property || property.organizationId !== org._id) {
+      return { ok: false as const, message: "Property not found." };
+    }
+    const blocked = overBudget(property.aiSpendUsd, SOCIAL_POSTS_ESTIMATE_USD);
+    if (blocked) return { ok: false as const, message: blocked };
+    if (!property.description?.trim()) {
+      return {
+        ok: false as const,
+        message: "Save a listing description first. The posts are written from the description you approved.",
+      };
+    }
+    const style = await styleOf(ctx, org._id, identity.subject);
+    const card = await agentCard(ctx, org, identity);
+    const facts = [
+      ["Address", [property.address, property.city, property.state].filter(Boolean).join(", ")],
+      ["Asking price", property.listPrice ? `$${property.listPrice.toLocaleString("en-US")}` : undefined],
+      ["Bedrooms", property.beds],
+      ["Bathrooms", property.baths],
+      ["Square feet", property.sqft?.toLocaleString("en-US")],
+      ["Property type", property.propertyType],
+    ].filter(([, value]) => value !== undefined && value !== "");
+    const preferences = writingLines(style).filter((line) => !/description about/.test(line));
+    const lines = [
+      `OCCASION: ${SOCIAL_OCCASIONS[args.occasion]}`,
+      args.note?.trim() ? `DETAILS FROM THE AGENT FOR THIS POST: ${args.note.trim().slice(0, 300)}` : "",
+      "",
+      "FACTS",
+      ...facts.map(([label, value]) => `${label}: ${value}`),
+      "",
+      "APPROVED LISTING DESCRIPTION",
+      property.headline ?? "",
+      property.description,
+      ...(property.sellingPoints?.length ? ["", `Selling points: ${property.sellingPoints.join("; ")}`] : []),
+      "",
+      "AGENT",
+      [card.name, card.brokerageName, card.phone].filter(Boolean).join(", "),
+      style?.hashtags ? `Hashtags the agent likes to use: ${style.hashtags}` : "",
+      ...(preferences.length ? ["", "THE AGENT'S WRITING PREFERENCES", ...preferences] : []),
+    ];
+    return { ok: true as const, brief: lines.filter((line, index) => line !== "" || lines[index - 1] !== "").join("\n") };
+  },
+});
+
+export const saveSocialPosts = internalMutation({
+  args: {
+    propertyId: v.id("properties"),
+    occasion: socialOccasion,
+    note: v.optional(v.string()),
+    facebook: v.string(),
+    instagram: v.string(),
+    short: v.string(),
+    costUsd: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const property = await ctx.db.get(args.propertyId);
+    if (!property) return null;
+    await ctx.db.patch(property._id, {
+      socialPosts: {
+        occasion: args.occasion,
+        note: args.note?.trim().slice(0, 300) || undefined,
+        facebook: args.facebook.slice(0, 3000),
+        instagram: args.instagram.slice(0, 3000),
+        short: args.short.slice(0, 400),
+        generatedAt: Date.now(),
+      },
+      aiSpendUsd: roundUsd((property.aiSpendUsd ?? 0) + args.costUsd),
+    });
+    return null;
   },
 });
 

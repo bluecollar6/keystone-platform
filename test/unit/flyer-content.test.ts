@@ -19,6 +19,8 @@ describe("what goes on a property flyer", () => {
       description: "A fine home.",
       points: ["Lanai", "a", "b", "c", "d", "e"],
       agentLines: ["Sam Agent · Sample Realty", "239-555-0100 · sam@example.com", "License SL1"],
+      smallPrint: "",
+      accentColor: "#17403a",
       fileName: "3609-Valle-Santa-Cir-flyer.pdf",
     });
   });
@@ -35,10 +37,22 @@ describe("what goes on a property flyer", () => {
     expect(description.endsWith("home.")).toBe(true);
   });
 
+  it("follows the agent's Personalize choices: colour, website, small print and hiding the price", () => {
+    const content = flyerContent(FULL, {
+      ...AGENT, website: "https://samagent.com/", accentColor: "#1f3a5f", flyerShowPrice: false, flyerSmallPrint: " Equal Housing Opportunity. ",
+    });
+    expect(content).toMatchObject({ price: null, accentColor: "#1f3a5f", smallPrint: "Equal Housing Opportunity." });
+    expect(content.agentLines[1]).toBe("239-555-0100 · sam@example.com · samagent.com");
+    // A colour that is not a colour never reaches the PDF.
+    expect(flyerContent(FULL, { accentColor: "red" }).accentColor).toBe("#17403a");
+    // Hiding the price is a choice, so it is not reported as missing.
+    expect(flyerGaps({ address: "9 Bay St", beds: 1, baths: 1, description: "D" }, 2, { phone: "1", flyerShowPrice: false })).toEqual([]);
+  });
+
   it("says what would make the flyer better", () => {
     expect(flyerGaps(FULL, 4, AGENT)).toEqual([]);
     expect(flyerGaps({ address: "9 Bay St" }, 0, { name: "Sam" })).toEqual([
-      "photos", "the asking price", "an approved description", "beds and baths", "your phone number",
+      "photos", "the asking price", "an approved description", "beds and baths", "your phone number (add it in Personalize)",
     ]);
   });
 });
