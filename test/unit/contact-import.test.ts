@@ -29,3 +29,16 @@ it("keeps alternate emails and phones in labeled notes", () => {
   expect(contact.primaryPhone).toBe("5550001");
   expect(contact.notes).toBe("Email Address: other@example.test\nMobile: 5550002");
 });
+
+it("recognises the column names other tools and hand-made spreadsheets use", () => {
+  const headers = ["First Name", "Last Name", "Spouse", "E-mail", "Cell", "Home Phone", "Street", "City", "State", "Zip Code", "Birthday", "Category"];
+  const mapping = autoMapHeaders(headers);
+  expect(Object.values(mapping)).not.toContain("__skip__");
+  const contact = mapContactRow(headers, ["Alex", "Rivera", "Sam", "alex@example.test", "239-555-0101", "239-555-0199", "12 Palm Way", "Naples", "FL", "34102", "03/14", "SOI"], mapping);
+  expect(contact).toEqual({
+    primaryName: "Alex Rivera", spouseName: "Sam", primaryEmail: "alex@example.test", primaryPhone: "239-555-0101",
+    mailingAddress: { street: "12 Palm Way", city: "Naples", state: "FL", zip: "34102" },
+    tags: ["SOI"], notes: "Home Phone: 239-555-0199\nBirthday: 03/14",
+  });
+  expect(autoMapHeaders(["cell_phone", "ZIP", "Postal Code", "Favorite Color"])).toEqual({ cell_phone: "primaryPhone", ZIP: "mailingZip", "Postal Code": "mailingZip", "Favorite Color": "__skip__" });
+});

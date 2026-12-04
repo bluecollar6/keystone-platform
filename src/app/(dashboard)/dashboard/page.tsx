@@ -234,6 +234,11 @@ function FullDashboardPage() {
     todayEnd: todayEnd.getTime(),
   });
   const org = useAuthedQuery(api.organizations.getCurrent);
+  const me = useAuthedQuery(api.users.getCurrent) as
+    | { name?: string }
+    | null
+    | undefined;
+  const firstName = (me?.name ?? "").trim().split(/\s+/)[0];
 
   const STAT_CARDS = [
     {
@@ -271,7 +276,7 @@ function FullDashboardPage() {
       {/* ─── Editorial Welcome ─── */}
       <section>
         <h1 className="font-sans text-2xl font-semibold  text-primary">
-          {greeting}, Agent.
+          {greeting}{firstName ? `, ${firstName}` : ""}.
         </h1>
         <p className="mt-1 text-on-surface-variant">
           Your upcoming appointments, transactions, and recent activity.

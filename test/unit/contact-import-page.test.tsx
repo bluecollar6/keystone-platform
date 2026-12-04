@@ -17,11 +17,22 @@ it("keeps the reviewed file and blocks all writes when the browser's backend is 
   const file = new File(["Name,Email\nJane Example,jane@example.test"], "contacts.csv", { type: "text/csv" });
   Object.defineProperty(file, "text", { value: async () => "Name,Email\nJane Example,jane@example.test" });
   fireEvent.change(screen.getByLabelText("Choose contact file"), { target: { files: [file] } });
-  fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
-  expect(screen.getByText("Jane Example")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Import 1 Contacts" }));
+  // Every column is recognised, so the matching step is skipped.
+  expect(await screen.findByText("Jane Example")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Import 1 contact" }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("workspace update"));
   expect(mocks.query).toHaveBeenCalledOnce();
   expect(mocks.mutation).not.toHaveBeenCalled();
   expect(screen.getByRole("heading", { name: "Review your contacts" })).toBeInTheDocument();
+});
+it("stops at column matching only when a column could not be placed", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  render(<ImportContactsPage />);
+  const csv = "Name,Favorite Color\nJane Example,Blue";
+  const file = new File([csv], "contacts.csv", { type: "text/csv" });
+  Object.defineProperty(file, "text", { value: async () => csv });
+  fireEvent.change(screen.getByLabelText("Choose contact file"), { target: { files: [file] } });
+  expect(await screen.findByText(/matched 1 of 2 columns/)).toHaveTextContent("Favorite Color");
+  fireEvent.click(screen.getByRole("button", { name: "Review contacts" }));
+  expect(screen.getByText("Jane Example")).toBeInTheDocument();
 });

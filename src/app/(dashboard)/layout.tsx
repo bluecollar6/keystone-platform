@@ -33,13 +33,16 @@ export default function DashboardLayout({
                   <Bell className="h-5 w-5" strokeWidth={1.5} />
                 </Link>
               )}
-              <Link
-                href="/dashboard/settings"
-                aria-label="Settings"
-                className="hidden rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-primary sm:inline-flex"
-              >
-                <Settings className="h-5 w-5" strokeWidth={1.5} />
-              </Link>
+              {/* In the focused scope Settings is already in the main navigation. */}
+              {developmentFeaturesEnabled && (
+                <Link
+                  href="/dashboard/settings"
+                  aria-label="Settings"
+                  className="hidden rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-primary sm:inline-flex"
+                >
+                  <Settings className="h-5 w-5" strokeWidth={1.5} />
+                </Link>
+              )}
               <UserButton appearance={{ elements: { avatarBox: "h-8 w-8" } }} />
             </div>
           </div>

@@ -42,10 +42,42 @@ const AUTO_MAP: Record<string, string> = {
   "family member2-last name": "notes", "family member2-email": "notes",
 };
 
+// Column names other CRMs, phones and hand-made spreadsheets use. Matched after
+// punctuation is dropped, so "E-mail", "Zip Code" and "cell_phone" all land.
+// When two columns point at the same field, mapContactRow keeps the first and
+// files the rest as labeled notes, so nothing is lost.
+const COMMON_NAMES: Record<string, string[]> = {
+  primaryName: ["first", "firstname", "given name", "contact", "contact name", "client", "client name", "customer", "customer name", "display name"],
+  lastName: ["last", "lastname", "surname", "family name"],
+  spouseName: ["partner", "partner name", "spouse partner", "spouse first name", "partner first name", "significant other", "co owner", "co buyer", "co borrower", "second contact", "secondary contact"],
+  spouseLastName: ["spouse last name", "partner last name"],
+  primaryPhone: ["cell", "cell phone", "cellphone", "mobile phone", "mobile number", "cell number", "telephone", "tel", "phone 1", "primary phone number", "home phone", "work phone"],
+  spousePhone: ["spouse cell", "spouse mobile", "partner phone", "partner cell"],
+  primaryEmail: ["e mail", "e mail address", "email 1", "primary email address", "personal email", "work email"],
+  spouseEmail: ["spouse e mail", "partner email"],
+  mailingStreet: ["street", "street address", "address", "address 1", "address line 1", "address1", "mailing address", "home address", "street 1"],
+  mailingCity: ["city", "town", "home city"],
+  mailingState: ["state", "st", "province", "region", "home state"],
+  mailingZip: ["zip", "zip code", "zipcode", "postal", "postal code", "postcode", "home zip"],
+  source: ["lead source", "referral source", "how did you hear"],
+  tags: ["tag", "category", "categories", "group", "groups", "label", "labels", "contact type", "type", "list"],
+  notes: ["note", "comment", "description", "remarks", "birthday", "birth date", "date of birth", "dob", "anniversary", "home anniversary", "closing date", "company", "employer", "job title", "children", "kids", "pets", "address 2", "address line 2", "address2", "apt", "unit", "suite", "country", "website"],
+};
+const COMMON_MAP = new Map(
+  Object.entries(COMMON_NAMES).flatMap(([field, names]) => names.map((name) => [name, field] as const)),
+);
+
 export function autoMapHeaders(headers: string[]): Record<string, string> {
-  return Object.fromEntries(headers.map((header) => [header,
-    AUTO_MAP[header.toLowerCase().trim().replace(/\s+/g, " ")] ?? "__skip__",
-  ]));
+  return Object.fromEntries(headers.map((header) => {
+    const exact = header.toLowerCase().trim().replace(/\s+/g, " ");
+    const loose = exact.replace(/[^a-z0-9]+/g, " ").trim();
+    return [header, AUTO_MAP[exact] ?? AUTO_MAP[loose] ?? COMMON_MAP.get(loose) ?? "__skip__"];
+  }));
+}
+
+/** Columns the importer could not place on its own. */
+export function unmatchedHeaders(mapping: Record<string, string>): string[] {
+  return Object.entries(mapping).filter(([, field]) => field === "__skip__").map(([header]) => header);
 }
 
 type Address = { street: string; city: string; state: string; zip: string };

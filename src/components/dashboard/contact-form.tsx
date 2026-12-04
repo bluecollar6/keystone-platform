@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useMutation } from "convex/react";
+import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import { type Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,7 @@ const SOURCES: { value: Source; label: string }[] = [
   { value: "openHouse", label: "Open House" },
   { value: "referral", label: "Referral" },
   { value: "socialMedia", label: "Social Media" },
-  { value: "manual", label: "Manual" },
+  { value: "manual", label: "I already knew them" },
   { value: "other", label: "Other" },
 ];
 
@@ -63,7 +64,7 @@ interface ContactFormProps {
     tags?: string[];
     notes?: string;
   };
-  onSave?: () => void;
+  onSave?: (savedId?: Id<"contacts">) => void;
   onCancel?: () => void;
 }
 
@@ -138,6 +139,14 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
   const [notes, setNotes] = useState(contact?.notes ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A new contact starts with the few fields most people fill in. The rest is
+  // one click away, and always open when it already holds something.
+  const [showHousehold, setShowHousehold] = useState(
+    Boolean(contact?.spouseName || contact?.spousePhone || contact?.spouseEmail),
+  );
+  const [showSecondAddress, setShowSecondAddress] = useState(
+    Boolean(contact?.secondaryAddress),
+  );
 
   const handleAddTag = () => {
     const tag = newTag.trim();
@@ -159,20 +168,25 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
 
   const handleSave = async () => {
     if (!primaryName.trim()) {
-      setError("Primary name is required");
+      setError("Enter a name to save this contact.");
       return;
     }
     if (!isValidEmail(primaryEmail)) {
-      setError("Invalid email format");
+      setError("That email address does not look right. Check it and try again.");
       return;
     }
     if (!isValidEmail(spouseEmail)) {
-      setError("Invalid household member email format");
+      setError("The household member\u2019s email does not look right. Check it and try again.");
       return;
     }
 
     setSaving(true);
     setError(null);
+
+    // A tag typed but not yet added still counts.
+    const pendingTag = newTag.trim();
+    const allTags =
+      pendingTag && !tags.includes(pendingTag) ? [...tags, pendingTag] : tags;
 
     try {
       const data = {
@@ -189,7 +203,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
           ? secondaryAddress
           : undefined,
         source: (source !== "none" ? source : undefined) as Source | undefined,
-        tags,
+        tags: allTags,
         notes: notes.trim() || undefined,
       };
 
@@ -213,10 +227,13 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
           ...data,
           ...(clearFields.length ? { clearFields } : {}),
         });
-      } else {
-        await createContact(data);
+        toast.success(`${data.primaryName} updated`);
+        onSave?.(contact._id);
+        return;
       }
-      onSave?.();
+      const savedId = await createContact(data);
+      toast.success(`${data.primaryName} added to your contacts`);
+      onSave?.(savedId as Id<"contacts">);
     } catch {
       setError("The contact could not be saved. Please try again.");
     } finally {
@@ -226,10 +243,6 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
 
   return (
     <div className="space-y-6">
-      {error && (
-        <p className="rounded bg-red-50 p-3 text-sm text-error">{error}</p>
-      )}
-
       {/* Names */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
@@ -242,10 +255,11 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             value={primaryName}
             onChange={(e) => setPrimaryName(e.target.value)}
             className="mt-1"
+            placeholder="e.g. Pat Quinn"
             required
           />
         </div>
-        <div>
+        <div className={showHousehold ? "" : "hidden"}>
           <Label htmlFor="contact-household-name">Household member name</Label>
           <Input
             type="text"
@@ -267,9 +281,10 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             value={primaryPhone}
             onChange={(e) => setPrimaryPhone(e.target.value)}
             className="mt-1"
+            placeholder="(239) 555-0110"
           />
         </div>
-        <div>
+        <div className={showHousehold ? "" : "hidden"}>
           <Label htmlFor="contact-household-phone">
             Household member phone
           </Label>
@@ -293,9 +308,10 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             value={primaryEmail}
             onChange={(e) => setPrimaryEmail(e.target.value)}
             className="mt-1"
+            placeholder="name@example.com"
           />
         </div>
-        <div>
+        <div className={showHousehold ? "" : "hidden"}>
           <Label htmlFor="contact-household-email">
             Household member email
           </Label>
@@ -309,23 +325,45 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
         </div>
       </div>
 
+      {!showHousehold && (
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto min-h-9 justify-start whitespace-normal p-0 text-left"
+          onClick={() => setShowHousehold(true)}
+        >
+          + Add a spouse or household member
+        </Button>
+      )}
+
       {/* Addresses */}
       <AddressFields
         label="Mailing Address"
         value={mailingAddress}
         onChange={setMailingAddress}
       />
-      <AddressFields
-        label="Secondary Address"
-        value={secondaryAddress}
-        onChange={setSecondaryAddress}
-      />
+      {showSecondAddress ? (
+        <AddressFields
+          label="Secondary Address"
+          value={secondaryAddress}
+          onChange={setSecondaryAddress}
+        />
+      ) : (
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto min-h-9 justify-start whitespace-normal p-0 text-left"
+          onClick={() => setShowSecondAddress(true)}
+        >
+          + Add a second address
+        </Button>
+      )}
 
       {/* Source */}
       <div>
-        <Label id="contact-source-label">Source</Label>
+        <Label id="contact-source-label">How you met (optional)</Label>
         <Select
-          items={[{ value: "none", label: "Select source..." }, ...SOURCES]}
+          items={[{ value: "none", label: "Choose one" }, ...SOURCES]}
           value={source}
           onValueChange={(v) => v !== null && setSource(v as Source | "none")}
         >
@@ -333,10 +371,10 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             aria-labelledby="contact-source-label"
             className="mt-1 w-full"
           >
-            <SelectValue placeholder="Select source..." />
+            <SelectValue placeholder="Choose one" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">Select source...</SelectItem>
+            <SelectItem value="none">Choose one</SelectItem>
             {SOURCES.map((s) => (
               <SelectItem key={s.value} value={s.value}>
                 {s.label}
@@ -378,7 +416,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
               }
             }}
             className="flex-1"
-            placeholder="Add tag..."
+            placeholder="e.g. Buyer, Past Client"
           />
           <Button size="sm" variant="outline" onClick={handleAddTag}>
             Add
@@ -397,6 +435,12 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
           rows={3}
         />
       </div>
+
+      {error && (
+        <p role="alert" className="text-sm text-error">
+          {error}
+        </p>
+      )}
 
       {/* Actions */}
       <div className="flex gap-2">

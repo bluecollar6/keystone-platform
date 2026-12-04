@@ -21,7 +21,8 @@ import {
 import { ContactImportPreview } from "@/components/dashboard/contact-import-preview";
 import { verifyContactImportBackend, contactImportFailureMessage } from "@/lib/contact-import-readiness";
 import { Input } from "@/components/ui/input";
-import { CONTACT_FIELDS, autoMapHeaders, mapContactRow, prepareImportRows } from "@/lib/contact-import";
+import { CONTACT_FIELDS, autoMapHeaders, mapContactRow, prepareImportRows, unmatchedHeaders } from "@/lib/contact-import";
+import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -31,7 +32,10 @@ type Step = "upload" | "map" | "preview" | "importing" | "summary";
 
 const BATCH_SIZE = 25;
 const PREVIEW_PAGE_SIZE = 10;
-const DUPLICATE_LABELS = { skip: "Skip duplicates", merge: "Merge (fill empty fields only)", overwrite: "Overwrite existing" };
+const DUPLICATE_CHOICES = { skip: "Keep the one I already have", merge: "Fill in anything that is missing", overwrite: "Replace it with the one in this file" };
+const DUPLICATE_SUMMARY = { skip: "keep what I have", merge: "fill in what is missing", overwrite: "replace with this file" };
+const hasNameColumn = (mapping: Record<string, string>) => Object.values(mapping).some((field) => field === "primaryName" || field === "lastName");
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 export default function ImportContactsPage() {
   const router = useRouter();
@@ -93,8 +97,10 @@ export default function ImportContactsPage() {
       setImportError("");
       setCsvHeaders(headers);
       setCsvRows(rows);
-      setMapping(autoMapHeaders(headers));
-      goToStep("map");
+      const matched = autoMapHeaders(headers);
+      setMapping(matched);
+      // Every column placed: nothing to match by hand, go straight to the review.
+      goToStep(hasNameColumn(matched) && unmatchedHeaders(matched).length === 0 ? "preview" : "map");
     } catch (error) {
       setFileError(error instanceof Error ? error.message : "The file could not be read.");
     }
@@ -181,24 +187,30 @@ export default function ImportContactsPage() {
       <h1 className="text-2xl font-semibold sm:text-3xl">Import Contacts</h1>
       <p className="mt-2 text-sm leading-6 text-on-surface-variant">Bring your contacts, households, and mailing addresses into your CRM.</p>
       <ol aria-label="Import progress" className="mt-6 flex flex-wrap gap-x-6 gap-y-2 border-b border-outline-variant pb-4 text-sm">
-        {([['upload', 'Choose file'], ['map', 'Match fields'], ['preview', 'Review & import']] as const).map(([value, label]) => <li key={value} aria-current={step === value || (value === 'preview' && (step === 'importing' || step === 'summary')) ? 'step' : undefined} className="text-on-surface-variant aria-[current=step]:font-semibold aria-[current=step]:text-primary">{label}</li>)}
+        {([['upload', 'Choose file'], ['map', 'Match columns'], ['preview', 'Review & import']] as const).map(([value, label]) => <li key={value} aria-current={step === value || (value === 'preview' && (step === 'importing' || step === 'summary')) ? 'step' : undefined} className="text-on-surface-variant aria-[current=step]:font-semibold aria-[current=step]:text-primary">{label}</li>)}
       </ol>
 
       {fileError && <p role="alert" className="mt-4 text-error">{fileError}</p>}
 
       {/* Step 1: Upload */}
       {step === "upload" && (
-        <div
+        <label
           onDrop={handleDrop}
           onDragOver={(e) => e.preventDefault()}
-          className="mt-6 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-outline-variant px-5 py-12 text-center"
+          className="mt-6 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-outline-variant px-5 py-12 text-center transition-colors hover:border-primary hover:bg-accent/40 focus-within:border-primary"
         >
-          <p className="text-lg font-medium">
-            Drop a CSV or Excel file here or click to upload
-          </p>
-          <p className="mt-1 text-sm text-on-surface-variant">
-            Use a header row on the first worksheet. Maximum 5 MB and 10,000 contacts.
-          </p>
+          <span className="text-lg font-medium">
+            Drop your contact list here
+          </span>
+          <span className="text-sm text-on-surface-variant">
+            An Excel or CSV file exported from your phone, email, or another CRM. We match the columns for you, and you review everything before it is saved.
+          </span>
+          <span className="mt-3 inline-flex h-10 items-center rounded-md bg-primary px-5 text-sm font-semibold text-on-primary">
+            Choose a file
+          </span>
+          <span className="mt-2 text-xs text-on-surface-variant">
+            The first row should hold the column names. Up to 10,000 contacts, 5 MB.
+          </span>
           <input
             type="file"
             aria-label="Choose contact file"
@@ -207,17 +219,25 @@ export default function ImportContactsPage() {
               const file = e.target.files?.[0];
               if (file) handleFileUpload(file);
             }}
-            className="mt-4"
+            className="sr-only"
           />
-        </div>
+        </label>
       )}
 
       {/* Step 2: Map Fields */}
       {step === "map" && (
         <div className="mt-6 space-y-4">
-          <p className="text-sm text-on-surface-variant">
-            {csvRows.length} rows found. Map file columns to contact fields:
-          </p>
+          {(() => {
+            const open = unmatchedHeaders(mapping);
+            return (
+              <p className="text-sm leading-6 text-on-surface-variant">
+                We found {plural(csvRows.length, "contact")} and matched {csvHeaders.length - open.length} of {plural(csvHeaders.length, "column")} for you.{" "}
+                {open.length > 0
+                  ? `Choose where ${open.length === 1 ? "this one goes" : `these ${open.length} go`}, or leave ${open.length === 1 ? "it" : "them"} on Skip to leave ${open.length === 1 ? "it" : "them"} out: ${open.join(", ")}.`
+                  : "Change any that look wrong."}
+              </p>
+            );
+          })()}
           <div className="divide-y divide-outline-variant rounded-xl border border-outline-variant bg-surface-container-lowest px-4 [&>div]:py-3">
             {csvHeaders.map((header) => (
               <div key={header} className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-6">
@@ -246,23 +266,24 @@ export default function ImportContactsPage() {
           </div>
 
           <div>
-            <Label htmlFor="import-tags">Tags for all imported contacts</Label>
-            <Input id="import-tags" value={batchTags} onChange={(e) => setBatchTags(e.target.value)} placeholder="e.g. SOI (comma-separated)" />
+            <Label htmlFor="import-tags">Add a tag to everyone in this file (optional)</Label>
+            <Input id="import-tags" value={batchTags} onChange={(e) => setBatchTags(e.target.value)} placeholder="e.g. Past Client, Sphere" />
           </div>
-          <p className="text-sm text-on-surface-variant">Additional email, phone, and family columns map to labeled notes. Review mappings before importing.</p>
+          <p className="text-sm text-on-surface-variant">Tags are labels you can filter by later. Extra emails, phones, and family details are kept as notes on the contact.</p>
           <div>
-            <Label>Duplicate Handling</Label>
+            <Label>If someone in this file is already in your contacts</Label>
+            <p className="text-sm text-on-surface-variant">We treat it as the same person when the email, phone, or mailing address matches.</p>
             <Select
               value={duplicateAction}
               onValueChange={(v) => v !== null && setDuplicateAction(v as typeof duplicateAction)}
             >
               <SelectTrigger className="mt-1 w-full">
-                <SelectValue>{DUPLICATE_LABELS[duplicateAction]}</SelectValue>
+                <SelectValue>{DUPLICATE_CHOICES[duplicateAction]}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="skip">Skip duplicates</SelectItem>
-                <SelectItem value="merge">Merge (fill empty fields only)</SelectItem>
-                <SelectItem value="overwrite">Overwrite existing</SelectItem>
+                <SelectItem value="skip">{DUPLICATE_CHOICES.skip}</SelectItem>
+                <SelectItem value="merge">{DUPLICATE_CHOICES.merge}</SelectItem>
+                <SelectItem value="overwrite">{DUPLICATE_CHOICES.overwrite}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -270,14 +291,17 @@ export default function ImportContactsPage() {
           <div className="flex gap-2">
             <Button
               onClick={() => goToStep("preview")}
-              disabled={!Object.values(mapping).some((field) => field === "primaryName" || field === "lastName")}
+              disabled={!hasNameColumn(mapping)}
             >
-              Preview
+              Review contacts
             </Button>
             <Button variant="ghost" onClick={() => goToStep("upload")}>
               Back
             </Button>
           </div>
+          {!hasNameColumn(mapping) && (
+            <p className="text-sm text-on-surface-variant">Pick the column that holds the person&apos;s name to continue.</p>
+          )}
         </div>
       )}
 
@@ -287,11 +311,11 @@ export default function ImportContactsPage() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-lg font-semibold">Review your contacts</h2>
-              <p className="mt-1 break-words text-sm text-on-surface-variant">{fileName} · {csvRows.length} contacts · {DUPLICATE_LABELS[duplicateAction]}</p>
+              <p className="mt-1 break-words text-sm text-on-surface-variant">{fileName} · {plural(csvRows.length, "contact")} · If already in your contacts: {DUPLICATE_SUMMARY[duplicateAction]}</p>
             </div>
-            <Button variant="outline" onClick={() => { setImportError(""); goToStep("map"); }} disabled={checkingBackend}>Edit field mapping</Button>
+            <Button variant="outline" onClick={() => { setImportError(""); goToStep("map"); }} disabled={checkingBackend}>Change column matching</Button>
           </div>
-          <p className="text-sm text-on-surface-variant">Review the household members and both addresses. Expand a contact’s notes to check additional details.</p>
+          <p className="text-sm text-on-surface-variant">This is how your contacts will look. Nothing is saved until you press Import.</p>
           {importError && <div role="alert" className="rounded-xl border border-error/30 bg-error-container/30 p-4 text-sm leading-6 text-error">{importError}</div>}
           <ContactImportPreview contacts={previewRows} startIndex={previewStart} />
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -302,8 +326,8 @@ export default function ImportContactsPage() {
             </div>
           </div>
           <div className="flex flex-col items-start gap-3 border-t border-outline-variant pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-on-surface-variant">All {csvRows.length} contacts will be processed. No emails will be sent.</p>
-            <Button onClick={handleImport} disabled={checkingBackend}>{checkingBackend ? "Checking workspace…" : `Import ${csvRows.length} Contacts`}</Button>
+            <p className="text-sm text-on-surface-variant">No emails or texts will be sent to anyone.</p>
+            <Button onClick={handleImport} disabled={checkingBackend}>{checkingBackend ? "Checking workspace…" : `Import ${plural(csvRows.length, "contact")}`}</Button>
           </div>
         </div>
       )}
@@ -336,10 +360,10 @@ export default function ImportContactsPage() {
             </div>
             <div>
               <h2 className="font-sans text-2xl font-semibold text-on-surface">
-                {summary.errors.length ? "Import finished with issues" : "Import Complete!"}
+                {summary.errors.length ? "Import finished with issues" : `${plural(summary.created + summary.merged, "contact")} saved`}
               </h2>
               <p className="text-sm text-on-surface-variant">
-                {summary.errors.length ? "Review the issue below before retrying." : "Your contacts are ready to review in your CRM."}
+                {summary.errors.length ? "Review the issue below before retrying." : "Your contacts are in. Nobody was emailed or texted."}
               </p>
             </div>
           </div>
@@ -350,24 +374,24 @@ export default function ImportContactsPage() {
               <p className="font-sans tabular-nums text-3xl font-semibold text-success">
                 {summary.created}
               </p>
-              <p className="text-sm text-on-surface-variant">Created</p>
+              <p className="text-sm text-on-surface-variant">New contacts added</p>
             </div>
             <div className="rounded-xl bg-warning/10 p-4 text-center">
               <p className="font-sans tabular-nums text-3xl font-semibold text-warning">
                 {summary.skipped}
               </p>
-              <p className="text-sm text-on-surface-variant">Skipped</p>
+              <p className="text-sm text-on-surface-variant">Already in your contacts, left as they were</p>
             </div>
             <div className="rounded-xl bg-info/10 p-4 text-center">
               <p className="font-sans tabular-nums text-3xl font-semibold text-info">
                 {summary.merged}
               </p>
-              <p className="text-sm text-on-surface-variant">Merged</p>
+              <p className="text-sm text-on-surface-variant">Existing contacts updated</p>
             </div>
           </div>
 
           {/* Insights Card */}
-          {insights && (
+          {insights && (insights.birthdaysThisWeek > 0 || developmentFeaturesEnabled) && (
             <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-none space-y-4">
               <h3 className="font-sans text-lg font-semibold text-on-surface">
                 Quick Insights
@@ -383,7 +407,7 @@ export default function ImportContactsPage() {
                     </span>
                   </div>
                 )}
-                {insights.notContactedIn90Days > 0 && (
+                {developmentFeaturesEnabled && insights.notContactedIn90Days > 0 && (
                   <div className="flex items-center gap-3 text-sm">
                     <AlertCircle className="h-5 w-5 text-warning" strokeWidth={1.5} />
                     <span>
@@ -393,7 +417,7 @@ export default function ImportContactsPage() {
                     </span>
                   </div>
                 )}
-                {insights.topScoredContact && (
+                {developmentFeaturesEnabled && insights.topScoredContact && (
                   <div className="flex items-center gap-3 text-sm">
                     <TrendingUp className="h-5 w-5 text-primary" strokeWidth={1.5} />
                     <span>
@@ -434,12 +458,12 @@ export default function ImportContactsPage() {
 
           {/* Actions */}
           <div className="flex flex-wrap gap-3">
-            {safeRetry && summary.errors.length > 0 && <Button variant="outline" onClick={() => { setDuplicateAction("skip"); setImportError(""); goToStep("preview"); }}>Review & retry with Skip duplicates</Button>}
+            {safeRetry && summary.errors.length > 0 && <Button variant="outline" onClick={() => { setDuplicateAction("skip"); setImportError(""); goToStep("preview"); }}>Review and try again, keeping the contacts I already have</Button>}
             <Button
               onClick={() => router.push("/dashboard/contacts")}
               className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm"
             >
-              View Contacts
+              See my contacts
             </Button>
             <Button
               variant="outline"
@@ -456,7 +480,7 @@ export default function ImportContactsPage() {
                 setMapping({});
               }}
             >
-              Import Another
+              Import another file
             </Button>
           </div>
         </div>

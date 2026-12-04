@@ -115,79 +115,99 @@ function ProgressBar({
 function WelcomeStep({
   data,
   onChange,
+  onSubmit,
 }: {
   data: Record<string, string>;
   onChange: (field: string, value: string) => void;
+  onSubmit: () => void;
 }) {
   return (
-    <div className="space-y-6">
+    <form
+      className="space-y-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
       <div className="text-center">
         <h2 className="text-2xl font-semibold">Welcome to {PLATFORM_NAME}!</h2>
         <p className="mt-2 text-on-surface-variant">
-          Enter your details to create your contacts workspace.
+          {developmentFeaturesEnabled
+            ? "Tell us who you are. Only your name is needed; the rest can wait."
+            : "One quick question and your workspace is ready."}
         </p>
       </div>
 
       <div className="mx-auto max-w-md space-y-4">
         <div>
-          <Label>Full Name *</Label>
+          <Label htmlFor="onboarding-name">Your name</Label>
           <Input
+            id="onboarding-name"
             type="text"
+            autoFocus
+            autoComplete="name"
             value={data.agentName ?? ""}
             onChange={(e) => onChange("agentName", e.target.value)}
             placeholder="Jane Smith"
             className="mt-1"
+            aria-describedby={data.nameError ? "onboarding-name-error" : undefined}
+            aria-invalid={data.nameError ? true : undefined}
           />
+          {data.nameError && (
+            <p id="onboarding-name-error" role="alert" className="mt-1 text-sm text-error">
+              {data.nameError}
+            </p>
+          )}
         </div>
-        <div>
-          <Label>License Number</Label>
-          <Input
-            type="text"
-            value={data.licenseNumber ?? ""}
-            onChange={(e) => onChange("licenseNumber", e.target.value)}
-            placeholder="SL1234567"
-            className="mt-1"
-          />
-        </div>
-        <div>
-          <Label>Brokerage</Label>
-          <Input
-            type="text"
-            value={data.brokerage ?? ""}
-            onChange={(e) => onChange("brokerage", e.target.value)}
-            placeholder="ABC Realty"
-            className="mt-1"
-          />
-        </div>
-        <div>
-          <Label>Phone</Label>
-          <Input
-            type="tel"
-            value={data.phone ?? ""}
-            onChange={(e) => onChange("phone", e.target.value)}
-            placeholder="(555) 123-4567"
-            className="mt-1"
-          />
-        </div>
-        <div>
-          <Label>Profile Photo</Label>
-          <div className="mt-1 flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-md bg-surface-container-high text-on-surface-variant text-xl">
-              {data.agentName ? data.agentName.charAt(0).toUpperCase() : "?"}
+        {developmentFeaturesEnabled && (
+          <>
+            <div>
+              <Label htmlFor="onboarding-license">License number (optional)</Label>
+              <Input
+                id="onboarding-license"
+                type="text"
+                value={data.licenseNumber ?? ""}
+                onChange={(e) => onChange("licenseNumber", e.target.value)}
+                placeholder="SL1234567"
+                className="mt-1"
+              />
             </div>
-            <Button variant="outline" size="sm" disabled>
-              Upload Photo
-            </Button>
-            <span className="text-xs text-on-surface-variant">
-              {/* TODO: Integrate Convex file storage for photo upload */}
-              Coming soon
-            </span>
-          </div>
-        </div>
+            <div>
+              <Label htmlFor="onboarding-brokerage">Brokerage (optional)</Label>
+              <Input
+                id="onboarding-brokerage"
+                type="text"
+                value={data.brokerage ?? ""}
+                onChange={(e) => onChange("brokerage", e.target.value)}
+                placeholder="ABC Realty"
+                className="mt-1"
+              />
+            </div>
+            <div>
+              <Label htmlFor="onboarding-phone">Phone (optional)</Label>
+              <Input
+                id="onboarding-phone"
+                type="tel"
+                autoComplete="tel"
+                value={data.phone ?? ""}
+                onChange={(e) => onChange("phone", e.target.value)}
+                placeholder="(555) 123-4567"
+                className="mt-1"
+              />
+            </div>
+          </>
+        )}
       </div>
-    </div>
+    </form>
   );
 }
+
+/** A web address made from the person's name, e.g. "Jane Smith" -> "janesmith". */
+function suggestSubdomain(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 32);
+}
+/** Addresses the backend assigns before the person picks one are long random strings. */
+const looksGenerated = (subdomain: string) => /^[a-z0-9]{20,}$/.test(subdomain);
 
 function PlanStep() {
   const handlePlanSelect = (tier: string, isAnnual: boolean) => {
@@ -623,7 +643,7 @@ function CompletionStep() {
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { isLoaded: userLoaded, isSignedIn } = useUser();
+  const { isLoaded: userLoaded, isSignedIn, user } = useUser();
   const { organization: clerkOrg, isLoaded: clerkOrgLoaded } =
     useOrganization();
   const orgList = useOrganizationList();
@@ -692,8 +712,25 @@ export default function OnboardingPage() {
   }, [convexOrg]);
 
   const updateField = useCallback((field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+    setFormData((prev) => ({
+      ...prev,
+      [field]: value,
+      ...(field === "agentName" ? { nameError: "" } : {}),
+    }));
   }, []);
+
+  // Sign-up already asked for a name and phone on some setups: do not ask twice.
+  const knownName = user?.fullName ?? "";
+  const knownPhone = user?.primaryPhoneNumber?.phoneNumber ?? "";
+  useEffect(() => {
+    if (!knownName && !knownPhone) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFormData((prev) => ({
+      ...prev,
+      agentName: prev.agentName ?? knownName,
+      phone: prev.phone ?? knownPhone,
+    }));
+  }, [knownName, knownPhone]);
 
   const ensureClerkOrg = async (orgName: string) => {
     if (clerkOrg) return;
@@ -717,7 +754,7 @@ export default function OnboardingPage() {
         case "welcome": {
           const name = (formData.agentName ?? "").trim();
           if (!name) {
-            toast.error("Please enter your name");
+            updateField("nameError", "Enter your name to continue.");
             return;
           }
           const orgName = `${name}'s Real Estate`;
@@ -729,6 +766,12 @@ export default function OnboardingPage() {
             brokerage: formData.brokerage || undefined,
             phone: formData.phone || undefined,
           });
+          // Offer a readable web address instead of the random one assigned at creation.
+          setFormData((prev) =>
+            !prev.subdomain || looksGenerated(prev.subdomain)
+              ? { ...prev, subdomain: suggestSubdomain(name) }
+              : prev,
+          );
           break;
         }
         case "subdomain": {
@@ -766,7 +809,12 @@ export default function OnboardingPage() {
         setCurrentStep(currentStep + 1);
       } else {
         await markComplete({});
-        setIsComplete(true);
+        if (developmentFeaturesEnabled) {
+          setIsComplete(true);
+        } else {
+          // One question asked: go straight to the workspace, where the first step is waiting.
+          router.push("/dashboard");
+        }
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong");
@@ -825,7 +873,13 @@ export default function OnboardingPage() {
   const renderStep = () => {
     switch (STEPS[currentStep].key) {
       case "welcome":
-        return <WelcomeStep data={formData} onChange={updateField} />;
+        return (
+          <WelcomeStep
+            data={formData}
+            onChange={updateField}
+            onSubmit={() => void handleNext()}
+          />
+        );
       case "plan":
         return <PlanStep />;
       case "subdomain":
@@ -857,14 +911,16 @@ export default function OnboardingPage() {
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t pt-6">
         <div className="flex gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleCompleteLater}
-            disabled={busy || !convexOrg}
-          >
-            Complete Later
-          </Button>
+          {developmentFeaturesEnabled && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleCompleteLater}
+              disabled={busy || !convexOrg}
+            >
+              Finish this later
+            </Button>
+          )}
         </div>
 
         <div className="flex gap-2">
@@ -882,7 +938,9 @@ export default function OnboardingPage() {
             {busy
               ? "Saving..."
               : currentStep === STEPS.length - 1
-                ? "Finish Setup"
+                ? developmentFeaturesEnabled
+                  ? "Finish Setup"
+                  : "Open my workspace"
                 : "Continue"}
           </Button>
         </div>

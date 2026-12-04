@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
@@ -70,6 +70,13 @@ export function TestWorkspaceHome() {
   const properties = useAuthedQuery(api.properties.list, {}) as
     | PropertyRow[]
     | undefined;
+  // Only used to tick off the first-run steps below.
+  const contacts = useAuthedQuery(api.contacts.list, {}) as
+    | { tags?: string[] }[]
+    | undefined;
+  const allTasks = useAuthedQuery(api.tasksCrud.list, {}) as
+    | unknown[]
+    | undefined;
   const updateTask = useMutation(api.tasksCrud.update);
   const canEdit = useCanEdit();
   const [now] = useState(() => Date.now());
@@ -87,12 +94,110 @@ export function TestWorkspaceHome() {
     }
   }
 
+  const setupLoaded =
+    contacts !== undefined && allTasks !== undefined && properties !== undefined;
+  const steps = [
+    {
+      done: (properties?.length ?? 0) > 0,
+      title: "Add your first property",
+      detail:
+        "Paste a listing link or type an address. Photos, a description and a flyer follow from it.",
+      href: "/dashboard/properties",
+      action: "Add a property",
+    },
+    {
+      done: (contacts?.length ?? 0) > 0,
+      title: "Bring in your contacts",
+      detail:
+        "Drop in an Excel or CSV file. We match the columns and you review everything before it is saved.",
+      href: "/dashboard/contacts/import",
+      action: "Import a file",
+    },
+    {
+      done: (contacts ?? []).some((contact) => contact.tags?.length),
+      title: "Tag someone",
+      detail:
+        "Tags are labels like Buyer or Past Client. Open a contact and add one so you can find groups of people fast.",
+      href: "/dashboard/contacts",
+      action: "Open contacts",
+    },
+    {
+      done: (allTasks?.length ?? 0) > 0,
+      title: "Set your first follow-up",
+      detail:
+        "A follow-up is a reminder to call, write, or visit. Give it a date and it shows up here when it is due.",
+      href: "/dashboard/tasks?new=true",
+      action: "Add a follow-up",
+    },
+  ];
+  const doneCount = steps.filter((step) => step.done).length;
+  const nextStep = steps.find((step) => !step.done);
+
   return (
     <div className="mx-auto max-w-4xl">
       <h1 className="text-2xl font-semibold tracking-tight">Today</h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
         What needs you first, then the rest of your workspace.
       </p>
+
+      {setupLoaded && nextStep && (
+        <section className="mt-8" aria-labelledby="setup-heading">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="setup-heading" className="text-base font-semibold">
+              Getting set up
+            </h2>
+            <p className="text-sm tabular-nums text-muted-foreground">
+              {doneCount} of {steps.length} done
+            </p>
+          </div>
+          <ol className="mt-3 border-y">
+            {steps.map((step) => (
+              <li
+                key={step.title}
+                className="flex items-start gap-4 border-b px-2 py-5 last:border-0"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                    step.done
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-muted-foreground/40"
+                  }`}
+                >
+                  {step.done && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h3
+                    className={`text-sm font-semibold ${step.done ? "text-muted-foreground line-through" : ""}`}
+                  >
+                    {step.title}
+                    <span className="sr-only">
+                      {step.done ? " (done)" : " (not done yet)"}
+                    </span>
+                  </h3>
+                  {!step.done && (
+                    <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                      {step.detail}
+                    </p>
+                  )}
+                </div>
+                {!step.done && (
+                  <Link
+                    href={step.href}
+                    className={`inline-flex h-9 shrink-0 items-center rounded-md px-3 text-sm font-medium ${
+                      step === nextStep
+                        ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                        : "border text-primary hover:bg-accent"
+                    }`}
+                  >
+                    {step.action}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       <section aria-labelledby="due-heading" className="mt-8">
         <div className="flex items-baseline justify-between gap-4">

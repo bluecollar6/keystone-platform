@@ -4,6 +4,7 @@ import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
+import { useClerk } from "@clerk/nextjs";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -221,11 +222,31 @@ function FullSettingsPage() {
   );
 }
 
+function AccountRow() {
+  const clerk = useClerk();
+  return (
+    <button
+      type="button"
+      onClick={() => clerk.openUserProfile()}
+      className="flex w-full items-center justify-between gap-4 rounded-md p-3 text-left hover:bg-accent"
+    >
+      <div>
+        <h3 className="font-semibold">Your account</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Change your name, email, phone, or password.
+        </p>
+      </div>
+      <ChevronRight aria-hidden="true" className="h-5 w-5" />
+    </button>
+  );
+}
+
 export default function SettingsPage() {
   return developmentFeaturesEnabled ? (
     <FullSettingsPage />
   ) : (
-    <section className="border-y py-6">
+    <section className="space-y-1 border-y py-6">
+      <AccountRow />
       <Link
         href="/dashboard/settings/tags"
         className="flex items-center justify-between gap-4 rounded-md p-3 hover:bg-accent"
@@ -233,7 +254,7 @@ export default function SettingsPage() {
         <div>
           <h3 className="font-semibold">Contact tags</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Rename tags or consolidate categories across your contacts.
+            Rename or remove the labels you put on contacts.
           </p>
         </div>
         <ChevronRight aria-hidden="true" className="h-5 w-5" />

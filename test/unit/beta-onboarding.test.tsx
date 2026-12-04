@@ -11,8 +11,11 @@ vi.mock("convex/react", () => ({useConvexAuth:()=>({isAuthenticated:true}), useQ
 afterEach(cleanup);
 it("keeps initial setup available without forcing unfinished provider steps or allowing a redirect loop", () => {
   render(<OnboardingPage/>);
-  expect(screen.getByRole("button", {name:"Finish Setup"})).toBeInTheDocument();
-  expect(screen.getByRole("button", {name:"Complete Later"})).toBeDisabled();
+  // One question, one button: nothing to postpone, so no way to skip into a redirect loop.
+  expect(screen.getByLabelText("Your name")).toBeInTheDocument();
+  expect(screen.getByRole("button", {name:"Open my workspace"})).toBeInTheDocument();
+  expect(screen.queryByRole("button", {name:/later/i})).not.toBeInTheDocument();
+  expect(screen.queryByText("License number (optional)")).not.toBeInTheDocument();
   expect(screen.queryByText("Select Plan")).not.toBeInTheDocument();
   expect(screen.queryByText("Connect MLS")).not.toBeInTheDocument();
 });
