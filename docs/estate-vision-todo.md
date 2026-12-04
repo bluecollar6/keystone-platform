@@ -2,7 +2,7 @@
 
 The running list of what Estate Vision still needs, in rough priority order
 within each section. Tick items off here as they ship, and add new ideas at the
-bottom of the section they belong to. Last updated 2026-12-03.
+bottom of the section they belong to. Last updated 2026-12-03 (old Keystone plan section added).
 
 ## Done so far
 
@@ -94,7 +94,10 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Run one real video from a property page end to end (only tested against a stand-in for the video maker, and against the real status of three houses already in it). Costs about $3 to plan and about $13 to make
 - [ ] The video maker only works while Colin's Mac is on. Before customers, it has to run on a server
 - [ ] Phone reels and sound: Colin chose silent export first (cut to a beat, no sound, the agent adds the song inside Instagram or TikTok). The reels the video maker cuts today may carry its own music; check, and say on the screen that the export is silent
-- [ ] Let the agent change the film from the property page (re-do a scene, change the order). Today that is done in the video maker itself
+- [x] Change the film from the property page ("Change the film" in the Promo video section): reorder scenes, leave photos out, link or unlink, rewrite a scene's camera move, choose World Labs or Kling and its settings, make one scene again (price on the button), watch takes and use another one (free), rules for this house, plan again, talk to the editor, get the full-quality film, and the video maker's listing kit
+- [ ] Try the film editor on a real video (only tested against a stand-in for the video maker; no real house was changed)
+- [ ] The editor's messages cost a few cents each on the video maker's account and are not yet counted or capped per property
+- [ ] Show each take as a small picture in the list (today a take opens in a new tab when Watch is pressed)
 - [ ] Link a house that already has a film in the video maker to its property, instead of paying for it again
 - [ ] Add the video's cost to the property's running spend total
 
@@ -130,9 +133,63 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Fair housing review of assistant output by someone qualified
 - [ ] Push the `murging` branch to GitHub and decide how it merges
 
+## From the old Keystone plan
+
+On 2026-12-03 the old Keystone plan was checked against the code and sorted
+against the do-not-build list (`docs/product/build-and-dont-build.md`).
+
+Built on 2026-12-03 in the `langostino` worktree (branch
+`bluecollar6/keystone-feature-gaps-tax`, not committed, not yet merged into
+`murging`). Screens only, no backend change. Tested with automated tests, not
+yet clicked through in a browser.
+
+- [x] Contact list: filter by tag, filter to unsubscribed people, coloured tags, a red Unsubscribed label, and a notice when more than 500 people match
+- [x] Deal page: click a checklist item to rename it, arrows to reorder, change the closing date, and an offer to move the open deadlines by the same number of days (the agent confirms; nothing is calculated from a contract)
+- [x] Email template editor: live preview with a sample contact filled in
+- [x] Tasks: filter by due date (overdue, today, next 7 days, no date)
+- [x] Campaigns: the All / Active / Inactive buttons work; the screen no longer promises automatic enrolment or text steps that do not exist
+- [x] Billing page: a "Receipts for your records" card that opens the invoices (shows once Stripe is connected)
+- [ ] Click through these six on a signed-in test account, then merge the branch into `murging`
+
+Still to build. Each needs a backend change, so it has to be done from a
+session opened in the `murging` worktree:
+
+- [ ] **Incoming texts can be filed under another agent's contact** (a STOP too). Being fixed with the texting consent work already under way in `murging`.
+- [ ] **Failed emails are probably recorded as sent.** Check against a real Resend account, then record failures and retry.
+- [ ] Contact list stops at 500 people. Load in pages so nobody is hidden.
+- [ ] "Last contact" date never updates when an email, text or call is logged.
+- [ ] Unsubscribe link and mailing-address footer on every marketing email. Needed before any campaign or newsletter is sent.
+- [ ] Campaigns: turning one off must stop its sends; add a contact to a campaign and pause or stop it from the contact page; edit a campaign after it is made. Do the unsubscribe link first.
+- [ ] Newsletters: fill in name fields, record opens and clicks, a proper editor instead of an HTML box.
+- [ ] Deal documents: upload a file instead of pasting a link; download all as one file.
+- [ ] Deal deadline reminders (day before, day of, overdue), a deadlines card on Today, and a month calendar.
+- [ ] Open house sign-in: welcome email, match returning visitors by phone as well as email, work without a QR code.
+- [ ] Plan limits: warn at 80% of the monthly emails or texts, stop at 100%, lock editing after failed payments, and hold higher-plan features back from Solo. Decide the limits first (see "Needs Colin").
+- [ ] Billing: seat count at checkout, trial that starts with Team features, a reminder 3 days before the trial ends, a receipts list with a yearly total inside the app.
+- [ ] Onboarding steps that are placeholders today: choose a plan, email domain, bring contacts.
+- [ ] Platform admin tools for Colin: extend a trial, give a credit, change a plan, switch an account off, view an account as its agent (with a log).
+- [ ] Agent website: blog editor, page titles and descriptions for search engines, logo upload, contact form that alerts the agent.
+- [ ] Check new contacts' email and phone automatically (needs the two checking-service keys).
+
+Parked on purpose (already on the do-not-build or later lists):
+
+- Map on property search: needs a paid map licence for real estate.
+- Other brokers' MLS listings, client search accounts, saved searches, listing alert emails, Friday open house and new construction emails: need broker and MLS approval.
+- Posting to Facebook, Instagram and LinkedIn from the product: agents copy and post for now; only if demand shows up.
+- Texting of any kind until consent records and carrier signup are finished.
+- Lead scoring ("hot leads"): depends on client search accounts; "likely to sell" scores are on the do-not-build list.
+- Mileage, bookkeeping and commission accounting.
+
 ## Needs Colin
 
 - [ ] Paste one of your own listing pages, tick the photo box, and say what happened
 - [ ] FGCMLS API access: do you have it, or have you applied?
 - [ ] Resend account (email) and Twilio account (texting) when we reach the features that need them
 - [ ] Feedback from one real listing run through the assistant
+- [ ] In Stripe (Settings, then Emails): switch on "Successful payments" so every agent is emailed a receipt. In Stripe (Settings, then Billing, then Customer portal): switch on "Invoice history". Put Estate Vision's legal business name and address under Settings, then Business details, because that is what prints on the receipt agents give their tax preparer
+- [ ] Ask a tax adviser for one sentence we may say to agents about deducting the subscription; until then the product says only "for your bookkeeper or your tax return"
+- [ ] Decide: should Gmail, Outlook and Google Calendar connect to Estate Vision? Each needs a Google or Microsoft developer sign-up and a review by them that takes weeks
+- [ ] Decide: keep or remove "Audiences" (it exports client emails and phones to upload into Facebook and Google ads). Today the export file is empty. Uploading clients to ad platforms needs their consent and a line in the privacy policy, so I left it unfinished until you choose
+- [ ] Decide the plan limits: are 500 texts and 5,000 emails a month for Solo (old Keystone numbers) still right for Estate Vision?
+- [ ] Decide: which hidden screens should agents see? Deals, templates, campaigns, newsletters and billing are built but switched off for everyone; only Today, Properties, Contacts, Tasks, Personalize and Settings show
+- [ ] Mailing address for the footer of marketing emails (the law requires a real postal address on each one)

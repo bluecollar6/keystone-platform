@@ -66,7 +66,14 @@ export const videoContext = internalQuery({
   args: { propertyId: v.id("properties"), forMaking: v.boolean() },
   returns: v.union(
     refusal,
-    v.object({ ok: v.literal(true), slug: v.string(), state: v.string(), filmName: v.union(v.string(), v.null()) }),
+    v.object({
+      ok: v.literal(true),
+      slug: v.string(),
+      state: v.string(),
+      filmName: v.union(v.string(), v.null()),
+      filmAt: v.number(),
+      hasReels: v.boolean(),
+    }),
   ),
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
@@ -81,7 +88,14 @@ export const videoContext = internalQuery({
         message: video.state === "making" ? "The video is already being made." : "Plan the video first.",
       };
     }
-    return { ok: true as const, slug: video.slug, state: video.state, filmName: video.filmName ?? null };
+    return {
+      ok: true as const,
+      slug: video.slug,
+      state: video.state,
+      filmName: video.filmName ?? null,
+      filmAt: video.filmAt ?? 0,
+      hasReels: Boolean(video.reels?.length),
+    };
   },
 });
 
@@ -97,7 +111,7 @@ export const current = internalQuery({
 /** The next few photos to send, in the order the agent put them. */
 export const photoBatch = internalQuery({
   args: { propertyId: v.id("properties"), offset: v.number() },
-  returns: v.array(v.object({ storageId: v.id("_storage"), number: v.number() })),
+  returns: v.array(v.object({ photoId: v.id("propertyPhotos"), storageId: v.id("_storage"), number: v.number() })),
   handler: async (ctx, args) => {
     const photos = await ctx.db
       .query("propertyPhotos")
@@ -105,7 +119,7 @@ export const photoBatch = internalQuery({
       .take(MAX_PHOTOS_PER_PROPERTY);
     return photos
       .slice(args.offset, args.offset + VIDEO_PHOTO_BATCH)
-      .map((photo, index) => ({ storageId: photo.storageId, number: args.offset + index + 1 }));
+      .map((photo, index) => ({ photoId: photo._id, storageId: photo.storageId, number: args.offset + index + 1 }));
   },
 });
 
@@ -153,6 +167,7 @@ const changes = v.object({
   scenes: v.optional(v.number()),
   estimateUsd: v.optional(v.number()),
   upToUsd: v.optional(v.number()),
+  photoIds: v.optional(v.array(v.id("propertyPhotos"))),
 });
 
 async function deleteFiles(ctx: MutationCtx, ids: (Id<"_storage"> | undefined)[]) {
@@ -198,6 +213,7 @@ export const saveFilm = internalMutation({
     filmStorageId: v.id("_storage"),
     posterStorageId: v.optional(v.id("_storage")),
     filmName: v.string(),
+    filmAt: v.number(),
   },
   returns: v.boolean(),
   handler: async (ctx, args) => {
@@ -217,6 +233,7 @@ export const saveFilm = internalMutation({
       filmStorageId: args.filmStorageId,
       posterStorageId: args.posterStorageId,
       filmName: args.filmName,
+      filmAt: args.filmAt,
       reels: undefined,
       updatedAt: Date.now(),
     };
@@ -243,5 +260,32 @@ export const saveReels = internalMutation({
     await deleteFiles(ctx, (video.reels ?? []).map((reel) => reel.storageId));
     await ctx.db.patch(property._id, { video: { ...video, reels: args.reels, updatedAt: Date.now() } });
     return true;
+  },
+});
+
+/** This property's photos as the video maker numbers them: the picture for listing-01.jpg is first. */
+export const sentPhotoUrls = internalQuery({
+  args: { propertyId: v.id("properties") },
+  returns: v.array(v.union(v.string(), v.null())),
+  handler: async (ctx, args) => {
+    const property = await ctx.db.get(args.propertyId);
+    const ids = property?.video?.photoIds ?? [];
+    return await Promise.all(
+      ids.map(async (id) => {
+        const photo = await ctx.db.get(id);
+        if (!photo || photo.propertyId !== args.propertyId) return null;
+        return await ctx.storage.getUrl(photo.smallStorageId ?? photo.storageId);
+      }),
+    );
+  },
+});
+
+/** A copy of one of the video maker's files, made so the agent can watch or download it, is removed later. */
+export const deleteFile = internalMutation({
+  args: { storageId: v.id("_storage") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await ctx.storage.delete(args.storageId);
+    return null;
   },
 });

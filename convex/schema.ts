@@ -686,6 +686,10 @@ export default defineSchema({
         filmStorageId: v.optional(v.id("_storage")),
         posterStorageId: v.optional(v.id("_storage")),
         filmName: v.optional(v.string()),
+        // When the video maker wrote the film. A film cut again keeps its name, so this tells the two apart.
+        filmAt: v.optional(v.number()),
+        // This property's photos in the video maker's order: its listing-01.jpg is the first one here.
+        photoIds: v.optional(v.array(v.id("propertyPhotos"))),
         reels: v.optional(
           v.array(v.object({ storageId: v.id("_storage"), label: v.string(), seconds: v.number() }))
         ),

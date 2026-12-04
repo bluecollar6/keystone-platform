@@ -5,6 +5,7 @@ import { useAction } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { VideoStudio } from "@/components/dashboard/property-video-studio";
 import { api } from "../../../convex/_generated/api";
 import { etaText } from "../../../convex/lib/propertyVideo";
 
@@ -25,6 +26,7 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
   const make = useAction(api.propertyVideoActions.make);
   const refresh = useAction(api.propertyVideoActions.refresh);
   const [busy, setBusy] = useState(false);
+  const [studio, setStudio] = useState(false);
 
   async function run(work: () => Promise<{ ok: true } | { ok: false; message: string }>, done: string) {
     setBusy(true);
@@ -179,6 +181,17 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
               ? "The wide film is for your website and YouTube. The tall phone reels are for Instagram, TikTok and Stories."
               : "The wide film is for your website and YouTube. Tall phone reels are cut after the film and appear here when they are done."}
           </p>
+        </div>
+      ) : null}
+
+      {canEdit && info.connected && video && (video.scenes || info.filmUrl) ? (
+        <div className="mt-4">
+          <Button type="button" variant="outline" aria-expanded={studio} onClick={() => setStudio((open) => !open)}>
+            {studio ? "Close the film editor" : info.filmUrl ? "Change the film" : "Change the plan before filming"}
+          </Button>
+          {studio ? (
+            <VideoStudio propertyId={property._id} address={property.address} working={Boolean(working)} planEstimateUsd={info.planEstimateUsd} />
+          ) : null}
         </div>
       ) : null}
     </section>

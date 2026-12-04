@@ -43,13 +43,32 @@ export type WorkerStatus = {
     noCredit?: boolean;
     log?: string[];
   } | null;
-  shots?: { left?: boolean; landing?: boolean }[] | null;
+  shots?: WorkerShot[] | null;
+  rules?: { house?: string; all?: string } | null;
+  takeCost?: { worldlabs?: number; kling?: number } | null;
   estimate?: { dollars?: number; upTo?: number; atlasDollars?: number; sure?: number; atlas?: number } | null;
   films?: { name: string; share?: boolean; mb?: number; at?: number }[];
   filmPoster?: string | null;
 };
 
-export type WorkerFilm = { name: string; mb: number };
+/** One photo of the plan, as the video maker describes it. */
+export type WorkerShot = {
+  photo?: string;
+  move?: string;
+  prompt?: string;
+  why?: string;
+  endNext?: boolean;
+  landing?: boolean;
+  left?: boolean;
+  alone?: boolean;
+  films?: string;
+  follows?: number;
+  want?: number;
+  scene?: { move?: string; reach?: string; side?: string; hold?: string[] };
+  clips?: { file?: string; chosen?: boolean; checked?: boolean; clean?: number | null; summary?: string; problem?: string | null; model?: string | null }[];
+};
+
+export type WorkerFilm = { name: string; mb: number; at: number };
 
 export type VideoStep =
   | { kind: "working"; label: string; etaSeconds?: number }
@@ -75,7 +94,7 @@ export function makeEstimate(status: WorkerStatus): { estimateUsd: number; upToU
 export function filmToKeep(status: WorkerStatus): WorkerFilm | null {
   const films = status.films ?? [];
   const pick = films.find((film) => film.share) ?? films[0];
-  return pick ? { name: pick.name, mb: pick.mb ?? 0 } : null;
+  return pick ? { name: pick.name, mb: pick.mb ?? 0, at: pick.at ?? 0 } : null;
 }
 
 function lastLine(log: string[] | undefined): string {
@@ -134,4 +153,21 @@ export function etaText(seconds: number | undefined): string {
   if (minutes < 60) return `about ${minutes} minutes left`;
   const hours = Math.round((minutes / 60) * 10) / 10;
   return `about ${hours} hours left`;
+}
+
+/** "listing-07.jpg" is the seventh photo sent: 7. Zero when the name is not one of the video maker's. */
+export function photoNumber(name: string | undefined): number {
+  const match = String(name ?? "").match(/^listing-(\d+)\.\w+$/);
+  return match ? Number(match[1]) : 0;
+}
+
+/** A file name safe to ask the video maker for: no folders, nothing odd. */
+export function safeFileName(name: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/.test(name) && !name.includes("..");
+}
+
+/** What one more take of a scene costs: its own clip, and one for each scene chained after it. */
+export function sceneCost(shot: WorkerShot, takeCost: WorkerStatus["takeCost"]): number {
+  const each = shot.films === "worldlabs" ? takeCost?.worldlabs ?? 1.12 : takeCost?.kling ?? 0.69;
+  return Math.round(each * (1 + (shot.follows ?? 0)) * 100) / 100;
 }

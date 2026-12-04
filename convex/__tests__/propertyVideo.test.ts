@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { etaText, filmToKeep, makeEstimate, videoStep } from "../lib/propertyVideo";
+import { etaText, filmToKeep, makeEstimate, photoNumber, safeFileName, sceneCost, videoStep } from "../lib/propertyVideo";
 import type { WorkerStatus } from "../lib/propertyVideo";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
@@ -18,6 +18,9 @@ function fakeWorker() {
     pack: { reels: [] as { file: string; label: string; seconds: number }[], making: false },
     refuse: null as null | { path: string; status: number; error: string },
     down: false,
+    // Names of photos the video maker turns away (too small, unreadable).
+    skip: [] as string[],
+    chat: { items: [] as unknown[], busy: false, watching: false, suggest: "Is anything missing from the film?" } as Record<string, unknown>,
   };
   const json = (data: unknown, status = 200) =>
     new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -27,7 +30,8 @@ function fakeWorker() {
     const method = init?.method ?? "GET";
     const headers = new Headers(init?.headers);
     const form = init?.body instanceof FormData ? init.body : null;
-    const files = form ? form.getAll("photos").length : 0;
+    const sentNames = form ? form.getAll("photos").map((file) => (file as File).name) : [];
+    const files = sentNames.length;
     asked.push({
       method,
       path: url.pathname,
@@ -41,9 +45,13 @@ function fakeWorker() {
     }
     if (method === "POST" && url.pathname === "/api/projects") return json({ project: { slug: "1-a-st-cape-coral" } });
     if (method === "POST" && url.pathname.endsWith("/photos")) {
-      state.photos += files;
-      return json({ added: files, skipped: [] });
+      const skipped = sentNames.filter((name) => state.skip.includes(name));
+      state.photos += files - skipped.length;
+      return json({ added: files - skipped.length, skipped: skipped.map((name) => ({ name, reason: "too small" })) });
     }
+    if (url.pathname.includes("/assistant")) return json(state.chat);
+    if (method === "PUT") return json(state.statuses[0] ?? {});
+    if (url.pathname.includes("/walkthrough/clip/")) return new Response(new Uint8Array(16), { status: 200 });
     if (url.pathname.endsWith("/walkthrough")) {
       if (method === "POST") return json({});
       return json(state.statuses.length > 1 ? state.statuses.shift() : state.statuses[0] ?? {});
@@ -216,7 +224,7 @@ describe("reading the video maker's status", () => {
   it("turns a status into the step the page shows", () => {
     expect(videoStep("planning", PLANNING)).toEqual({ kind: "working", label: "Sorting the photos into rooms", etaSeconds: 400 });
     expect(videoStep("planning", PLANNED)).toEqual({ kind: "planned", scenes: 3, estimateUsd: 2.11, upToUsd: 3.23 });
-    expect(videoStep("making", MADE)).toEqual({ kind: "ready", film: { name: "house-smooth-share.mp4", mb: 43 }, poster: "house-poster.jpg" });
+    expect(videoStep("making", MADE)).toEqual({ kind: "ready", film: { name: "house-smooth-share.mp4", mb: 43, at: 0 }, poster: "house-poster.jpg" });
     // A house whose film already exists is ready, not waiting to be paid for again.
     expect(videoStep("planning", MADE).kind).toBe("ready");
     // A restart loses the job: the record must not sit on "making" for ever.
@@ -230,8 +238,181 @@ describe("reading the video maker's status", () => {
   it("works out the price and the film to keep", () => {
     expect(makeEstimate(PLANNED)).toEqual({ estimateUsd: 2.11, upToUsd: 3.23, nothingToMake: false });
     expect(makeEstimate({})).toEqual({ estimateUsd: 0, upToUsd: 0, nothingToMake: true });
-    expect(filmToKeep({ films: [{ name: "a.mp4" }] })).toEqual({ name: "a.mp4", mb: 0 });
+    expect(filmToKeep({ films: [{ name: "a.mp4", at: 7 }] })).toEqual({ name: "a.mp4", mb: 0, at: 7 });
     expect(filmToKeep({})).toBeNull();
     expect([etaText(undefined), etaText(40), etaText(700), etaText(5400)]).toEqual(["", "about a minute left", "about 12 minutes left", "about 1.5 hours left"]);
+  });
+});
+
+const SHOTS = [
+  { photo: "listing-02.jpg", move: "push in", prompt: "slow push in toward the entry", why: "Head-on.", films: "worldlabs", alone: true, follows: 0, scene: { move: "in", reach: "far", side: "auto", hold: ["mirror"] }, clips: [{ file: "02.t1.mp4", chosen: true, checked: true, clean: 5, summary: "Clean." }, { file: "02.t2.mp4", chosen: false, checked: true, clean: 2, problem: "2s: warp: the door bends" }] },
+  { photo: "listing-01.jpg", move: "orbit left", prompt: "orbit left around the sofa", endNext: true, films: "kling", alone: false, follows: 1, want: 1, clips: [] },
+  { photo: "listing-03.jpg", landing: true, films: "kling" },
+  { photo: "listing-05.jpg", left: true, films: "kling" },
+];
+const WITH_FILM: WorkerStatus = {
+  job: null,
+  shots: SHOTS,
+  rules: { house: "Open on the pool.", all: "Secret rules for every house." },
+  takeCost: { worldlabs: 1.12, kling: 0.69 },
+  estimate: { sure: 1, dollars: 0.56, upTo: 0.56, atlas: 0, atlasDollars: 0 },
+  films: [{ name: "house-smooth.mp4", share: false, mb: 143, at: 5 }, { name: "house-smooth-share.mp4", share: true, mb: 43, at: 5 }],
+  filmPoster: null,
+};
+
+/** A property whose video is planned, with its photos sent (the second one turned away). */
+async function planned() {
+  const made = await setup();
+  worker.state.skip = ["photo-02.jpg"];
+  worker.state.statuses = [PLANNED];
+  await made.asA.action(api.propertyVideoActions.plan, { propertyId: made.propertyId });
+  await made.t.finishAllScheduledFunctions(vi.runAllTimers);
+  worker.asked.length = 0;
+  return made;
+}
+const posts = () => worker.asked.filter((call) => call.method !== "GET").map((call) => [call.method, call.path.split("/").slice(4).join("/"), call.body]);
+
+describe("changing the film from the property page", () => {
+  it("shows the plan with this property's own pictures, even when a photo was turned away", async () => {
+    const { asA, propertyId, video } = await planned();
+    expect((await video()).property.video).toMatchObject({ photosAdded: 7 });
+    expect((await video()).property.video?.photoIds).toHaveLength(7);
+    worker.state.statuses = [WITH_FILM];
+    const view = await asA.action(api.propertyVideoStudioActions.view, { propertyId });
+    if (!view.ok) throw new Error(view.message);
+    expect(view).toMatchObject({ houseRules: "Open on the pool.", hasFilm: true, fullFilm: { name: "house-smooth.mp4", mb: 143 }, estimateUsd: 0.56, nothingToMake: false });
+    // The rules for every house belong to the video maker's owner and never reach an agent.
+    expect(JSON.stringify(view)).not.toContain("Secret rules");
+    expect(view.scenes.map((scene) => [scene.photo, scene.kind, scene.filmedBy, scene.againUsd, scene.waiting])).toEqual([
+      ["listing-02.jpg", "scene", "worldlabs", 1.12, false],
+      ["listing-01.jpg", "scene", "kling", 1.38, true],
+      ["listing-03.jpg", "landing", "kling", 0.69, false],
+      ["listing-05.jpg", "left", "kling", 0.69, false],
+    ]);
+    expect(view.scenes[0]).toMatchObject({ settings: { move: "in", reach: "far", hold: ["mirror"] }, takes: [{ file: "02.t1.mp4", chosen: true, score: 5 }, { file: "02.t2.mp4", chosen: false, problem: "2s: warp: the door bends" }] });
+    // Photo 2 was turned away, so the video maker's third photo is this property's fourth.
+    const own = (await video()).photos.map((photo) => photo._id);
+    expect((await video()).property.video?.photoIds?.slice(0, 3)).toEqual([own[0], own[2], own[3]]);
+    expect(view.scenes.every((scene) => typeof scene.photoUrl === "string")).toBe(true);
+  });
+
+  it("saves a changed plan for free and puts the new price on the record", async () => {
+    const { asA, asB, propertyId, video } = await planned();
+    worker.state.statuses = [{ ...PLANNED, estimate: { sure: 3, dollars: 1.68, upTo: 1.68, atlas: 0, atlasDollars: 0 } }];
+    const shots = [{ photo: "listing-02.jpg", cut: false, endNext: false, prompt: "pull back from the door" }, { photo: "listing-01.jpg", cut: true, endNext: false }];
+    expect(await asB.action(api.propertyVideoStudioActions.savePlan, { propertyId, shots })).toEqual({ ok: false, message: "Property not found." });
+    expect(await asA.action(api.propertyVideoStudioActions.savePlan, { propertyId, shots: [{ photo: "../../etc/passwd", cut: false, endNext: false }] })).toMatchObject({ ok: false });
+    expect(posts()).toEqual([]);
+    expect(await asA.action(api.propertyVideoStudioActions.savePlan, { propertyId, shots })).toEqual({ ok: true });
+    expect(posts()).toEqual([["PUT", "walkthrough/plan", { shots }]]);
+    expect((await video()).property.video).toMatchObject({ state: "planned", estimateUsd: 1.68 });
+  });
+
+  it("makes one scene again only at the price shown, uses another take for free, and plans again", async () => {
+    const { t, asA, propertyId, video } = await planned();
+    worker.state.statuses = [WITH_FILM];
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScene, { propertyId, photo: "listing-01.jpg", shownUsd: 0.69 })).toMatchObject({ ok: false, message: expect.stringContaining("$1.38") });
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScene, { propertyId, photo: "listing-05.jpg", shownUsd: 9 })).toMatchObject({ ok: false, message: expect.stringContaining("no clip of its own") });
+    expect(posts()).toEqual([]);
+
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScene, { propertyId, photo: "listing-01.jpg", shownUsd: 1.38 })).toEqual({ ok: true });
+    expect(posts()).toEqual([
+      ["PUT", "walkthrough/scene", { photo: "listing-01.jpg", again: true }],
+      ["POST", "walkthrough", { action: "scene", only: 2 }],
+    ]);
+    expect((await video()).property.video).toMatchObject({ state: "making", label: "Making the scene again" });
+    // While it is being made nothing else can be changed.
+    expect(await asA.action(api.propertyVideoStudioActions.chooseTake, { propertyId, photo: "listing-02.jpg", file: "02.t2.mp4" })).toMatchObject({ ok: false, message: expect.stringContaining("Wait") });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await video()).property.video).toMatchObject({ state: "ready", filmAt: 5 });
+
+    worker.asked.length = 0;
+    expect(await asA.action(api.propertyVideoStudioActions.chooseTake, { propertyId, photo: "listing-02.jpg", file: "02.t2.mp4" })).toEqual({ ok: true });
+    expect(posts()).toEqual([
+      ["PUT", "walkthrough/take", { photo: "listing-02.jpg", chosen: "02.t2.mp4" }],
+      ["POST", "walkthrough", { action: "film" }],
+    ]);
+    // The film cut again has the same name and a new time: it is brought over again.
+    worker.state.statuses = [{ ...WITH_FILM, films: WITH_FILM.films!.map((film) => ({ ...film, at: 9 })) }];
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await video()).property.video).toMatchObject({ state: "ready", filmAt: 9 });
+
+    worker.asked.length = 0;
+    expect(await asA.action(api.propertyVideoStudioActions.saveRules, { propertyId, house: "Open on the pool." })).toEqual({ ok: true });
+    expect(await asA.action(api.propertyVideoStudioActions.planAgain, { propertyId })).toEqual({ ok: true });
+    expect(posts()).toEqual([
+      ["PUT", "walkthrough/rules", { house: "Open on the pool." }],
+      ["POST", "walkthrough", { action: "plan", setAside: true }],
+    ]);
+    expect((await video()).property.video).toMatchObject({ state: "planning" });
+  });
+
+  it("saves how a scene is filmed, and hands over a take, the full film or the flyer only by a plain file name", async () => {
+    const { asA, asB, propertyId } = await planned();
+    worker.state.statuses = [WITH_FILM];
+    expect(await asA.action(api.propertyVideoStudioActions.editScene, { propertyId, photo: "listing-02.jpg", engine: "worldlabs", move: "back", reach: "far", side: "left", hold: ["screen"] })).toEqual({ ok: true });
+    expect(posts()).toEqual([["PUT", "walkthrough/scene", { photo: "listing-02.jpg", engine: "worldlabs", move: "back", reach: "far", side: "left", hold: ["screen"] }]]);
+
+    expect(await asA.action(api.propertyVideoStudioActions.fileLink, { propertyId, kind: "take", name: "02.t2.mp4" })).toMatchObject({ ok: true, url: expect.any(String) });
+    expect(worker.asked.at(-1)?.path).toContain("/walkthrough/clip/02.t2.mp4");
+    expect(await asA.action(api.propertyVideoStudioActions.fileLink, { propertyId, kind: "full", name: "house-smooth.mp4" })).toMatchObject({ ok: true });
+    expect(await asA.action(api.propertyVideoStudioActions.fileLink, { propertyId, kind: "full", name: "someone-elses.mp4" })).toMatchObject({ ok: false });
+    for (const name of ["../../secret.mp4", "a/b.mp4", ""]) {
+      expect(await asA.action(api.propertyVideoStudioActions.fileLink, { propertyId, kind: "take", name })).toMatchObject({ ok: false });
+    }
+    expect(await asB.action(api.propertyVideoStudioActions.fileLink, { propertyId, kind: "take", name: "02.t2.mp4" })).toEqual({ ok: false, message: "Property not found." });
+  });
+
+  it("carries the conversation with the editor, and follows a job the editor starts", async () => {
+    const { t, asA, asB, propertyId, video } = await planned();
+    worker.state.chat = {
+      items: [
+        { kind: "you", text: "Open on the pool" },
+        { kind: "tool", text: "Looked at the plan" },
+        { kind: "assistant", text: "Done. The pool is first now." },
+        { kind: "card", id: "c1", summary: "Make scene 3 again", costNote: "About $0.69", state: "waiting" },
+      ],
+      busy: false, watching: false, suggest: "Want the kitchen shorter?", cost: 0.4,
+    };
+    expect(await asB.action(api.propertyVideoStudioActions.chat, { propertyId })).toEqual({ ok: false, message: "Property not found." });
+    const chat = await asA.action(api.propertyVideoStudioActions.chatSend, { propertyId, text: "  Open on the pool  " });
+    expect(worker.asked.at(-1)).toMatchObject({ method: "POST", body: { text: "Open on the pool" } });
+    expect(chat).toMatchObject({ ok: true, suggest: "Want the kitchen shorter?", items: [
+      { kind: "you", text: "Open on the pool" }, { kind: "note", text: "Looked at the plan" }, { kind: "editor" },
+      { kind: "card", id: "c1", text: "Make scene 3 again", cost: "About $0.69", state: "waiting" },
+    ] });
+    // What the chat has cost the video maker's owner is not the agent's to see.
+    expect(JSON.stringify(chat)).not.toContain("0.4");
+    expect(await asA.action(api.propertyVideoStudioActions.chatSend, { propertyId, text: "   " })).toMatchObject({ ok: false });
+
+    // Yes on the card starts a job at the video maker: the property's record picks it up.
+    worker.state.chat = { ...worker.state.chat, watching: true };
+    worker.state.statuses = [MAKING, MADE];
+    expect(await asA.action(api.propertyVideoStudioActions.chatAnswer, { propertyId, id: "c1", yes: true })).toMatchObject({ ok: true });
+    expect(worker.asked.some((call) => call.path.endsWith("/assistant/answer") && (call.body as { yes?: boolean }).yes === true)).toBe(true);
+    expect((await video()).property.video).toMatchObject({ state: "making" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await video()).property.video).toMatchObject({ state: "ready" });
+  });
+
+  it("shows the listing kit that comes with the film", async () => {
+    const { asA, propertyId } = await planned();
+    Object.assign(worker.state.pack, { kit: {
+      posts: [{ kind: "just-listed", text: "Lake view.", hashtags: ["#JustListed", "#CapeCoral"] }],
+      email: { subject: "Just listed", text: "Hello,", html: "<html>" },
+      flyer: { pdfUrl: "/api/projects/x/walkthrough/film/x-kit-flyer.pdf", pngUrl: null },
+    } });
+    expect(await asA.action(api.propertyVideoStudioActions.kit, { propertyId })).toEqual({
+      ok: true, making: false,
+      posts: [{ kind: "just listed", text: "Lake view.\n\n#JustListed #CapeCoral" }],
+      email: { subject: "Just listed", text: "Hello," },
+      flyer: "x-kit-flyer.pdf",
+    });
+  });
+
+  it("knows a photo's number, a safe file name and what a scene costs to make again", () => {
+    expect([photoNumber("listing-07.jpg"), photoNumber("listing-12.png"), photoNumber("../x.jpg"), photoNumber(undefined)]).toEqual([7, 12, 0, 0]);
+    expect(["a-b_1.t2.mp4", "..", "a/b.mp4", ".hidden", "a..b.mp4"].map(safeFileName)).toEqual([true, false, false, false, false]);
+    expect(sceneCost({ films: "kling", follows: 2 }, null)).toBe(2.07);
   });
 });
