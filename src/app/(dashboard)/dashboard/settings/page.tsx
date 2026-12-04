@@ -14,6 +14,7 @@ import {
   Globe,
   Paintbrush,
   Plug,
+  MessageSquare,
   ChevronRight,
   Database,
   Loader2,
@@ -49,6 +50,12 @@ const SETTINGS_SECTIONS = [
       "Customize your branded agent website — branding, homepage, and blog.",
     href: "/dashboard/settings/website",
     icon: Paintbrush,
+  },
+  {
+    title: "Texting",
+    description: "Get approved by the phone carriers so you can text your contacts.",
+    href: "/dashboard/settings/texting",
+    icon: MessageSquare,
   },
   {
     title: "Integrations",

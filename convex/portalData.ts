@@ -2,6 +2,8 @@ import { internal } from "./_generated/api";
 import { findPublicContactByEmail, validatePublicContact, verifyPublicChallenge, limitPublicSubmission } from "./lib/publicForms";
 import { query, action, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
+import { recordSmsConsent } from "./lib/smsConsent";
 
 /**
  * Get public website settings for an org (used by portal pages).
@@ -48,6 +50,9 @@ export const submitContactForm = action({
     phone: v.optional(v.string()),
     message: v.optional(v.string()),
     honeypot: v.optional(v.string()),
+    smsConsent: v.optional(v.boolean()),
+    pageUrl: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
   }, challengeToken: v.optional(v.string()) },
   handler: async (ctx, args): Promise<{ success: boolean }> => {
     if (args.honeypot) return { success: true };
@@ -67,6 +72,9 @@ export const storeContactForm = internalMutation({
     phone: v.optional(v.string()),
     message: v.optional(v.string()),
     honeypot: v.optional(v.string()),
+    smsConsent: v.optional(v.boolean()),
+    pageUrl: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     if (args.honeypot) { return null; }
@@ -80,6 +88,15 @@ export const storeContactForm = internalMutation({
       throw new Error("Organization not found");
     }
 
+    // The texting box only counts when it was ticked and a phone number was given.
+    const grantConsent = async (contactId: Id<"contacts">) => {
+      if (args.smsConsent !== true || !args.phone?.trim()) return;
+      await recordSmsConsent(ctx, {
+        org, contactId, phone: args.phone.trim(), source: "contact_form",
+        pageUrl: args.pageUrl, userAgent: args.userAgent,
+      });
+    };
+
     // Check for existing contact with this email
     const existing = await findPublicContactByEmail(ctx, args.organizationId, args.email);
 
@@ -88,11 +105,12 @@ export const storeContactForm = internalMutation({
         organizationId: args.organizationId, contactId: existing._id,
         channel: "note", direction: "inbound", body: `[Website inquiry]: ${args.message ?? ""}`, createdAt: Date.now(),
       });
+      await grantConsent(existing._id);
       return existing._id;
     }
 
     // Create new contact
-    return await ctx.db.insert("contacts", {
+    const contactId = await ctx.db.insert("contacts", {
       organizationId: args.organizationId,
       primaryName: args.name.trim(),
       primaryEmail: args.email.trim().toLowerCase(),
@@ -103,5 +121,7 @@ export const storeContactForm = internalMutation({
         : undefined,
       createdAt: Date.now(),
     });
+    await grantConsent(contactId);
+    return contactId;
   },
 });

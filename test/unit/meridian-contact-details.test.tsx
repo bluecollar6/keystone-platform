@@ -52,6 +52,13 @@ vi.mock("@/hooks/use-authed-query", () => ({
       };
     if (name === "organizations:getCurrent") return { ownerId: "owner" };
     if (name === "users:getCurrent") return { role: state.role };
+    if (name === "consent:forContact")
+      return {
+        status: "none",
+        since: null,
+        blockedReason: "This contact has not agreed to receive texts yet.",
+        records: [],
+      };
     return [];
   },
 }));

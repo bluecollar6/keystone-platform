@@ -1,0 +1,237 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation } from "convex/react";
+import { toast } from "sonner";
+import { api } from "../../../convex/_generated/api";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+type Fields = {
+  businessType: "sole_proprietor" | "business";
+  legalName: string;
+  ein: string;
+  street: string;
+  city: string;
+  state: string;
+  zip: string;
+  website: string;
+  contactFirstName: string;
+  contactLastName: string;
+  contactEmail: string;
+  contactPhone: string;
+};
+
+type Setup = {
+  stage: "not_started" | "draft" | "waiting" | "approved" | "rejected";
+  canEdit: boolean;
+  rejectionReason: string | null;
+  submittedAt: number | null;
+  carrierConnected: boolean;
+  fields: Fields;
+  knownAddress: string | null;
+  filedForYou: { useCase: string; howPeopleAgree: string; sampleMessages: string[] };
+};
+
+/** Splits "12 Palm Way, Cape Coral, FL 33904" into its parts when it has that shape. */
+export function splitAddress(address: string | null) {
+  const match = address?.match(/^\s*(.+?),\s*(.+?),\s*([A-Za-z]{2})\s+(\d{5})(?:-\d{4})?\s*$/);
+  if (!match) return null;
+  return { street: match[1], city: match[2], state: match[3].toUpperCase(), zip: match[4] };
+}
+
+const text = (fields: Fields) => ({
+  ...fields,
+  ein: fields.businessType === "business" && fields.ein.trim() ? fields.ein : undefined,
+  website: fields.website.trim() ? fields.website : undefined,
+});
+
+/**
+ * Texting signup. Phone carriers only deliver business texts from senders they
+ * have approved, so every account answers these questions once. Everything we
+ * already know is filled in, and the wording the carriers ask for is written
+ * for the agent.
+ */
+export function TextingSetup() {
+  const setup = useAuthedQuery(api.smsRegistration.get, {}) as Setup | undefined;
+  const saveDraft = useMutation(api.smsRegistration.saveDraft);
+  const submit = useMutation(api.smsRegistration.submit);
+
+  // What the agent has typed in this visit, laid over the saved answers (or
+  // what we already know about them).
+  const [edits, setEdits] = useState<Partial<Fields>>({});
+  const [busy, setBusy] = useState<"save" | "send" | null>(null);
+  const [problem, setProblem] = useState("");
+  const [showFiled, setShowFiled] = useState(false);
+
+  if (!setup) return <p role="status" className="text-sm text-on-surface-variant">Loading texting setup…</p>;
+
+  const known = setup.fields.street ? null : splitAddress(setup.knownAddress);
+  const fields: Fields = { ...setup.fields, ...(known ?? {}), ...edits };
+
+  const set = <K extends keyof Fields>(key: K, value: Fields[K]) => {
+    setProblem("");
+    setEdits((current) => ({ ...current, [key]: value }));
+  };
+  const locked = !setup.canEdit || setup.stage === "waiting" || setup.stage === "approved";
+
+  const run = async (kind: "save" | "send") => {
+    setBusy(kind);
+    setProblem("");
+    try {
+      if (kind === "save") {
+        await saveDraft(text(fields));
+        toast.success("Saved. You can finish this later.");
+      } else {
+        await submit(text(fields));
+        toast.success("Texting application saved and ready");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Something went wrong";
+      // Convex wraps thrown errors; keep only our own sentence.
+      setProblem(message.replace(/^[\s\S]*Uncaught Error:\s*/, "").replace(/\s+at handler[\s\S]*$/, ""));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {setup.stage === "approved" && (
+        <p role="status" className="rounded-md bg-success-container p-3 text-sm text-success">
+          Texting is approved. You can text contacts who have agreed to receive texts.
+        </p>
+      )}
+      {setup.stage === "waiting" && (
+        <p role="status" className="rounded-md border p-3 text-sm">
+          {setup.carrierConnected
+            ? "Your application is with the phone carriers. Approval usually takes a few days, and texting stays off until then. Nothing more is needed from you."
+            : "Your answers are saved and ready. They will go to the phone carriers as soon as texting opens on this platform. Texting stays off until you are approved."}
+        </p>
+      )}
+      {setup.stage === "rejected" && (
+        <p role="alert" className="rounded-md bg-warning-container p-3 text-sm text-warning">
+          The carriers did not approve the application{setup.rejectionReason ? `: ${setup.rejectionReason}` : "."} Correct the details below and send it again.
+        </p>
+      )}
+      {!setup.canEdit && (
+        <p className="text-sm text-on-surface-variant">Only the account owner or an admin can fill this in.</p>
+      )}
+
+      <fieldset disabled={locked} className="space-y-5">
+        <div>
+          <Label className="mb-2 block">Do you have a business tax ID (EIN)?</Label>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["sole_proprietor", "No, I work under my own name", "Uses your own name. One texting number."],
+                ["business", "Yes, I have an EIN", "For an LLC, corporation or brokerage."],
+              ] as const
+            ).map(([value, title, hint]) => (
+              <label
+                key={value}
+                className={`cursor-pointer rounded-md border p-3 text-sm ${fields.businessType === value ? "border-primary bg-primary/5" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="businessType"
+                  className="sr-only"
+                  checked={fields.businessType === value}
+                  onChange={() => set("businessType", value)}
+                />
+                <span className="font-medium">{title}</span>
+                <span className="mt-1 block text-xs text-on-surface-variant">{hint}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <Label htmlFor="legalName">
+            {fields.businessType === "business" ? "Legal business name" : "Your full legal name"}
+          </Label>
+          <Input id="legalName" className="mt-1" value={fields.legalName} onChange={(e) => set("legalName", e.target.value)} />
+          <p className="mt-1 text-xs text-on-surface-variant">
+            {fields.businessType === "business"
+              ? "Exactly as it appears on your IRS paperwork. A mismatch is the most common reason for rejection."
+              : "As it appears on your ID, not a team or brand name."}
+          </p>
+        </div>
+
+        {fields.businessType === "business" && (
+          <div>
+            <Label htmlFor="ein">Business tax ID (EIN)</Label>
+            <Input id="ein" className="mt-1" inputMode="numeric" placeholder="12-3456789" value={fields.ein} onChange={(e) => set("ein", e.target.value)} />
+          </div>
+        )}
+
+        <div>
+          <Label htmlFor="street">Street address</Label>
+          <Input id="street" className="mt-1" autoComplete="street-address" value={fields.street} onChange={(e) => set("street", e.target.value)} />
+          <div className="mt-2 grid grid-cols-6 gap-2">
+            <Input aria-label="City" placeholder="City" className="col-span-3" value={fields.city} onChange={(e) => set("city", e.target.value)} />
+            <Input aria-label="State" placeholder="FL" maxLength={2} className="col-span-1" value={fields.state} onChange={(e) => set("state", e.target.value.toUpperCase())} />
+            <Input aria-label="ZIP code" placeholder="ZIP" inputMode="numeric" className="col-span-2" value={fields.zip} onChange={(e) => set("zip", e.target.value)} />
+          </div>
+        </div>
+
+        <div>
+          <Label htmlFor="website">Website</Label>
+          <Input id="website" className="mt-1" value={fields.website} onChange={(e) => set("website", e.target.value)} />
+          <p className="mt-1 text-xs text-on-surface-variant">Your site here is already filled in. The carriers look at it to see the texting box on your forms.</p>
+        </div>
+
+        <div>
+          <Label className="mb-1 block">Person to contact</Label>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input aria-label="First name" placeholder="First name" value={fields.contactFirstName} onChange={(e) => set("contactFirstName", e.target.value)} />
+            <Input aria-label="Last name" placeholder="Last name" value={fields.contactLastName} onChange={(e) => set("contactLastName", e.target.value)} />
+            <Input aria-label="Email" type="email" placeholder="Email" value={fields.contactEmail} onChange={(e) => set("contactEmail", e.target.value)} />
+            <Input aria-label="Mobile number" type="tel" placeholder="Mobile number" value={fields.contactPhone} onChange={(e) => set("contactPhone", e.target.value)} />
+          </div>
+          <p className="mt-1 text-xs text-on-surface-variant">The carriers text a code to this mobile number to confirm it is you.</p>
+        </div>
+      </fieldset>
+
+      <div className="rounded-md border bg-surface-container-high/30 p-3 text-sm">
+        <p className="font-medium">We write the rest for you</p>
+        <p className="mt-1 text-xs text-on-surface-variant">
+          The carriers also ask what you will text, how people agree to it, and for sample messages. These are filed with your answers.
+        </p>
+        <Button variant="ghost" size="sm" className="mt-1" onClick={() => setShowFiled((open) => !open)}>
+          {showFiled ? "Hide what is filed" : "See what is filed"}
+        </Button>
+        {showFiled && (
+          <dl className="mt-2 space-y-2 text-xs">
+            <div><dt className="font-medium">What you will text</dt><dd className="text-on-surface-variant">{setup.filedForYou.useCase}</dd></div>
+            <div><dt className="font-medium">How people agree</dt><dd className="text-on-surface-variant">{setup.filedForYou.howPeopleAgree}</dd></div>
+            <div>
+              <dt className="font-medium">Sample messages</dt>
+              {setup.filedForYou.sampleMessages.map((message) => (
+                <dd key={message} className="mt-1 text-on-surface-variant">“{message}”</dd>
+              ))}
+            </div>
+          </dl>
+        )}
+      </div>
+
+      {problem && <p role="alert" className="rounded-md bg-warning-container p-3 text-sm text-warning">{problem}</p>}
+
+      {!locked && (
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy !== null} onClick={() => run("send")}>
+            {busy === "send" ? "Checking…" : "Check and finish"}
+          </Button>
+          <Button variant="outline" disabled={busy !== null} onClick={() => run("save")}>
+            {busy === "save" ? "Saving…" : "Save and finish later"}
+          </Button>
+        </div>
+      )}
+      <p className="text-xs text-on-surface-variant">
+        Until you are approved, texting stays off and no texts are sent.
+      </p>
+    </div>
+  );
+}

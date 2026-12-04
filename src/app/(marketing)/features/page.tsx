@@ -37,7 +37,6 @@ const FEATURE_SECTIONS = [
       "Give your clients a powerful, branded MLS search experience that keeps them on your site.",
     details: [
       "RESO Web API integration (FGCMLS)",
-      "Map-based search with Mapbox GL",
       "Advanced filters: price, beds, baths, area, type, and more",
       "Saved searches with automated email alerts",
       "Favorite properties with one-click saving",

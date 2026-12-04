@@ -5,6 +5,7 @@ import { api, internal as _internal } from "./_generated/api";
 import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
 import { withRetry } from "./lib/withRetry";
+import { smsBlockReason } from "./lib/smsConsent";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
@@ -36,7 +37,9 @@ export const sendSMS = action({
     if (!recipient || ![contact.primaryPhone, contact.spousePhone].some(phone => phone && normalizePhone(phone) === recipient)) {
       throw new Error("Choose a phone number on this contact");
     }
-    if (contact.unsubscribed) throw new Error("Contact has unsubscribed");
+    // No text leaves without recorded consent and an approved carrier registration.
+    const blocked = smsBlockReason(org, contact);
+    if (blocked) throw new Error(blocked);
 
     if (!org.twilioSubAccountSid) {
       throw new Error(

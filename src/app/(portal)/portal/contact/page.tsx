@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { SmsConsentCheckbox, consentPageDetails } from "@/components/portal/sms-consent-checkbox";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -28,6 +29,7 @@ export default function PortalContactPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState("");
+  const [smsConsent, setSmsConsent] = useState(false);
   // Honeypot field for bot detection
   const [website, setWebsite] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -67,6 +69,8 @@ export default function PortalContactPage() {
         phone: phone.trim() || undefined,
         message: message.trim() || undefined,
         honeypot: website || undefined,
+        // The texting box only counts with a phone number.
+        ...(smsConsent && phone.trim() ? { smsConsent: true, ...consentPageDetails() } : {}),
       });
       setSubmitted(true);
     } catch (err) {
@@ -142,6 +146,10 @@ export default function PortalContactPage() {
       
           />
         </div>
+
+        {phone.trim() && (
+          <SmsConsentCheckbox organizationId={DEMO_ORG_ID} checked={smsConsent} onCheckedChange={setSmsConsent} />
+        )}
 
         <div>
           <Label className="mb-1">Message</Label>

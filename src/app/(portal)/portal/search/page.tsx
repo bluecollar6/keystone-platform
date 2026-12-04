@@ -50,7 +50,6 @@ export default function SearchPage() {
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
-  const [viewMode, setViewMode] = useState<"list" | "map">("list");
 
   // Build query args
   const searchArgs = useMemo(
@@ -122,25 +121,7 @@ export default function SearchPage() {
         </p>
       </div>
 
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Property Search</h1>
-        <div className="flex gap-2">
-          <Button
-            variant={viewMode === "list" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setViewMode("list")}
-          >
-            List
-          </Button>
-          <Button
-            variant={viewMode === "map" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setViewMode("map")}
-          >
-            Map
-          </Button>
-        </div>
-      </div>
+      <h1 className="text-2xl font-bold">Property Search</h1>
 
       {/* Mobile filter toggle */}
       <div className="mt-4 lg:hidden">
@@ -307,8 +288,8 @@ export default function SearchPage() {
             </Select>
           </div>
 
-          {viewMode === "list" ? (
-            <>
+          {/* Listings. There is no map view: the map feature was removed on 3 December 2026. */}
+          <>
               {/* List view */}
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
@@ -365,21 +346,7 @@ export default function SearchPage() {
                   No listings match your search criteria. Try adjusting your filters.
                 </p>
               )}
-            </>
-          ) : (
-            /* Map view placeholder */
-            <div className="flex h-96 items-center justify-center rounded-lg border bg-muted/20">
-              <div className="text-center">
-                <p className="text-lg font-medium text-muted-foreground">Map View</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Mapbox GL JS integration coming soon.
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {results?.total ?? 0} listings would be displayed on the map.
-                </p>
-              </div>
-            </div>
-          )}
+          </>
 
           {/* Pagination */}
           {totalPages > 1 && (

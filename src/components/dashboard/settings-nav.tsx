@@ -13,6 +13,7 @@ const SETTINGS_TABS = [
   { href: "/dashboard/settings/tags", label: "Tags" },
   { href: "/dashboard/settings/domain", label: "Domain" },
   { href: "/dashboard/settings/website", label: "Website" },
+  { href: "/dashboard/settings/texting", label: "Texting" },
   { href: "/dashboard/settings/integrations", label: "Integrations" },
 ].filter((tab) => isFeatureRouteAvailable(tab.href));
 

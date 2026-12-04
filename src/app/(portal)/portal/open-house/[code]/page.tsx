@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { SmsConsentCheckbox, consentPageDetails } from "@/components/portal/sms-consent-checkbox";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -23,6 +24,7 @@ export default function OpenHouseRegistrationPage({
   const [challengeToken, setChallengeToken] = useState("");
   const [challengeAttempt, setChallengeAttempt] = useState(0);
   const [marketingConsent, setMarketingConsent] = useState(false);
+  const [smsConsent, setSmsConsent] = useState(false);
   const context = useQuery(api.openHouse.getRegistrationContext, { code });
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
@@ -80,6 +82,7 @@ export default function OpenHouseRegistrationPage({
         ...context,
         challengeToken,
         marketingConsent,
+        ...(smsConsent ? { smsConsent: true, ...consentPageDetails() } : {}),
         name: name.trim(),
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
@@ -241,7 +244,8 @@ export default function OpenHouseRegistrationPage({
           </div>
         )}
 
-        <label className="flex items-center gap-2 text-sm"><Checkbox checked={marketingConsent} onCheckedChange={(checked) => setMarketingConsent(checked === true)} />I agree to receive follow-up marketing from this agent.</label>
+        <label className="flex items-center gap-2 text-sm"><Checkbox checked={marketingConsent} onCheckedChange={(checked) => setMarketingConsent(checked === true)} />I agree to receive follow-up marketing emails from this agent.</label>
+        <SmsConsentCheckbox organizationId={context?.organizationId} checked={smsConsent} onCheckedChange={setSmsConsent} />
             <BotChallenge action="open-house" onToken={setChallengeToken} resetKey={challengeAttempt} />
             <Button
           type="submit"

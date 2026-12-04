@@ -41,6 +41,36 @@ export const socialOccasion = v.union(
   v.literal("sold"),
 );
 
+export const smsConsentSource = v.union(
+  v.literal("contact_form"),
+  v.literal("open_house"),
+  v.literal("stop_reply"),
+  v.literal("agent_removed"),
+);
+
+export const smsRegistrationFields = {
+  businessType: v.union(v.literal("sole_proprietor"), v.literal("business")),
+  legalName: v.string(),
+  ein: v.optional(v.string()),
+  street: v.string(),
+  city: v.string(),
+  state: v.string(),
+  zip: v.string(),
+  website: v.optional(v.string()),
+  contactFirstName: v.string(),
+  contactLastName: v.string(),
+  contactEmail: v.string(),
+  contactPhone: v.string(),
+};
+
+export const smsRegistration = v.object({
+  ...smsRegistrationFields,
+  status: v.union(v.literal("draft"), v.literal("submitted")),
+  submittedAt: v.optional(v.number()),
+  rejectionReason: v.optional(v.string()),
+  updatedAt: v.number(),
+});
+
 export default defineSchema({
   membershipEvents: defineTable({
     clerkOrgId: v.string(), clerkUserId: v.string(), timestamp: v.number(), accessRank: v.number(),
@@ -117,6 +147,10 @@ export default defineSchema({
     resendDomainVerified: v.optional(v.boolean()),
     emailVerificationSource: v.optional(v.literal("resend")),
     twilioSubAccountSid: v.optional(v.string()),
+    twilioPhoneNumber: v.optional(v.string()),
+    twilioPhoneSid: v.optional(v.string()),
+    // What the carriers need to know about the business before it may text.
+    smsRegistration: v.optional(smsRegistration),
     twilio10dlcStatus: v.optional(
       v.union(
         v.literal("pending"),
@@ -148,7 +182,8 @@ export default defineSchema({
     .index("by_customDomain", ["customDomain"])
     .index("by_ownerId", ["ownerId"])
     .index("by_stripeCustomerId", ["stripeCustomerId"])
-    .index("by_stripeSubscriptionId", ["stripeSubscriptionId"]),
+    .index("by_stripeSubscriptionId", ["stripeSubscriptionId"])
+    .index("by_twilioPhoneNumber", ["twilioPhoneNumber"]),
 
   // ─── Users (agents, admins within an org) ──────────────────────────
   users: defineTable({
@@ -211,6 +246,9 @@ export default defineSchema({
     tags: v.optional(v.array(v.string())),
     notes: v.optional(v.string()),
     unsubscribed: v.optional(v.boolean()),
+    // Texting consent, kept in step with the consentRecords table.
+    smsConsent: v.optional(v.union(v.literal("granted"), v.literal("revoked"))),
+    smsConsentAt: v.optional(v.number()),
     behavioralScore: v.optional(v.number()), // Rolling 30-day score
     portalLinked: v.optional(v.boolean()),
     portalClerkUserId: v.optional(v.string()),
@@ -221,6 +259,25 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_email", ["organizationId", "primaryEmail"])
     .index("by_portalClerkUserId", ["portalClerkUserId"]),
+
+  // ─── Consent records (proof that a person agreed to be texted) ─────
+  // One row per event, never edited: a grant from a form, or a withdrawal.
+  consentRecords: defineTable({
+    organizationId: v.id("organizations"),
+    contactId: v.id("contacts"),
+    channel: v.literal("sms"),
+    action: v.union(v.literal("granted"), v.literal("revoked")),
+    source: smsConsentSource,
+    phone: v.optional(v.string()),
+    disclosure: v.optional(v.string()), // the exact words shown beside the box
+    disclosureVersion: v.optional(v.string()),
+    pageUrl: v.optional(v.string()), // reported by the visitor's browser
+    userAgent: v.optional(v.string()), // reported by the visitor's browser
+    detail: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_contactId", ["contactId"])
+    .index("by_organizationId", ["organizationId"]),
 
   // ─── Contact Activity (behavioral tracking) ────────────────────────
   contactActivity: defineTable({

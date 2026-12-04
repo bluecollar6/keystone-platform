@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { UserPlus, Search, Mail, Paintbrush, CheckCircle } from "lucide-react";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
+import { TextingSetup } from "@/components/dashboard/texting-setup";
 import {
   Select,
   SelectTrigger,
@@ -48,8 +49,8 @@ const FULL_STEPS = [
   },
   {
     key: "sms",
-    title: "SMS Setup",
-    description: "Provision your phone number",
+    title: "Texting",
+    description: "Get approved to text contacts",
   },
   {
     key: "import",
@@ -423,26 +424,16 @@ function SmsSetupStep() {
   return (
     <div className="space-y-6">
       <div className="text-center">
-        <h2 className="text-xl font-semibold">SMS Phone Number</h2>
+        <h2 className="text-xl font-semibold">Texting</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
-          Provision a local phone number for sending and receiving SMS messages.
+          Phone carriers only deliver business texts from senders they have
+          approved. Answer these once and we handle the rest. You can skip this
+          and do it later in Settings.
         </p>
       </div>
 
-      <div className="mx-auto max-w-md space-y-4">
-        <div>
-          <Label>Area Code Preference</Label>
-          <Input type="text" placeholder="239" maxLength={3} className="mt-1" />
-          <p className="mt-1 text-xs text-on-surface-variant">
-            We&apos;ll find an available number with this area code.
-          </p>
-        </div>
-
-        <div className="rounded-md border bg-surface-container-high/30 p-4 text-sm text-on-surface-variant">
-          {/* TODO: Implement Twilio phone number provisioning */}
-          Phone number provisioning requires Twilio sub-account setup and 10DLC
-          registration. This will be completed after your account is active.
-        </div>
+      <div className="mx-auto max-w-xl">
+        <TextingSetup />
       </div>
     </div>
   );

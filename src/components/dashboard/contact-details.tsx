@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { VerificationBadges } from "./verification-badges";
+import { ContactTextingConsent, useTextingConsent } from "./contact-texting-consent";
 const ContactForm = dynamic(
   () => import("./contact-form").then((m) => m.ContactForm),
   { loading: () => <p role="status">Loading contact form…</p> },
@@ -112,6 +113,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
     | Doc<"contacts">
     | null
     | undefined;
+  const textingConsent = useTextingConsent(contactId);
   const canEdit = useCanEdit();
   const [tab, setTab] = useState("household");
   const [editing, setEditing] = useState(false);
@@ -589,12 +591,13 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               className="w-full justify-start"
               variant="outline"
               disabled={
-                !canEdit || !contact.primaryPhone || !!contact.unsubscribed
+                !canEdit || !contact.primaryPhone || !!contact.unsubscribed || !textingConsent || !!textingConsent.blockedReason
               }
               onClick={() => setCompose("sms")}
             >
               Compose SMS
             </Button>
+            <ContactTextingConsent contactId={contactId} consent={textingConsent} canEdit={canEdit} />
             <Link
               className="block py-2 text-sm text-primary underline"
               href="/dashboard/showings"

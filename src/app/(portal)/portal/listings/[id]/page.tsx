@@ -298,21 +298,6 @@ export default function ListingDetailPage({
             </p>
           </div>
 
-          {/* Map placeholder */}
-          <div className="mt-6">
-            <h2 className="text-lg font-semibold">Location</h2>
-            <div className="mt-2 flex h-64 items-center justify-center rounded-lg border bg-muted/20">
-              <div className="text-center text-sm text-muted-foreground">
-                <p>Map placeholder</p>
-                {listing.latitude && listing.longitude && (
-                  <p className="mt-1">
-                    {listing.latitude.toFixed(4)}, {listing.longitude.toFixed(4)}
-                  </p>
-                )}
-                <p className="mt-1 text-xs">Mapbox GL JS integration coming soon.</p>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* Sidebar */}

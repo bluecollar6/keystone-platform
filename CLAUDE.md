@@ -26,7 +26,7 @@ The product name is TBD — use the placeholder `RealPlatform` throughout code a
 | QR Codes | qrcode (npm) | Open house attribution, tracking |
 | UI Components | shadcn/ui + Tailwind CSS | Component library |
 | Rich Text | TipTap | Email composer, blog editor, content editing |
-| Maps | Mapbox GL JS | Property search map view |
+| Maps | None (removed 2026-12-03) | The map view was dropped; do not add one without asking. See `docs/product/build-and-dont-build.md` |
 | Observability | Sentry | Error tracking, performance monitoring |
 
 ## Critical Architecture Rules

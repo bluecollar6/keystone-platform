@@ -2,6 +2,7 @@ import { internal } from "./_generated/api";
 import { findPublicContactByEmail, validatePublicContact, verifyPublicChallenge, limitPublicSubmission } from "./lib/publicForms";
 import { query, action, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import { recordSmsConsent } from "./lib/smsConsent";
 
 /**
  * Register a visitor at an open house.
@@ -17,6 +18,9 @@ export const register = action({
     phone: v.string(),
     buyingTimeline: v.optional(v.string()),
     marketingConsent: v.optional(v.boolean()),
+    smsConsent: v.optional(v.boolean()),
+    pageUrl: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
     preApproved: v.optional(v.boolean()),
     propertyAddress: v.optional(v.string()),
     honeypot: v.optional(v.string()), // Hidden field — if filled, it's a bot
@@ -42,6 +46,9 @@ export const storeRegistration = internalMutation({
     phone: v.string(),
     buyingTimeline: v.optional(v.string()),
     marketingConsent: v.optional(v.boolean()),
+    smsConsent: v.optional(v.boolean()),
+    pageUrl: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
     preApproved: v.optional(v.boolean()),
     propertyAddress: v.optional(v.string()),
     honeypot: v.optional(v.string()), // Hidden field — if filled, it's a bot
@@ -113,6 +120,13 @@ export const storeRegistration = internalMutation({
         createdAt: Date.now(),
       });
       contact = await ctx.db.get(contactId);
+    }
+
+    if (contact && args.smsConsent === true) {
+      await recordSmsConsent(ctx, {
+        org, contactId: contact._id, phone, source: "open_house",
+        pageUrl: args.pageUrl, userAgent: args.userAgent,
+      });
     }
 
     if (contact) {

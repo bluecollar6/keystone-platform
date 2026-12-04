@@ -1,6 +1,9 @@
 import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { logger } from "./lib/logger";
+import type { Doc } from "./_generated/dataModel";
+import { revokeSmsConsent } from "./lib/smsConsent";
+import { isStopMessage, normalizeUsPhone } from "../src/lib/sms-consent";
 
 /**
  * Get an org's phone number (internal query).
@@ -8,12 +11,9 @@ import { logger } from "./lib/logger";
 export const getOrgPhoneNumber = internalQuery({
   args: { organizationId: v.id("organizations") },
   handler: async (ctx, args) => {
-    // For MVP, store phone number as part of org or a simple lookup
-    // TODO: Support multiple numbers per org
-    const _org = await ctx.db.get(args.organizationId);
-    // Phone number stored in org metadata or a separate table
-    // For now, return null — will be stored after purchase
-    return null;
+    // One number per org for now, stored on the org when it is purchased.
+    const org = await ctx.db.get(args.organizationId);
+    return org?.twilioPhoneNumber ?? null;
   },
 });
 
@@ -42,12 +42,9 @@ export const storePhoneNumber = internalMutation({
     twilioPhoneSid: v.string(),
   },
   handler: async (ctx, args) => {
-    // Store on org for now — simple MVP approach
+    // One number per org for now.
     // TODO: Move to a dedicated phoneNumbers table if multi-number needed
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (ctx.db.patch as any)(args.organizationId, {
-      // Using a generic approach since the schema doesn't have a phone field yet
-      // The phone number will be stored in org metadata
+    await ctx.db.patch(args.organizationId, {
       twilioPhoneNumber: args.phoneNumber,
       twilioPhoneSid: args.twilioPhoneSid,
     });
@@ -65,25 +62,48 @@ export const handleInboundSMS = internalMutation({
     twilioSid: v.string(),
   },
   handler: async (ctx, args) => {
-    // Find contact by phone number across all orgs that own the "to" number
-    // For MVP: search all contacts by phone
-    const contacts = await ctx.db.query("contacts").collect();
-    const contact = contacts.find(
-      (c) =>
-        c.primaryPhone === args.from || c.spousePhone === args.from
-    );
+    // The number that was texted tells us whose customer this is. Only that
+    // organization's contacts are searched: a reply to one agent must never
+    // touch another agent's contact.
+    const org = await ctx.db
+      .query("organizations")
+      .withIndex("by_twilioPhoneNumber", (q) => q.eq("twilioPhoneNumber", args.to))
+      .first();
+    if (!org) {
+      logger.info(`Inbound SMS to unknown number ${args.to}, skipping`);
+      return;
+    }
+
+    const sender = normalizeUsPhone(args.from);
+    let contact: Doc<"contacts"> | null = null;
+    for await (const candidate of ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))) {
+      if (candidate.deletedAt) continue;
+      const phones = [candidate.primaryPhone, candidate.spousePhone]
+        .filter((phone): phone is string => !!phone)
+        .map(normalizeUsPhone);
+      if (sender && phones.includes(sender)) {
+        contact = candidate;
+        break;
+      }
+    }
 
     if (!contact) {
       logger.info(`Inbound SMS from unknown number ${args.from}, skipping`);
       return;
     }
 
-    // Handle STOP/unsubscribe
-    const stopKeywords = ["stop", "unsubscribe", "cancel", "end", "quit"];
-    if (stopKeywords.includes(args.body.trim().toLowerCase())) {
-      await ctx.db.patch(contact._id, { unsubscribed: true });
+    // A STOP reply withdraws texting consent, and is kept as a record.
+    if (isStopMessage(args.body)) {
+      await revokeSmsConsent(ctx, {
+        contact,
+        source: "stop_reply",
+        phone: args.from,
+        detail: args.body,
+      });
       logger.info(
-        `Contact ${contact.primaryName} unsubscribed via STOP keyword`
+        `Contact ${contact.primaryName} opted out of texts via STOP keyword`
       );
     }
 

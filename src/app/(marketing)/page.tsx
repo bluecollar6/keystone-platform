@@ -41,7 +41,7 @@ const FEATURES = [
   {
     title: "IDX Property Search",
     description:
-      "Give clients MLS-connected search with map view, saved searches, favorites, and instant alerts.",
+      "Give clients MLS-connected search with saved searches, favorites, and instant alerts.",
     icon: Search,
     accent: "tertiary" as const,
   },
