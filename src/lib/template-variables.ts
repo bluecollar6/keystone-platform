@@ -14,3 +14,15 @@ export const TEMPLATE_VARIABLES: Record<string, string> = {
   "{{agentEmail}}": "agent@example.com",
   "{{companyName}}": "Acme Realty",
 };
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Replace every known {{variable}} with its sample value, for previews only. */
+export function fillTemplateSample(text: string): string {
+  return Object.entries(TEMPLATE_VARIABLES).reduce(
+    (result, [token, sample]) => result.split(token).join(escapeHtml(sample)),
+    text,
+  );
+}

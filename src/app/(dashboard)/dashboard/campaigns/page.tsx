@@ -45,6 +45,7 @@ export default function CampaignsPage() {
   const [name, setName] = useState("");
   const [triggerTag, setTriggerTag] = useState("");
   const [steps, setSteps] = useState<Step[]>([]);
+  const [activeFilter, setActiveFilter] = useState<"all" | "active" | "inactive">("all");
 
   const addStep = () => {
     if (!templates || templates.length === 0) return;
@@ -88,7 +89,8 @@ export default function CampaignsPage() {
             </div>
             <div>
               <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Trigger Tag (optional)</Label>
-              <Input type="text" value={triggerTag} onChange={(e) => setTriggerTag(e.target.value)} className="rounded-xl border-outline-variant/30" placeholder="Auto-enroll when tag added" />
+              <Input type="text" value={triggerTag} onChange={(e) => setTriggerTag(e.target.value)} className="rounded-xl border-outline-variant/30" placeholder="For example: Buyer" />
+              <p className="mt-1 text-xs text-on-surface-variant">Saved as a label for now. Contacts are not added to a campaign automatically yet.</p>
             </div>
           </div>
 
@@ -126,7 +128,7 @@ export default function CampaignsPage() {
                     <SelectTrigger className="w-24 rounded-xl border-border"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="email">Email</SelectItem>
-                      <SelectItem value="sms">SMS</SelectItem>
+                      <SelectItem value="sms" disabled>Text (not available yet)</SelectItem>
                     </SelectContent>
                   </Select>
 
@@ -178,16 +180,19 @@ export default function CampaignsPage() {
       {/* Filter Bar */}
       <div className="rounded-xl bg-surface-container-low p-6">
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="rounded-md px-6 py-2 text-xs font-semibold  tracking-normal bg-primary text-on-primary shadow-md transition-colors">All</button>
-          <button type="button" className="rounded-md px-6 py-2 text-xs font-semibold  tracking-normal bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest transition-colors">Active</button>
-          <button type="button" className="rounded-md px-6 py-2 text-xs font-semibold  tracking-normal bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest transition-colors">Inactive</button>
+          {(["all", "active", "inactive"] as const).map((value) => (
+            <button key={value} type="button" aria-pressed={activeFilter === value} onClick={() => setActiveFilter(value)}
+              className={`rounded-md px-6 py-2 text-xs font-semibold capitalize tracking-normal transition-colors ${activeFilter === value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}>
+              {value}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* Campaign List */}
       <div className="space-y-4">
         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-        {campaigns?.map((campaign: any) => (
+        {campaigns?.filter((campaign: any) => activeFilter === "all" || campaign.isActive === (activeFilter === "active")).map((campaign: any) => (
           <div key={campaign._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-container-lowest p-5 shadow-none">
             <div className="flex min-w-0 flex-1 items-start gap-3">
               <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${campaign.isActive ? "bg-success-container text-success" : "bg-surface-container-highest text-on-surface-variant"}`}>

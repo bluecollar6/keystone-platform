@@ -40,6 +40,8 @@ import {
   ExternalLink,
   ArrowRight,
   AlertCircle,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -73,7 +75,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 type Tab = "checklist" | "documents" | "timeline" | "notes";
 
 function formatDate(ts?: number) {
-  return ts ? new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—";
+  return ts ? new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "—";
 }
 
 function formatPrice(price?: number) {
@@ -102,6 +104,7 @@ export default function TransactionDetailPage({
   const removeItem = useMutation(api.transactions.removeChecklistItem);
   const updateItem = useMutation(api.transactions.updateChecklistItem);
   const shiftDeadlines = useMutation(api.transactions.shiftDeadlines);
+  const reorderChecklist = useMutation(api.transactions.reorderChecklist);
   const createDocument = useMutation(api.documents.create);
   const removeDocument = useMutation(api.documents.remove);
 
@@ -118,6 +121,11 @@ export default function TransactionDetailPage({
   const [showShiftDialog, setShowShiftDialog] = useState(false);
   const [shiftDaysValue, setShiftDaysValue] = useState("");
   const [now] = useState(() => Date.now());
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [itemTitleValue, setItemTitleValue] = useState("");
+  const [editingClosing, setEditingClosing] = useState(false);
+  const [closingValue, setClosingValue] = useState("");
+  const [closingMoved, setClosingMoved] = useState(false);
 
   if (txn === undefined) return <p className="py-20 text-center text-on-surface-variant">Loading...</p>;
 
@@ -157,6 +165,51 @@ export default function TransactionDetailPage({
     if (!title) return;
     await addItem({ transactionId, title });
     setNewItemTitle("");
+  };
+
+  const orderedChecklist = [...checklist].sort(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (a: any, b: any) => a.order - b.order,
+  );
+
+  const handleRenameItem = async (itemId: string) => {
+    const title = itemTitleValue.trim();
+    setEditingItemId(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const current = checklist.find((i: any) => i.id === itemId);
+    if (!title || !current || current.title === title) return;
+    await updateItem({ transactionId, itemId, title });
+  };
+
+  const handleMoveItem = async (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= orderedChecklist.length) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const ids = orderedChecklist.map((i: any) => i.id as string);
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    await reorderChecklist({ transactionId, itemIds: ids });
+  };
+
+  // Dates are entered and stored as the calendar day at UTC midnight, the
+  // same way the checklist due dates on this page are.
+  const handleSaveClosing = async () => {
+    if (!closingValue) return;
+    const next = new Date(closingValue).getTime();
+    if (Number.isNaN(next)) return;
+    setEditingClosing(false);
+    if (next === txn.closingDate) return;
+    const movedDays = txn.closingDate
+      ? Math.round((next - txn.closingDate) / 86400000)
+      : 0;
+    await updateTransaction({ id: transactionId, closingDate: next });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const hasOpenDeadlines = checklist.some((i: any) => i.dueDate && !i.completed);
+    if (movedDays !== 0 && hasOpenDeadlines) {
+      setShiftDaysValue(String(movedDays));
+      setClosingMoved(true);
+      setActiveTab("checklist");
+      setShowShiftDialog(true);
+    }
   };
 
   const handleSaveNotes = async () => {
@@ -260,12 +313,17 @@ export default function TransactionDetailPage({
                   <Button size="sm" variant="ghost" onClick={() => setShowShiftDialog(true)} className="rounded-md text-xs text-primary gap-1">
                     <Calendar className="h-3.5 w-3.5" strokeWidth={1.5} /> Shift Deadlines
                   </Button>
-                  <Dialog open={showShiftDialog} onOpenChange={setShowShiftDialog}>
+                  <Dialog open={showShiftDialog} onOpenChange={(open) => { setShowShiftDialog(open); if (!open) setClosingMoved(false); }}>
                     <DialogContent>
                       <DialogHeader>
                         <DialogTitle>Shift Deadlines</DialogTitle>
                       </DialogHeader>
                       <div className="space-y-4 py-4">
+                        {closingMoved && (
+                          <p className="text-sm text-on-surface">
+                            The closing date moved by {shiftDaysValue} days. Move the open deadlines by the same amount? Check each date afterwards; nothing is calculated from the contract.
+                          </p>
+                        )}
                         <p className="text-sm text-on-surface-variant">
                           Enter the number of days to shift all uncompleted deadlines. Use a negative number to shift earlier.
                         </p>
@@ -288,6 +346,7 @@ export default function TransactionDetailPage({
                               shiftDeadlines({ transactionId, shiftDays: days });
                             }
                             setShiftDaysValue("");
+                            setClosingMoved(false);
                             setShowShiftDialog(false);
                           }}
                           disabled={!shiftDaysValue || isNaN(parseInt(shiftDaysValue))}
@@ -301,19 +360,39 @@ export default function TransactionDetailPage({
                 </>
               )}
 
-              {checklist
+              {orderedChecklist
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                .sort((a: any, b: any) => a.order - b.order)
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                .map((item: any) => (
-                  <div key={item.id} className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-lowest px-5 py-4 transition-colors hover:bg-surface-container-low/50">
+                .map((item: any, index: number) => (
+                  <div key={item.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface-container-lowest px-5 py-4 transition-colors hover:bg-surface-container-low/50">
                     <Checkbox
                       id={`cl-${item.id}`}
                       checked={item.completed}
                       onCheckedChange={() => toggleItem({ transactionId, itemId: item.id })}
                       className="shrink-0"
                     />
-                    <span className={`flex-1 text-sm ${getItemStyle(item)}`}>{item.title}</span>
+                    {editingItemId === item.id ? (
+                      <Input
+                        autoFocus
+                        aria-label="Checklist item name"
+                        value={itemTitleValue}
+                        onChange={(e) => setItemTitleValue(e.target.value)}
+                        onBlur={() => handleRenameItem(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") { e.preventDefault(); handleRenameItem(item.id); }
+                          if (e.key === "Escape") setEditingItemId(null);
+                        }}
+                        className="min-w-40 flex-1 rounded-lg text-sm"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        title="Click to rename"
+                        onClick={() => { setItemTitleValue(item.title); setEditingItemId(item.id); }}
+                        className={`min-w-40 flex-1 text-left text-sm ${getItemStyle(item)}`}
+                      >
+                        {item.title}
+                      </button>
+                    )}
                     {item.dueDate && (
                       <span className={`text-xs font-medium ${!item.completed && item.dueDate < now ? "text-error" : !item.completed && item.dueDate < now + 3 * 86400000 ? "text-warning" : "text-on-surface-variant"}`}>
                         {formatDate(item.dueDate)}
@@ -322,7 +401,13 @@ export default function TransactionDetailPage({
                     <Input type="date" value={item.dueDate ? new Date(item.dueDate).toISOString().split("T")[0] : ""}
                       onChange={(e) => updateItem({ transactionId, itemId: item.id, dueDate: e.target.value ? new Date(e.target.value).getTime() : undefined })}
                       className="w-28 rounded-lg border-border bg-surface-container-low text-xs" />
-                    <Button variant="ghost" size="sm" onClick={() => removeItem({ transactionId, itemId: item.id })} className="text-error/60 hover:text-error">
+                    <Button variant="ghost" size="sm" aria-label={`Move ${item.title} up`} disabled={index === 0} onClick={() => handleMoveItem(index, -1)}>
+                      <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </Button>
+                    <Button variant="ghost" size="sm" aria-label={`Move ${item.title} down`} disabled={index === orderedChecklist.length - 1} onClick={() => handleMoveItem(index, 1)}>
+                      <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </Button>
+                    <Button variant="ghost" size="sm" aria-label={`Remove ${item.title}`} onClick={() => removeItem({ transactionId, itemId: item.id })} className="text-error/60 hover:text-error">
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </Button>
                   </div>
@@ -490,7 +575,23 @@ export default function TransactionDetailPage({
             </div>
             <div>
               <p className="text-[10px] font-semibold  tracking-normal text-on-surface-variant mb-1">Closing Date</p>
-              <p className="text-sm font-medium">{txn.closingDate ? new Date(txn.closingDate).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "—"}</p>
+              {editingClosing ? (
+                <div className="space-y-2">
+                  <Input type="date" aria-label="Closing date" value={closingValue} onChange={(e) => setClosingValue(e.target.value)} className="rounded-lg text-sm" />
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={handleSaveClosing} disabled={!closingValue} className="rounded-md bg-primary text-on-primary">Save</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditingClosing(false)} className="rounded-md">Cancel</Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium">{txn.closingDate ? new Date(txn.closingDate).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "—"}</p>
+                  <Button size="sm" variant="ghost" className="rounded-md gap-1 text-primary"
+                    onClick={() => { setClosingValue(txn.closingDate ? new Date(txn.closingDate).toISOString().split("T")[0] : ""); setEditingClosing(true); }}>
+                    <Edit3 className="h-3.5 w-3.5" strokeWidth={1.5} /> {txn.closingDate ? "Change" : "Set date"}
+                  </Button>
+                </div>
+              )}
             </div>
             <div>
               <p className="text-[10px] font-semibold  tracking-normal text-on-surface-variant mb-1">Created</p>

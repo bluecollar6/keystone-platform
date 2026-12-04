@@ -4,6 +4,7 @@ import { useCanEdit } from "@/hooks/use-can-edit";
 import { toast } from "sonner";
 import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { useState } from "react";
+import { DUE_FILTERS, matchesDueFilter, type DueFilter } from "@/lib/task-due-filter";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import type { Doc, Id } from "../../../../../convex/_generated/dataModel";
@@ -72,17 +73,21 @@ function formatDate(ts?: number) {
 export default function TasksPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
+  const [dueFilter, setDueFilter] = useState<DueFilter>("all");
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
 
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [now] = useState(() => Date.now());
 
-  const tasks = useAuthedQuery(api.tasksCrud.list, {
+  const allTasks = useAuthedQuery(api.tasksCrud.list, {
     status: statusFilter !== "all" ? statusFilter : undefined,
     priority: priorityFilter !== "all" ? priorityFilter : undefined,
     search: search || undefined,
   });
+  const tasks: Task[] | undefined = allTasks?.filter((task: Task) =>
+    matchesDueFilter(task, dueFilter, now),
+  );
 
   const canEdit = useCanEdit();
   const [pending, setPending] = useState(false);
@@ -199,6 +204,24 @@ export default function TasksPage() {
                 type="button"
                 onClick={() => setPriorityFilter(f.value)}
                 className={`rounded-md px-5 py-2 text-xs font-semibold  tracking-normal transition-colors ${priorityFilter === f.value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Due pills */}
+          <div className="flex flex-wrap gap-2">
+            <span className="text-xs font-medium text-on-surface-variant mr-1 self-center">
+              Due
+            </span>
+            {DUE_FILTERS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={dueFilter === f.value}
+                onClick={() => setDueFilter(f.value)}
+                className={`rounded-md px-5 py-2 text-xs font-semibold  tracking-normal transition-colors ${dueFilter === f.value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}
               >
                 {f.label}
               </button>

@@ -20,6 +20,8 @@ import {
 import { RichTextEditor } from "@/components/shared/rich-text-editor";
 import { ArrowLeft, Save } from "lucide-react";
 import { toast } from "sonner";
+import { safeHtml } from "@/lib/safe-html";
+import { fillTemplateSample } from "@/lib/template-variables";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -193,6 +195,28 @@ export default function TemplateEditPage({
               content={currentBody}
               onChange={(html) => setBody(html)}
             />
+          </div>
+        </div>
+
+        <div>
+          <p className="text-xs font-semibold tracking-normal text-on-surface-variant">
+            Preview
+          </p>
+          <p className="mt-1 text-xs text-on-surface-variant">
+            How this email reads with a sample contact filled in. Updates as you type.
+          </p>
+          <div aria-label="Email preview" className="mt-2 rounded-lg border border-border bg-white p-5 text-neutral-900">
+            <p className="border-b border-neutral-200 pb-3 text-sm font-semibold">
+              {fillTemplateSample(currentSubject) || "(no subject)"}
+            </p>
+            {currentBody.replace(/<[^>]*>/g, "").trim() ? (
+              <div
+                className="prose prose-sm mt-3 max-w-none break-words"
+                dangerouslySetInnerHTML={{ __html: safeHtml(fillTemplateSample(currentBody)) }}
+              />
+            ) : (
+              <p className="mt-3 text-sm text-neutral-500">Nothing written yet.</p>
+            )}
           </div>
         </div>
 

@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("new=true&search=Sample&source=manual"),
   useRouter: () => ({ replace: state.replace }),
 }));
+vi.mock("@/components/dashboard/contact-details", () => ({ ContactDetails: () => null }));
 vi.mock("next/dynamic", () => ({
   default: () => function Form({ onSave, onCancel }: { onSave: () => void; onCancel: () => void }) {
     return <div><button onClick={onSave}>Save</button><button onClick={onCancel}>Cancel</button></div>;
@@ -28,4 +29,34 @@ it.each(["Save", "Cancel"])("clears creation intent after %s so the global short
   fireEvent.click(screen.getByRole("button", { name: action }));
   expect(state.replace).toHaveBeenCalledWith("/dashboard/contacts?search=Sample&source=manual", { scroll: false });
   expect(screen.queryByRole("heading", { name: "New Contact" })).not.toBeInTheDocument();
+});
+
+it("filters by tag and by unsubscribed, and keeps both in the contact links", async () => {
+  const authed = await import("@/hooks/use-authed-query");
+  const calls: Record<string, unknown>[] = [];
+  const contact = (id: string, name: string, extra: object) => ({ _id: id, primaryName: name, tags: [], ...extra });
+  vi.spyOn(authed, "useAuthedQuery").mockImplementation(((ref: Parameters<typeof getFunctionName>[0], args: Record<string, unknown>) => {
+    const name = getFunctionName(ref);
+    if (name === "organizations:getCurrent") return { ownerId: "owner" };
+    if (name === "users:getCurrent") return { role: "owner" };
+    if (name === "tags:list") return [{ name: "Buyer", count: 2 }];
+    if (name === "contacts:list") {
+      calls.push(args);
+      return [contact("c1", "Ann Reachable", { tags: ["Buyer"] }), contact("c2", "Bob Stopped", { unsubscribed: true })];
+    }
+    return undefined;
+  }) as never);
+  render(<ContactWorkspace />);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  fireEvent.change(screen.getByLabelText("Contact tag"), { target: { value: "Buyer" } });
+  expect(calls.at(-1)).toMatchObject({ tag: "Buyer" });
+
+  expect(screen.getByRole("link", { name: /Ann Reachable/ })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Email status"), { target: { value: "unsubscribed" } });
+  expect(screen.queryByRole("link", { name: /Ann Reachable/ })).not.toBeInTheDocument();
+  const link = screen.getByRole("link", { name: /Bob Stopped/ });
+  expect(link).toHaveTextContent("Unsubscribed");
+  expect(link.getAttribute("href")).toContain("tag=Buyer");
+  expect(link.getAttribute("href")).toContain("reach=unsubscribed");
 });

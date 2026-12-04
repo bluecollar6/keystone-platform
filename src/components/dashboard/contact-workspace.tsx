@@ -13,6 +13,7 @@ import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ContactDetails } from "./contact-details";
+import { TagBadge } from "@/components/shared/tag-badge";
 const ContactForm = dynamic(
   () => import("./contact-form").then((m) => m.ContactForm),
   { loading: () => <p role="status">Loading contact form…</p> },
@@ -37,6 +38,8 @@ export function ContactWorkspace({
   const router = useRouter();
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [source, setSource] = useState(params.get("source") ?? "all");
+  const [tag, setTag] = useState(params.get("tag") ?? "all");
+  const [reach, setReach] = useState(params.get("reach") === "unsubscribed" ? "unsubscribed" : "all");
   const [sort, setSort] = useState<Sort>(() => {
     const value = params.get("sort");
     return value === "createdAt" || value === "lastContactedAt" || (developmentFeaturesEnabled && value === "behavioralScore") ? value : "name";
@@ -48,17 +51,23 @@ export function ContactWorkspace({
   const contacts = useAuthedQuery(api.contacts.list, {
     search: search.trim() || undefined,
     source: source !== "all" ? source : undefined,
+    tag: tag !== "all" ? tag : undefined,
   }) as Doc<"contacts">[] | undefined;
+  const tagOptions = useAuthedQuery(api.tags.list, {}) as
+    | { name: string; count: number }[]
+    | undefined;
   const sorted = useMemo(
     () =>
-      [...(contacts ?? [])].sort((a, b) => {
+      (contacts ?? [])
+        .filter((contact) => reach === "all" || contact.unsubscribed)
+        .sort((a, b) => {
         const result =
           sort === "name"
             ? a.primaryName.localeCompare(b.primaryName)
             : (a[sort] ?? 0) - (b[sort] ?? 0);
         return descending ? -result : result;
       }),
-    [contacts, sort, descending],
+    [contacts, sort, descending, reach],
   );
   const safePage = Math.min(
     page,
@@ -69,6 +78,8 @@ export function ContactWorkspace({
   const query = new URLSearchParams();
   if (search) query.set("search", search);
   if (source !== "all") query.set("source", source);
+  if (tag !== "all") query.set("tag", tag);
+  if (reach !== "all") query.set("reach", reach);
   if (sort !== "name") query.set("sort", sort);
   if (descending) query.set("order", "desc");
   if (page) query.set("page", String(page));
@@ -147,6 +158,37 @@ export function ContactWorkspace({
                 ))}
               </NativeSelect>
               <NativeSelect
+                aria-label="Contact tag"
+                value={tag}
+                onChange={(e) => {
+                  setTag(e.target.value);
+                  setPage(0);
+                }}
+                className="w-full text-base sm:text-sm"
+              >
+                <option value="all">All tags</option>
+                {tag !== "all" && !tagOptions?.some((option) => option.name === tag) && (
+                  <option value={tag}>{tag}</option>
+                )}
+                {(tagOptions ?? []).map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.name} ({option.count})
+                  </option>
+                ))}
+              </NativeSelect>
+              <NativeSelect
+                aria-label="Email status"
+                value={reach}
+                onChange={(e) => {
+                  setReach(e.target.value);
+                  setPage(0);
+                }}
+                className="w-full text-base sm:text-sm"
+              >
+                <option value="all">Everyone</option>
+                <option value="unsubscribed">Unsubscribed only</option>
+              </NativeSelect>
+              <NativeSelect
                 aria-label="Sort contacts"
                 value={sort}
                 onChange={(e) => {
@@ -197,22 +239,35 @@ export function ContactWorkspace({
                       contact.primaryPhone ??
                       "Contact details"}
                   </span>
-                  {contact.tags?.length ? (
-                    <span className="mt-1.5 block truncate text-xs text-muted-foreground">
-                      {contact.tags.join(" · ")}
+                  {contact.unsubscribed || contact.tags?.length ? (
+                    <span className="mt-1.5 flex flex-wrap gap-1">
+                      {contact.unsubscribed && (
+                        <span className="rounded-full border border-red-200 bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
+                          Unsubscribed
+                        </span>
+                      )}
+                      {(contact.tags ?? []).map((name) => (
+                        <TagBadge key={name} name={name} />
+                      ))}
                     </span>
                   ) : null}
                 </Link>
               ))
             ) : (
               <p className="p-5 text-sm text-muted-foreground">
-                {search || source !== "all"
-                  ? "No matching contacts. Try another search or source."
+                {search || source !== "all" || tag !== "all" || reach !== "all"
+                  ? "No matching contacts. Try another search or clear a filter."
                   : "No contacts yet. Add a contact or import your list."}
               </p>
             )}
           </div>
           <div className="space-y-3 border-t p-4">
+            {contacts?.length === 500 && (
+              <p role="status" className="text-xs text-amber-700">
+                Showing the first 500 matches by name. Search or filter to
+                find anyone not shown.
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
               {sorted.length
                 ? `${safePage * PAGE_SIZE + 1}–${Math.min((safePage + 1) * PAGE_SIZE, sorted.length)} of ${sorted.length}`
