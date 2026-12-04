@@ -656,6 +656,42 @@ export default defineSchema({
         generatedAt: v.number(),
       })
     ),
+    // The promo video, made by the video maker (a separate worker) from this
+    // property's photos. `slug` is the house's name there and is only ever
+    // written by the server, so one workspace cannot point at another's film.
+    video: v.optional(
+      v.object({
+        slug: v.string(),
+        state: v.union(
+          v.literal("sending"),
+          v.literal("planning"),
+          v.literal("planned"),
+          v.literal("making"),
+          v.literal("ready"),
+          v.literal("stopped")
+        ),
+        // What was asked for last, so a stopped job says what it was doing.
+        phase: v.union(v.literal("sending"), v.literal("planning"), v.literal("making")),
+        // Goes up each time a job starts. A timer left over from an older job sees a different number and stops.
+        run: v.number(),
+        photosTotal: v.number(),
+        photosSent: v.number(),
+        photosAdded: v.number(),
+        label: v.optional(v.string()),
+        etaSeconds: v.optional(v.number()),
+        message: v.optional(v.string()),
+        scenes: v.optional(v.number()),
+        estimateUsd: v.optional(v.number()),
+        upToUsd: v.optional(v.number()),
+        filmStorageId: v.optional(v.id("_storage")),
+        posterStorageId: v.optional(v.id("_storage")),
+        filmName: v.optional(v.string()),
+        reels: v.optional(
+          v.array(v.object({ storageId: v.id("_storage"), label: v.string(), seconds: v.number() }))
+        ),
+        updatedAt: v.number(),
+      })
+    ),
     // Checklist steps the agent ticked by hand (keys from lib/propertyStages).
     completedSteps: v.optional(v.array(v.string())),
     photoCount: v.number(),

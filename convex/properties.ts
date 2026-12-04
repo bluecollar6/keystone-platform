@@ -1,3 +1,5 @@
+import { videoMakerConnected } from "./propertyVideo";
+import { VIDEO_MIN_PHOTOS, VIDEO_PLAN_ESTIMATE_USD } from "./lib/propertyVideo";
 import { query, mutation } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -151,6 +153,21 @@ export const get = query({
       property,
       photos,
       seller,
+      video: {
+        // Whether the server knows where the video maker is. Never its password.
+        connected: videoMakerConnected(),
+        planEstimateUsd: VIDEO_PLAN_ESTIMATE_USD,
+        minPhotos: VIDEO_MIN_PHOTOS,
+        filmUrl: property.video?.filmStorageId ? await ctx.storage.getUrl(property.video.filmStorageId) : null,
+        posterUrl: property.video?.posterStorageId ? await ctx.storage.getUrl(property.video.posterStorageId) : null,
+        reels: await Promise.all(
+          (property.video?.reels ?? []).map(async (reel) => ({
+            label: reel.label,
+            seconds: reel.seconds,
+            url: await ctx.storage.getUrl(reel.storageId),
+          })),
+        ),
+      },
       // The signed-in agent's contact line and look, from Personalize.
       agent: await agentCard(ctx, org, identity),
       steps: stepsFor(property),

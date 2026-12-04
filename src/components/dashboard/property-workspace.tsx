@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { usePhotoUpload } from "@/hooks/use-photo-upload";
+import { VideoSection } from "@/components/dashboard/property-video";
 import { FLYER_PHOTOS, flyerContent, flyerGaps } from "@/lib/flyer-content";
 import { makeSmallCopy } from "@/lib/image-resize";
 import { api } from "../../../convex/_generated/api";
@@ -114,6 +115,7 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
       />
       <FlyerSection data={data} />
       <SocialSection data={data} canEdit={canEdit} />
+      <VideoSection data={data} canEdit={canEdit} />
       <ArchiveSection property={property} canEdit={canEdit} />
     </div>
   );

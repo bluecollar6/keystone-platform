@@ -90,7 +90,13 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Let the agent edit and save a post, and keep one set per occasion instead of only the latest
 - [ ] Open house sign-in QR code tied to the property, visitors land in contacts
 - [ ] Just-listed announcement email. Needs a Resend account.
-- [ ] Promo video (wide and tall) from the photos, ported from estate-vision. Needs the video model account and a worker to run it.
+- [x] Promo video on each property, made by the estate-vision video maker (the app on Colin's Mac, reached at its public address). Two paid steps, each with its price on the button: plan (about $3), then make (about $13 on the houses already planned). Progress is kept on the property, so the page can be closed. The finished film and its phone reels are copied onto the property
+- [ ] Run one real video from a property page end to end (only tested against a stand-in for the video maker, and against the real status of three houses already in it). Costs about $3 to plan and about $13 to make
+- [ ] The video maker only works while Colin's Mac is on. Before customers, it has to run on a server
+- [ ] Phone reels and sound: Colin chose silent export first (cut to a beat, no sound, the agent adds the song inside Instagram or TikTok). The reels the video maker cuts today may carry its own music; check, and say on the screen that the export is silent
+- [ ] Let the agent change the film from the property page (re-do a scene, change the order). Today that is done in the video maker itself
+- [ ] Link a house that already has a film in the video maker to its property, instead of paying for it again
+- [ ] Add the video's cost to the property's running spend total
 
 ## Live and under contract
 
@@ -129,5 +135,4 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Paste one of your own listing pages, tick the photo box, and say what happened
 - [ ] FGCMLS API access: do you have it, or have you applied?
 - [ ] Resend account (email) and Twilio account (texting) when we reach the features that need them
-- [ ] Which video model account estate-vision uses, for the promo video
 - [ ] Feedback from one real listing run through the assistant

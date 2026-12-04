@@ -71,6 +71,7 @@ function workspace(overrides: Record<string, unknown> = {}) {
     steps: stepsFor(property),
     progress: stageProgress(property),
     assistant: { configured: false, unreadPhotos: 0, readEstimateUsd: 0, descriptionEstimateUsd: 0.05, spentUsd: 0 },
+    video: { connected: false, planEstimateUsd: 3, minPhotos: 8, filmUrl: null, posterUrl: null, reels: [] },
   };
 }
 
@@ -466,6 +467,72 @@ describe("Property page", () => {
     expect(again.getByText("Instagram text")).toBeInTheDocument();
     fireEvent.click(again.getAllByRole("button", { name: "Copy" })[0]);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("Facebook text"));
+  });
+
+  it("shows the promo video's price before each paid step, its progress, and the finished film", async () => {
+    const base = workspace() as unknown as { property: Record<string, unknown>; video: Record<string, unknown> };
+    const show = (property: Record<string, unknown>, video: Record<string, unknown> = {}) => {
+      state.workspace = { ...base, property: { ...base.property, ...property }, video: { ...base.video, connected: true, ...video } };
+      const view = render(<PropertyWorkspace id={"p1" as never} />);
+      return { view, section: within(screen.getByRole("region", { name: "Promo video" })) };
+    };
+    const record = { slug: "s", phase: "planning", run: 1, photosTotal: 12, photosSent: 12, photosAdded: 12, updatedAt: 1 };
+
+    // Not connected: no button that could spend.
+    state.workspace = workspace();
+    let view = render(<PropertyWorkspace id={"p1" as never} />);
+    let section = within(screen.getByRole("region", { name: "Promo video" }));
+    expect(section.getByText(/until the video maker is connected/)).toBeInTheDocument();
+    expect(section.queryByRole("button")).toBeNull();
+    view.unmount();
+
+    // Too few photos: says how many are needed.
+    ({ view, section } = show({ photoCount: 3 }));
+    expect(section.getByText(/needs at least 8 photos. This property has 3/)).toBeInTheDocument();
+    view.unmount();
+
+    // Step 1 shows its price and starts the plan.
+    state.results["propertyVideoActions:plan"] = { ok: true };
+    ({ view, section } = show({ photoCount: 12 }));
+    fireEvent.click(section.getByRole("button", { name: "Plan the video for about $3.00" }));
+    await waitFor(() => expect(state.calls).toEqual([{ name: "propertyVideoActions:plan", args: { propertyId: "p1" } }]));
+    view.unmount();
+
+    // Working: progress and time left, no button.
+    ({ view, section } = show({ photoCount: 12, video: { ...record, state: "planning", label: "Sorting the photos into rooms", etaSeconds: 700 } }));
+    expect(section.getByText("Sorting the photos into rooms…")).toBeInTheDocument();
+    expect(section.getByText(/about 12 minutes left/)).toBeInTheDocument();
+    expect(section.queryByRole("button")).toBeNull();
+    view.unmount();
+
+    // Step 2 shows the film's price and sends the price the agent saw.
+    state.calls.length = 0;
+    state.results["propertyVideoActions:make"] = { ok: true };
+    ({ view, section } = show({ photoCount: 12, video: { ...record, state: "planned", scenes: 18, estimateUsd: 12.5, upToUsd: 14 } }));
+    expect(section.getByText(/18 scenes/)).toBeInTheDocument();
+    expect(section.getByText(/up to \$14.00/)).toBeInTheDocument();
+    fireEvent.click(section.getByRole("button", { name: "Make the video for about $12.50" }));
+    await waitFor(() => expect(state.calls).toEqual([{ name: "propertyVideoActions:make", args: { propertyId: "p1", shownUsd: 12.5 } }]));
+    view.unmount();
+
+    // Stopped: the reason, and a free check.
+    state.calls.length = 0;
+    state.results["propertyVideoActions:refresh"] = { ok: true };
+    ({ view, section } = show({ photoCount: 12, video: { ...record, state: "stopped", scenes: 18, message: "The video account is out of credits." } }));
+    expect(section.getByRole("alert")).toHaveTextContent("out of credits");
+    expect(section.queryByRole("button", { name: /Plan the video/ })).toBeNull();
+    fireEvent.click(section.getByRole("button", { name: "Check again (free)" }));
+    await waitFor(() => expect(state.calls).toEqual([{ name: "propertyVideoActions:refresh", args: { propertyId: "p1" } }]));
+    view.unmount();
+
+    // Ready: the film plays here and downloads, with its phone reels.
+    ({ view, section } = show(
+      { photoCount: 12, video: { ...record, state: "ready" } },
+      { filmUrl: "https://files.example/film.mp4", posterUrl: null, reels: [{ url: "https://files.example/r1.mp4", label: "Pool", seconds: 21 }] },
+    ));
+    expect(section.getByLabelText("Promo video of 12 Palm Way")).toHaveAttribute("src", "https://files.example/film.mp4");
+    expect(section.getByRole("link", { name: "Download the video" })).toHaveAttribute("href", "https://files.example/film.mp4");
+    expect(section.getByRole("link", { name: "Phone reel 1 (21s)" })).toHaveAttribute("href", "https://files.example/r1.mp4");
   });
 
   it("lets the agent correct what the assistant saw", async () => {
