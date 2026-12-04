@@ -42,3 +42,20 @@ it("recognises the column names other tools and hand-made spreadsheets use", () 
   });
   expect(autoMapHeaders(["cell_phone", "ZIP", "Postal Code", "Favorite Color"])).toEqual({ cell_phone: "primaryPhone", ZIP: "mailingZip", "Postal Code": "mailingZip", "Favorite Color": "__skip__" });
 });
+
+it("places the numbered columns that Follow Up Boss, kvCORE and Google Contacts export", () => {
+  const google = ["First Name", "Middle Name", "Last Name", "Organization Name", "Labels", "E-mail 1 - Label", "E-mail 1 - Value", "E-mail 2 - Value", "Phone 1 - Value", "Address 1 - Street", "Address 1 - City", "Address 1 - Region", "Address 1 - Postal Code", "Address 2 - Street", "Address 2 - City", "Address 2 - Region", "Address 2 - Postal Code"];
+  const mapping = autoMapHeaders(google);
+  expect(mapping["E-mail 1 - Label"]).toBe("__skip__");
+  const contact = mapContactRow(google, ["Dana", "Q", "Lopez", "Lopez Roofing", "Past Client", "* Home", "dana@example.test", "d2@example.test", "239-555-0110", "8 Gulf Rd", "Cape Coral", "FL", "33904", "4 Lake St", "Columbus", "OH", "43004"], mapping);
+  expect(contact).toEqual({
+    primaryName: "Dana Lopez", primaryEmail: "dana@example.test", primaryPhone: "239-555-0110",
+    mailingAddress: { street: "8 Gulf Rd", city: "Cape Coral", state: "FL", zip: "33904" },
+    secondaryAddress: { street: "4 Lake St", city: "Columbus", state: "OH", zip: "43004" },
+    tags: ["Past Client"], notes: "Middle Name: Q\nOrganization Name: Lopez Roofing\nE-mail 2 - Value: d2@example.test",
+  });
+  expect(autoMapHeaders(["Email 1", "Email 2", "Phone 1", "Phone 2", "Cell Phone 1", "Address 1 Zip", "Address 3 City", "Stage", "Hashtags", "Background"])).toEqual({
+    "Email 1": "primaryEmail", "Email 2": "notes", "Phone 1": "primaryPhone", "Phone 2": "notes", "Cell Phone 1": "primaryPhone",
+    "Address 1 Zip": "mailingZip", "Address 3 City": "notes", Stage: "tags", Hashtags: "tags", Background: "notes",
+  });
+});

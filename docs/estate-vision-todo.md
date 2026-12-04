@@ -2,7 +2,7 @@
 
 The running list of what Estate Vision still needs, in rough priority order
 within each section. Tick items off here as they ship, and add new ideas at the
-bottom of the section they belong to. Last updated 2026-12-03 (old Keystone plan section added).
+bottom of the section they belong to. Last updated 2026-12-04 (all workspaces joined into the `murging` branch; research items added).
 
 ## Done so far
 
@@ -16,6 +16,10 @@ bottom of the section they belong to. Last updated 2026-12-03 (old Keystone plan
 - [x] Pasted link walks the agent through it: "Open the listing", select all and copy, then one "Paste and fill in" button (no hunting for the box). Colin pasted a link twice and got only the address, so the written instructions were not enough
 - [x] Paste or upload a listing to fill in a new property: captures every stated fact, says what it could not find, cuts long screenshots into readable pieces, accepts pasted screenshots
 
+- [x] Texting consent records and the texting signup step (no text is sent without both; see "From the research" for what texting still needs)
+- [x] Ease-of-use pass: clearer onboarding, contact import, contact form, tasks and settings, and "Getting set up" steps on Today for a new workspace
+- [x] One branch: on 2026-12-04 the texting work, the six old-plan screen fixes, the ease-of-use pass and all research were committed and merged into `murging`. Type check and all tests pass. Not pushed to GitHub
+
 ## Getting started without typing (seamless ways in)
 
 - [ ] **Try the photo tick box on real listing pages** (Zillow, Realtor.com, the MLS). Tested with stand-in pages only. A site can refuse to hand its photos to another site; then the form says so and the agent adds them from their computer. Note which sites work.
@@ -26,7 +30,8 @@ bottom of the section they belong to. Last updated 2026-12-03 (old Keystone plan
 - [ ] **Make a link or address enough on its own** for the facts (price, beds, baths, size, year built), with no copying. Needs a licensed property-data service (for example RentCast or ATTOM, an account and a monthly fee) or the MLS feed. This is the real answer to "I pasted the link and the fields were empty". Photos would still come from the agent.
 - [ ] **Type the address, facts fill in** from county property records. The codebase has a Lee County (LEEPA) lookup stub in `src/lib/leepa.ts`; check what it really does first. Other counties later.
 - [ ] **MLS number import**: facts and photos straight from the MLS. Blocked on FGCMLS API access (see "Needs Colin"). This is the proper replacement for "paste a Zillow link".
-- [ ] **Bring your contacts**: presets for Follow Up Boss, kvCORE and Google Contacts exports so the columns match themselves. Builds on the Excel/CSV import that exists.
+- [x] **Bring your contacts**: the import now places the numbered columns that Follow Up Boss, kvCORE and Google Contacts export ("Email 1", "E-mail 1 - Value", "Address 2 - City", "Stage", "Hashtags") with no preset to pick. Written from the column names those tools are known to use
+- [ ] Try the import with a real export file from each of the three; the column names were not checked against a real file
 - [ ] **Bring your brand**: paste the agent's own website address; pull in logo, headshot, colours and bio.
 - [ ] **Photographer's link**: paste a Dropbox or Google Drive folder link and import the photos. Needs Dropbox and Google app sign-ups.
 - [ ] **Forward an email** (MLS listing email, signed listing agreement) to a private address to create or update a property.
@@ -118,9 +123,9 @@ Build order: contact details and logo first (the flyer already needs them), then
 
 - [ ] Decide whether Tasks leaves the menu (agreed menu was Today / Properties / Contacts)
 - [ ] Click through the new screens signed in on a phone and fix what feels wrong
-- [ ] Drag to reorder photos (today: arrow buttons)
+- [x] Drag to reorder photos (the arrow buttons stay for phones and keyboards)
 - [x] Show properties on the seller's contact page
-- [ ] Empty-state walkthrough for a brand-new workspace
+- [x] Empty-state walkthrough for a brand-new workspace: four "Getting set up" steps on Today (first property, contacts, a tag, a follow-up) that disappear once done
 
 ## Before real customers
 
@@ -138,9 +143,8 @@ Build order: contact details and logo first (the flyer already needs them), then
 On 2026-12-03 the old Keystone plan was checked against the code and sorted
 against the do-not-build list (`docs/product/build-and-dont-build.md`).
 
-Built on 2026-12-03 in the `langostino` worktree (branch
-`bluecollar6/keystone-feature-gaps-tax`, not committed, not yet merged into
-`murging`). Screens only, no backend change. Tested with automated tests, not
+Built on 2026-12-03 in the `langostino` worktree and merged into `murging` on
+2026-12-04. Screens only, no backend change. Tested with automated tests, not
 yet clicked through in a browser.
 
 - [x] Contact list: filter by tag, filter to unsubscribed people, coloured tags, a red Unsubscribed label, and a notice when more than 500 people match
@@ -149,7 +153,7 @@ yet clicked through in a browser.
 - [x] Tasks: filter by due date (overdue, today, next 7 days, no date)
 - [x] Campaigns: the All / Active / Inactive buttons work; the screen no longer promises automatic enrolment or text steps that do not exist
 - [x] Billing page: a "Receipts for your records" card that opens the invoices (shows once Stripe is connected)
-- [ ] Click through these six on a signed-in test account, then merge the branch into `murging`
+- [ ] Click through these six on a signed-in test account (they sit behind the hidden screens, so switch those on first)
 
 Still to build. Each needs a backend change, so it has to be done from a
 session opened in the `murging` worktree:
@@ -180,6 +184,39 @@ Parked on purpose (already on the do-not-build or later lists):
 - Lead scoring ("hot leads"): depends on client search accounts; "likely to sell" scores are on the do-not-build list.
 - Mileage, bookkeeping and commission accounting.
 
+## From the research
+
+Added 2026-12-04 from `docs/mls-rules/`, `docs/legal/contract-documents/` and
+`reports/`. None of this is built.
+
+Texting, before the first text is sent:
+- [ ] Send the stored carrier application to Twilio and handle the approval (needs the Twilio account)
+- [ ] A way for an existing client who never used a form to agree, for example a link they open (see "Needs Colin")
+- [ ] Consent box on the client register page, which has no backend yet
+- [ ] Sending hours (8 a.m. to 8 p.m. in the recipient's time) and a cap of three texts a day per person
+
+Before the first paying customer (the legal checklist in `reports/Estate Vision product legal tools.md`):
+- [ ] Check on every exported flyer and post: brokerage name present, fair housing wording, facts match the property record
+- [ ] Wire fraud: strip bank details from anything sent and show a fixed warning
+- [ ] Agent websites: no third-party trackers before consent, and say plainly that viewing activity is shown to the agent
+- [ ] Terms accepted at sign-up with a stored record; cancel online in as few steps as signing up
+- [ ] Accessibility test of the site templates and an accessibility statement
+- [ ] A written plan for a data breach (Florida gives 30 days to tell customers)
+
+Contract documents (read `docs/legal/contract-documents/report.md` first):
+- [ ] A record for each deal document: status, versions, the signed copy, a history that cannot be edited, and keeping it five years. Build this before anything else on contracts
+- [ ] Checking helpers on uploaded documents: missing signatures and blanks, a deadline timeline the agent confirms, a disclosure checklist
+- [ ] Do not build: AI that writes or rewrites contract or addendum wording
+
+MLS listings (only when other brokers' listings are shown; read `docs/mls-rules/report.md` first):
+- [ ] Record which MLS each listing came from, and the listing office and agent
+- [ ] One shared copy of each MLS's listings instead of one copy per agent, before real data arrives
+- [ ] Refresh at least every 12 hours and show the "last updated" time
+- [ ] The credit, disclaimer and logo each MLS requires on search results, listing pages and emails
+- [ ] A record of each broker's approval per MLS (requested, signed, approved, suspended) and the registered domains
+- [ ] Never show withdrawn, expired or cancelled listings, or the private fields in the feed
+- [ ] Southwest Florida first: `docs/mls-rules/gaps.md` section 1 lists what is still unknown about the Fort Myers and Naples feeds
+
 ## Needs Colin
 
 - [ ] Paste one of your own listing pages, tick the photo box, and say what happened
@@ -193,3 +230,10 @@ Parked on purpose (already on the do-not-build or later lists):
 - [ ] Decide the plan limits: are 500 texts and 5,000 emails a month for Solo (old Keystone numbers) still right for Estate Vision?
 - [ ] Decide: which hidden screens should agents see? Deals, templates, campaigns, newsletters and billing are built but switched off for everyone; only Today, Properties, Contacts, Tasks, Personalize and Settings show
 - [ ] Mailing address for the footer of marketing emails (the law requires a real postal address on each one)
+- [ ] Decide: how should an existing client who never filled in a form agree to texts? Suggested: a link you send them that they open and tick
+- [ ] Decide: buy a royalty-free music library for videos, or stay with silent export
+- [ ] Decide: does Tasks stay in the menu? (The agreed menu was Today / Properties / Contacts)
+- [ ] Say yes or no to pushing the `murging` branch to GitHub. Until then all of the work exists only on this Mac
+- [ ] Book four conversations. The questions are written out under "Open questions for professionals" in `reports/Estate Vision product legal tools.md`: a Florida real estate attorney (texting law first), a trademark attorney (is the name Estate Vision clear to use), an insurance broker, and a tax adviser
+- [ ] Ask Royal Palm Coast (the Fort Myers MLS, mlstrestle@rpcra.org) and the Naples board what a vendor feed costs, how long approval takes, and whether a "powered by Estate Vision" line is allowed on listing pages
+- [ ] Ask Florida Realtors what a vendor forms licence costs

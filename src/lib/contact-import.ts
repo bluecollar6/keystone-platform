@@ -60,18 +60,44 @@ const COMMON_NAMES: Record<string, string[]> = {
   mailingState: ["state", "st", "province", "region", "home state"],
   mailingZip: ["zip", "zip code", "zipcode", "postal", "postal code", "postcode", "home zip"],
   source: ["lead source", "referral source", "how did you hear"],
-  tags: ["tag", "category", "categories", "group", "groups", "label", "labels", "contact type", "type", "list"],
-  notes: ["note", "comment", "description", "remarks", "birthday", "birth date", "date of birth", "dob", "anniversary", "home anniversary", "closing date", "company", "employer", "job title", "children", "kids", "pets", "address 2", "address line 2", "address2", "apt", "unit", "suite", "country", "website"],
+  tags: ["tag", "category", "categories", "group", "groups", "label", "labels", "contact type", "type", "list", "hashtags", "group membership", "stage", "status", "lead type"],
+  notes: ["background", "agent notes", "nickname", "middle name", "organization name", "organization title", "assigned to", "assigned agent", "lender", "note", "comment", "description", "remarks", "birthday", "birth date", "date of birth", "dob", "anniversary", "home anniversary", "closing date", "company", "employer", "job title", "children", "kids", "pets", "address 2", "address line 2", "address2", "apt", "unit", "suite", "country", "website"],
 };
 const COMMON_MAP = new Map(
   Object.entries(COMMON_NAMES).flatMap(([field, names]) => names.map((name) => [name, field] as const)),
 );
 
+const ADDRESS_PARTS: Record<string, string> = {
+  street: "Street", city: "City", state: "State", region: "State", zip: "Zip", "postal code": "Zip",
+};
+
+/**
+ * Numbered columns, the way Follow Up Boss, kvCORE and Google Contacts export
+ * them: "Email 1", "Phone 2", "E-mail 1 - Value", "Address 1 - City". The first
+ * of each lands in its field, a second address becomes the secondary address,
+ * and every other one is kept as a labeled note.
+ */
+function numberedField(loose: string): string | undefined {
+  const reach = /^(e ?mail|e ?mail address|phone|phone number|cell|cell phone|mobile|mobile phone) (\d+)(?: value)?$/.exec(loose);
+  if (reach) {
+    if (reach[2] !== "1") return "notes";
+    return reach[1].includes("mail") ? "primaryEmail" : "primaryPhone";
+  }
+  const address = /^address (\d+) (street|city|state|region|zip|postal code)$/.exec(loose);
+  if (address) {
+    const part = ADDRESS_PARTS[address[2]];
+    if (address[1] === "1") return `mailing${part}`;
+    if (address[1] === "2") return `secondary${part}`;
+    return "notes";
+  }
+  return undefined;
+}
+
 export function autoMapHeaders(headers: string[]): Record<string, string> {
   return Object.fromEntries(headers.map((header) => {
     const exact = header.toLowerCase().trim().replace(/\s+/g, " ");
     const loose = exact.replace(/[^a-z0-9]+/g, " ").trim();
-    return [header, AUTO_MAP[exact] ?? AUTO_MAP[loose] ?? COMMON_MAP.get(loose) ?? "__skip__"];
+    return [header, AUTO_MAP[exact] ?? AUTO_MAP[loose] ?? COMMON_MAP.get(loose) ?? numberedField(loose) ?? "__skip__"];
   }));
 }
 

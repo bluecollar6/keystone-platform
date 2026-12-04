@@ -558,6 +558,20 @@ describe("Property page", () => {
     expect(state.calls).toEqual([{ name: "propertyAssistantActions:draftDescription", args: { propertyId: "p1" } }]);
   });
 
+  it("moves a photo to where it is dropped", async () => {
+    state.workspace = withPhotos();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.getByText(/Drag a photo to move it/)).toBeInTheDocument();
+    const [first, second] = screen.getAllByRole("img").map((img) => img.closest("li") as HTMLLIElement);
+    const dataTransfer = { effectAllowed: "" };
+    fireEvent.dragStart(second, { dataTransfer });
+    fireEvent.dragOver(first, { dataTransfer });
+    fireEvent.drop(first, { dataTransfer });
+    await waitFor(() => expect(state.calls).toEqual([
+      { name: "properties:reorderPhotos", args: { propertyId: "p1", orderedIds: ["ph2", "ph1"] } },
+    ]));
+  });
+
   it("is read-only for members who cannot edit", () => {
     state.workspace = workspace();
     state.role = "viewer";

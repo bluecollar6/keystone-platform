@@ -495,6 +495,23 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
     );
   }
 
+  // Dragging is the quick way with a mouse; the arrows stay for touch and keyboards.
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<number | null>(null);
+  function dropOn(index: number) {
+    const from = dragging;
+    setDragging(null);
+    setDropTarget(null);
+    if (from === null || from === index) return;
+    const ids = photos.map((photo) => photo._id);
+    const [moved] = ids.splice(from, 1);
+    ids.splice(index, 0, moved);
+    void run(
+      () => reorderPhotos({ propertyId: property._id, orderedIds: ids }),
+      "The photo order could not be saved. Try again.",
+    );
+  }
+
   function remove(photo: Photo) {
     if (!window.confirm("Remove this photo from the property?")) return;
     void run(() => removePhoto({ id: photo._id }), "The photo could not be removed. Try again.");
@@ -508,6 +525,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
         </h2>
         <p className="text-sm text-muted-foreground">
           {photos.length} of {MAX_PHOTOS_PER_PROPERTY}. The first photo is the cover.
+          {canEdit && photos.length > 1 ? " Drag a photo to move it." : ""}
         </p>
       </div>
 
@@ -576,7 +594,28 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
       ) : (
         <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {photos.map((photo, index) => (
-            <li key={photo._id} className="overflow-hidden rounded-lg border">
+            <li
+              key={photo._id}
+              draggable={canEdit && !busy && photos.length > 1}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = "move";
+                setDragging(index);
+              }}
+              onDragOver={(event) => {
+                if (dragging === null) return;
+                event.preventDefault();
+                setDropTarget(index);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                dropOn(index);
+              }}
+              onDragEnd={() => {
+                setDragging(null);
+                setDropTarget(null);
+              }}
+              className={`overflow-hidden rounded-lg border ${canEdit && photos.length > 1 ? "cursor-grab" : ""} ${dragging === index ? "opacity-50" : ""} ${dropTarget === index && dragging !== null && dragging !== index ? "ring-2 ring-primary" : ""}`}
+            >
               {photo.url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
