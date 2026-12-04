@@ -39,11 +39,48 @@ Decided against: importing by fetching a Zillow page. Zillow's terms forbid auto
 
 Think through every place an agent could get stuck, and solve it in the product, so using Estate Vision takes as little thought as possible (Colin, 2026-12-03). Before a feature is called done: take every form the input might come in, capture everything the source offers, say plainly what was not found, and do a step for the agent instead of explaining it.
 
+## Personalize (set it once, every new listing follows it)
+
+Colin, 2026-12-03: agents will want flyers made their way, and their style repeated on every new listing without setting it again. One "Personalize" area holds these choices; everything Estate Vision makes reads from it. Where possible, learn the choice from what the agent already did instead of asking.
+
+Who they are
+- [ ] Contact details: name, phone, email, brokerage, licence number, website. Used on flyers, emails, posts and reports
+- [ ] Headshot and brokerage logo
+- [ ] Team details, when the listing is shared by more than one agent
+- [ ] Required small print: brokerage disclaimer, equal housing line, state licence wording. Added automatically wherever the rules need it
+
+How their materials look
+- [ ] Brand colours and fonts (offer to pull them from their website or logo)
+- [ ] Flyer layout: a few layouts to pick from, how many photos, what goes on it (price or "call for price", QR code, headshot, open house line)
+- [ ] The same look carried to social posts, emails, the open house sign-in sheet and the seller report
+- [ ] "Use the style from my last listing" as the default, so a change made once sticks
+
+How they write
+- [ ] Writing style for descriptions and posts: plain, warm or luxury, and how long
+- [ ] Words they always use or never use, and a standard closing line ("Call Sam today")
+- [ ] Learn from their edits: when the agent rewrites a draft, keep the changes as their style for next time
+- [ ] Their own past listing descriptions as examples for the assistant to match
+- [ ] Hashtags, the areas they serve, and neighbourhood wording they like
+- [ ] Language: English, Spanish, or both
+
+How they work
+- [ ] Their own checklist for each stage (add, remove or reorder steps), reused on every property
+- [ ] Usual photo order (front of home first, then kitchen, and so on) applied automatically once photos are read
+- [ ] Which launch kit pieces they want made for every listing, and in what order
+- [ ] How often sellers get an update, and on which day
+- [ ] Spending: a monthly assistant budget, and whether small costs still need a click each time
+- [ ] Defaults for a new property: property type, city and state they mostly work in
+
+How they hear from Estate Vision
+- [ ] What to be reminded about, and by email or text
+- [ ] Email signature for anything sent in their name
+
+Build order: contact details and logo first (the flyer already needs them), then flyer layout and colours, then writing style, then the rest as each feature arrives.
+
 ## Launch kit (the Marketing stage of a property)
 
 - [x] Property flyer: one-page PDF from the first four photos, the details, the approved description and the agent's contact line. Free, made in the browser
 - [ ] Try the flyer on a real property with real photos (so far only a sample render has been looked at)
-- [ ] A place for the agent to save their phone, brokerage and licence number, so the flyer's contact line is complete (check whether Settings already has one)
 - [ ] Flyer extras: agent headshot and logo, open house date line, a QR code to the listing, a choice of layouts
 - [ ] Social posts: captions for launch, open house and price change
 - [ ] Open house sign-in QR code tied to the property, visitors land in contacts
@@ -61,7 +98,6 @@ Think through every place an agent could get stuck, and solve it in the product,
 - [ ] Run the assistant on a real listing with 8 to 15 photos and tune the description's tone (the first test read accurate but dry)
 - [ ] Check the cost estimates against real listings (measured so far: about $0.03 per photo, $0.03 per draft)
 - [ ] Record what the assistant spends on listing imports per workspace (today only per-property spend is totalled)
-- [ ] Let the agent pick a writing style (plain, warm, luxury) for the description
 - [ ] Group photos into a walkthrough order (estate-vision already does this)
 
 ## Product polish
