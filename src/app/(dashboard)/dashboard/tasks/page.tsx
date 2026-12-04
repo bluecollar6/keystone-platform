@@ -36,9 +36,9 @@ type Task = Doc<"tasks"> & {
 
 const STATUS_FILTERS = [
   { value: "all", label: "All" },
-  { value: "pending", label: "Pending" },
-  { value: "in_progress", label: "In Progress" },
-  { value: "completed", label: "Completed" },
+  { value: "pending", label: "To do" },
+  { value: "in_progress", label: "In progress" },
+  { value: "completed", label: "Done" },
 ];
 
 const PRIORITY_FILTERS = [
@@ -47,6 +47,17 @@ const PRIORITY_FILTERS = [
   { value: "medium", label: "Medium" },
   { value: "low", label: "Low" },
 ];
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: "To do",
+  in_progress: "In progress",
+  completed: "Done",
+};
+const PRIORITY_LABELS: Record<string, string> = {
+  high: "High priority",
+  medium: "Medium priority",
+  low: "Low priority",
+};
 
 const PRIORITY_STYLES: Record<string, string> = {
   high: "bg-error-container text-error",
@@ -73,7 +84,12 @@ export default function TasksPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
+  // "?new=true" opens the form directly, so links elsewhere can start a task in one click.
+  const [showCreate, setShowCreate] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("new") === "true",
+  );
 
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [now] = useState(() => Date.now());
@@ -86,10 +102,11 @@ export default function TasksPage() {
 
   const canEdit = useCanEdit();
   const [pending, setPending] = useState(false);
-  const saveChange = async (work: () => Promise<unknown>) => {
+  const saveChange = async (work: () => Promise<unknown>, done?: string) => {
     setPending(true);
     try {
       await work();
+      if (done) toast.success(done);
     } catch {
       toast.error("The task could not be updated. Please try again.");
     } finally {
@@ -143,7 +160,7 @@ export default function TasksPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-sans text-2xl font-semibold  text-primary">
-            Task Manager
+            Tasks
           </h1>
           <p className="mt-1 text-on-surface-variant">
             Stay on top of deadlines and follow-ups.
@@ -237,11 +254,13 @@ export default function TasksPage() {
               checked={task.status === "completed"}
               disabled={!canEdit || pending}
               onCheckedChange={(checked) =>
-                void saveChange(() =>
-                  updateTask({
-                    id: task._id,
-                    status: checked === true ? "completed" : "pending",
-                  }),
+                void saveChange(
+                  () =>
+                    updateTask({
+                      id: task._id,
+                      status: checked === true ? "completed" : "pending",
+                    }),
+                  checked === true ? "Marked as done" : "Moved back to To do",
                 )
               }
               className="shrink-0"
@@ -288,14 +307,16 @@ export default function TasksPage() {
                 <span
                   className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${PRIORITY_STYLES[task.priority] ?? ""}`}
                 >
-                  {task.priority}
+                  {PRIORITY_LABELS[task.priority] ?? task.priority}
                 </span>
               )}
-              <span
-                className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[task.status] ?? ""}`}
-              >
-                {task.status.replace("_", " ")}
-              </span>
+              {task.status === "completed" && (
+                <span
+                  className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[task.status] ?? ""}`}
+                >
+                  {STATUS_LABELS[task.status]}
+                </span>
+              )}
             </div>
 
             {/* Due date */}
@@ -307,7 +328,7 @@ export default function TasksPage() {
                   {formatDate(task.dueDate)}
                 </p>
                 {isOverdue(task) && (
-                  <p className="text-[10px] font-semibold">OVERDUE</p>
+                  <p className="text-[10px] font-semibold">Overdue</p>
                 )}
               </div>
             )}
@@ -328,12 +349,12 @@ export default function TasksPage() {
                   aria-label={`Status for ${task.title}`}
                   className="w-28 shrink-0 rounded-lg border-border bg-surface-container-lowest text-xs"
                 >
-                  <SelectValue>{task.status.replaceAll("_", " ")}</SelectValue>
+                  <SelectValue>{STATUS_LABELS[task.status] ?? task.status}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="in_progress">In Progress</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
+                  <SelectItem value="pending">To do</SelectItem>
+                  <SelectItem value="in_progress">In progress</SelectItem>
+                  <SelectItem value="completed">Done</SelectItem>
                 </SelectContent>
               </Select>
             )}
@@ -345,7 +366,10 @@ export default function TasksPage() {
               disabled={!canEdit || pending}
               onClick={() => {
                 if (window.confirm("Delete this task?"))
-                  void saveChange(() => removeTask({ id: task._id }));
+                  void saveChange(
+                    () => removeTask({ id: task._id }),
+                    "Task deleted",
+                  );
               }}
               className="shrink-0 text-error hover:text-error rounded-md p-2"
             >
@@ -361,11 +385,36 @@ export default function TasksPage() {
               strokeWidth={1}
             />
             <h3 className="font-sans text-2xl font-semibold text-primary">
-              All Clear
+              {search || statusFilter !== "all" || priorityFilter !== "all"
+                ? "Nothing matches"
+                : "No follow-ups yet"}
             </h3>
-            <p className="mt-2 text-on-surface-variant">
-              No tasks found. Create one to get started.
+            <p className="mt-2 max-w-md text-on-surface-variant">
+              {search || statusFilter !== "all" || priorityFilter !== "all"
+                ? "No task matches your search or filters."
+                : "A task is a reminder to call, write, or visit someone. Give it a date and you will see it when it is due."}
             </p>
+            {search || statusFilter !== "all" || priorityFilter !== "all" ? (
+              <Button
+                variant="outline"
+                className="mt-5"
+                onClick={() => {
+                  setSearch("");
+                  setStatusFilter("all");
+                  setPriorityFilter("all");
+                }}
+              >
+                Clear search and filters
+              </Button>
+            ) : (
+              <Button
+                className="mt-5 gap-2"
+                disabled={!canEdit}
+                onClick={() => setShowCreate(true)}
+              >
+                <Plus className="h-4 w-4" strokeWidth={2} /> Add your first task
+              </Button>
+            )}
           </div>
         )}
         {tasks === undefined && (
@@ -485,6 +534,7 @@ function TaskForm({
               : undefined,
         });
       }
+      toast.success(isEdit ? "Task updated" : "Task added");
       onSave();
     } catch (err) {
       setError(
@@ -519,7 +569,7 @@ function TaskForm({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           id="task-title"
-          placeholder="Task title..."
+          placeholder="e.g. Call Pat about the new listing"
           required
           className="rounded-xl border-outline-variant/30"
         />
@@ -536,7 +586,7 @@ function TaskForm({
           onChange={(e) => setDescription(e.target.value)}
           rows={3}
           id="task-description"
-          placeholder="Optional..."
+          placeholder="Anything you want to remember (optional)"
           className="rounded-xl border-outline-variant/30"
         />
       </div>

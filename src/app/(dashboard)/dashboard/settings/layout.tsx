@@ -1,4 +1,5 @@
 import { SettingsNav } from "@/components/dashboard/settings-nav";
+import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 
 export default function SettingsLayout({
   children,
@@ -13,7 +14,9 @@ export default function SettingsLayout({
           Settings
         </h2>
         <p className="mt-1 text-on-surface-variant">
-          Manage your account, integrations, and preferences.
+          {developmentFeaturesEnabled
+            ? "Manage your account, integrations, and preferences."
+            : "Your account and your contact tags."}
         </p>
       </div>
 

@@ -24,7 +24,7 @@ const SOURCES = [
   ["openHouse", "Open house"],
   ["referral", "Referral"],
   ["socialMedia", "Social media"],
-  ["manual", "Manual"],
+  ["manual", "I already knew them"],
   ["other", "Other"],
 ] as const;
 type Sort = "name" | "createdAt" | "lastContactedAt" | "behavioralScore";
@@ -73,9 +73,12 @@ export function ContactWorkspace({
   if (descending) query.set("order", "desc");
   if (page) query.set("page", String(page));
   const queryString = query.size ? `?${query.toString()}` : "";
-  const closeForm = () => {
+  const closeForm = (savedId?: Id<"contacts">) => {
     setCreating(false);
-    if (params.get("new") === "true") {
+    // Open the person who was just saved, so the next step is right there.
+    if (typeof savedId === "string") {
+      router.push(`/dashboard/contacts/${savedId}`);
+    } else if (params.get("new") === "true") {
       router.replace(`/dashboard/contacts${queryString}`, { scroll: false });
     }
   };
@@ -87,7 +90,7 @@ export function ContactWorkspace({
             <h1 className="text-2xl font-semibold tracking-tight">Contacts</h1>
             {contacts !== undefined && (
               <span className="text-sm text-muted-foreground">
-                {sorted.length} contacts
+                {sorted.length} {sorted.length === 1 ? "contact" : "contacts"}
               </span>
             )}
           </div>
@@ -205,11 +208,34 @@ export function ContactWorkspace({
                 </Link>
               ))
             ) : (
-              <p className="p-5 text-sm text-muted-foreground">
-                {search || source !== "all"
-                  ? "No matching contacts. Try another search or source."
-                  : "No contacts yet. Add a contact or import your list."}
-              </p>
+              <div className="space-y-3 p-5 text-sm text-muted-foreground">
+                <p>
+                  {search || source !== "all"
+                    ? "Nobody matches that search."
+                    : "No contacts yet."}
+                </p>
+                {!search && source === "all" && writable && (
+                  <Link
+                    href="/dashboard/contacts/import"
+                    className="inline-flex font-medium text-primary underline lg:hidden"
+                  >
+                    Import my contacts
+                  </Link>
+                )}
+                {(search || source !== "all") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSearch("");
+                      setSource("all");
+                      setPage(0);
+                    }}
+                  >
+                    Clear search
+                  </Button>
+                )}
+              </div>
             )}
           </div>
           <div className="space-y-3 border-t p-4">
@@ -253,7 +279,7 @@ export function ContactWorkspace({
             <div className="p-5 sm:p-8">
               <h2 className="mb-6 text-xl font-semibold">New Contact</h2>
               {writable ? (
-                <ContactForm onSave={closeForm} onCancel={closeForm} />
+                <ContactForm onSave={closeForm} onCancel={() => closeForm()} />
               ) : (
                 <p className="text-sm text-muted-foreground">
                   Your role does not allow editing contacts.
@@ -268,9 +294,25 @@ export function ContactWorkspace({
                 Your relationships start here
               </h2>
               <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
-                Add a contact or import a list to keep household details,
-                mailing addresses, and communication history together.
+                Bring in the list you already have, or add one person to see
+                how it works. Each contact keeps their household, addresses,
+                notes, and follow-ups in one place.
               </p>
+              {writable && (
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <Link
+                    href="/dashboard/contacts/import"
+                    className="inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Import my contacts
+                  </Link>
+                  <Button variant="outline" onClick={() => setCreating(true)}>
+                    <Plus className="h-4 w-4" />
+                    Add one person
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </div>

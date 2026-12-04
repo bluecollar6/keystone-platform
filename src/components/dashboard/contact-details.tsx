@@ -105,6 +105,15 @@ function revealTaskTitle(input: HTMLInputElement | null) {
   input.scrollIntoView?.({ block: "center", behavior: "instant" });
 }
 
+const SOURCE_LABELS: Record<string, string> = {
+  website: "Came from your website",
+  openHouse: "Met at an open house",
+  referral: "Referral",
+  socialMedia: "Social media",
+  manual: "Someone you already knew",
+  other: "Other",
+};
+
 export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   const router = useRouter();
   const contact = useAuthedQuery(api.contacts.get, { id: contactId }) as
@@ -155,11 +164,13 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   const attempt = async (
     work: () => Promise<unknown>,
     success?: () => void,
+    done?: string,
   ) => {
     setSaving(true);
     try {
       await work();
       success?.();
+      if (done) toast.success(done);
     } catch {
       toast.error("The change could not be saved. Please try again.");
     } finally {
@@ -169,7 +180,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   if (contact === undefined)
     return (
       <p role="status" className="p-8 text-sm text-muted-foreground">
-        Loading household…
+        Loading contact…
       </p>
     );
   if (!contact)
@@ -218,7 +229,9 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
               {contact.spouseName ? "Household · 2 people" : "Contact details"}
-              {contact.source ? ` · ${contact.source}` : ""}
+              {contact.source
+                ? ` · ${SOURCE_LABELS[contact.source] ?? contact.source}`
+                : ""}
             </p>
           </div>
         </div>
@@ -275,6 +288,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                   setTaskTitle("");
                   setTaskDate("");
                 },
+                "Follow-up added",
               );
             }}
           >
@@ -475,8 +489,10 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                   aria-label={`Complete ${task.title}`}
                   disabled={!canEdit || saving}
                   onChange={() =>
-                    void attempt(() =>
-                      updateTask({ id: task._id, status: "completed" }),
+                    void attempt(
+                      () => updateTask({ id: task._id, status: "completed" }),
+                      undefined,
+                      "Marked as done. You can find it under Tasks.",
                     )
                   }
                 />
@@ -497,7 +513,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             ))
           ) : (
             <p className="text-sm text-muted-foreground">
-              No follow-up scheduled.
+              Nothing scheduled. Add a task to remind yourself to reach out.
             </p>
           )}
         </section>
@@ -514,6 +530,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                     setNote("");
                     setNoteOpen(false);
                   },
+                  "Note saved",
                 );
               }}
             >
@@ -567,7 +584,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               </div>
             ))
           ) : (
-            <p className="text-sm text-muted-foreground">No notes yet.</p>
+            <p className="text-sm text-muted-foreground">No notes yet. Use Add note to record a call, a meeting, or anything worth remembering.</p>
           )}
         </section>
         {developmentFeaturesEnabled && (
@@ -617,11 +634,14 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                     disabled={saving}
                     className="px-1"
                     onClick={() =>
-                      void attempt(() =>
-                        updateTags({
-                          id: contactId,
-                          tags: contact.tags?.filter((t) => t !== value) ?? [],
-                        }),
+                      void attempt(
+                        () =>
+                          updateTags({
+                            id: contactId,
+                            tags: contact.tags?.filter((t) => t !== value) ?? [],
+                          }),
+                        undefined,
+                        `Removed the ${value} tag`,
                       )
                     }
                   >
@@ -646,6 +666,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                         ],
                       }),
                     () => setTag(""),
+                    `Tagged as ${tag.trim()}`,
                   );
               }}
             >
@@ -653,7 +674,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 aria-label="New tag"
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
-                placeholder="Add tag"
+                placeholder="e.g. Buyer"
               />
               <Button
                 type="submit"
@@ -686,7 +707,8 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             {confirmDelete ? (
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">
-                  Remove this contact from the workspace?
+                  Remove {contact.primaryName} and their notes for good? This
+                  cannot be undone.
                 </p>
                 <Button
                   variant="destructive"
@@ -696,10 +718,11 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                     void attempt(
                       () => remove({ id: contactId }),
                       () => router.push("/dashboard/contacts"),
+                      `${contact.primaryName} was removed`,
                     )
                   }
                 >
-                  Confirm deletion
+                  Yes, remove
                 </Button>
                 <Button
                   variant="ghost"

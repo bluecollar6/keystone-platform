@@ -3,6 +3,8 @@
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { useState } from "react";
 import { useMutation } from "convex/react";
+import Link from "next/link";
+import { toast } from "sonner";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,7 @@ export default function TagManagerPage() {
     setError("");
     try {
       await renameMutation({ oldName, newName: newName.trim() });
+      toast.success(`Renamed to ${newName.trim()}`);
       setEditingTag(null);
       setNewName("");
     } catch {
@@ -55,6 +58,11 @@ export default function TagManagerPage() {
         tagName,
         reassignTo: reassignTo !== "none" ? reassignTo : undefined,
       });
+      toast.success(
+        reassignTo !== "none"
+          ? `${tagName} removed. Those contacts are now tagged ${reassignTo}.`
+          : `${tagName} removed`,
+      );
       setDeletingTag(null);
       setReassignTo("none");
     } catch {
@@ -79,7 +87,12 @@ export default function TagManagerPage() {
     <div className="max-w-2xl">
       <h1 className="font-sans text-2xl font-semibold text-on-surface">Tags</h1>
       <p className="mt-1 text-sm text-on-surface-variant">
-        Manage tags used to categorize contacts.
+        Tags are labels for groups of people, like Buyer or Past Client. To
+        make a new one, open a contact and type it under Tags. Here you can
+        rename a tag or remove it everywhere.{" "}
+        <Link href="/dashboard/contacts" className="font-medium text-primary underline">
+          Go to contacts
+        </Link>
       </p>
 
       {error && (
@@ -131,15 +144,18 @@ export default function TagManagerPage() {
                 </div>
               ) : deletingTag === tag.name ? (
                 <div className="flex items-center gap-2">
+                  <span className="text-sm text-on-surface-variant">
+                    Move these contacts to another tag?
+                  </span>
                   <Select
                     value={reassignTo}
                     onValueChange={(v) => v !== null && setReassignTo(v)}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="No reassignment" />
+                      <SelectValue>{reassignTo === "none" ? "Just remove it" : reassignTo}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">No reassignment</SelectItem>
+                      <SelectItem value="none">Just remove it</SelectItem>
                       {tags
                         .filter((t: { name: string }) => t.name !== tag.name)
                         .map((t: { name: string }) => (
