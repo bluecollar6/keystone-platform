@@ -31,7 +31,6 @@ import {
   type SocialOccasion,
   extraFactsToText,
   nextStage,
-  stepsFor,
   textToExtraFacts,
   type PropertyStep,
 } from "../../../convex/lib/propertyStages";
@@ -63,8 +62,6 @@ function errorText(error: unknown, fallback: string): string {
 export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
   const data = useAuthedQuery(api.properties.get, { id }) as Workspace | null | undefined;
   const canEdit = useCanEdit();
-  // The stage being looked at. Nothing picked means the stage the property is in.
-  const [picked, setPicked] = useState<PropertyStage | null>(null);
   const [info, setInfo] = useState(false);
 
   if (data === undefined) {
@@ -89,7 +86,7 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
   }
 
   const { property } = data;
-  const viewing = picked ?? property.stage;
+  const viewing = property.stage;
   const facts = [
     property.beds ? `${property.beds} bed` : "",
     property.baths ? `${property.baths} bath` : "",
@@ -142,8 +139,6 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
       <StageSection
         data={data}
         canEdit={canEdit}
-        viewing={viewing}
-        onView={(stage) => setPicked(stage === property.stage ? null : stage)}
         onOpenInfo={() => setInfo(true)}
       />
 
@@ -170,20 +165,14 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
 function StageSection({
   data,
   canEdit,
-  viewing,
-  onView,
   onOpenInfo,
 }: {
   data: Workspace;
   canEdit: boolean;
-  viewing: PropertyStage;
-  onView: (stage: PropertyStage) => void;
   onOpenInfo: () => void;
 }) {
-  const { property } = data;
-  const here = viewing === property.stage;
-  const steps = here ? data.steps : stepsFor(property, viewing);
-  const progress = { done: steps.filter((step) => step.done).length, total: steps.length };
+  const { property, steps, progress } = data;
+  const viewing = property.stage;
   const setStage = useMutation(api.properties.setStage);
   const setStepDone = useMutation(api.properties.setStepDone);
   const [busy, setBusy] = useState(false);
@@ -195,7 +184,6 @@ function StageSection({
     setBusy(true);
     try {
       await setStage({ id: property._id, stage });
-      onView(stage);
       toast.success(`Moved to ${STAGE_LABELS[stage]}.`);
     } catch (error) {
       toast.error(errorText(error, "The stage could not be changed. Try again."));
@@ -215,43 +203,30 @@ function StageSection({
   return (
     <section aria-labelledby="stage-heading" className="mt-8">
       <h2 id="stage-heading" className="sr-only">
-        Checklist
+        Stage
       </h2>
-      <div className="flex flex-wrap items-end gap-3">
-        <div>
-          <Label htmlFor="stage-view">Stage</Label>
-          <NativeSelect
-            id="stage-view"
-            className="mt-1.5 min-w-64"
-            value={viewing}
-            onChange={(e) => onView(e.target.value as PropertyStage)}
-          >
-            {PROPERTY_STAGES.map((stage, index) => (
-              <option key={stage} value={stage}>
+      <ol className="flex flex-wrap gap-2">
+        {PROPERTY_STAGES.map((stage, index) => {
+          const current = stage === property.stage;
+          return (
+            <li key={stage}>
+              <button
+                type="button"
+                aria-current={current ? "step" : undefined}
+                disabled={!canEdit || busy}
+                onClick={() => void moveTo(stage)}
+                className={`rounded-full border px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed ${
+                  current
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "bg-background text-muted-foreground hover:bg-accent disabled:hover:bg-background"
+                }`}
+              >
                 {index + 1}. {STAGE_LABELS[stage]}
-                {stage === property.stage ? " (this property is here)" : ""}
-              </option>
-            ))}
-          </NativeSelect>
-        </div>
-        {!here ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" onClick={() => onView(property.stage)}>
-              Back to {STAGE_LABELS[property.stage]}
-            </Button>
-            {canEdit ? (
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void moveTo(viewing)}>
-                Move this property here
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-      {!here ? (
-        <p role="status" className="mt-2 text-sm text-muted-foreground">
-          You are looking at {STAGE_LABELS[viewing]}. This property is in {STAGE_LABELS[property.stage]}.
-        </p>
-      ) : null}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
 
       <div className="mt-5 rounded-xl border p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -314,7 +289,7 @@ function StageSection({
           })}
         </ul>
 
-        {here && following && canEdit ? (
+        {following && canEdit ? (
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button
               variant={stageDone ? "default" : "outline"}

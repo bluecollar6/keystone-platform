@@ -318,7 +318,15 @@ describe("Properties list", () => {
 });
 
 // Each stage shows only its own tools, and the details sit behind the Property info button.
-const look = (stage: string) => fireEvent.change(screen.getByLabelText("Stage"), { target: { value: stage } });
+// The page follows the property's stage, so a test looks at a stage by putting the property in it.
+const STAGE_NUMBER: Record<string, string> = { prep: "2. Prep", marketing: "3. Marketing", live: "4. Live" };
+function look(stage: string) {
+  const current = state.workspace as { property: Record<string, unknown> };
+  state.workspace = { ...current, property: { ...current.property, stage } };
+  cleanup();
+  render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+  expect(screen.getByRole("button", { name: STAGE_NUMBER[stage] })).toHaveAttribute("aria-current", "step");
+}
 const openInfo = () => fireEvent.click(screen.getByRole("button", { name: "Property info" }));
 
 describe("Property page", () => {
@@ -331,8 +339,7 @@ describe("Property page", () => {
   it("shows the current stage, its checklist, and which steps the data has already settled", () => {
     state.workspace = workspace();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
-    expect(screen.getByLabelText("Stage")).toHaveValue("prospect");
-    expect(screen.getByRole("option", { name: "1. Win the listing (this property is here)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1. Win the listing" })).toHaveAttribute("aria-current", "step");
     expect(screen.getByText("1 of 4 done")).toBeInTheDocument();
     expect(screen.getByText("Set the asking price").closest("li")).toHaveTextContent("(done)");
     expect(screen.getByText("Link the seller").closest("li")).toHaveTextContent("(not done yet)");
@@ -343,7 +350,7 @@ describe("Property page", () => {
     expect(screen.getByLabelText("Street address")).toBeInTheDocument();
   });
 
-  it("shows each stage's own tools only, and looks at another stage without moving the property", async () => {
+  it("shows each stage's own tools only, and a stage button moves the property there", async () => {
     state.workspace = workspace();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
     const regions = () => ["Photos", "Listing description", "Flyer", "Social posts", "Promo video"].filter((name) => screen.queryByRole("region", { name }));
@@ -354,12 +361,8 @@ describe("Property page", () => {
     expect(regions()).toEqual(["Flyer", "Social posts", "Promo video"]);
     look("live");
     expect(regions()).toEqual(["Social posts"]);
-    // Looking is not moving: nothing was saved, and the page says where the property really is.
-    expect(state.calls).toEqual([]);
-    expect(screen.getByRole("status")).toHaveTextContent("You are looking at Live. This property is in Win the listing.");
-    expect(screen.queryByRole("button", { name: /Move to/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Move this property here" }));
-    await waitFor(() => expect(state.calls).toEqual([{ name: "properties:setStage", args: { id: "p1", stage: "live" } }]));
+    fireEvent.click(screen.getByRole("button", { name: "6. Closed" }));
+    await waitFor(() => expect(state.calls).toEqual([{ name: "properties:setStage", args: { id: "p1", stage: "closed" } }]));
   });
 
   it("ticks a manual step and moves to the next stage", async () => {
@@ -622,8 +625,7 @@ describe("Property page", () => {
     expect(screen.getByRole("checkbox", { name: "Listing agreement signed" })).toHaveAttribute("aria-disabled", "true");
     openInfo();
     expect(screen.getByLabelText("Street address")).toBeDisabled();
-    look("prep");
-    expect(screen.queryByRole("button", { name: "Move this property here" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2. Prep" })).toBeDisabled();
     for (const name of ["Save details", "Add photos", "Approve and save", "Archive this property"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }

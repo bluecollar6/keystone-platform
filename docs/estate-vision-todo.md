@@ -109,7 +109,7 @@ Build order: contact details and logo first (the flyer already needs them), then
 ## Property page and video: plan from Colin's notes of 2026-12-04
 
 Done that day
-- [x] One stage dropdown instead of six buttons; looking at a stage does not move the property
+- [x] The six stage buttons stay as they were (a dropdown was tried and Colin preferred the buttons)
 - [x] A Property info button holds the details and Archive; the facts show as one line under the address
 - [x] Each stage shows only its own tools: photos and description in Prep; flyer, launch posts and video in Marketing; open house and price posts in Live; under-contract posts in Under contract; sold posts in Closed
 - [x] The video, flyer and post steps no longer say "Tool coming soon"
