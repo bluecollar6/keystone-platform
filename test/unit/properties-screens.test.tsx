@@ -317,6 +317,10 @@ describe("Properties list", () => {
   });
 });
 
+// Each stage shows only its own tools, and the details sit behind the Property info button.
+const look = (stage: string) => fireEvent.change(screen.getByLabelText("Stage"), { target: { value: stage } });
+const openInfo = () => fireEvent.click(screen.getByRole("button", { name: "Property info" }));
+
 describe("Property page", () => {
   it("says when a property cannot be found", () => {
     state.workspace = null;
@@ -327,10 +331,35 @@ describe("Property page", () => {
   it("shows the current stage, its checklist, and which steps the data has already settled", () => {
     state.workspace = workspace();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
-    expect(screen.getByRole("button", { name: "1. Win the listing" })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByLabelText("Stage")).toHaveValue("prospect");
+    expect(screen.getByRole("option", { name: "1. Win the listing (this property is here)" })).toBeInTheDocument();
     expect(screen.getByText("1 of 4 done")).toBeInTheDocument();
     expect(screen.getByText("Set the asking price").closest("li")).toHaveTextContent("(done)");
     expect(screen.getByText("Link the seller").closest("li")).toHaveTextContent("(not done yet)");
+    // The facts are one line under the address; the form is behind one button.
+    expect(screen.getByText(/Cape Coral · \$400,000/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Street address")).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByText("Link the seller").closest("li") as HTMLElement).getByRole("button", { name: "Open property info" }));
+    expect(screen.getByLabelText("Street address")).toBeInTheDocument();
+  });
+
+  it("shows each stage's own tools only, and looks at another stage without moving the property", async () => {
+    state.workspace = workspace();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    const regions = () => ["Photos", "Listing description", "Flyer", "Social posts", "Promo video"].filter((name) => screen.queryByRole("region", { name }));
+    expect(regions()).toEqual([]);
+    look("prep");
+    expect(regions()).toEqual(["Photos", "Listing description"]);
+    look("marketing");
+    expect(regions()).toEqual(["Flyer", "Social posts", "Promo video"]);
+    look("live");
+    expect(regions()).toEqual(["Social posts"]);
+    // Looking is not moving: nothing was saved, and the page says where the property really is.
+    expect(state.calls).toEqual([]);
+    expect(screen.getByRole("status")).toHaveTextContent("You are looking at Live. This property is in Win the listing.");
+    expect(screen.queryByRole("button", { name: /Move to/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Move this property here" }));
+    await waitFor(() => expect(state.calls).toEqual([{ name: "properties:setStage", args: { id: "p1", stage: "live" } }]));
   });
 
   it("ticks a manual step and moves to the next stage", async () => {
@@ -348,7 +377,8 @@ describe("Property page", () => {
   it("saves details, clearing a field that was emptied and linking the seller", async () => {
     state.workspace = workspace();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
-    const details = within(screen.getByRole("region", { name: "Details" }));
+    openInfo();
+    const details = within(screen.getByRole("region", { name: "Property info" }));
     fireEvent.change(details.getByLabelText("Asking price ($)"), { target: { value: "" } });
     fireEvent.change(details.getByLabelText("Beds"), { target: { value: "3" } });
     fireEvent.change(details.getByLabelText("Seller"), { target: { value: "c1" } });
@@ -367,6 +397,7 @@ describe("Property page", () => {
   it("refuses a price that is not a number", async () => {
     state.workspace = workspace();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    openInfo();
     fireEvent.change(screen.getByLabelText("Asking price ($)"), { target: { value: "lots" } });
     fireEvent.click(screen.getByRole("button", { name: "Save details" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Save details" })).toBeEnabled());
@@ -376,6 +407,7 @@ describe("Property page", () => {
   it("saves the description with one selling point per line", async () => {
     state.workspace = workspace();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    look("prep");
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Three bedrooms." } });
     fireEvent.change(screen.getByLabelText("Selling points, one per line"), { target: { value: "Pool\n\n New roof " } });
     fireEvent.click(screen.getByRole("button", { name: "Approve and save" }));
@@ -391,7 +423,7 @@ describe("Property page", () => {
     model: "m", readAt: 1, costUsd: 0.03,
   };
   function withPhotos(assistant: Record<string, unknown> = {}) {
-    const base = workspace({ photoCount: 2, photosReadCount: 1 });
+    const base = workspace({ stage: "prep", photoCount: 2, photosReadCount: 1 });
     return {
       ...base,
       photos: [
@@ -442,8 +474,14 @@ describe("Property page", () => {
     };
     state.results["propertyAssistantActions:draftSocialPosts"] = { ok: true, costUsd: 0.03 };
     const view = render(<PropertyWorkspace id={"p1" as never} />);
+    // Marketing writes the launch posts and nothing else.
+    look("marketing");
+    const launch = within(screen.getByRole("region", { name: "Social posts" }));
+    expect(launch.getByText("Just listed posts")).toBeInTheDocument();
+    expect(launch.queryByLabelText("What is the post about?")).not.toBeInTheDocument();
+    look("live");
     const social = within(screen.getByRole("region", { name: "Social posts" }));
-    fireEvent.change(social.getByLabelText("What is the post about?"), { target: { value: "open_house" } });
+    expect(within(social.getByLabelText("What is the post about?")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Open house", "Price change"]);
     fireEvent.click(social.getByRole("button", { name: "Write the posts for about $0.04" }));
     expect(toast.error).toHaveBeenCalledWith("Type the open house day and time first.");
     expect(state.calls).toEqual([]);
@@ -463,6 +501,11 @@ describe("Property page", () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<PropertyWorkspace id={"p1" as never} />);
+    // Open house posts are not shown with the launch posts.
+    look("marketing");
+    expect(screen.queryByText("Instagram text")).not.toBeInTheDocument();
+    expect(screen.getByText(/Writing new posts replaces your open house posts/)).toBeInTheDocument();
+    look("live");
     const again = within(screen.getByRole("region", { name: "Social posts" }));
     expect(again.getByText("Instagram text")).toBeInTheDocument();
     fireEvent.click(again.getAllByRole("button", { name: "Copy" })[0]);
@@ -470,7 +513,7 @@ describe("Property page", () => {
   });
 
   it("shows the promo video's price before each paid step, its progress, and the finished film", async () => {
-    const base = workspace() as unknown as { property: Record<string, unknown>; video: Record<string, unknown> };
+    const base = workspace({ stage: "marketing" }) as unknown as { property: Record<string, unknown>; video: Record<string, unknown> };
     const show = (property: Record<string, unknown>, video: Record<string, unknown> = {}) => {
       state.workspace = { ...base, property: { ...base.property, ...property }, video: { ...base.video, connected: true, ...video } };
       const view = render(<PropertyWorkspace id={"p1" as never} />);
@@ -479,7 +522,7 @@ describe("Property page", () => {
     const record = { slug: "s", phase: "planning", run: 1, photosTotal: 12, photosSent: 12, photosAdded: 12, updatedAt: 1 };
 
     // Not connected: no button that could spend.
-    state.workspace = workspace();
+    state.workspace = workspace({ stage: "marketing" });
     let view = render(<PropertyWorkspace id={"p1" as never} />);
     let section = within(screen.getByRole("region", { name: "Promo video" }));
     expect(section.getByText(/until the video maker is connected/)).toBeInTheDocument();
@@ -577,7 +620,10 @@ describe("Property page", () => {
     state.role = "viewer";
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
     expect(screen.getByRole("checkbox", { name: "Listing agreement signed" })).toHaveAttribute("aria-disabled", "true");
+    openInfo();
     expect(screen.getByLabelText("Street address")).toBeDisabled();
+    look("prep");
+    expect(screen.queryByRole("button", { name: "Move this property here" })).not.toBeInTheDocument();
     for (const name of ["Save details", "Add photos", "Approve and save", "Archive this property"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }

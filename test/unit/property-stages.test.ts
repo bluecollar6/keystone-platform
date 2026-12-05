@@ -73,8 +73,11 @@ describe("property stages", () => {
   });
 
   it("falls back to a not-yet-built step, then to nothing when the stage is complete", () => {
+    // Marketing has real tools now: the video, the flyer and the posts come before anything not yet built.
     const marketing: PropertySnapshot = { stage: "marketing", photoCount: 0, photosReadCount: 0 };
-    expect(nextStep(marketing)?.comingSoon).toBe(true);
+    expect(nextStep(marketing)).toMatchObject({ key: "video_ready", tool: "video", comingSoon: false });
+    const made: PropertySnapshot = { ...marketing, video: { filmStorageId: "f" }, socialPosts: {}, completedSteps: ["flyer_ready"] };
+    expect(nextStep(made)?.comingSoon).toBe(true);
     const done = PROPERTY_STEPS.filter((s) => s.stage === "closed").map((s) => s.key);
     const closed: PropertySnapshot = { stage: "closed", photoCount: 0, photosReadCount: 0, completedSteps: done };
     expect(nextStep(closed)).toBeNull();

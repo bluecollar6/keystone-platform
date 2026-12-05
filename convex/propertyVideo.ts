@@ -168,6 +168,7 @@ const changes = v.object({
   estimateUsd: v.optional(v.number()),
   upToUsd: v.optional(v.number()),
   photoIds: v.optional(v.array(v.id("propertyPhotos"))),
+  queue: v.optional(v.array(v.string())),
 });
 
 async function deleteFiles(ctx: MutationCtx, ids: (Id<"_storage"> | undefined)[]) {
@@ -190,6 +191,11 @@ export const patch = internalMutation({
     if (!property || !video) return 0;
     if (args.run !== undefined && video.run !== args.run) return 0;
     const run = args.newRun ? video.run + 1 : video.run;
+    // A job that stops takes the scenes still waiting with it, and says so: none of them was made or charged.
+    const waiting = args.changes.state === "stopped" ? (video.queue?.length ?? 0) : 0;
+    const dropped = waiting
+      ? { queue: [], message: `${args.changes.message ?? "The video stopped."} ${waiting === 1 ? "The 1 scene still waiting was" : `The ${waiting} scenes still waiting were`} not made and cost nothing.` }
+      : {};
     await ctx.db.patch(property._id, {
       video: {
         ...video,
@@ -197,6 +203,7 @@ export const patch = internalMutation({
         etaSeconds: undefined,
         message: undefined,
         ...args.changes,
+        ...dropped,
         run,
         updatedAt: Date.now(),
       },

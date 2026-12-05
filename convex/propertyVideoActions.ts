@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { action, internalAction } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { apply, checkLater, house, press, statusOf, worker, workerFile } from "./lib/videoWorker";
+import { apply, checkLater, house, press, startScene, statusOf, worker, workerFile } from "./lib/videoWorker";
 import {
   VIDEO_MAX_MISSES,
   VIDEO_MAX_POLLS,
@@ -170,6 +170,22 @@ export const poll = internalAction({
     const step = videoStep(video.state, status.data);
     if (step.kind === "working" && args.n + 1 >= VIDEO_MAX_POLLS) {
       await stop("This is taking much longer than it should. Press Check again to see where it has got to.");
+      return null;
+    }
+    // One scene is done and more are lined up: start the next before the film is brought over.
+    if (step.kind === "ready" && video.queue?.length) {
+      const [next, ...rest] = video.queue;
+      const started = await startScene(video.slug, status.data.shots ?? [], next);
+      if (!started.ok) {
+        await stop(`The next scene could not be started: ${started.message}`);
+        return null;
+      }
+      await ctx.runMutation(internal.propertyVideo.patch, {
+        propertyId,
+        run,
+        changes: { queue: rest, label: rest.length ? `Making the next scene again (${rest.length} more waiting)` : "Making the last scene again" },
+      });
+      await checkLater(ctx, propertyId, run, args.n + 1, 0);
       return null;
     }
     await apply(ctx, propertyId, run, video.slug, step, { name: video.filmName ?? null, at: video.filmAt ?? 0, hasReels: Boolean(video.reels?.length) });

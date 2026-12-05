@@ -20,7 +20,7 @@ type Props = { propertyId: Id<"properties">; address: string; working: boolean; 
 const money = (n: number) => `$${n.toFixed(2)}`;
 const TABS = [
   ["plan", "The plan"],
-  ["editor", "Talk to the editor"],
+  ["editor", "Talk to the AI editor"],
   ["kit", "Listing kit"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -109,6 +109,9 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
   const savePlan = useAction(api.propertyVideoStudioActions.savePlan);
   const saveRules = useAction(api.propertyVideoStudioActions.saveRules);
   const planAgain = useAction(api.propertyVideoStudioActions.planAgain);
+  const remakeMany = useAction(api.propertyVideoStudioActions.remakeScenes);
+  // Scenes ticked to be made again together.
+  const [again, setAgain] = useState<string[]>([]);
   const { busy, run } = useRun();
   const { fetching, openFile } = useFile(propertyId);
   const [view, setView] = useState<StudioView | null>(null);
@@ -164,13 +167,18 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
   const locked = working || busy || view.busy;
   // What each photo is in the film as it now stands: a numbered scene, where the camera lands, or left out.
   // A photo right after a linked one is where the camera lands: it has no clip of its own.
-  const titles: { title: string; numbered: boolean }[] = [];
-  for (const [index, draft] of drafts.entries()) {
+  // Every photo keeps its place number, the same number the AI editor uses, so "Scene 4" means one thing everywhere.
+  const titles = drafts.map((draft, index) => {
     const landing = !draft.cut && index > 0 && drafts[index - 1].endNext && !drafts[index - 1].cut && !draft.endNext;
-    const numbered = !draft.cut && !landing;
-    const count = titles.filter((t) => t.numbered).length;
-    titles.push({ numbered, title: draft.cut ? "Left out" : landing ? "The camera lands here" : `Scene ${count + 1}` });
-  }
+    return {
+      title: `Scene ${index + 1}`,
+      note: draft.cut ? "left out" : landing ? "the camera lands here" : "",
+      numbered: !draft.cut && !landing,
+    };
+  });
+  const lined = view.scenes.filter((scene) => again.includes(scene.photo) && scene.kind === "scene");
+  const linedUsd = lined.reduce((sum, scene) => sum + scene.againUsd, 0);
+  const linedNames = drafts.flatMap((draft, index) => (again.includes(draft.photo) ? [titles[index].title] : []));
   const full = view.fullFilm;
 
   return (
@@ -184,10 +192,10 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
         {drafts.map((draft, index) => {
           const scene = sceneOf(draft.photo);
           if (!scene) return null;
-          const { title, numbered } = titles[index];
+          const { title, note, numbered } = titles[index];
           const id = `scene-${scene.photo}`;
           return (
-            <li key={scene.photo} aria-label={title} className="rounded-md border p-3">
+            <li key={scene.photo} aria-label={note ? `${title}, ${note}` : title} className="rounded-md border p-3">
               <div className="flex gap-3">
                 {scene.photoUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a signed storage link, not a static asset
@@ -199,6 +207,7 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm font-semibold">
                       {title}
+                      {note ? <span className="font-normal text-muted-foreground"> · {note}</span> : null}
                       {numbered && scene.move ? <span className="font-normal text-muted-foreground"> · {scene.move}</span> : null}
                     </h4>
                     <div className="flex gap-1">
@@ -232,6 +241,18 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
                         Glide from this photo into the next one
                       </label>
                     ) : null}
+                    {view.hasFilm && scene.kind === "scene" && !dirty ? (
+                      <label className="flex items-center gap-2">
+                        <Checkbox
+                          checked={again.includes(scene.photo)}
+                          disabled={locked}
+                          onCheckedChange={(on) =>
+                            setAgain((all) => (on === true ? [...all, scene.photo] : all.filter((photo) => photo !== scene.photo)))
+                          }
+                        />
+                        Line up to make again ({money(scene.againUsd)})
+                      </label>
+                    ) : null}
                   </div>
                   {scene.why && numbered ? (
                     <details className="mt-2 text-sm text-muted-foreground">
@@ -253,6 +274,32 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
           );
         })}
       </ol>
+
+      {lined.length ? (
+        <div role="status" className="mt-3 rounded-md border border-primary/40 p-3 text-sm">
+          <p>
+            <strong>Lined up to make again: {linedNames.join(", ")}.</strong> They are made one after another, about 10 to
+            20 minutes each, and the film is cut again with the new takes. You can leave this page.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={locked}
+              onClick={() =>
+                void run(
+                  () => remakeMany({ propertyId, photos: lined.map((scene) => scene.photo), shownUsd: linedUsd }),
+                  "Started. The scenes are made one after another.",
+                ).then((ok) => (ok ? setAgain([]) : undefined))
+              }
+            >
+              {lined.length === 1 ? "Make this scene" : `Make these ${lined.length} scenes`} again for about {money(linedUsd)}
+            </Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setAgain([])}>
+              Clear the list
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button
@@ -336,7 +383,7 @@ function SceneOptions({
   onDone: () => Promise<void>;
 }) {
   const editScene = useAction(api.propertyVideoStudioActions.editScene);
-  const remake = useAction(api.propertyVideoStudioActions.remakeScene);
+  const remake = useAction(api.propertyVideoStudioActions.remakeScenes);
   const chooseTake = useAction(api.propertyVideoStudioActions.chooseTake);
   const { busy, run } = useRun();
   const [engine, setEngine] = useState(scene.filmedBy);
@@ -426,7 +473,7 @@ function SceneOptions({
             type="button"
             size="sm"
             disabled={off}
-            onClick={() => void run(() => remake({ propertyId, photo: scene.photo, shownUsd: scene.againUsd }), "Making the scene again. The film is cut again when it is done.")}
+            onClick={() => void run(() => remake({ propertyId, photos: [scene.photo], shownUsd: scene.againUsd }), "Making the scene again. The film is cut again when it is done.")}
           >
             Make this scene again for about {money(scene.againUsd)}
           </Button>
@@ -520,10 +567,15 @@ function EditorTab({ propertyId, working }: Props) {
   return (
     <div className="mt-3">
       <p className="text-sm text-muted-foreground">
-        Tell the editor what to change in plain words, or ask it about the film. Each message costs a few cents.
-        It changes the plan for free, and asks with the price before it films or replaces anything.
+        <strong className="text-foreground">This is an AI assistant, not a person.</strong> Tell it what to change in
+        plain words, or ask it about the film. Each message costs a few cents. It changes the plan for free, and asks
+        with the price before it films or replaces anything.
       </p>
-      <div aria-label="Conversation with the editor" role="log" className="mt-3 max-h-96 space-y-2 overflow-y-auto">
+      <p className="mt-2 text-sm text-muted-foreground">
+        Say which scene you mean by its number from The plan tab, and put several changes in one message. For
+        example: &ldquo;Scene 3: move slower. Scene 7: start on the island. Leave out scene 12.&rdquo;
+      </p>
+      <div aria-label="Conversation with the AI editor" role="log" className="mt-3 max-h-96 space-y-2 overflow-y-auto">
         {view.items.map((item, index) =>
           item.kind === "card" ? (
             <div key={`${item.id}-${index}`} className="rounded-md border border-primary/40 p-3 text-sm">
@@ -565,9 +617,9 @@ function EditorTab({ propertyId, working }: Props) {
         }}
       >
         <Input
-          aria-label="Message to the editor"
+          aria-label="Message to the AI editor"
           maxLength={1500}
-          placeholder={view.suggest || "For example: open on the pool instead of the front"}
+          placeholder={view.suggest || "For example: Scene 3: move slower. Scene 7: start on the island."}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />

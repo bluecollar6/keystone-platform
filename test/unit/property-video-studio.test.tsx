@@ -67,17 +67,18 @@ describe("the film editor on a property", () => {
     state.results[A + "savePlan"] = { ok: true };
     show();
     expect(await screen.findByRole("listitem", { name: "Scene 1" })).toBeInTheDocument();
-    expect(titles()).toEqual(["Scene 1", "Scene 2", "The camera lands here", "Left out"]);
+    // Every photo keeps its place number, the one the AI editor uses too.
+    expect(titles()).toEqual(["Scene 1", "Scene 2", "Scene 3, the camera lands here", "Scene 4, left out"]);
     const save = screen.getByRole("button", { name: "Save the plan (free)" });
     expect(save).toBeDisabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Move Scene 2 earlier" }));
     // The photo that glides into the next one is first now, so the old first photo is where the camera lands.
-    expect(titles()).toEqual(["Scene 1", "The camera lands here", "Scene 2", "Left out"]);
-    fireEvent.change(screen.getByLabelText("What the camera does in Scene 2"), { target: { value: "pull back slowly" } });
+    expect(titles()).toEqual(["Scene 1", "Scene 2, the camera lands here", "Scene 3", "Scene 4, left out"]);
+    fireEvent.change(screen.getByLabelText("What the camera does in Scene 3"), { target: { value: "pull back slowly" } });
     // Leaving out the photo the camera lands on breaks the link into it.
-    fireEvent.click(within(screen.getByRole("listitem", { name: "The camera lands here" })).getByRole("checkbox", { name: "Leave this photo out" }));
-    expect(titles()).toEqual(["Scene 1", "Left out", "Scene 2", "Left out"]);
+    fireEvent.click(within(screen.getByRole("listitem", { name: "Scene 2, the camera lands here" })).getByRole("checkbox", { name: "Leave this photo out" }));
+    expect(titles()).toEqual(["Scene 1", "Scene 2, left out", "Scene 3", "Scene 4, left out"]);
     fireEvent.click(save);
     await waitFor(() => expect(named("savePlan")).toEqual([{
       propertyId: "p1",
@@ -92,14 +93,23 @@ describe("the film editor on a property", () => {
 
   it("makes a scene again at the price on the button, swaps a take for free, and fetches files", async () => {
     state.results[A + "view"] = PLAN;
-    state.results[A + "remakeScene"] = { ok: true };
+    state.results[A + "remakeScenes"] = { ok: true };
     state.results[A + "chooseTake"] = { ok: true };
     state.results[A + "fileLink"] = { ok: true, url: "https://files.example/copy" };
     const opened = vi.spyOn(window, "open").mockImplementation(() => null);
     show();
     const first = within(await screen.findByRole("listitem", { name: "Scene 1" }));
     fireEvent.click(first.getByRole("button", { name: "Make this scene again for about $0.69" }));
-    await waitFor(() => expect(named("remakeScene")).toEqual([{ propertyId: "p1", photo: "listing-01.jpg", shownUsd: 0.69 }]));
+    await waitFor(() => expect(named("remakeScenes")).toEqual([{ propertyId: "p1", photos: ["listing-01.jpg"], shownUsd: 0.69 }]));
+
+    // Several scenes are lined up and started with one button that shows the total.
+    expect(within(screen.getByRole("listitem", { name: "Scene 3, the camera lands here" })).queryByRole("checkbox", { name: /Line up/ })).toBeNull();
+    for (const name of ["Scene 1", "Scene 2"]) {
+      fireEvent.click(within(screen.getByRole("listitem", { name })).getByRole("checkbox", { name: "Line up to make again ($0.69)" }));
+    }
+    expect(screen.getByText("Lined up to make again: Scene 1, Scene 2.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Make these 2 scenes again for about $1.38" }));
+    await waitFor(() => expect(named("remakeScenes")[1]).toEqual({ propertyId: "p1", photos: ["listing-01.jpg", "listing-02.jpg"], shownUsd: 1.38 }));
 
     expect(first.getByText(/Take 1 · in the film · checked 5 out of 5/)).toBeInTheDocument();
     expect(first.getByText("The door bends.")).toBeInTheDocument();
@@ -155,11 +165,12 @@ describe("the film editor on a property", () => {
     };
     for (const name of ["chat", "chatSend", "chatAnswer"]) state.results[A + name] = chat;
     show();
-    fireEvent.click(screen.getByRole("tab", { name: "Talk to the editor" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Talk to the AI editor" }));
+    expect(await screen.findByText("This is an AI assistant, not a person.")).toBeInTheDocument();
     const log = within(await screen.findByRole("log"));
     expect(log.getByText("Done. The pool is first now.")).toBeInTheDocument();
     expect(log.getByText("About $0.69")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Message to the editor"), { target: { value: "Shorter kitchen" } });
+    fireEvent.change(screen.getByLabelText("Message to the AI editor"), { target: { value: "Shorter kitchen" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(named("chatSend")).toEqual([{ propertyId: "p1", text: "Shorter kitchen" }]));
     fireEvent.click(log.getByRole("button", { name: "Yes, do it" }));

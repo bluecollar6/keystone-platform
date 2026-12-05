@@ -5,9 +5,10 @@ import { action } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { apply, checkLater, house, press, statusOf, worker, workerFile } from "./lib/videoWorker";
+import { apply, checkLater, house, press, startScene, statusOf, worker, workerFile } from "./lib/videoWorker";
 import {
   VIDEO_MAX_FILM_MB,
+  VIDEO_MAX_QUEUE,
   VIDEO_PRICE_TOLERANCE_USD,
   filmToKeep,
   makeEstimate,
@@ -55,11 +56,11 @@ async function settle(ctx: ActionCtx, propertyId: Id<"properties">, context: Ope
 }
 
 /** A paid job has started: the record follows it. */
-async function follow(ctx: ActionCtx, propertyId: Id<"properties">, phase: "planning" | "making", label: string) {
+async function follow(ctx: ActionCtx, propertyId: Id<"properties">, phase: "planning" | "making", label: string, queue: string[] = []) {
   const run = await ctx.runMutation(internal.propertyVideo.patch, {
     propertyId,
     newRun: true,
-    changes: { state: phase, phase, label },
+    changes: { state: phase, phase, label, queue },
   });
   await checkLater(ctx, propertyId, run);
 }
@@ -227,31 +228,39 @@ export const editScene = action({
   },
 });
 
-/** Make one scene again and cut the film with it. `shownUsd` is the price the button showed. */
-export const remakeScene = action({
-  args: { propertyId: v.id("properties"), photo: v.string(), shownUsd: v.number() },
+/** Make one or several scenes again, one after the other, and cut the film with them. `shownUsd` is the price the button showed. */
+export const remakeScenes = action({
+  args: { propertyId: v.id("properties"), photos: v.array(v.string()), shownUsd: v.number() },
   returns: done,
   handler: async (ctx, args): Promise<Done> => {
     const context = await open(ctx, args.propertyId);
     if (!context.ok) return context;
+    const photos = [...new Set(args.photos)];
+    if (!photos.length) return no("Choose a scene to make again.");
+    if (photos.length > VIDEO_MAX_QUEUE) return no(`Up to ${VIDEO_MAX_QUEUE} scenes can be lined up at once.`);
     const status = await statusOf(context.slug);
     if (!status.ok) return no(status.message);
     const shots = status.data.shots ?? [];
-    const index = shots.findIndex((shot) => shot.photo === args.photo);
-    if (index < 0 || shots[index].left || shots[index].landing) return no("That scene has no clip of its own in the film.");
-    const cost = sceneCost(shots[index], status.data.takeCost);
+    let cost = 0;
+    for (const photo of photos) {
+      const shot = shots.find((s) => s.photo === photo);
+      if (!shot || shot.left || shot.landing) return no("One of those scenes has no clip of its own in the film.");
+      cost += sceneCost(shot, status.data.takeCost);
+    }
     if (cost > args.shownUsd + VIDEO_PRICE_TOLERANCE_USD) {
       return no(`The price has changed to about $${cost.toFixed(2)}. Nothing was spent. Check it and press again.`);
     }
-    const asked = await worker<WorkerStatus>(`${house(context.slug)}/walkthrough/scene`, {
-      method: "PUT",
-      json: { photo: args.photo, again: true },
-      timeoutMs: 90_000,
-    });
-    if (!asked.ok) return no(asked.message);
-    const started = await press(context.slug, "scene", { only: index + 1 });
+    // The video maker makes one scene at a time: the first starts now, the rest wait their turn.
+    const started = await startScene(context.slug, shots, photos[0]);
     if (!started.ok) return no(started.message);
-    await follow(ctx, args.propertyId, "making", "Making the scene again");
+    const rest = photos.slice(1);
+    await follow(
+      ctx,
+      args.propertyId,
+      "making",
+      rest.length ? `Making the first scene again (${rest.length} more waiting)` : "Making the scene again",
+      rest,
+    );
     return { ok: true };
   },
 });

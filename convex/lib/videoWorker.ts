@@ -4,7 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { logger } from "./logger";
 import { VIDEO_MAX_FILM_MB, VIDEO_POLL_SECONDS } from "./propertyVideo";
-import type { VideoStep, WorkerStatus } from "./propertyVideo";
+import type { VideoStep, WorkerShot, WorkerStatus } from "./propertyVideo";
 
 /**
  * Talking to the video maker: one request, one file, and writing what it said
@@ -78,6 +78,22 @@ export const checkLater = (ctx: ActionCtx, propertyId: Id<"properties">, run: nu
   ctx.scheduler.runAfter(VIDEO_POLL_SECONDS * 1000, internal.propertyVideoActions.poll, { propertyId, run, n, misses });
 
 /** Write a step into the record. A finished film is copied over first. */
+/** Have one scene made again. The video maker films it, then cuts the film again with it. */
+export async function startScene(slug: string, shots: WorkerShot[], photo: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const index = shots.findIndex((shot) => shot.photo === photo);
+  if (index < 0 || shots[index].left || shots[index].landing) {
+    return { ok: false, message: "That scene has no clip of its own in the film." };
+  }
+  const asked = await worker<WorkerStatus>(`${house(slug)}/walkthrough/scene`, {
+    method: "PUT",
+    json: { photo, again: true },
+    timeoutMs: 90_000,
+  });
+  if (!asked.ok) return { ok: false, message: asked.message };
+  const started = await press(slug, "scene", { only: index + 1 });
+  return started.ok ? { ok: true } : { ok: false, message: started.message };
+}
+
 export async function apply(ctx: ActionCtx, propertyId: Id<"properties">, run: number, slug: string, step: VideoStep, kept: { name: string | null; at: number; hasReels: boolean }) {
   const patch = (changes: FunctionArgs<typeof internal.propertyVideo.patch>["changes"]) =>
     ctx.runMutation(internal.propertyVideo.patch, { propertyId, run, changes });

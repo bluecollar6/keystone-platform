@@ -734,6 +734,8 @@ export default defineSchema({
         photosTotal: v.number(),
         photosSent: v.number(),
         photosAdded: v.number(),
+        // Scenes waiting to be made again, by photo. The video maker makes one at a time.
+        queue: v.optional(v.array(v.string())),
         label: v.optional(v.string()),
         etaSeconds: v.optional(v.number()),
         message: v.optional(v.string()),

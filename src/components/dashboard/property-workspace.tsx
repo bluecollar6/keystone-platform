@@ -26,9 +26,12 @@ import {
   STAGE_BLURBS,
   SOCIAL_OCCASIONS,
   STAGE_LABELS,
+  STAGE_SOCIAL_OCCASIONS,
+  type PropertyStage,
   type SocialOccasion,
   extraFactsToText,
   nextStage,
+  stepsFor,
   textToExtraFacts,
   type PropertyStep,
 } from "../../../convex/lib/propertyStages";
@@ -37,12 +40,17 @@ type Workspace = NonNullable<FunctionReturnType<typeof api.properties.get>>;
 type Property = Workspace["property"];
 type Photo = Workspace["photos"][number];
 
-const SECTION_FOR_TOOL: Record<NonNullable<PropertyStep["tool"]>, { href: string; label: string }> = {
-  details: { href: "#details", label: "Go to details" },
+// Where a step is done. Details live behind the Property info button; the rest are below the checklist.
+const SECTION_FOR_TOOL: Record<Exclude<NonNullable<PropertyStep["tool"]>, "details">, { href: string; label: string }> = {
   photos: { href: "#photos", label: "Go to photos" },
   assistant: { href: "#photos", label: "Go to photos" },
   description: { href: "#description", label: "Go to description" },
+  video: { href: "#video", label: "Go to the video" },
+  flyer: { href: "#flyer", label: "Go to the flyer" },
+  social: { href: "#social", label: "Go to the posts" },
 };
+
+const price = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 function errorText(error: unknown, fallback: string): string {
   // Convex wraps a thrown message as "... Uncaught Error: <message>\n at ...".
@@ -55,6 +63,9 @@ function errorText(error: unknown, fallback: string): string {
 export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
   const data = useAuthedQuery(api.properties.get, { id }) as Workspace | null | undefined;
   const canEdit = useCanEdit();
+  // The stage being looked at. Nothing picked means the stage the property is in.
+  const [picked, setPicked] = useState<PropertyStage | null>(null);
+  const [info, setInfo] = useState(false);
 
   if (data === undefined) {
     return (
@@ -78,6 +89,14 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
   }
 
   const { property } = data;
+  const viewing = picked ?? property.stage;
+  const facts = [
+    property.beds ? `${property.beds} bed` : "",
+    property.baths ? `${property.baths} bath` : "",
+    property.sqft ? `${property.sqft.toLocaleString("en-US")} sq ft` : "",
+    property.listPrice ? price(property.listPrice) : "",
+  ].filter(Boolean);
+  const posts = STAGE_SOCIAL_OCCASIONS[viewing].length > 0;
   return (
     <div className="mx-auto max-w-4xl">
       <Link
@@ -87,44 +106,84 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />
         Properties
       </Link>
-      <h1 className="mt-3 text-2xl font-semibold tracking-tight">{property.address}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {[property.city, property.state, property.zip].filter(Boolean).join(", ") || "No city yet"}
-        {data.seller ? (
-          <>
-            {" · Seller: "}
-            <Link href={`/dashboard/contacts/${data.seller._id}`} className="font-medium text-primary hover:underline">
-              {data.seller.name}
-            </Link>
-          </>
-        ) : null}
-      </p>
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight">{property.address}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {[property.city, property.state, property.zip].filter(Boolean).join(", ") || "No city yet"}
+            {facts.length ? ` · ${facts.join(" · ")}` : ""}
+            {data.seller ? (
+              <>
+                {" · Seller: "}
+                <Link href={`/dashboard/contacts/${data.seller._id}`} className="font-medium text-primary hover:underline">
+                  {data.seller.name}
+                </Link>
+              </>
+            ) : null}
+          </p>
+        </div>
+        <Button type="button" variant="outline" aria-expanded={info} onClick={() => setInfo((open) => !open)}>
+          {info ? "Close property info" : "Property info"}
+        </Button>
+      </div>
       {property.archivedAt ? (
         <p className="mt-3 rounded-md border px-3 py-2 text-sm">
           This property is archived. It is hidden from your list and from Today.
         </p>
       ) : null}
 
-      <StageSection data={data} canEdit={canEdit} />
-      <DetailsSection key={`details-${property._id}`} data={data} canEdit={canEdit} />
-      <PhotosSection data={data} canEdit={canEdit} />
-      <DescriptionSection
-        key={`description-${property._id}-${property.descriptionDraft?.generatedAt ?? 0}`}
+      {info ? (
+        <>
+          <DetailsSection key={`details-${property._id}`} data={data} canEdit={canEdit} />
+          <ArchiveSection property={property} canEdit={canEdit} />
+        </>
+      ) : null}
+
+      <StageSection
         data={data}
         canEdit={canEdit}
+        viewing={viewing}
+        onView={(stage) => setPicked(stage === property.stage ? null : stage)}
+        onOpenInfo={() => setInfo(true)}
       />
-      <FlyerSection data={data} />
-      <SocialSection data={data} canEdit={canEdit} />
-      <VideoSection data={data} canEdit={canEdit} />
-      <ArchiveSection property={property} canEdit={canEdit} />
+
+      {/* Each stage shows its own tools and nothing else. */}
+      {viewing === "prep" ? (
+        <>
+          <PhotosSection data={data} canEdit={canEdit} />
+          <DescriptionSection
+            key={`description-${property._id}-${property.descriptionDraft?.generatedAt ?? 0}`}
+            data={data}
+            canEdit={canEdit}
+          />
+        </>
+      ) : null}
+      {viewing === "marketing" ? <FlyerSection data={data} /> : null}
+      {posts ? <SocialSection key={`social-${viewing}`} data={data} canEdit={canEdit} stage={viewing} /> : null}
+      {viewing === "marketing" ? <VideoSection data={data} canEdit={canEdit} /> : null}
     </div>
   );
 }
 
 // ─── Stage rail and checklist ───────────────────────────────────────
 
-function StageSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
-  const { property, steps, progress } = data;
+function StageSection({
+  data,
+  canEdit,
+  viewing,
+  onView,
+  onOpenInfo,
+}: {
+  data: Workspace;
+  canEdit: boolean;
+  viewing: PropertyStage;
+  onView: (stage: PropertyStage) => void;
+  onOpenInfo: () => void;
+}) {
+  const { property } = data;
+  const here = viewing === property.stage;
+  const steps = here ? data.steps : stepsFor(property, viewing);
+  const progress = { done: steps.filter((step) => step.done).length, total: steps.length };
   const setStage = useMutation(api.properties.setStage);
   const setStepDone = useMutation(api.properties.setStepDone);
   const [busy, setBusy] = useState(false);
@@ -136,6 +195,7 @@ function StageSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) 
     setBusy(true);
     try {
       await setStage({ id: property._id, stage });
+      onView(stage);
       toast.success(`Moved to ${STAGE_LABELS[stage]}.`);
     } catch (error) {
       toast.error(errorText(error, "The stage could not be changed. Try again."));
@@ -155,43 +215,56 @@ function StageSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) 
   return (
     <section aria-labelledby="stage-heading" className="mt-8">
       <h2 id="stage-heading" className="sr-only">
-        Stage
+        Checklist
       </h2>
-      <ol className="flex flex-wrap gap-2">
-        {PROPERTY_STAGES.map((stage, index) => {
-          const current = stage === property.stage;
-          return (
-            <li key={stage}>
-              <button
-                type="button"
-                aria-current={current ? "step" : undefined}
-                disabled={!canEdit || busy}
-                onClick={() => void moveTo(stage)}
-                className={`rounded-full border px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed ${
-                  current
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "bg-background text-muted-foreground hover:bg-accent disabled:hover:bg-background"
-                }`}
-              >
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <Label htmlFor="stage-view">Stage</Label>
+          <NativeSelect
+            id="stage-view"
+            className="mt-1.5 min-w-64"
+            value={viewing}
+            onChange={(e) => onView(e.target.value as PropertyStage)}
+          >
+            {PROPERTY_STAGES.map((stage, index) => (
+              <option key={stage} value={stage}>
                 {index + 1}. {STAGE_LABELS[stage]}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+                {stage === property.stage ? " (this property is here)" : ""}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        {!here ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" onClick={() => onView(property.stage)}>
+              Back to {STAGE_LABELS[property.stage]}
+            </Button>
+            {canEdit ? (
+              <Button type="button" variant="outline" disabled={busy} onClick={() => void moveTo(viewing)}>
+                Move this property here
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      {!here ? (
+        <p role="status" className="mt-2 text-sm text-muted-foreground">
+          You are looking at {STAGE_LABELS[viewing]}. This property is in {STAGE_LABELS[property.stage]}.
+        </p>
+      ) : null}
 
       <div className="mt-5 rounded-xl border p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-base font-semibold">{STAGE_LABELS[property.stage]}</h3>
+          <h3 className="text-base font-semibold">{STAGE_LABELS[viewing]}</h3>
           <p className="text-sm text-muted-foreground">
             {progress.done} of {progress.total} done
           </p>
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">{STAGE_BLURBS[property.stage]}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{STAGE_BLURBS[viewing]}</p>
 
         <ul className="mt-4 divide-y border-y">
           {steps.map((step) => {
-            const section = step.tool ? SECTION_FOR_TOOL[step.tool] : null;
+            const section = step.tool && step.tool !== "details" ? SECTION_FOR_TOOL[step.tool] : null;
             return (
               <li key={step.key} className="flex items-start gap-3 py-3">
                 {step.manual ? (
@@ -231,12 +304,17 @@ function StageSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) 
                     {section.label}
                   </a>
                 ) : null}
+                {step.tool === "details" && !step.done ? (
+                  <button type="button" onClick={onOpenInfo} className="shrink-0 text-sm font-medium text-primary hover:underline">
+                    Open property info
+                  </button>
+                ) : null}
               </li>
             );
           })}
         </ul>
 
-        {following && canEdit ? (
+        {here && following && canEdit ? (
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button
               variant={stageDone ? "default" : "outline"}
@@ -355,9 +433,9 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
   );
 
   return (
-    <section id="details" aria-labelledby="details-heading" className="mt-10 scroll-mt-6">
+    <section id="details" aria-labelledby="details-heading" className="mt-6 scroll-mt-6">
       <h2 id="details-heading" className="text-base font-semibold">
-        Details
+        Property info
       </h2>
       <form onSubmit={save} className="mt-3 rounded-xl border p-4">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -936,13 +1014,13 @@ function FlyerSection({ data }: { data: Workspace }) {
   }
 
   return (
-    <section aria-labelledby="flyer-heading" className="mt-10 border-t pt-6">
+    <section id="flyer" aria-labelledby="flyer-heading" className="mt-10 scroll-mt-6 border-t pt-6">
       <h2 id="flyer-heading" className="text-lg font-semibold">
         Flyer
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         A one-page flyer to print or send, made from the first {FLYER_PHOTOS} photos, the details and the
-        approved description above. Free, and you can make it again whenever something changes.{" "}
+        approved description. Free, and you can make it again whenever something changes.{" "}
         <Link href="/dashboard/personalize" className="font-medium text-primary hover:underline">
           Change the colour and your contact line
         </Link>
@@ -960,14 +1038,13 @@ function FlyerSection({ data }: { data: Workspace }) {
   );
 }
 
-function SocialSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
+function SocialSection({ data, canEdit, stage }: { data: Workspace; canEdit: boolean; stage: PropertyStage }) {
   const { property, assistant } = data;
   const draft = useAction(api.propertyAssistantActions.draftSocialPosts);
-  const saved = property.socialPosts;
-  // Start on the occasion that fits the stage the property is in.
-  const [occasion, setOccasion] = useState<SocialOccasion>(
-    saved?.occasion ?? (property.stage === "under_contract" ? "under_contract" : property.stage === "closed" ? "sold" : "just_listed"),
-  );
+  // Only the posts that belong to this stage: written here, and shown here.
+  const allowed = STAGE_SOCIAL_OCCASIONS[stage];
+  const saved = property.socialPosts && allowed.includes(property.socialPosts.occasion) ? property.socialPosts : undefined;
+  const [occasion, setOccasion] = useState<SocialOccasion>(saved?.occasion ?? allowed[0]);
   const [note, setNote] = useState(saved?.note ?? "");
   const [working, setWorking] = useState(false);
   const noteHint: Record<SocialOccasion, string> = {
@@ -1010,33 +1087,40 @@ function SocialSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
     : [];
 
   return (
-    <section aria-labelledby="social-heading" className="mt-10 border-t pt-6">
+    <section id="social" aria-labelledby="social-heading" className="mt-10 scroll-mt-6 border-t pt-6">
       <h2 id="social-heading" className="text-lg font-semibold">
         Social posts
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Three posts written from your approved description: Facebook, Instagram and a short one. You copy and post
         them yourself; nothing is posted for you.
+        {property.socialPosts && !saved
+          ? ` Writing new posts replaces your ${SOCIAL_OCCASIONS[property.socialPosts.occasion].toLowerCase()} posts.`
+          : ""}
       </p>
       {!assistant.configured ? (
         <p className="mt-3 text-sm text-muted-foreground">Posts cannot be written until the assistant is connected.</p>
       ) : !property.description?.trim() ? (
-        <p role="status" className="mt-3 text-sm">Save a listing description above first. The posts are written from it.</p>
+        <p role="status" className="mt-3 text-sm">Approve a listing description in Prep first. The posts are written from it.</p>
       ) : canEdit ? (
         <div className="mt-3 grid gap-3 sm:grid-cols-[14rem_1fr]">
-          <div>
-            <Label htmlFor="social-occasion">What is the post about?</Label>
-            <NativeSelect
-              id="social-occasion"
-              className="mt-1.5"
-              value={occasion}
-              onChange={(e) => setOccasion(e.target.value as SocialOccasion)}
-            >
-              {Object.entries(SOCIAL_OCCASIONS).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </NativeSelect>
-          </div>
+          {allowed.length > 1 ? (
+            <div>
+              <Label htmlFor="social-occasion">What is the post about?</Label>
+              <NativeSelect
+                id="social-occasion"
+                className="mt-1.5"
+                value={occasion}
+                onChange={(e) => setOccasion(e.target.value as SocialOccasion)}
+              >
+                {allowed.map((value) => (
+                  <option key={value} value={value}>{SOCIAL_OCCASIONS[value]}</option>
+                ))}
+              </NativeSelect>
+            </div>
+          ) : (
+            <p className="self-end pb-2 text-sm font-medium">{SOCIAL_OCCASIONS[occasion]} posts</p>
+          )}
           <div>
             <Label htmlFor="social-note">{needsNote ? "Details" : "Details (optional)"}</Label>
             <Input
@@ -1094,7 +1178,7 @@ function ArchiveSection({ property, canEdit }: { property: Property; canEdit: bo
   }
 
   return (
-    <section className="mt-10 border-t pt-6">
+    <section className="mt-4">
       <Button type="button" variant="outline" onClick={() => void toggle()}>
         {archived ? "Restore this property" : "Archive this property"}
       </Button>

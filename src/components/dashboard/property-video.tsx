@@ -48,7 +48,7 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
   const photosShort = property.photoCount < info.minPhotos;
 
   return (
-    <section aria-labelledby="video-heading" className="mt-10 border-t pt-6">
+    <section id="video" aria-labelledby="video-heading" className="mt-10 scroll-mt-6 border-t pt-6">
       <h2 id="video-heading" className="text-lg font-semibold">
         Promo video
       </h2>
@@ -62,7 +62,7 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
       ) : !video ? (
         photosShort ? (
           <p role="status" className="mt-3 text-sm">
-            A video needs at least {info.minPhotos} photos. This property has {property.photoCount}. Add more above.
+            A video needs at least {info.minPhotos} photos. This property has {property.photoCount}. Add more in Prep.
           </p>
         ) : canEdit ? (
           <div className="mt-3">

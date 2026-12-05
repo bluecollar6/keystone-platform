@@ -51,6 +51,8 @@ export type PropertySnapshot = {
   photoCount: number;
   photosReadCount: number;
   completedSteps?: string[];
+  socialPosts?: unknown;
+  video?: { filmStorageId?: unknown };
 };
 
 type StepDefinition = {
@@ -61,7 +63,7 @@ type StepDefinition = {
   /** Present when the data itself proves the step; absent for a manual tick. */
   auto?: (property: PropertySnapshot) => boolean;
   /** Where in the workspace this step is done, when the app has a tool for it. */
-  tool?: "details" | "photos" | "assistant" | "description";
+  tool?: "details" | "photos" | "assistant" | "description" | "video" | "flyer" | "social";
   /** True when the tool for this step is planned but not built yet. */
   comingSoon?: boolean;
 };
@@ -136,21 +138,23 @@ export const PROPERTY_STEPS: StepDefinition[] = [
     stage: "marketing",
     label: "Promo video (wide and tall)",
     hint: "Turns the photos into a walkthrough video for your site and for Reels.",
-    comingSoon: true,
+    auto: (p) => Boolean(p.video?.filmStorageId),
+    tool: "video",
   },
   {
     key: "flyer_ready",
     stage: "marketing",
     label: "Property flyer",
-    hint: "A printable one-page flyer.",
-    comingSoon: true,
+    hint: "A printable one-page flyer. Tick this once you have downloaded it.",
+    tool: "flyer",
   },
   {
     key: "social_ready",
     stage: "marketing",
     label: "Social posts written",
-    hint: "Captions for the launch, open house and price posts.",
-    comingSoon: true,
+    hint: "A Facebook post, an Instagram post and a short one for the launch.",
+    auto: (p) => Boolean(p.socialPosts),
+    tool: "social",
   },
   {
     key: "open_house_qr",
@@ -296,6 +300,15 @@ export const SOCIAL_OCCASIONS = {
   sold: "Sold",
 } as const;
 export type SocialOccasion = keyof typeof SOCIAL_OCCASIONS;
+/** The posts each stage writes. A stage only offers what belongs to it. */
+export const STAGE_SOCIAL_OCCASIONS: Record<PropertyStage, SocialOccasion[]> = {
+  prospect: [],
+  prep: [],
+  marketing: ["just_listed"],
+  live: ["open_house", "price_change"],
+  under_contract: ["under_contract"],
+  closed: ["sold"],
+};
 /** Screenshots or PDF pages sent with one import. A long screenshot is cut into several. */
 export const MAX_IMPORT_FILES = 6;
 export const MAX_EXTRA_FACTS = 60;

@@ -308,14 +308,45 @@ describe("changing the film from the property page", () => {
     expect((await video()).property.video).toMatchObject({ state: "planned", estimateUsd: 1.68 });
   });
 
+  it("makes several scenes again one after another for the total shown, and drops the rest if one stops", async () => {
+    const { t, asA, propertyId, video } = await planned();
+    worker.state.statuses = [WITH_FILM];
+    const photos = ["listing-01.jpg", "listing-02.jpg"];
+    // Two scenes cost $1.38 + $1.12: the price of one is not enough.
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScenes, { propertyId, photos, shownUsd: 1.38 })).toMatchObject({ ok: false, message: expect.stringContaining("$2.50") });
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScenes, { propertyId, photos: [], shownUsd: 9 })).toMatchObject({ ok: false });
+    expect(posts()).toEqual([]);
+
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScenes, { propertyId, photos, shownUsd: 2.5 })).toEqual({ ok: true });
+    expect((await video()).property.video).toMatchObject({ state: "making", queue: ["listing-02.jpg"], label: "Making the first scene again (1 more waiting)" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(posts()).toEqual([
+      ["PUT", "walkthrough/scene", { photo: "listing-01.jpg", again: true }],
+      ["POST", "walkthrough", { action: "scene", only: 2 }],
+      ["PUT", "walkthrough/scene", { photo: "listing-02.jpg", again: true }],
+      ["POST", "walkthrough", { action: "scene", only: 1 }],
+    ]);
+    expect((await video()).property.video).toMatchObject({ state: "ready", queue: [], filmAt: 5 });
+
+    // A job that stops takes the waiting scenes with it and says they cost nothing.
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScenes, { propertyId, photos, shownUsd: 2.5 })).toEqual({ ok: true });
+    worker.asked.length = 0;
+    worker.state.statuses = [{ ...WITH_FILM, job: { action: "scene", running: false, code: 1, log: ["Kling refused the photo"] } }];
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(posts()).toEqual([]);
+    const stopped = (await video()).property.video;
+    expect(stopped).toMatchObject({ state: "stopped", queue: [] });
+    expect(stopped?.message).toContain("The 1 scene still waiting was not made and cost nothing.");
+  });
+
   it("makes one scene again only at the price shown, uses another take for free, and plans again", async () => {
     const { t, asA, propertyId, video } = await planned();
     worker.state.statuses = [WITH_FILM];
-    expect(await asA.action(api.propertyVideoStudioActions.remakeScene, { propertyId, photo: "listing-01.jpg", shownUsd: 0.69 })).toMatchObject({ ok: false, message: expect.stringContaining("$1.38") });
-    expect(await asA.action(api.propertyVideoStudioActions.remakeScene, { propertyId, photo: "listing-05.jpg", shownUsd: 9 })).toMatchObject({ ok: false, message: expect.stringContaining("no clip of its own") });
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScenes, { propertyId, photos: ["listing-01.jpg"], shownUsd: 0.69 })).toMatchObject({ ok: false, message: expect.stringContaining("$1.38") });
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScenes, { propertyId, photos: ["listing-05.jpg"], shownUsd: 9 })).toMatchObject({ ok: false, message: expect.stringContaining("no clip of its own") });
     expect(posts()).toEqual([]);
 
-    expect(await asA.action(api.propertyVideoStudioActions.remakeScene, { propertyId, photo: "listing-01.jpg", shownUsd: 1.38 })).toEqual({ ok: true });
+    expect(await asA.action(api.propertyVideoStudioActions.remakeScenes, { propertyId, photos: ["listing-01.jpg"], shownUsd: 1.38 })).toEqual({ ok: true });
     expect(posts()).toEqual([
       ["PUT", "walkthrough/scene", { photo: "listing-01.jpg", again: true }],
       ["POST", "walkthrough", { action: "scene", only: 2 }],

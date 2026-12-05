@@ -26,6 +26,8 @@ export const VIDEO_REEL_POLLS = 80;
 export const VIDEO_MAX_FILM_MB = 400;
 /** A price that rose by more than this since it was shown is shown again before spending. */
 export const VIDEO_PRICE_TOLERANCE_USD = 0.5;
+/** The most scenes that can be lined up to be made again in one go. */
+export const VIDEO_MAX_QUEUE = 12;
 
 export const VIDEO_STATES = ["sending", "planning", "planned", "making", "ready", "stopped"] as const;
 export type VideoState = (typeof VIDEO_STATES)[number];
