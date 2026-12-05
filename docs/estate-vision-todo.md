@@ -106,6 +106,52 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Link a house that already has a film in the video maker to its property, instead of paying for it again
 - [ ] Add the video's cost to the property's running spend total
 
+## Property page and video: plan from Colin's notes of 2026-12-04
+
+Done that day
+- [x] One stage dropdown instead of six buttons; looking at a stage does not move the property
+- [x] A Property info button holds the details and Archive; the facts show as one line under the address
+- [x] Each stage shows only its own tools: photos and description in Prep; flyer, launch posts and video in Marketing; open house and price posts in Live; under-contract posts in Under contract; sold posts in Closed
+- [x] The video, flyer and post steps no longer say "Tool coming soon"
+- [x] The editor chat says it is AI, tells the agent to name scenes by number, and the page uses the same scene numbers as the AI
+- [x] Line up several scenes and make them again one after another for one shown total
+
+A film good enough that the client does not edit it
+- [ ] Run one real film and write down every scene Colin would have changed, and why. That list decides the rest
+- [ ] Feed the photo readings the assistant already made (room, fixed features) to the planner, so it never guesses a room
+- [ ] A usual scene order set once in Personalize (front, living, kitchen, bedrooms, baths, pool, aerial) and applied to every plan
+- [ ] House rules that apply to every house, not just one (the video maker already has this; it is not offered on the page yet)
+- [ ] Count how often agents change a plan or re-make a scene, per reason, and fix the commonest cause first
+
+Faster, and ready for many agents at once
+- [ ] Plan automatically as soon as the photos are in and read, so the agent only presses Make (needs the $3 approved once in Personalize)
+- [ ] One button that plans and makes, with a spending cap, for agents who do not want to check the plan
+- [ ] Re-make several scenes in one job and cut the film once at the end (today the film is cut again after each scene)
+- [ ] Move the video maker off Colin's Mac onto servers with a waiting line, so 100 agents can film at once. Needs a hosting account and higher limits at fal.ai and World Labs
+- [ ] Keep each film's files in cloud storage, not on one machine's disk
+- [ ] Tell the agent by email or text when the film is ready
+
+Reels and feed posts
+- [ ] Reel choices on the page: length (15, 30, 45 seconds), which rooms, text style, with or without the price
+- [ ] Text looks to pick from (three to five), each with the address, the figures and a closing line
+- [ ] Feed-size versions: square and 4:5, as well as the tall reel
+- [ ] A cover picture for each reel
+- [ ] Silent export stated on the screen, with the beat marked, so the agent adds a trending song in the app
+- [ ] The caption and hashtags shown next to each reel, ready to copy
+
+One look for everything (a Design section in Personalize)
+- [ ] A Design section: logo, headshot, colours, fonts, picked once
+- [ ] Learn the look from past posts: the agent uploads five to ten of their old posts and the assistant proposes colours, fonts and layout to match
+- [ ] Still picture posts for Facebook and Instagram made in that look (just listed, open house, price change, sold), not only the words
+- [ ] The same look on flyers, reels text, emails and the open house sheet
+
+Finishing the stages (the tools still marked "coming soon")
+- [ ] Comparable sales for Win the listing. Needs the property-data service
+- [ ] Open house sign-in QR code
+- [ ] Just-listed email. Needs a Resend account
+- [ ] Weekly seller update
+- [ ] Transaction checklist linked when a property goes under contract
+
 ## Live and under contract
 
 - [ ] Weekly seller update: showings, feedback and interest, drafted for approval
