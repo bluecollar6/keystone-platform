@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   role: "owner",
   push: vi.fn(),
   assistant: undefined as unknown,
+  social: undefined as unknown,
   calls: [] as { name: string; args: unknown }[],
   results: {} as Record<string, unknown>,
 }));
@@ -35,6 +36,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "properties:list") return state.list;
     if (name === "properties:get") return state.workspace;
     if (name === "properties:assistantStatus") return state.assistant;
+    if (name === "propertySocial:forProperty") return state.social;
     if (name === "contacts:list") return [{ _id: "c1", primaryName: "Dana Seller" }];
     return undefined;
   },
@@ -46,6 +48,7 @@ afterEach(() => {
   state.list = undefined;
   state.workspace = undefined;
   state.assistant = undefined;
+  state.social = undefined;
   state.role = "owner";
   state.calls = [];
   state.results = {};
@@ -327,6 +330,8 @@ function look(stage: string) {
   render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
   expect(screen.getByRole("button", { name: STAGE_NUMBER[stage] })).toHaveAttribute("aria-current", "step");
 }
+/** A stage with several tools shows one at a time; this presses a tool's button in the row. */
+const tool = (name: string) => fireEvent.click(within(screen.getByRole("group", { name: "Tools for this stage" })).getByRole("button", { name }));
 const openInfo = () => fireEvent.click(screen.getByRole("button", { name: "Property info" }));
 
 describe("Property page", () => {
@@ -354,15 +359,48 @@ describe("Property page", () => {
     state.workspace = workspace();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
     const regions = () => ["Photos", "Listing description", "Flyer", "Social posts", "Promo video"].filter((name) => screen.queryByRole("region", { name }));
+    const buttons = () => within(screen.getByRole("group", { name: "Tools for this stage" })).getAllByRole("button").map((button) => button.textContent);
     expect(regions()).toEqual([]);
+    expect(screen.queryByRole("group", { name: "Tools for this stage" })).toBeNull();
+    // A stage with several tools has a row of buttons, and one tool is on screen at a time.
     look("prep");
-    expect(regions()).toEqual(["Photos", "Listing description"]);
+    expect(buttons()).toEqual(["Photos", "Description"]);
+    expect(regions()).toEqual(["Photos"]);
+    tool("Description");
+    expect(regions()).toEqual(["Listing description"]);
     look("marketing");
-    expect(regions()).toEqual(["Flyer", "Social posts", "Promo video"]);
+    expect(buttons()).toEqual(["Promo video", "Social posts", "Flyer"]);
+    expect(regions()).toEqual(["Promo video"]);
+    tool("Social posts");
+    expect(regions()).toEqual(["Social posts"]);
+    tool("Flyer");
+    expect(regions()).toEqual(["Flyer"]);
+    expect(screen.getByRole("button", { name: "Flyer" })).toHaveAttribute("aria-pressed", "true");
+    // A stage with one tool needs no row.
     look("live");
+    expect(screen.queryByRole("group", { name: "Tools for this stage" })).toBeNull();
     expect(regions()).toEqual(["Social posts"]);
     fireEvent.click(screen.getByRole("button", { name: "6. Closed" }));
     await waitFor(() => expect(state.calls).toEqual([{ name: "properties:setStage", args: { id: "p1", stage: "closed" } }]));
+  });
+
+  it("opens the tool the Content page asked for, even one from another stage", () => {
+    const base = workspace() as unknown as { property: Record<string, unknown> };
+    state.workspace = { ...base, property: { ...base.property, stage: "marketing" } };
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} show="flyer" />);
+    expect(screen.getByRole("button", { name: "Flyer" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("region", { name: "Flyer" })).toBeInTheDocument();
+    // Live has no flyer of its own, so it is added to the row for this visit.
+    cleanup();
+    state.workspace = { ...base, property: { ...base.property, stage: "live" } };
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} show="flyer" />);
+    expect(screen.getByRole("region", { name: "Flyer" })).toBeInTheDocument();
+    tool("Social posts");
+    expect(screen.getByRole("region", { name: "Social posts" })).toBeInTheDocument();
+    // A name that is not a tool is ignored.
+    cleanup();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} show="nonsense" />);
+    expect(screen.getByRole("region", { name: "Social posts" })).toBeInTheDocument();
   });
 
   it("ticks a manual step and moves to the next stage", async () => {
@@ -411,6 +449,7 @@ describe("Property page", () => {
     state.workspace = workspace();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
     look("prep");
+    tool("Description");
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Three bedrooms." } });
     fireEvent.change(screen.getByLabelText("Selling points, one per line"), { target: { value: "Pool\n\n New roof " } });
     fireEvent.click(screen.getByRole("button", { name: "Approve and save" }));
@@ -467,7 +506,7 @@ describe("Property page", () => {
     expect(screen.queryByRole("button", { name: /Draft with the assistant/ })).not.toBeInTheDocument();
   });
 
-  it("writes social posts for a shown price, needs the open house time, and lets each post be copied", async () => {
+  it("writes social posts with the agent's choices, and needs the open house time", async () => {
     const { toast } = await import("sonner");
     const base = workspace() as unknown as { property: Record<string, unknown>; assistant: Record<string, unknown> };
     state.workspace = {
@@ -475,13 +514,19 @@ describe("Property page", () => {
       property: { ...base.property, description: "A canal-front home." },
       assistant: { ...base.assistant, configured: true, socialEstimateUsd: 0.04 },
     };
+    const choices = { tone: "plain", length: "medium", showPrice: true, emoji: false };
+    state.social = { choices, reviseEstimateUsd: 0.02, posts: [] };
     state.results["propertyAssistantActions:draftSocialPosts"] = { ok: true, costUsd: 0.03 };
-    const view = render(<PropertyWorkspace id={"p1" as never} />);
+    render(<PropertyWorkspace id={"p1" as never} />);
     // Marketing writes the launch posts and nothing else.
     look("marketing");
+    tool("Social posts");
     const launch = within(screen.getByRole("region", { name: "Social posts" }));
     expect(launch.getByText("Just listed posts")).toBeInTheDocument();
     expect(launch.queryByLabelText("What is the post about?")).not.toBeInTheDocument();
+    // Emoji start off, the price starts shown.
+    expect(launch.getByLabelText("Use emoji")).not.toBeChecked();
+    expect(launch.getByLabelText("Show the price")).toBeChecked();
     look("live");
     const social = within(screen.getByRole("region", { name: "Social posts" }));
     expect(within(social.getByLabelText("What is the post about?")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Open house", "Price change"]);
@@ -489,30 +534,169 @@ describe("Property page", () => {
     expect(toast.error).toHaveBeenCalledWith("Type the open house day and time first.");
     expect(state.calls).toEqual([]);
     fireEvent.change(social.getByLabelText("Details"), { target: { value: "Saturday 1 to 4 pm" } });
+    fireEvent.change(social.getByLabelText("Tone"), { target: { value: "upbeat" } });
+    fireEvent.change(social.getByLabelText("Length"), { target: { value: "short" } });
+    fireEvent.click(social.getByLabelText("Show the price"));
     fireEvent.click(social.getByRole("button", { name: "Write the posts for about $0.04" }));
     await waitFor(() => expect(state.calls).toEqual([
-      { name: "propertyAssistantActions:draftSocialPosts", args: { propertyId: "p1", occasion: "open_house", note: "Saturday 1 to 4 pm" } },
+      {
+        name: "propertyAssistantActions:draftSocialPosts",
+        args: {
+          propertyId: "p1", occasion: "open_house", note: "Saturday 1 to 4 pm",
+          choices: { tone: "upbeat", length: "short", showPrice: false, emoji: false },
+        },
+      },
     ]));
-    view.unmount();
+    // A price change post is about the price: the switch is on and cannot be turned off.
+    fireEvent.change(social.getByLabelText("What is the post about?"), { target: { value: "price_change" } });
+    expect(social.getByLabelText("Show the price")).toBeChecked();
+    expect(social.getByLabelText("Show the price")).toBeDisabled();
+  });
 
+  it("keeps Facebook and Instagram apart: each has its own tab, format, edit, change box and undo", async () => {
+    const { toast } = await import("sonner");
+    const base = workspace({ stage: "live" }) as unknown as { property: Record<string, unknown>; assistant: Record<string, unknown>; video: Record<string, unknown> };
     state.workspace = {
-      ...(state.workspace as object),
-      property: { ...base.property, description: "A canal-front home.", socialPosts: {
-        occasion: "open_house", facebook: "Facebook text", instagram: "Instagram text", short: "Short text", generatedAt: 1,
-      } },
+      ...base,
+      property: { ...base.property, description: "A canal-front home." },
+      assistant: { ...base.assistant, configured: true, socialEstimateUsd: 0.04 },
+      video: { ...base.video, reels: [{ label: "Inside", seconds: 15, url: "https://files.example/reel.mp4" }] },
     };
+    const post = (occasion: string, platform: string, text: string, canUndo = false) => ({ occasion, platform, text, note: "Saturday 1 to 4 pm", canUndo, updatedAt: 1 });
+    state.social = {
+      choices: { tone: "plain", length: "medium", showPrice: true, emoji: false },
+      reviseEstimateUsd: 0.02,
+      posts: [
+        post("just_listed", "facebook", "Launch Facebook text"),
+        post("open_house", "facebook", "Facebook text"),
+        post("open_house", "instagram", "Instagram text", true),
+        post("open_house", "short", "Short text"),
+      ],
+    };
+    state.results["propertySocial:saveEdit"] = { ok: true };
+    state.results["propertySocial:undo"] = { ok: true };
+    state.results["propertyAssistantActions:reviseSocialPost"] = { ok: true, costUsd: 0.01 };
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<PropertyWorkspace id={"p1" as never} />);
-    // Open house posts are not shown with the launch posts.
-    look("marketing");
-    expect(screen.queryByText("Instagram text")).not.toBeInTheDocument();
-    expect(screen.getByText(/Writing new posts replaces your open house posts/)).toBeInTheDocument();
-    look("live");
-    const again = within(screen.getByRole("region", { name: "Social posts" }));
-    expect(again.getByText("Instagram text")).toBeInTheDocument();
-    fireEvent.click(again.getAllByRole("button", { name: "Copy" })[0]);
+    const social = within(screen.getByRole("region", { name: "Social posts" }));
+
+    // The open house posts, with the details they were written from. The launch posts stay in Marketing.
+    expect(social.getByLabelText("Details")).toHaveValue("Saturday 1 to 4 pm");
+    expect(social.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Facebook", "Instagram", "Short post or text"]);
+    expect(social.getByRole("tab", { name: "Facebook" })).toHaveAttribute("aria-selected", "true");
+    expect(social.getByLabelText("Facebook post")).toHaveValue("Facebook text");
+    expect(social.queryByDisplayValue("Instagram text")).not.toBeInTheDocument();
+    expect(social.queryByDisplayValue("Launch Facebook text")).not.toBeInTheDocument();
+    expect(social.getByText(/No hashtags\. Web links can be clicked on Facebook/)).toBeInTheDocument();
+    fireEvent.click(social.getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("Facebook text"));
+
+    // Instagram: its own format, its own words, and the reels already made for the house.
+    fireEvent.click(social.getByRole("tab", { name: "Instagram" }));
+    const caption = social.getByLabelText("Instagram post");
+    expect(caption).toHaveValue("Instagram text");
+    expect(social.getByText(/hashtags on the last line/)).toBeInTheDocument();
+    expect(social.getByText("14 of 2,200 characters")).toBeInTheDocument();
+    expect(social.getByRole("link", { name: "Download reel 1" })).toHaveAttribute("href", "https://files.example/reel.mp4");
+    expect(social.getByRole("link", { name: /Make the picture/ })).toHaveAttribute("href", "#pictures");
+
+    // Undo is offered until the agent starts typing; then their own words are saved first.
+    fireEvent.click(social.getByRole("button", { name: "Undo the last change" }));
+    await waitFor(() => expect(state.calls).toEqual([
+      { name: "propertySocial:undo", args: { propertyId: "p1", occasion: "open_house", platform: "instagram" } },
+    ]));
+    fireEvent.change(caption, { target: { value: "My own caption" } });
+    expect(social.queryByRole("button", { name: "Undo the last change" })).not.toBeInTheDocument();
+    expect(social.getByRole("button", { name: "Change it for about $0.02" })).toBeDisabled();
+    fireEvent.click(social.getByRole("button", { name: "Save my changes" }));
+    await waitFor(() => expect(state.calls[1]).toEqual({
+      name: "propertySocial:saveEdit",
+      args: { propertyId: "p1", occasion: "open_house", platform: "instagram", text: "My own caption" },
+    }));
+    // Too long for Instagram: said plainly, and it cannot be saved.
+    fireEvent.change(caption, { target: { value: "x".repeat(2201) } });
+    expect(social.getByText(/Too long for Instagram/)).toBeInTheDocument();
+    expect(social.getByRole("button", { name: "Save my changes" })).toBeDisabled();
+
+    // Asking the assistant for a change touches only the post on this tab.
+    fireEvent.click(social.getByRole("tab", { name: "Short post or text" }));
+    expect(social.queryByText("What to post with it")).not.toBeInTheDocument();
+    fireEvent.click(social.getByRole("button", { name: "Change it for about $0.02" }));
+    expect(toast.error).toHaveBeenCalledWith("Type the change you want first.");
+    fireEvent.click(social.getByRole("button", { name: "Make it shorter" }));
+    expect(social.getByLabelText("Tell the assistant what to change in the short post")).toHaveValue("Make it shorter");
+    fireEvent.click(social.getByRole("button", { name: "Change it for about $0.02" }));
+    await waitFor(() => expect(state.calls[2]).toEqual({
+      name: "propertyAssistantActions:reviseSocialPost",
+      args: { propertyId: "p1", occasion: "open_house", platform: "short", instruction: "Make it shorter" },
+    }));
+  });
+
+  it("has a Make a picture post button and a reel maker: tick the shots, make the reel for free, film one shot again at its price", async () => {
+    const { toast } = await import("sonner");
+    const base = workspace({ stage: "marketing" }) as unknown as { property: Record<string, unknown>; assistant: Record<string, unknown>; video: Record<string, unknown> };
+    const show = (video: Record<string, unknown>) => {
+      cleanup();
+      state.workspace = { ...base, assistant: { ...base.assistant, configured: true, socialEstimateUsd: 0.04 }, video: { ...base.video, ...video } };
+      render(<PropertyWorkspace id={"p1" as never} />);
+      tool("Social posts");
+      return within(screen.getByRole("region", { name: "Social posts" }));
+    };
+    state.social = { choices: { tone: "plain", length: "medium", showPrice: true, emoji: false }, reviseEstimateUsd: 0.02, posts: [] };
+
+    // No film yet: the button is there and says what comes first. Nothing is asked of the video maker.
+    let social = show({ connected: true });
+    expect(social.getByRole("link", { name: "Make a picture post" })).toHaveAttribute("href", "#pictures");
+    fireEvent.click(social.getByRole("button", { name: "Make a reel" }));
+    expect(social.getByText(/the video comes first/)).toBeInTheDocument();
+    expect(state.calls).toEqual([]);
+
+    state.results["propertyReelActions:view"] = {
+      ok: true, busy: false, making: false, doing: "", why: "",
+      shots: [
+        { id: "s01", number: 1, photo: "listing-02.jpg", photoUrl: "https://files.example/2.jpg", againUsd: 1.12 },
+        { id: "s02", number: 2, photo: "listing-01.jpg", photoUrl: null, againUsd: 0.69 },
+        { id: "s04", number: 3, photo: "listing-05.jpg", photoUrl: null, againUsd: 0 },
+      ],
+      reels: [{ number: 1, label: "The tour", chosen: [] }, { number: 2, label: "Inside", chosen: ["s01", "s02"] }, { number: 3, label: "Outside", chosen: [] }],
+    };
+    state.results["propertyReelActions:make"] = { ok: true };
+    state.results["propertyVideoStudioActions:remakeScenes"] = { ok: true };
+    social = show({ connected: true, filmUrl: "https://files.example/film.mp4", reels: [{ label: "The tour", seconds: 14, url: "https://files.example/reel-1.mp4" }] });
+    fireEvent.click(social.getByRole("button", { name: "Make a reel" }));
+    await waitFor(() => expect(social.getByLabelText("Shot 1")).toBeInTheDocument());
+    expect(social.getByLabelText("Reel 1 as it is now")).toHaveAttribute("src", "https://files.example/reel-1.mp4");
+    expect(social.getByText("Tick at least two shots.")).toBeInTheDocument();
+    const makeIt = social.getByRole("button", { name: "Make reel 1 from these shots (free)" });
+    expect(makeIt).toBeDisabled();
+    fireEvent.click(social.getByLabelText("Shot 3"));
+    fireEvent.click(social.getByLabelText("Shot 1"));
+    expect(social.getByText("2 shots, about 6 seconds.")).toBeInTheDocument();
+    state.calls = [];
+    fireEvent.click(makeIt);
+    await waitFor(() => expect(state.calls[0]).toEqual({ name: "propertyReelActions:make", args: { propertyId: "p1", reel: 1, shots: ["s04", "s01"] } }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Making reel 1 from your 2 shots. It takes a few minutes and costs nothing."));
+
+    // Reel 2 already has the agent's choice, and can be handed back to the video maker.
+    fireEvent.click(social.getByLabelText(/Reel 2/));
+    expect(social.getByLabelText("Shot 1")).toBeChecked();
+    expect(social.getByLabelText("Shot 3")).not.toBeChecked();
+    state.calls = [];
+    fireEvent.click(social.getByRole("button", { name: "Let the video maker choose again" }));
+    await waitFor(() => expect(state.calls[0]).toEqual({ name: "propertyReelActions:make", args: { propertyId: "p1", reel: 2, shots: [] } }));
+
+    // Filming a shot again costs money: the price is on the button, and it asks once more before spending.
+    expect(social.queryByRole("button", { name: /Film shot 3 again/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(social.getByRole("button", { name: "Film shot 1 again for about $1.12" })).toBeEnabled());
+    state.calls = [];
+    const filmed = () => state.calls.filter((call) => call.name === "propertyVideoStudioActions:remakeScenes");
+    fireEvent.click(social.getByRole("button", { name: "Film shot 1 again for about $1.12" }));
+    expect(filmed()).toEqual([]);
+    fireEvent.click(social.getByRole("button", { name: "Yes, film it again for about $1.12" }));
+    await waitFor(() => expect(filmed()).toEqual([{
+      name: "propertyVideoStudioActions:remakeScenes", args: { propertyId: "p1", photos: ["listing-02.jpg"], shownUsd: 1.12 },
+    }]));
   });
 
   it("shows the promo video's price before each paid step, its progress, and the finished film", async () => {
@@ -602,6 +786,7 @@ describe("Property page", () => {
     state.workspace = withPhotos();
     state.results["propertyAssistantActions:draftDescription"] = { ok: true, costUsd: 0.05 };
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    tool("Description");
     expect(screen.getByText(/1 photo has not been read yet/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Draft with the assistant for about $0.08" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Draft ready for $0.05. Review it below."));

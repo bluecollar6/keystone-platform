@@ -300,6 +300,73 @@ export const SOCIAL_OCCASIONS = {
   sold: "Sold",
 } as const;
 export type SocialOccasion = keyof typeof SOCIAL_OCCASIONS;
+/** What changing one post costs, rounded up. Not yet measured against the real assistant. */
+export const SOCIAL_REVISION_ESTIMATE_USD = 0.02;
+export const SOCIAL_INSTRUCTION_CHARS = 300;
+
+/**
+ * Facebook and Instagram are not the same post in two places: each is laid
+ * out its own way. `rule` is what the assistant is told; `about` is what the
+ * agent is told; `maxChars` is the most the platform (or a text) will take.
+ */
+export const SOCIAL_PLATFORMS = {
+  facebook: {
+    name: "Facebook",
+    maxChars: 3000,
+    about: "Two short paragraphs that end with how to reach you. No hashtags. Web links can be clicked on Facebook.",
+    rule: "A Facebook post: short paragraphs with a blank line between them, ending with how to reach the agent. No hashtags. A web address is welcome if one was given.",
+  },
+  instagram: {
+    name: "Instagram",
+    maxChars: 2200,
+    about: "A first line that stands on its own (Instagram hides the rest behind \"more\"), then the caption, then hashtags on the last line. No web links: they cannot be clicked on Instagram.",
+    rule: "An Instagram caption: the first line must make sense on its own in under 120 characters, because Instagram hides the rest. Then the caption, then a blank line, then 6 to 10 hashtags on one last line. No web addresses: they cannot be clicked on Instagram.",
+  },
+  short: {
+    name: "Short post or text",
+    maxChars: 400,
+    about: "At most 240 characters, for X or a text message. No hashtags.",
+    rule: "A short post of at most 240 characters for X or a text message, with no hashtags.",
+  },
+} as const;
+export type SocialPlatform = keyof typeof SOCIAL_PLATFORMS;
+export const SOCIAL_PLATFORM_KEYS = Object.keys(SOCIAL_PLATFORMS) as SocialPlatform[];
+
+export const SOCIAL_TONES = {
+  plain: { name: "Plain", line: "Plain and factual. Short sentences, no flourish." },
+  warm: { name: "Warm", line: "Warm and welcoming, still factual. Conversational, never gushing." },
+  upbeat: { name: "Upbeat", line: "Upbeat and energetic, still factual. Lively verbs, never hype or all-caps." },
+  polished: { name: "Polished", line: "Polished and elevated, still factual. Measured, never boastful." },
+} as const;
+export type SocialTone = keyof typeof SOCIAL_TONES;
+export type SocialLength = "short" | "medium" | "long";
+export type SocialChoices = { tone: SocialTone; length: SocialLength; showPrice: boolean; emoji: boolean };
+
+/** Words in the Facebook post and in the Instagram caption (before its hashtags), by length. */
+export const SOCIAL_WORDS: Record<SocialLength, { name: string; facebook: string; instagram: string }> = {
+  short: { name: "Short", facebook: "30 to 50 words", instagram: "15 to 30 words" },
+  medium: { name: "Medium", facebook: "50 to 90 words", instagram: "30 to 60 words" },
+  long: { name: "Long", facebook: "100 to 150 words", instagram: "70 to 110 words" },
+};
+
+/** Where an agent who has chosen nothing starts: their Personalize tone, the price shown, no emoji. */
+export function defaultSocialChoices(writingStyle?: "plain" | "warm" | "luxury" | null): SocialChoices {
+  const tone: SocialTone = writingStyle === "warm" ? "warm" : writingStyle === "luxury" ? "polished" : "plain";
+  return { tone, length: "medium", showPrice: true, emoji: false };
+}
+
+/** The agent's choices as lines for the assistant. A price change is about the price, so it is always shown. */
+export function socialChoiceLines(choices: SocialChoices, occasion: SocialOccasion): string[] {
+  const words = SOCIAL_WORDS[choices.length];
+  return [
+    `Tone: ${SOCIAL_TONES[choices.tone].line}`,
+    `Length: the Facebook post ${words.facebook}; the Instagram caption ${words.instagram} before its hashtags.`,
+    choices.showPrice || occasion === "price_change"
+      ? ""
+      : "Leave the asking price out of every post, even where the description mentions it.",
+    choices.emoji ? "Emoji: welcome, at most three in a post." : "Emoji: none.",
+  ].filter(Boolean);
+}
 /** The posts each stage writes. A stage only offers what belongs to it. */
 export const STAGE_SOCIAL_OCCASIONS: Record<PropertyStage, SocialOccasion[]> = {
   prospect: [],

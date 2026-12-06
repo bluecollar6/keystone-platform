@@ -1,9 +1,20 @@
+import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { components } from "./_generated/api";
+import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser } from "./auth";
-import { descriptionLength, writingStyle } from "./schema";
+import { descriptionLength, fontStyle, postLayout, writingStyle } from "./schema";
+import {
+  LOOK_ESTIMATE_USD,
+  LOOK_MAX_POSTS,
+  LOOK_MIN_POSTS,
+  LOOKS_PER_HOUR,
+  MAX_DESIGN_IMAGE_BYTES,
+  isHex,
+  lookOf,
+} from "./lib/look";
 
 /**
  * Personalize: the choices an agent makes once so that everything Estate
@@ -13,8 +24,6 @@ import { descriptionLength, writingStyle } from "./schema";
  * One row per person per workspace, keyed by the sign-in itself, so it works
  * whether or not a profile row has been created for them.
  */
-
-export const DEFAULT_ACCENT = "#17403a";
 
 export async function styleOf(
   ctx: QueryCtx | MutationCtx,
@@ -37,6 +46,7 @@ export async function agentCard(
 ) {
   const style = await styleOf(ctx, org._id, identity.subject);
   const me = await getOrgUser(ctx, org._id, identity.subject);
+  const look = lookOf(style);
   return {
     name: style?.name ?? me?.name ?? identity.name,
     phone: style?.phone ?? me?.phone,
@@ -44,7 +54,14 @@ export async function agentCard(
     brokerageName: style?.brokerageName ?? me?.brokerageName ?? org.name,
     licenseNumber: style?.licenseNumber ?? me?.licenseNumber,
     website: style?.website,
-    accentColor: style?.accentColor ?? DEFAULT_ACCENT,
+    accentColor: look.accentColor,
+    secondColor: look.secondColor,
+    fontStyle: look.fontStyle,
+    postLayout: look.postLayout,
+    flyerLayout: style?.flyerLayout ?? ("classic" as const),
+    flyerShowDefaults: style?.flyerShowDefaults ?? {},
+    logoUrl: style?.logoStorageId ? await ctx.storage.getUrl(style.logoStorageId) : null,
+    headshotUrl: style?.headshotStorageId ? await ctx.storage.getUrl(style.headshotStorageId) : null,
     flyerShowPrice: style?.flyerShowPrice ?? true,
     flyerSmallPrint: style?.flyerSmallPrint,
   };
@@ -85,6 +102,20 @@ export const get = query({
       licenseNumber: card.licenseNumber ?? "",
       website: card.website ?? "",
       accentColor: card.accentColor,
+      // Null until the agent picks a second colour; everything then uses the main one.
+      secondColor: style?.secondColor ?? null,
+      fontStyle: card.fontStyle,
+      postLayout: card.postLayout,
+      logoUrl: card.logoUrl,
+      headshotUrl: card.headshotUrl,
+      lookSummary: style?.lookSummary ?? "",
+      look: {
+        // Whether the server has a key. Never the key itself.
+        configured: Boolean(process.env.ANTHROPIC_API_KEY),
+        estimateUsd: LOOK_ESTIMATE_USD,
+        minPosts: LOOK_MIN_POSTS,
+        maxPosts: LOOK_MAX_POSTS,
+      },
       flyerShowPrice: card.flyerShowPrice,
       flyerSmallPrint: card.flyerSmallPrint ?? "",
       writingStyle: style?.writingStyle ?? null,
@@ -111,6 +142,9 @@ export const save = mutation({
     licenseNumber: v.optional(v.string()),
     website: v.optional(v.string()),
     accentColor: v.optional(v.string()),
+    secondColor: v.optional(v.union(v.string(), v.null())),
+    fontStyle: v.optional(fontStyle),
+    postLayout: v.optional(postLayout),
     flyerShowPrice: v.optional(v.boolean()),
     flyerSmallPrint: v.optional(v.string()),
     writingStyle: v.optional(v.union(writingStyle, v.null())),
@@ -123,9 +157,8 @@ export const save = mutation({
   handler: async (ctx, args) => {
     // A person's own preferences: any member of the workspace may save theirs.
     const { org, identity } = await getAuthenticatedOrg(ctx);
-    if (args.accentColor !== undefined && !/^#[0-9a-fA-F]{6}$/.test(args.accentColor)) {
-      throw new Error("Choose a colour");
-    }
+    if (args.accentColor !== undefined && !isHex(args.accentColor)) throw new Error("Choose a colour");
+    if (args.secondColor !== undefined && args.secondColor !== null && !isHex(args.secondColor)) throw new Error("Choose a colour");
     const website = text(args.website, 200);
     if (website && !/^https?:\/\//i.test(website) && !/^[\w-]+(\.[\w-]+)+/.test(website)) {
       throw new Error("That website address does not look right");
@@ -140,6 +173,9 @@ export const save = mutation({
       licenseNumber: text(args.licenseNumber, 60),
       website,
       accentColor: args.accentColor?.toLowerCase(),
+      secondColor: args.secondColor?.toLowerCase(),
+      fontStyle: args.fontStyle,
+      postLayout: args.postLayout,
       flyerShowPrice: args.flyerShowPrice,
       flyerSmallPrint: text(args.flyerSmallPrint, 300),
       writingStyle: args.writingStyle ?? undefined,
@@ -147,6 +183,152 @@ export const save = mutation({
       closingLine: text(args.closingLine, 160),
       avoidWords: avoid.length ? avoid : undefined,
       hashtags: text(args.hashtags, 300),
+      updatedAt: Date.now(),
+    };
+    const existing = await styleOf(ctx, org._id, identity.subject);
+    if (existing) await ctx.db.patch(existing._id, values);
+    else await ctx.db.insert("agentStyles", { organizationId: org._id, clerkUserId: identity.subject, ...values });
+    return null;
+  },
+});
+
+// ─── Design: logo and headshot ──────────────────────────────────────
+
+const refusal = v.object({ ok: v.literal(false), message: v.string() });
+
+export const generateDesignUploadUrl = mutation({
+  args: {},
+  returns: v.string(),
+  handler: async (ctx) => {
+    await getAuthenticatedOrg(ctx);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/** True when a stored file already belongs to something, so it cannot be claimed as someone's logo. */
+async function alreadyAttached(ctx: MutationCtx, storageId: Id<"_storage">): Promise<boolean> {
+  const [photo, small, logo, headshot] = await Promise.all([
+    ctx.db.query("propertyPhotos").withIndex("by_storageId", (q) => q.eq("storageId", storageId)).first(),
+    ctx.db.query("propertyPhotos").withIndex("by_smallStorageId", (q) => q.eq("smallStorageId", storageId)).first(),
+    ctx.db.query("agentStyles").withIndex("by_logoStorageId", (q) => q.eq("logoStorageId", storageId)).first(),
+    ctx.db.query("agentStyles").withIndex("by_headshotStorageId", (q) => q.eq("headshotStorageId", storageId)).first(),
+  ]);
+  return Boolean(photo || small || logo || headshot);
+}
+
+/**
+ * Keep an uploaded picture as the caller's logo or headshot, or remove the one
+ * they have (`storageId: null`). The file must be a PNG or JPEG, which is what
+ * flyers can print, within the size limit, and not attached to anything else.
+ */
+export const setDesignImage = mutation({
+  args: {
+    kind: v.union(v.literal("logo"), v.literal("headshot")),
+    storageId: v.union(v.id("_storage"), v.null()),
+  },
+  returns: v.union(refusal, v.object({ ok: v.literal(true) })),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const field = args.kind === "logo" ? "logoStorageId" : "headshotStorageId";
+    const { storageId } = args;
+    if (storageId) {
+      if (await alreadyAttached(ctx, storageId)) {
+        return { ok: false as const, message: "That file is already in use. Choose the picture again." };
+      }
+      const file = await ctx.db.system.get("_storage", storageId);
+      if (!file) return { ok: false as const, message: "The picture did not finish uploading. Try again." };
+      const problem = !/^image\/(png|jpeg)$/.test(file.contentType ?? "")
+        ? "Use a PNG or JPG picture."
+        : file.size > MAX_DESIGN_IMAGE_BYTES
+          ? "That picture is larger than 5 MB. Use a smaller one."
+          : null;
+      if (problem) {
+        await ctx.storage.delete(storageId);
+        return { ok: false as const, message: problem };
+      }
+    }
+    const existing = await styleOf(ctx, org._id, identity.subject);
+    const previous = existing?.[field];
+    if (existing) await ctx.db.patch(existing._id, { [field]: storageId ?? undefined, updatedAt: Date.now() });
+    else if (storageId) {
+      await ctx.db.insert("agentStyles", {
+        organizationId: org._id,
+        clerkUserId: identity.subject,
+        [field]: storageId,
+        updatedAt: Date.now(),
+      });
+    }
+    if (previous && previous !== storageId) await ctx.storage.delete(previous);
+    return { ok: true as const };
+  },
+});
+
+// ─── Design: learning the look from past posts ──────────────────────
+
+const lookLimits = new RateLimiter(components.rateLimiter, {
+  learnLook: { kind: "fixed window", rate: LOOKS_PER_HOUR, period: 60 * MINUTE },
+});
+
+/** Check the caller may have their old posts looked at, and count it. The limit is per person per hour. */
+export const startLook = internalMutation({
+  args: {},
+  returns: v.union(refusal, v.object({ ok: v.literal(true) })),
+  handler: async (ctx) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const allowed = await lookLimits.limit(ctx, "learnLook", { key: `${org._id}:${identity.subject}` });
+    if (!allowed.ok) {
+      return {
+        ok: false as const,
+        message: `Your posts have been looked at ${LOOKS_PER_HOUR} times this hour. Try again later, or pick the look by hand. Nothing was charged.`,
+      };
+    }
+    return { ok: true as const };
+  },
+});
+
+/** Add what a look cost to the person's running total. The money is spent whether or not they keep the look. */
+export const recordLookSpend = internalMutation({
+  args: { costUsd: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const existing = await styleOf(ctx, org._id, identity.subject);
+    const lookSpendUsd = Number(((existing?.lookSpendUsd ?? 0) + args.costUsd).toFixed(5));
+    if (existing) await ctx.db.patch(existing._id, { lookSpendUsd });
+    else {
+      await ctx.db.insert("agentStyles", {
+        organizationId: org._id,
+        clerkUserId: identity.subject,
+        lookSpendUsd,
+        updatedAt: Date.now(),
+      });
+    }
+    return null;
+  },
+});
+
+/** Keep a look the assistant proposed. Touches only the look, never the contact line or writing style. */
+export const applyLook = mutation({
+  args: {
+    accentColor: v.string(),
+    secondColor: v.union(v.string(), v.null()),
+    fontStyle,
+    postLayout,
+    summary: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    if (!isHex(args.accentColor) || (args.secondColor !== null && !isHex(args.secondColor))) {
+      throw new Error("Choose a colour");
+    }
+    const values = {
+      accentColor: args.accentColor.toLowerCase(),
+      secondColor: args.secondColor?.toLowerCase(),
+      fontStyle: args.fontStyle,
+      postLayout: args.postLayout,
+      lookSummary: text(args.summary, 400),
+      lookLearnedAt: Date.now(),
       updatedAt: Date.now(),
     };
     const existing = await styleOf(ctx, org._id, identity.subject);

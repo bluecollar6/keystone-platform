@@ -16,19 +16,17 @@ import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { usePhotoUpload } from "@/hooks/use-photo-upload";
 import { VideoSection } from "@/components/dashboard/property-video";
-import { FLYER_PHOTOS, flyerContent, flyerGaps } from "@/lib/flyer-content";
-import { makeSmallCopy } from "@/lib/image-resize";
+import { FlyerEditor } from "@/components/dashboard/property-flyer-editor";
+import { PicturePostSection } from "@/components/dashboard/property-picture-posts";
+import { SocialSection } from "@/components/dashboard/property-social-posts";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
   MAX_PHOTOS_PER_PROPERTY,
   PROPERTY_STAGES,
   STAGE_BLURBS,
-  SOCIAL_OCCASIONS,
   STAGE_LABELS,
   STAGE_SOCIAL_OCCASIONS,
-  type PropertyStage,
-  type SocialOccasion,
   extraFactsToText,
   nextStage,
   textToExtraFacts,
@@ -40,13 +38,33 @@ type Property = Workspace["property"];
 type Photo = Workspace["photos"][number];
 
 // Where a step is done. Details live behind the Property info button; the rest are below the checklist.
-const SECTION_FOR_TOOL: Record<Exclude<NonNullable<PropertyStep["tool"]>, "details">, { href: string; label: string }> = {
-  photos: { href: "#photos", label: "Go to photos" },
-  assistant: { href: "#photos", label: "Go to photos" },
-  description: { href: "#description", label: "Go to description" },
-  video: { href: "#video", label: "Go to the video" },
-  flyer: { href: "#flyer", label: "Go to the flyer" },
-  social: { href: "#social", label: "Go to the posts" },
+/** The tools on a property. Each is one button in the row under the checklist, and one is on screen at a time. */
+const TOOL_LABELS = {
+  photos: "Photos",
+  description: "Description",
+  video: "Promo video",
+  social: "Social posts",
+  flyer: "Flyer",
+} as const;
+export type PropertyTool = keyof typeof TOOL_LABELS;
+
+/** What each stage offers. A stage only shows what belongs to it. */
+const STAGE_TOOLS: Record<Property["stage"], PropertyTool[]> = {
+  prospect: [],
+  prep: ["photos", "description"],
+  marketing: ["video", "social", "flyer"],
+  live: ["social"],
+  under_contract: ["social"],
+  closed: ["social"],
+};
+
+const SECTION_FOR_TOOL: Record<Exclude<NonNullable<PropertyStep["tool"]>, "details">, { tool: PropertyTool; label: string }> = {
+  photos: { tool: "photos", label: "Go to photos" },
+  assistant: { tool: "photos", label: "Go to photos" },
+  description: { tool: "description", label: "Go to description" },
+  video: { tool: "video", label: "Go to the video" },
+  flyer: { tool: "flyer", label: "Go to the flyer" },
+  social: { tool: "social", label: "Go to the posts" },
 };
 
 const price = (n: number) => `$${n.toLocaleString("en-US")}`;
@@ -59,10 +77,15 @@ function errorText(error: unknown, fallback: string): string {
 }
 
 /** One property: its stage, the short list for that stage, and the tools that fill it in. */
-export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
+/** `show` names a tool to open straight away ("flyer"), which is how the Content page links to one. */
+export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: string }) {
   const data = useAuthedQuery(api.properties.get, { id }) as Workspace | null | undefined;
   const canEdit = useCanEdit();
   const [info, setInfo] = useState(false);
+  // The tool asked for in the address, the tool the agent picked, and the ones already opened (kept so nothing typed is lost).
+  const asked = show && show in TOOL_LABELS ? (show as PropertyTool) : null;
+  const [picked, setPicked] = useState<PropertyTool | null>(asked);
+  const [opened, setOpened] = useState<PropertyTool[]>([]);
 
   if (data === undefined) {
     return (
@@ -94,6 +117,17 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
     property.listPrice ? price(property.listPrice) : "",
   ].filter(Boolean);
   const posts = STAGE_SOCIAL_OCCASIONS[viewing].length > 0;
+  // This stage's tools, plus one opened from the Content page that belongs to another stage.
+  const tools = [...STAGE_TOOLS[viewing]];
+  if (asked && !tools.includes(asked) && (asked !== "social" || posts)) tools.push(asked);
+  const showing = picked && tools.includes(picked) ? picked : (tools[0] ?? null);
+  const mounted = (tool: PropertyTool) => tools.includes(tool) && (tool === showing || opened.includes(tool));
+  const openTool = (tool: PropertyTool, scroll = false) => {
+    setPicked(tool);
+    setOpened((old) => [...new Set([...old, ...(showing ? [showing] : []), tool])]);
+    // From the checklist the tool is further down the page, so the page moves to it.
+    if (scroll) window.setTimeout(() => document.getElementById("tools")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
+  };
   return (
     <div className="mx-auto max-w-4xl">
       <Link
@@ -144,22 +178,61 @@ export function PropertyWorkspace({ id }: { id: Id<"properties"> }) {
         data={data}
         canEdit={canEdit}
         onOpenInfo={() => setInfo(true)}
+        onOpenTool={(tool) => openTool(tool, true)}
       />
 
-      {/* Each stage shows its own tools and nothing else. */}
-      {viewing === "prep" ? (
-        <>
-          <PhotosSection data={data} canEdit={canEdit} />
-          <DescriptionSection
-            key={`description-${property._id}-${property.descriptionDraft?.generatedAt ?? 0}`}
-            data={data}
-            canEdit={canEdit}
-          />
-        </>
-      ) : null}
-      {viewing === "marketing" ? <FlyerSection data={data} /> : null}
-      {posts ? <SocialSection key={`social-${viewing}`} data={data} canEdit={canEdit} stage={viewing} /> : null}
-      {viewing === "marketing" ? <VideoSection data={data} canEdit={canEdit} /> : null}
+      {/* Each stage shows its own tools and nothing else, one at a time. */}
+      <div id="tools" className="scroll-mt-6">
+        {tools.length > 1 ? (
+          <div role="group" aria-label="Tools for this stage" className="mt-8 flex flex-wrap gap-2">
+            {tools.map((tool) => (
+              <button
+                key={tool}
+                type="button"
+                aria-pressed={tool === showing}
+                onClick={() => openTool(tool)}
+                className={`rounded-full border px-3 py-1.5 text-sm font-medium ${
+                  tool === showing
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "bg-background text-muted-foreground hover:bg-accent"
+                }`}
+              >
+                {TOOL_LABELS[tool]}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {mounted("photos") ? (
+          <div hidden={showing !== "photos"}>
+            <PhotosSection data={data} canEdit={canEdit} />
+          </div>
+        ) : null}
+        {mounted("description") ? (
+          <div hidden={showing !== "description"}>
+            <DescriptionSection
+              key={`description-${property._id}-${property.descriptionDraft?.generatedAt ?? 0}`}
+              data={data}
+              canEdit={canEdit}
+            />
+          </div>
+        ) : null}
+        {mounted("video") ? (
+          <div hidden={showing !== "video"}>
+            <VideoSection data={data} canEdit={canEdit} />
+          </div>
+        ) : null}
+        {mounted("social") && posts ? (
+          <div hidden={showing !== "social"}>
+            <SocialSection key={`social-${viewing}`} data={data} canEdit={canEdit} stage={viewing} />
+            <PicturePostSection key={`pictures-${viewing}`} data={data} stage={viewing} />
+          </div>
+        ) : null}
+        {mounted("flyer") ? (
+          <div hidden={showing !== "flyer"}>
+            <FlyerEditor key={`flyer-${property._id}`} data={data} canEdit={canEdit} />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -170,10 +243,12 @@ function StageSection({
   data,
   canEdit,
   onOpenInfo,
+  onOpenTool,
 }: {
   data: Workspace;
   canEdit: boolean;
   onOpenInfo: () => void;
+  onOpenTool: (tool: PropertyTool) => void;
 }) {
   const { property, steps, progress } = data;
   const viewing = property.stage;
@@ -279,9 +354,9 @@ function StageSection({
                   <p className="mt-0.5 text-sm text-muted-foreground">{step.hint}</p>
                 </div>
                 {section && !step.done ? (
-                  <a href={section.href} className="shrink-0 text-sm font-medium text-primary hover:underline">
+                  <button type="button" onClick={() => onOpenTool(section.tool)} className="shrink-0 text-sm font-medium text-primary hover:underline">
                     {section.label}
-                  </a>
+                  </button>
                 ) : null}
                 {step.tool === "details" && !step.done ? (
                   <button type="button" onClick={onOpenInfo} className="shrink-0 text-sm font-medium text-primary hover:underline">
@@ -941,206 +1016,6 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
 }
 
 // ─── Archive ────────────────────────────────────────────────────────
-
-/** A flyer needs JPEG or PNG; photos may be anything, so each is redrawn as a JPEG first. */
-async function photoForPdf(url: string): Promise<string | null> {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return null;
-    const original = await response.blob();
-    const jpeg = (await makeSmallCopy(original, 1600)) ?? (/^image\/(jpeg|png)$/.test(original.type) ? original : null);
-    if (!jpeg) return null;
-    return await new Promise<string | null>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(jpeg);
-    });
-  } catch {
-    return null;
-  }
-}
-
-function FlyerSection({ data }: { data: Workspace }) {
-  const { property, photos, agent } = data;
-  const [making, setMaking] = useState(false);
-  const gaps = flyerGaps(property, photos.length, agent);
-
-  async function download() {
-    setMaking(true);
-    try {
-      // The first photos in the agent's order: the first is the large one.
-      const chosen = photos.slice(0, FLYER_PHOTOS).flatMap((photo) => (photo.url ? [photo.url] : []));
-      const images = (await Promise.all(chosen.map(photoForPdf))).filter((image): image is string => image !== null);
-      const content = flyerContent(property, agent);
-      const { renderFlyer } = await import("@/components/dashboard/property-flyer-pdf");
-      const blob = await renderFlyer(content, images);
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = content.fileName;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-      if (images.length < chosen.length) {
-        toast.message("The flyer was made, but some photos could not be placed on it.");
-      } else {
-        toast.success("Flyer downloaded. Open it to print or send.");
-      }
-    } catch (error) {
-      toast.error(errorText(error, "The flyer could not be made. Try again."));
-    } finally {
-      setMaking(false);
-    }
-  }
-
-  return (
-    <section id="flyer" aria-labelledby="flyer-heading" className="mt-10 scroll-mt-6 border-t pt-6">
-      <h2 id="flyer-heading" className="text-lg font-semibold">
-        Flyer
-      </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        A one-page flyer to print or send, made from the first {FLYER_PHOTOS} photos, the details and the
-        approved description. Free, and you can make it again whenever something changes.{" "}
-        <Link href="/dashboard/personalize" className="font-medium text-primary hover:underline">
-          Change the colour and your contact line
-        </Link>
-        .
-      </p>
-      {gaps.length > 0 ? (
-        <p role="status" className="mt-2 text-sm">
-          It will look better with {gaps.join(", ")}. You can still make it now.
-        </p>
-      ) : null}
-      <Button type="button" className="mt-3" disabled={making} onClick={() => void download()}>
-        {making ? "Making the flyer…" : "Download the flyer (PDF)"}
-      </Button>
-    </section>
-  );
-}
-
-function SocialSection({ data, canEdit, stage }: { data: Workspace; canEdit: boolean; stage: PropertyStage }) {
-  const { property, assistant } = data;
-  const draft = useAction(api.propertyAssistantActions.draftSocialPosts);
-  // Only the posts that belong to this stage: written here, and shown here.
-  const allowed = STAGE_SOCIAL_OCCASIONS[stage];
-  const saved = property.socialPosts && allowed.includes(property.socialPosts.occasion) ? property.socialPosts : undefined;
-  const [occasion, setOccasion] = useState<SocialOccasion>(saved?.occasion ?? allowed[0]);
-  const [note, setNote] = useState(saved?.note ?? "");
-  const [working, setWorking] = useState(false);
-  const noteHint: Record<SocialOccasion, string> = {
-    just_listed: "Anything to mention? (optional)",
-    open_house: "Day and time, for example: Saturday 14 June, 1 to 4 pm",
-    price_change: "The new price, for example: now $379,000",
-    under_contract: "Anything to mention? (optional)",
-    sold: "Anything to mention? (optional)",
-  };
-  const needsNote = occasion === "open_house" || occasion === "price_change";
-
-  async function write() {
-    if (needsNote && !note.trim()) {
-      toast.error(occasion === "open_house" ? "Type the open house day and time first." : "Type the new price first.");
-      return;
-    }
-    setWorking(true);
-    try {
-      const result = await draft({ propertyId: property._id, occasion, note: note.trim() || undefined });
-      if (result.ok) toast.success(`Posts written for $${result.costUsd.toFixed(2)}. Read them before you post.`);
-      else toast.error(result.message);
-    } catch (error) {
-      toast.error(errorText(error, "The assistant stopped. Try again."));
-    } finally {
-      setWorking(false);
-    }
-  }
-
-  async function copy(text: string, name: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success(`${name} post copied. Paste it into ${name}.`);
-    } catch {
-      toast.error("Could not copy. Select the text and copy it by hand.");
-    }
-  }
-
-  const posts = saved
-    ? ([["Facebook", saved.facebook], ["Instagram", saved.instagram], ["Short post or text", saved.short]] as const)
-    : [];
-
-  return (
-    <section id="social" aria-labelledby="social-heading" className="mt-10 scroll-mt-6 border-t pt-6">
-      <h2 id="social-heading" className="text-lg font-semibold">
-        Social posts
-      </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Three posts written from your approved description: Facebook, Instagram and a short one. You copy and post
-        them yourself; nothing is posted for you.
-        {property.socialPosts && !saved
-          ? ` Writing new posts replaces your ${SOCIAL_OCCASIONS[property.socialPosts.occasion].toLowerCase()} posts.`
-          : ""}
-      </p>
-      {!assistant.configured ? (
-        <p className="mt-3 text-sm text-muted-foreground">Posts cannot be written until the assistant is connected.</p>
-      ) : !property.description?.trim() ? (
-        <p role="status" className="mt-3 text-sm">Approve a listing description in Prep first. The posts are written from it.</p>
-      ) : canEdit ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-[14rem_1fr]">
-          {allowed.length > 1 ? (
-            <div>
-              <Label htmlFor="social-occasion">What is the post about?</Label>
-              <NativeSelect
-                id="social-occasion"
-                className="mt-1.5"
-                value={occasion}
-                onChange={(e) => setOccasion(e.target.value as SocialOccasion)}
-              >
-                {allowed.map((value) => (
-                  <option key={value} value={value}>{SOCIAL_OCCASIONS[value]}</option>
-                ))}
-              </NativeSelect>
-            </div>
-          ) : (
-            <p className="self-end pb-2 text-sm font-medium">{SOCIAL_OCCASIONS[occasion]} posts</p>
-          )}
-          <div>
-            <Label htmlFor="social-note">{needsNote ? "Details" : "Details (optional)"}</Label>
-            <Input
-              id="social-note"
-              className="mt-1.5"
-              maxLength={300}
-              placeholder={noteHint[occasion]}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <Button type="button" disabled={working} onClick={() => void write()}>
-              {working
-                ? "Writing the posts…"
-                : `${saved ? "Write new posts" : "Write the posts"} for about $${assistant.socialEstimateUsd.toFixed(2)}`}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      {posts.length > 0 && saved ? (
-        <div className="mt-5 space-y-4">
-          <p className="text-sm text-muted-foreground">
-            {SOCIAL_OCCASIONS[saved.occasion]} posts. Check every fact before you post.
-          </p>
-          {posts.map(([name, text]) => (
-            <div key={name} className="rounded-md border p-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold">{name}</h3>
-                <Button type="button" variant="outline" size="sm" onClick={() => void copy(text, name)}>
-                  Copy
-                </Button>
-              </div>
-              <p className="mt-2 whitespace-pre-wrap text-sm">{text}</p>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </section>
-  );
-}
 
 function ArchiveSection({ property, canEdit }: { property: Property; canEdit: boolean }) {
   const setArchived = useMutation(api.properties.setArchived);

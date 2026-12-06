@@ -2,7 +2,7 @@
 
 The running list of what Estate Vision still needs, in rough priority order
 within each section. Tick items off here as they ship, and add new ideas at the
-bottom of the section they belong to. Last updated 2026-12-04 (all workspaces joined into the `murging` branch; research items added).
+bottom of the section they belong to. Last updated 2026-12-06 (Design section and the flyer editor built).
 
 ## Done so far
 
@@ -49,14 +49,15 @@ Colin, 2026-12-03: agents will want flyers made their way, and their style repea
 
 Who they are
 - [x] Contact details: name, phone, email, brokerage, licence number, website. Used on flyers and posts (a Personalize page in the menu)
-- [ ] Headshot and brokerage logo
+- [x] Headshot and brokerage logo (in the Design section of Personalize; saved the moment they are chosen)
 - [ ] Team details, when the listing is shared by more than one agent
 - [x] Small print line on flyers, typed by the agent
 - [ ] Required small print added automatically by state and brokerage rules
 
 How their materials look
 - [x] Flyer colour (eight to pick from, or their own) and a switch to hide the price
-- [ ] Fonts, and pulling colours from their website or logo
+- [x] Fonts: five styles to pick from (Clean, Classic, Elegant, Modern, Bold), and a second colour
+- [ ] Pulling colours from their website or logo (colours can already be learned from their old posts)
 - [ ] Flyer layout: a few layouts to pick from, how many photos, what goes on it (price or "call for price", QR code, headshot, open house line)
 - [ ] The same look carried to social posts, emails, the open house sign-in sheet and the seller report
 - [ ] "Use the style from my last listing" as the default, so a change made once sticks
@@ -89,10 +90,36 @@ Build order: contact details and logo first (the flyer already needs them), then
 
 - [x] Property flyer: one-page PDF from the first four photos, the details, the approved description and the agent's contact line. Free, made in the browser
 - [ ] Try the flyer on a real property with real photos (so far only a sample render has been looked at)
-- [ ] Flyer extras: agent headshot and logo, open house date line, a QR code to the listing, a choice of layouts
+- [x] Flyer follows the Design section: the agent's fonts, both colours, logo and round headshot
+- [x] Flyer editor on the property (Marketing stage): the real page shown beside the controls, four layouts (Classic, Photo gallery, Big photo, More words), pick and order the photos, edit the headline, description and bullet points for this flyer only, switch the price, bullet points, headshot and logo on or off, an open house banner, and a QR code from a pasted web address. Changes save themselves on the property and never change the approved listing words
+- [x] "Use this layout for every new flyer": the layout and on/off choices become the agent's usual flyer
+- [x] Wording check on every flyer before download: brokerage name present (download is blocked without it, Florida rule 61J2-10.025), words about who the home suits or who lives nearby (fair housing), and numbers that disagree with the property's record. The agent reads what it found and ticks a box to go ahead; that decision is recorded on the property
+- [ ] Have someone qualified read the wording check's phrase list (`convex/lib/adCheck.ts`). It is a list of known phrases, not a legal review, and it only reads English
+- [ ] A deeper wording check by the assistant (a few cents) for wording the phrase list cannot catch
+- [ ] Put the same wording check on picture posts, social posts and the listing description
+- [ ] Flyer with few photos or short words leaves half the page empty in Classic, Photo gallery and More words: make the large photo taller to fill the space
+- [ ] Flyer photos are cut from the middle, which can crop a roof: let the agent slide the photo up or down
+- [ ] Tick "Property flyer" on the Marketing checklist by itself once the flyer is downloaded
+- [ ] Make the "Scan for the listing" words under the flyer's QR code larger
+- [ ] Try the flyer editor with a real listing: real photos, a real description, printed on paper
+- [ ] The flyer preview may stay blank on some phones (they do not show a PDF inside a page); show a picture of the page there instead
+- [ ] Team name on flyers: Florida says a team name may not be larger than the brokerage name or contain words like "realty". Not needed until team details exist in Personalize
+- [ ] Retire the old hidden "Property flyers" screen (`/dashboard/flyers`), now that the flyer lives on the property (Colin agreed in principle on 2026-12-06 by choosing the property editor; confirm before deleting)
+- [ ] Later, as a lower-tier subscription option only (Colin, 2026-12-06): a free designer where anything can be dragged and restyled. Not part of the current work
 - [x] Social posts: Facebook, Instagram and a short post, for just listed, open house, price change, under contract and sold. Written from the approved description; the agent copies and posts them
-- [ ] Run the social posts once against the real assistant and read the result (only tested with the assistant mocked; the test property was gone)
-- [ ] Let the agent edit and save a post, and keep one set per occasion instead of only the latest
+- [x] Run the social posts once against the real assistant and read the result (2026-12-06, on a test house: writing cost $0.03, one change cost $0.01, and the posts kept to the facts given)
+- [x] Let the agent edit and save a post, and keep one set per occasion instead of only the latest
+- [x] Facebook and Instagram kept apart on their own tabs, each in its own format: Facebook in short paragraphs with no hashtags, Instagram with a first line that stands alone, hashtags on the last line and no web links. Each shows its character count against the platform's limit
+- [x] Choices before the posts are written: tone (plain, warm, upbeat, polished), length, price shown or not, emoji on or off (off to start). Remembered for the next house
+- [x] Type a change to one post ("lead with the pool", "make it shorter") and the assistant changes that post only, for about $0.02, price on the button. Undo brings the old words back
+- [x] Each post's tab says what to post with it and links to Picture posts; reels already made for the house can be downloaded there
+- [x] "Make a picture post" and "Make a reel" buttons in Social posts. The reel maker shows the film's shots by their photos: tick the ones to use and the video maker cuts that reel from them, free. Each shot has a "Film again" button with its price, which asks once more before spending
+- [x] Video maker: a reel can be cut from a chosen list of shots, and the choice stays with the house (the one addition Colin approved on 2026-12-06; nothing else in the video maker changed)
+- [ ] Make one reel from chosen shots on a real house (only tested against a stand-in for the video maker; it needs a house whose promo video was made from its property page, about $3 to plan and $13 to make)
+- [ ] The reel maker cannot change a reel's length or music, or the order of its shots (they play in the film's order)
+- [ ] Put the picture beside the words on each tab (today the picture is its own section just below), and add a 9:16 story shape
+- [ ] Try the social posts on a real listing, with a real open house and a price change
+- [ ] Direct posting to Facebook and Instagram. Needs approval from Meta first; today the agent copies and downloads
 - [ ] Open house sign-in QR code tied to the property, visitors land in contacts
 - [ ] Just-listed announcement email. Needs a Resend account.
 - [x] Promo video on each property, made by the estate-vision video maker (the app on Colin's Mac, reached at its public address). Two paid steps, each with its price on the button: plan (about $3), then make (about $13 on the houses already planned). Progress is kept on the property, so the page can be closed. The finished film and its phone reels are copied onto the property
@@ -111,6 +138,10 @@ Build order: contact details and logo first (the flyer already needs them), then
 Done that day
 - [x] The six stage buttons stay as they were (a dropdown was tried and Colin preferred the buttons)
 - [x] A Property info button holds the details and Archive; the facts show as one line under the address
+- [x] A stage with several tools shows them as a row of buttons, one tool on screen at a time (Colin, 2026-12-06): Photos and Description in Prep; Promo video, Social posts and Flyer in Marketing. The checklist's "Go to" links press the right button
+- [x] Content page in the menu, after Contacts: every property with where its promo video, social posts and flyer stand, each one click from the tool
+- [ ] Content page: show the finished video, pictures and flyer themselves (watch, download) and not only where they stand
+- [ ] Personalize is one long page too: split it into a row of buttons the same way (contact line, design, writing style) if Colin wants it
 - [x] Each stage shows only its own tools: photos and description in Prep; flyer, launch posts and video in Marketing; open house and price posts in Live; under-contract posts in Under contract; sold posts in Closed
 - [x] The video, flyer and post steps no longer say "Tool coming soon"
 - [x] The editor chat says it is AI, tells the agent to name scenes by number, and the page uses the same scene numbers as the AI
@@ -140,10 +171,16 @@ Reels and feed posts
 - [ ] The caption and hashtags shown next to each reel, ready to copy
 
 One look for everything (a Design section in Personalize)
-- [ ] A Design section: logo, headshot, colours, fonts, picked once
-- [ ] Learn the look from past posts: the agent uploads five to ten of their old posts and the assistant proposes colours, fonts and layout to match
-- [ ] Still picture posts for Facebook and Instagram made in that look (just listed, open house, price change, sold), not only the words
-- [ ] The same look on flyers, reels text, emails and the open house sheet
+- [x] A Design section: logo, headshot, main and second colour, five font styles and three picture layouts, picked once, with a sample picture that changes as the agent chooses
+- [x] Learn the look from past posts: the agent chooses three to ten of their old posts, the assistant suggests colours, fonts and layout, and the agent decides whether to use it (about $0.15, price on the button, five tries an hour). The colours are measured from the pictures, not guessed. The pictures are not kept
+- [ ] Run "Match the look of your old posts" once with real posts and judge the suggestion (only tested with the assistant mocked; it costs about $0.15)
+- [x] Still picture posts for Facebook and Instagram in that look: just listed, open house, new price, under contract and sold, square and tall (4:5), any of the property's photos. Free, drawn in the browser, downloaded as a picture. The old asking price is never shown once the price has changed or the home has sold
+- [x] The same look on flyers and on the open house QR sheet
+- [ ] The same look on reels text (drawn by the video maker, which is a separate app and has to be given the look) and on emails (no listing email exists yet; needs a Resend account)
+- [ ] Try a picture post and a flyer with a real logo, a real headshot and real listing photos
+- [ ] Let the agent slide the photo on a picture post to choose which part shows (today it is cut from the middle, which can trim a roof on the square shape)
+- [ ] More fonts, or the agent's own font file, if the five styles are not enough
+- [ ] Check on every picture post before download: brokerage name present (today the screen only says when it is missing)
 
 Finishing the stages (the tools still marked "coming soon")
 - [ ] Comparable sales for Win the listing. Needs the property-data service
@@ -277,6 +314,7 @@ MLS listings (only when other brokers' listings are shown; read `docs/mls-rules/
 - [ ] Decide: which hidden screens should agents see? Deals, templates, campaigns, newsletters and billing are built but switched off for everyone; only Today, Properties, Contacts, Tasks, Personalize and Settings show
 - [ ] Mailing address for the footer of marketing emails (the law requires a real postal address on each one)
 - [ ] Decide: how should an existing client who never filled in a form agree to texts? Suggested: a link you send them that they open and tick
+- [ ] In Personalize, add your real logo and headshot, then choose five or so of your old posts under "Match the look of your old posts" and press the button (about $0.15). Say whether the suggested look is right
 - [ ] Decide: buy a royalty-free music library for videos, or stay with silent export
 - [ ] Decide: does Tasks stay in the menu? (The agreed menu was Today / Properties / Contacts)
 - [ ] Say yes or no to pushing the `murging` branch to GitHub. Until then all of the work exists only on this Mac

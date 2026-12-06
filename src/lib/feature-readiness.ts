@@ -8,6 +8,7 @@ export const READY_DASHBOARD_ROUTES = [
   "/dashboard",
   "/dashboard/properties",
   "/dashboard/contacts",
+  "/dashboard/content",
   "/dashboard/contacts/import",
   "/dashboard/tasks",
   "/dashboard/personalize",

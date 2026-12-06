@@ -84,6 +84,7 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
     "Today",
     "Properties",
     "Contacts",
+    "Content",
     "Tasks",
     "Personalize",
     "Settings",

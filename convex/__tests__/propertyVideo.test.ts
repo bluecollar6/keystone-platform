@@ -16,6 +16,8 @@ function fakeWorker() {
     // What each look at the status says, in order; the last one repeats.
     statuses: [] as WorkerStatus[],
     pack: { reels: [] as { file: string; label: string; seconds: number }[], making: false },
+    // The film's shots and each reel's chosen shots. Null: a video maker from before reels took a choice.
+    reelShots: null as null | { shots: { id: string; photo: string | null }[]; reels: { n: number; label: string; pick: string[] }[] },
     refuse: null as null | { path: string; status: number; error: string },
     down: false,
     // Names of photos the video maker turns away (too small, unreadable).
@@ -56,6 +58,7 @@ function fakeWorker() {
       if (method === "POST") return json({});
       return json(state.statuses.length > 1 ? state.statuses.shift() : state.statuses[0] ?? {});
     }
+    if (url.pathname.endsWith("/walkthrough/reelshots") && state.reelShots) return json(state.reelShots);
     if (url.pathname.endsWith("/package")) return json(state.pack);
     if (url.pathname.includes("/walkthrough/film/")) return new Response(new Uint8Array(32), { status: 200 });
     return json({ error: "Not found." }, 404);
@@ -450,5 +453,83 @@ describe("changing the film from the property page", () => {
     expect([photoNumber("listing-07.jpg"), photoNumber("listing-12.png"), photoNumber("../x.jpg"), photoNumber(undefined)]).toEqual([7, 12, 0, 0]);
     expect(["a-b_1.t2.mp4", "..", "a/b.mp4", ".hidden", "a..b.mp4"].map(safeFileName)).toEqual([true, false, false, false, false]);
     expect(sceneCost({ films: "kling", follows: 2 }, null)).toBe(2.07);
+  });
+});
+
+describe("a reel from the shots the agent chooses", () => {
+  /** A property whose film is made and brought over, with one reel. */
+  async function filmed() {
+    const made = await setup();
+    worker.state.statuses = [PLANNED];
+    await made.asA.action(api.propertyVideoActions.plan, { propertyId: made.propertyId });
+    await made.t.finishAllScheduledFunctions(vi.runAllTimers);
+    worker.state.statuses = [PLANNED, MAKING, MADE];
+    worker.state.pack = { reels: [{ file: "house-reel-1.mp4", label: "The tour", seconds: 21 }], making: false };
+    await made.asA.action(api.propertyVideoActions.make, { propertyId: made.propertyId, shownUsd: 2.11 });
+    await made.t.finishAllScheduledFunctions(vi.runAllTimers);
+    worker.state.statuses = [{ ...WITH_FILM, job: { action: "make", running: false, code: 0 } }];
+    worker.state.reelShots = {
+      shots: [{ id: "s01", photo: "listing-02.jpg" }, { id: "s02", photo: "listing-01.jpg" }, { id: "s04", photo: "listing-05.jpg" }],
+      reels: [{ n: 1, label: "The tour", pick: [] }, { n: 2, label: "Inside", pick: ["s01", "s02"] }, { n: 3, label: "Outside", pick: [] }],
+    };
+    worker.asked.length = 0;
+    return made;
+  }
+
+  it("shows the film's shots with this property's pictures, what each costs to film again, and each reel's choice", async () => {
+    const { asA, propertyId } = await filmed();
+    const view = await asA.action(api.propertyReelActions.view, { propertyId });
+    if (!view.ok) throw new Error(view.message);
+    expect(view).toMatchObject({ busy: false, making: false });
+    // The last shot has no clip of its own, so it cannot be filmed again.
+    expect(view.shots.map((shot) => [shot.id, shot.number, shot.photo, shot.againUsd])).toEqual([
+      ["s01", 1, "listing-02.jpg", 1.12], ["s02", 2, "listing-01.jpg", 1.38], ["s04", 3, "listing-05.jpg", 0],
+    ]);
+    expect(view.shots.every((shot) => typeof shot.photoUrl === "string")).toBe(true);
+    expect(view.reels).toEqual([
+      { number: 1, label: "The tour", chosen: [] }, { number: 2, label: "Inside", chosen: ["s01", "s02"] }, { number: 3, label: "Outside", chosen: [] },
+    ]);
+    expect(posts()).toEqual([]);
+  });
+
+  it("cuts one reel from the chosen shots for free, and brings the new reel onto the property", async () => {
+    const { t, asA, propertyId, video } = await filmed();
+    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 4, shots: ["s01", "s02"] })).toMatchObject({ ok: false });
+    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: ["s01"] })).toMatchObject({ ok: false, message: "Choose at least two shots for a reel." });
+    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: ["s01", "../x"] })).toMatchObject({ ok: false });
+    expect(posts()).toEqual([]);
+
+    worker.state.pack = { reels: [{ file: "house-reel-1.mp4", label: "The tour", seconds: 12 }], making: false };
+    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: ["s04", "s01", "s04"] })).toEqual({ ok: true });
+    expect(posts()).toEqual([["POST", "walkthrough", { action: "reels", only: 1, pick: ["s04", "s01"] }]]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await video()).video.reels).toMatchObject([{ label: "The tour", seconds: 12, url: expect.any(String) }]);
+
+    // An empty list gives the reel back to the video maker's own choice.
+    worker.asked.length = 0;
+    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: [] })).toEqual({ ok: true });
+    expect(posts()).toEqual([["POST", "walkthrough", { action: "reels", only: 1, pick: [] }]]);
+  });
+
+  it("says why when the video maker refuses, is not restarted yet, or the film is not made", async () => {
+    const { asA, propertyId } = await filmed();
+    worker.state.refuse = { path: "/walkthrough", status: 400, error: "The reels and the listing kit are being made already." };
+    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: ["s01", "s02"] })).toEqual({
+      ok: false, message: "The reels and the listing kit are being made already.",
+    });
+    worker.state.reelShots = null;
+    expect(await asA.action(api.propertyReelActions.view, { propertyId })).toMatchObject({ ok: false, message: expect.stringContaining("restarted") });
+
+    const other = await planned();
+    expect(await other.asA.action(api.propertyReelActions.make, { propertyId: other.propertyId, reel: 1, shots: ["s01", "s02"] })).toMatchObject({
+      ok: false, message: expect.stringContaining("Make the promo video first"),
+    });
+  });
+
+  it("another workspace cannot see or cut this property's reels", async () => {
+    const { asB, propertyId } = await filmed();
+    expect(await asB.action(api.propertyReelActions.view, { propertyId })).toEqual({ ok: false, message: "Property not found." });
+    expect(await asB.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: ["s01", "s02"] })).toEqual({ ok: false, message: "Property not found." });
+    expect(worker.asked).toEqual([]);
   });
 });

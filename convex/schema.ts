@@ -33,6 +33,29 @@ export const photoReading = v.object({
 
 export const writingStyle = v.union(v.literal("plain"), v.literal("warm"), v.literal("luxury"));
 export const descriptionLength = v.union(v.literal("short"), v.literal("medium"), v.literal("long"));
+export const fontStyle = v.union(
+  v.literal("clean"), v.literal("classic"), v.literal("elegant"), v.literal("modern"), v.literal("bold"),
+);
+export const postLayout = v.union(v.literal("band"), v.literal("overlay"), v.literal("frame"));
+export const flyerLayout = v.union(v.literal("classic"), v.literal("gallery"), v.literal("showcase"), v.literal("story"));
+/** The pieces of a flyer that can be switched on or off. Unset means "as usual". */
+export const flyerShow = v.object({
+  price: v.optional(v.boolean()),
+  points: v.optional(v.boolean()),
+  headshot: v.optional(v.boolean()),
+  logo: v.optional(v.boolean()),
+});
+/** One property's flyer as the agent left it. Unset fields come from the listing. */
+export const flyerEdits = v.object({
+  layout: v.optional(flyerLayout),
+  photoIds: v.optional(v.array(v.id("propertyPhotos"))),
+  headline: v.optional(v.string()),
+  description: v.optional(v.string()),
+  points: v.optional(v.array(v.string())),
+  show: v.optional(flyerShow),
+  openHouseLine: v.optional(v.string()),
+  qrLink: v.optional(v.string()),
+});
 export const socialOccasion = v.union(
   v.literal("just_listed"),
   v.literal("open_house"),
@@ -40,6 +63,16 @@ export const socialOccasion = v.union(
   v.literal("under_contract"),
   v.literal("sold"),
 );
+/** Facebook and Instagram are written, changed and kept apart: each has its own format. */
+export const socialPlatform = v.union(v.literal("facebook"), v.literal("instagram"), v.literal("short"));
+export const socialTone = v.union(v.literal("plain"), v.literal("warm"), v.literal("upbeat"), v.literal("polished"));
+/** What the agent picks before posts are written. Remembered for the next house. */
+export const socialChoices = v.object({
+  tone: socialTone,
+  length: descriptionLength,
+  showPrice: v.boolean(),
+  emoji: v.boolean(),
+});
 
 export const smsConsentSource = v.union(
   v.literal("contact_form"),
@@ -702,6 +735,17 @@ export default defineSchema({
         model: v.string(),
       })
     ),
+    // This property's flyer as the agent edited it. Never changes the approved listing text.
+    flyer: v.optional(
+      v.object({
+        ...flyerEdits.fields,
+        updatedAt: v.number(),
+        // The agent read what the wording check found and chose to go ahead. Kept as a record.
+        accepted: v.optional(
+          v.object({ at: v.number(), clerkUserId: v.string(), flags: v.array(v.string()) }),
+        ),
+      }),
+    ),
     // Social captions the assistant drafted, kept so they are not paid for twice.
     socialPosts: v.optional(
       v.object({
@@ -769,6 +813,22 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_and_stage", ["organizationId", "stage"]),
 
+  // One social post: a property, an occasion and a platform. Every occasion
+  // keeps its own posts, and each platform's post is changed on its own.
+  propertySocialPosts: defineTable({
+    organizationId: v.id("organizations"),
+    propertyId: v.id("properties"),
+    occasion: socialOccasion,
+    platform: socialPlatform,
+    text: v.string(),
+    // The words before the last change, so one step can be undone.
+    previousText: v.optional(v.string()),
+    // The details typed for this occasion: an open house time, a new price.
+    note: v.optional(v.string()),
+    generatedAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_propertyId_and_occasion_and_platform", ["propertyId", "occasion", "platform"]),
+
   // ─── Personalize: one person's contact line, look and writing style ──
   agentStyles: defineTable({
     organizationId: v.id("organizations"),
@@ -787,8 +847,26 @@ export default defineSchema({
     closingLine: v.optional(v.string()),
     avoidWords: v.optional(v.array(v.string())),
     hashtags: v.optional(v.string()),
+    // The tone, length, price and emoji choices last used for social posts.
+    socialChoices: v.optional(socialChoices),
+    // Design: the look picked once and followed by flyers and picture posts.
+    logoStorageId: v.optional(v.id("_storage")),
+    headshotStorageId: v.optional(v.id("_storage")),
+    secondColor: v.optional(v.string()),
+    fontStyle: v.optional(fontStyle),
+    postLayout: v.optional(postLayout),
+    // The flyer layout and pieces this agent's flyers start with.
+    flyerLayout: v.optional(flyerLayout),
+    flyerShowDefaults: v.optional(flyerShow),
+    // What the assistant said it saw in the agent's old posts, when the look was learned from them.
+    lookSummary: v.optional(v.string()),
+    lookLearnedAt: v.optional(v.number()),
+    lookSpendUsd: v.optional(v.number()),
     updatedAt: v.number(),
-  }).index("by_organizationId_and_clerkUserId", ["organizationId", "clerkUserId"]),
+  })
+    .index("by_organizationId_and_clerkUserId", ["organizationId", "clerkUserId"])
+    .index("by_logoStorageId", ["logoStorageId"])
+    .index("by_headshotStorageId", ["headshotStorageId"]),
 
   propertyPhotos: defineTable({
     organizationId: v.id("organizations"),

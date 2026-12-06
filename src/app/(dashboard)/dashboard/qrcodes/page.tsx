@@ -52,6 +52,7 @@ export default function QRCodesPage() {
     type: typeFilter !== "all" ? typeFilter : undefined,
   });
   const org = useAuthedQuery(api.organizations.getCurrent);
+  const style = useAuthedQuery(api.personalize.get, {});
   const createQR = useMutation(api.qrcodes.create);
   const removeQR = useMutation(api.qrcodes.remove);
 
@@ -200,6 +201,7 @@ export default function QRCodesPage() {
                   orgSubdomain={org.subdomain}
                   orgCustomDomain={org.customDomain}
                   orgCustomDomainVerified={org.customDomainVerified}
+                  look={style ?? undefined}
                 />
               )}
               <Button size="sm" variant="ghost" onClick={() => removeQR({ id: qr._id })} className="rounded-md p-2 text-error/60 hover:text-error">

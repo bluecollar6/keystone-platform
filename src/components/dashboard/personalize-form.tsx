@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
@@ -10,7 +10,18 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { DesignImages, LearnLook, LookPreview } from "@/components/dashboard/personalize-design";
+import { LOOK_FONTS, cssFont, loadLookFonts } from "@/lib/look-fonts";
 import { api } from "../../../convex/_generated/api";
+import {
+  FONT_STYLES,
+  FONT_STYLE_LABELS,
+  POST_LAYOUTS,
+  POST_LAYOUT_LABELS,
+  type FontStyle,
+  type PostLayout,
+  lookOf,
+} from "../../../convex/lib/look";
 
 type Saved = FunctionReturnType<typeof api.personalize.get>;
 
@@ -40,11 +51,23 @@ function Loaded({ saved }: { saved: Saved }) {
   const [form, setForm] = useState({
     name: saved.name, phone: saved.phone, email: saved.email, brokerageName: saved.brokerageName,
     licenseNumber: saved.licenseNumber, website: saved.website, accentColor: saved.accentColor,
+    secondColor: saved.secondColor, fontStyle: saved.fontStyle as FontStyle, postLayout: saved.postLayout as PostLayout,
     flyerShowPrice: saved.flyerShowPrice, flyerSmallPrint: saved.flyerSmallPrint,
     writingStyle: saved.writingStyle ?? "", descriptionLength: saved.descriptionLength,
     closingLine: saved.closingLine, avoidWords: saved.avoidWords.join(", "), hashtags: saved.hashtags,
   });
   const [saving, setSaving] = useState(false);
+  // The font cards show each style in its own lettering, so all of them are fetched once.
+  const [, setFontsReady] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void Promise.all(FONT_STYLES.map(loadLookFonts)).then(() => {
+      if (current) setFontsReady(true);
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
   const set = <K extends keyof typeof form>(key: K) => (value: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -57,7 +80,7 @@ function Loaded({ saved }: { saved: Saved }) {
         writingStyle: form.writingStyle === "" ? null : (form.writingStyle as "plain" | "warm" | "luxury"),
         avoidWords: form.avoidWords.split(/[,\n]/).map((word) => word.trim()).filter(Boolean),
       });
-      toast.success("Saved. New flyers, descriptions and posts will follow this.");
+      toast.success("Saved. New flyers, pictures, descriptions and posts will follow this.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       toast.error(/colour|website/.test(message) ? message.replace(/^.*Error: /, "") : "That could not be saved. Try again.");
@@ -77,12 +100,12 @@ function Loaded({ saved }: { saved: Saved }) {
     <form onSubmit={submit} aria-label="Personalize" className="mx-auto max-w-3xl">
       <h1 className="text-2xl font-semibold tracking-tight">Personalize</h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        Set these once. Every flyer, description and social post made for you follows them, on every listing.
+        Set these once. Every flyer, picture, description and social post made for you follows them, on every listing.
       </p>
 
       <section aria-labelledby="who-heading" className="mt-8 border-t pt-6">
         <h2 id="who-heading" className="text-lg font-semibold">Your contact line</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Printed at the bottom of your flyers and used in your posts.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Printed at the bottom of your flyers and pictures, and used in your posts.</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {field("name", "Name")}
           {field("brokerageName", "Brokerage")}
@@ -93,39 +116,142 @@ function Loaded({ saved }: { saved: Saved }) {
         </div>
       </section>
 
-      <section aria-labelledby="look-heading" className="mt-8 border-t pt-6">
-        <h2 id="look-heading" className="text-lg font-semibold">How your flyers look</h2>
-        <fieldset className="mt-4">
-          <legend className="text-sm font-medium">Colour</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {COLOURS.map(([value, name]) => (
-              <label key={value} className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
-                <input
-                  type="radio"
-                  name="accent"
-                  className="sr-only"
-                  checked={form.accentColor === value}
-                  onChange={() => set("accentColor")(value)}
-                />
-                <span aria-hidden="true" className="h-5 w-5 rounded-full border" style={{ backgroundColor: value }} />
-                {name}
-              </label>
-            ))}
-            <label className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
-              <input
-                type="color"
-                aria-label="Your own colour"
-                className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
-                value={form.accentColor}
-                onChange={(e) => set("accentColor")(e.target.value)}
-              />
-              Your own
-            </label>
+      <section id="design" aria-labelledby="look-heading" className="mt-8 scroll-mt-6 border-t pt-6">
+        <h2 id="look-heading" className="text-lg font-semibold">Design: one look for everything</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Your logo, headshot, colours and fonts, picked once. Flyers and picture posts are made in this look.
+        </p>
+
+        <DesignImages logoUrl={saved.logoUrl} headshotUrl={saved.headshotUrl} />
+
+        <LearnLook
+          settings={saved.look}
+          summary={saved.lookSummary}
+          onUse={(look) => setForm((f) => ({ ...f, ...look }))}
+        />
+
+        <div className="mt-6 grid gap-6 md:grid-cols-[1fr_minmax(0,17rem)]">
+          <div>
+            <fieldset>
+              <legend className="text-sm font-medium">Main colour</legend>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {COLOURS.map(([value, name]) => (
+                  <label key={value} className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                    <input
+                      type="radio"
+                      name="accent"
+                      className="sr-only"
+                      checked={form.accentColor === value}
+                      onChange={() => set("accentColor")(value)}
+                    />
+                    <span aria-hidden="true" className="h-5 w-5 rounded-full border" style={{ backgroundColor: value }} />
+                    {name}
+                  </label>
+                ))}
+                <label className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
+                  <input
+                    type="color"
+                    aria-label="Your own main colour"
+                    className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
+                    value={form.accentColor}
+                    onChange={(e) => set("accentColor")(e.target.value)}
+                  />
+                  Your own
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset className="mt-4">
+              <legend className="text-sm font-medium">Second colour</legend>
+              <p className="text-xs text-muted-foreground">For small touches: the label on a picture, the line above your name.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                  <input
+                    type="radio"
+                    name="second"
+                    className="sr-only"
+                    checked={form.secondColor === null}
+                    onChange={() => set("secondColor")(null)}
+                  />
+                  Same as the main colour
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                  <input
+                    type="radio"
+                    name="second"
+                    className="sr-only"
+                    checked={form.secondColor !== null}
+                    onChange={() => set("secondColor")(form.secondColor ?? "#c9a24b")}
+                  />
+                  <input
+                    type="color"
+                    aria-label="Your own second colour"
+                    className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
+                    value={form.secondColor ?? "#c9a24b"}
+                    onChange={(e) => set("secondColor")(e.target.value)}
+                  />
+                  A different colour (click the square to choose it)
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset className="mt-4">
+              <legend className="text-sm font-medium">Fonts</legend>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {FONT_STYLES.map((value) => (
+                  <label key={value} className="cursor-pointer rounded-md border px-3 py-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                    <input
+                      type="radio"
+                      name="font-style"
+                      className="sr-only"
+                      checked={form.fontStyle === value}
+                      onChange={() => set("fontStyle")(value)}
+                    />
+                    <span
+                      className="block leading-tight"
+                      style={{
+                        font: cssFont(LOOK_FONTS[value].heading, 22),
+                        textTransform: LOOK_FONTS[value].upperHeadings ? "uppercase" : undefined,
+                      }}
+                    >
+                      {FONT_STYLE_LABELS[value].name}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{FONT_STYLE_LABELS[value].blurb}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <fieldset className="mt-4">
+              <legend className="text-sm font-medium">Picture post layout</legend>
+              <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                {POST_LAYOUTS.map((value) => (
+                  <label key={value} className="cursor-pointer rounded-md border px-3 py-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                    <input
+                      type="radio"
+                      name="post-layout"
+                      className="sr-only"
+                      checked={form.postLayout === value}
+                      onChange={() => set("postLayout")(value)}
+                    />
+                    <span className="block text-sm font-medium">{POST_LAYOUT_LABELS[value].name}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{POST_LAYOUT_LABELS[value].blurb}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
           </div>
-        </fieldset>
+
+          <LookPreview
+            look={lookOf(form)}
+            agent={{ name: form.name, brokerageName: form.brokerageName, phone: form.phone, flyerShowPrice: form.flyerShowPrice }}
+            logoUrl={saved.logoUrl}
+            headshotUrl={saved.headshotUrl}
+          />
+        </div>
         <label className="mt-4 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={form.flyerShowPrice} onChange={(e) => set("flyerShowPrice")(e.target.checked)} />
-          Show the asking price on flyers
+          Show the asking price on flyers and pictures
         </label>
         <div className="mt-4">
           <Label htmlFor="me-small">Small print (optional)</Label>

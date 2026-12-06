@@ -1,0 +1,87 @@
+/**
+ * The property flyer: its layouts, and the changes an agent can make to one
+ * property's flyer without touching the approved listing.
+ *
+ * Pure data and pure functions, shared by the server (saving) and the browser
+ * (the flyer editor and the PDF).
+ */
+
+export const FLYER_LAYOUTS = ["classic", "gallery", "showcase", "story"] as const;
+export type FlyerLayout = (typeof FLYER_LAYOUTS)[number];
+export const DEFAULT_FLYER_LAYOUT: FlyerLayout = "classic";
+
+export const FLYER_LAYOUT_SPECS: Record<
+  FlyerLayout,
+  { name: string; blurb: string; photos: number; descriptionChars: number; points: number }
+> = {
+  classic: { name: "Classic", blurb: "One large photo, the words, three photos down the side", photos: 4, descriptionChars: 800, points: 6 },
+  gallery: { name: "Photo gallery", blurb: "One large photo and six smaller ones, with a short description", photos: 7, descriptionChars: 320, points: 4 },
+  showcase: { name: "Big photo", blurb: "One photo fills half the page, with a few lines under it", photos: 1, descriptionChars: 420, points: 4 },
+  story: { name: "More words", blurb: "One photo and room for the whole description", photos: 1, descriptionChars: 1500, points: 8 },
+};
+
+export const FLYER_HEADLINE_CHARS = 110;
+export const FLYER_POINT_CHARS = 70;
+/** The longest description any layout holds; more than this is never worth saving. */
+export const FLYER_TEXT_MAX = 2000;
+export const FLYER_LINE_CHARS = 70;
+export const FLYER_LINK_CHARS = 300;
+export const FLYER_MAX_PHOTOS = 7;
+
+/** The pieces of a flyer that can be switched on or off. Unset means "as usual". */
+export type FlyerShow = { price?: boolean; points?: boolean; headshot?: boolean; logo?: boolean };
+export const FLYER_SHOW_KEYS = ["price", "points", "headshot", "logo"] as const;
+
+/** One property's flyer, as the agent left it. Every field is optional: unset means "from the listing". */
+export type FlyerEdits = {
+  layout?: FlyerLayout;
+  /** The photos to use, in order; the first is the large one. */
+  photoIds?: string[];
+  headline?: string;
+  description?: string;
+  points?: string[];
+  show?: FlyerShow;
+  /** "Saturday 14 June, 1 to 4 pm". Printed as an open house banner when present. */
+  openHouseLine?: string;
+  /** The listing's web address, printed as a QR code when present. */
+  qrLink?: string;
+};
+
+export function isFlyerLayout(value: unknown): value is FlyerLayout {
+  return (FLYER_LAYOUTS as readonly unknown[]).includes(value);
+}
+
+/** A web address a phone can open, or null. "samagent.com/12-palm" is given its https://. */
+export function cleanLink(value: string | undefined): string | null {
+  const text = value?.trim() ?? "";
+  if (!text || /\s/.test(text) || text.length > FLYER_LINK_CHARS) return null;
+  const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+  try {
+    const url = new URL(withScheme);
+    return url.hostname.includes(".") ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const oneLine = (value: string | undefined, max: number) => value?.replace(/\s+/g, " ").trim().slice(0, max) || undefined;
+
+/** Tidy what the editor sends before it is stored: trimmed, capped, and nothing empty kept. */
+export function cleanFlyerEdits<T extends FlyerEdits>(edits: T): T {
+  const points = edits.points?.map((point) => oneLine(point, FLYER_POINT_CHARS)).filter((point): point is string => Boolean(point)).slice(0, 8);
+  const show = edits.show
+    ? Object.fromEntries(FLYER_SHOW_KEYS.flatMap((key) => (typeof edits.show?.[key] === "boolean" ? [[key, edits.show[key]]] : [])))
+    : {};
+  return {
+    ...edits,
+    layout: isFlyerLayout(edits.layout) ? edits.layout : undefined,
+    photoIds: edits.photoIds?.length ? [...new Set(edits.photoIds)].slice(0, FLYER_MAX_PHOTOS) : undefined,
+    // An empty headline or description is a choice ("leave it off"), so "" is kept; undefined means "from the listing".
+    headline: edits.headline === undefined ? undefined : (oneLine(edits.headline, FLYER_HEADLINE_CHARS) ?? ""),
+    description: edits.description === undefined ? undefined : edits.description.trim().slice(0, FLYER_TEXT_MAX),
+    points: edits.points === undefined ? undefined : points,
+    show: Object.keys(show).length ? show : undefined,
+    openHouseLine: oneLine(edits.openHouseLine, FLYER_LINE_CHARS),
+    qrLink: cleanLink(edits.qrLink) ?? undefined,
+  };
+}

@@ -5,6 +5,9 @@ import { logger } from "@/lib/logger";
 import { useState } from "react";
 import { FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { pictureForPdf } from "@/lib/design-image";
+import { LOOK_FONTS } from "@/lib/look-fonts";
+import { type Look, lookOf, readableOnWhite } from "../../../convex/lib/look";
 
 interface QRPrintableProps {
   code: string;
@@ -15,6 +18,8 @@ interface QRPrintableProps {
   orgSubdomain: string;
   orgCustomDomain?: string;
   orgCustomDomainVerified?: boolean;
+  /** The signed-in agent's look from Personalize. The sheet is plain green when it is not given. */
+  look?: Partial<Look> & { logoUrl?: string | null };
 }
 
 /**
@@ -28,6 +33,7 @@ export function QRPrintableButton({
   orgSubdomain,
   orgCustomDomain,
   orgCustomDomainVerified,
+  look,
 }: QRPrintableProps) {
   const [generating, setGenerating] = useState(false);
 
@@ -45,10 +51,18 @@ export function QRPrintableButton({
             ? `${base}/qr/nc/${code}`
             : `${base}/qr/${code}`;
 
-      const [{ default: QRCode }, { Document, Page, View, Text, Image: PdfImage, StyleSheet, pdf }] = await Promise.all([
+      const [{ default: QRCode }, { Document, Page, View, Text, Image: PdfImage, StyleSheet, pdf }, { pdfFont }, logo] = await Promise.all([
         import("qrcode"),
         import("@react-pdf/renderer"),
+        import("@/components/dashboard/property-flyer-pdf"),
+        pictureForPdf(look?.logoUrl),
       ]);
+      // The same colours and fonts as the agent's flyers and picture posts.
+      const chosen = look ? lookOf(look) : null;
+      const ink = chosen ? readableOnWhite(chosen.accentColor) : "#243b35";
+      const fonts = LOOK_FONTS[chosen?.fontStyle ?? "clean"];
+      const heading = pdfFont(fonts.heading);
+      const body = pdfFont(fonts.body);
       const qrDataUrl = await QRCode.toDataURL(scanUrl, {
         width: 400,
         margin: 2,
@@ -69,11 +83,13 @@ export function QRPrintableButton({
           padding: 48,
           alignItems: "center",
           justifyContent: "center",
+          ...body,
         },
+        logo: { width: 200, height: 80, objectFit: "contain", marginBottom: 20 },
         header: {
           fontSize: 28,
-          fontWeight: 700,
-          color: "#243b35",
+          ...heading,
+          color: ink,
           marginBottom: 8,
           textAlign: "center",
         },
@@ -86,7 +102,7 @@ export function QRPrintableButton({
         qrContainer: {
           padding: 16,
           borderWidth: 2,
-          borderColor: "#dfe5df",
+          borderColor: chosen ? chosen.secondColor : "#dfe5df",
           borderRadius: 12,
           marginBottom: 24,
         },
@@ -96,8 +112,8 @@ export function QRPrintableButton({
         },
         scanText: {
           fontSize: 22,
-          fontWeight: 700,
-          color: "#243b35",
+          ...heading,
+          color: ink,
           marginBottom: 8,
           textAlign: "center",
         },
@@ -113,8 +129,8 @@ export function QRPrintableButton({
         },
         orgName: {
           fontSize: 16,
-          color: "#243b35",
-          fontWeight: 700,
+          color: ink,
+          ...heading,
           marginTop: 16,
           textAlign: "center",
         },
@@ -136,6 +152,7 @@ export function QRPrintableButton({
       const PrintableDoc = () => (
         <Document>
           <Page size="LETTER" style={styles.page}>
+            {logo ? <PdfImage src={logo} style={styles.logo} /> : null}
             <Text style={styles.header}>{orgName}</Text>
             <Text style={styles.subheader}>Scan to connect with us</Text>
 

@@ -21,6 +21,16 @@ describe("what goes on a property flyer", () => {
       agentLines: ["Sam Agent · Sample Realty", "239-555-0100 · sam@example.com", "License SL1"],
       smallPrint: "",
       accentColor: "#17403a",
+      secondColor: "#17403a",
+      textColor: "#17403a",
+      fontStyle: "clean",
+      layout: "classic",
+      photoCount: 4,
+      showHeadshot: true,
+      showLogo: true,
+      openHouseLine: "",
+      qrLink: "",
+      descriptionCut: false,
       fileName: "3609-Valle-Santa-Cir-flyer.pdf",
     });
   });
@@ -45,6 +55,11 @@ describe("what goes on a property flyer", () => {
     expect(content.agentLines[1]).toBe("239-555-0100 · sam@example.com · samagent.com");
     // A colour that is not a colour never reaches the PDF.
     expect(flyerContent(FULL, { accentColor: "red" }).accentColor).toBe("#17403a");
+    // The look from the Design section reaches the flyer, and a pale colour is darkened for words on white.
+    const pale = flyerContent(FULL, { accentColor: "#F2D36B", secondColor: "#1F3A5F", fontStyle: "elegant" });
+    expect(pale).toMatchObject({ accentColor: "#f2d36b", secondColor: "#1f3a5f", fontStyle: "elegant" });
+    expect(pale.textColor).not.toBe("#f2d36b");
+    expect(flyerContent(FULL, { fontStyle: "comic" }).fontStyle).toBe("clean");
     // Hiding the price is a choice, so it is not reported as missing.
     expect(flyerGaps({ address: "9 Bay St", beds: 1, baths: 1, description: "D" }, 2, { phone: "1", flyerShowPrice: false })).toEqual([]);
   });
@@ -52,7 +67,7 @@ describe("what goes on a property flyer", () => {
   it("says what would make the flyer better", () => {
     expect(flyerGaps(FULL, 4, AGENT)).toEqual([]);
     expect(flyerGaps({ address: "9 Bay St" }, 0, { name: "Sam" })).toEqual([
-      "photos", "the asking price", "an approved description", "beds and baths", "your phone number (add it in Personalize)",
+      "photos", "the asking price", "a description", "beds and baths", "your phone number (add it in Personalize)",
     ]);
   });
 });
