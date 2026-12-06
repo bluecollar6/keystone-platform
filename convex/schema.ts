@@ -734,6 +734,8 @@ export default defineSchema({
         photosTotal: v.number(),
         photosSent: v.number(),
         photosAdded: v.number(),
+        // When the job now running (or last run) was started.
+        startedAt: v.optional(v.number()),
         // Scenes waiting to be made again, by photo. The video maker makes one at a time.
         queue: v.optional(v.array(v.string())),
         label: v.optional(v.string()),

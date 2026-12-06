@@ -545,9 +545,13 @@ describe("Property page", () => {
     view.unmount();
 
     // Working: progress and time left, no button.
-    ({ view, section } = show({ photoCount: 12, video: { ...record, state: "planning", label: "Sorting the photos into rooms", etaSeconds: 700 } }));
+    ({ view, section } = show({ photoCount: 12, video: { ...record, state: "planning", label: "Sorting the photos into rooms", etaSeconds: 700, startedAt: Date.now() - 350_000, updatedAt: Date.now() } }));
     expect(section.getByText("Sorting the photos into rooms…")).toBeInTheDocument();
-    expect(section.getByText(/about 12 minutes left/)).toBeInTheDocument();
+    // How long is left, when it will be done, how far along, and what is happening.
+    expect(section.getByText(/About 12 minutes left, done around \d+:\d\d [AP]M/)).toBeInTheDocument();
+    expect(section.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "33");
+    expect(section.getByText(/Started 5 minutes ago\. The AI is sorting the photos into rooms/)).toBeInTheDocument();
+    expect(within(section.getByRole("list", { name: "Steps to the film" })).getByText(/Plan the film/)).toHaveAttribute("aria-current", "step");
     expect(section.queryByRole("button")).toBeNull();
     view.unmount();
 

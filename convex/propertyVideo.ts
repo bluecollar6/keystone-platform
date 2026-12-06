@@ -140,6 +140,7 @@ export const begin = internalMutation({
         photosSent: 0,
         photosAdded: 0,
         label: "Sending the photos",
+        startedAt: Date.now(),
         updatedAt: Date.now(),
       },
     });
@@ -204,6 +205,8 @@ export const patch = internalMutation({
         message: undefined,
         ...args.changes,
         ...dropped,
+        // A new job, or the move from sending to planning, starts the clock again.
+        startedAt: args.newRun || (args.changes.state && args.changes.state !== video.state && args.changes.state !== "stopped" && args.changes.state !== "ready" && args.changes.state !== "planned") ? Date.now() : video.startedAt,
         run,
         updatedAt: Date.now(),
       },
