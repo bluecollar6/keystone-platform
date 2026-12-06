@@ -98,7 +98,8 @@ export async function apply(ctx: ActionCtx, propertyId: Id<"properties">, run: n
   const patch = (changes: FunctionArgs<typeof internal.propertyVideo.patch>["changes"]) =>
     ctx.runMutation(internal.propertyVideo.patch, { propertyId, run, changes });
   if (step.kind === "working") return patch({ label: step.label, etaSeconds: step.etaSeconds });
-  if (step.kind === "stopped") return patch({ state: "stopped", message: step.message });
+  // A stopped job also records what is really planned, so the page offers the right next button.
+  if (step.kind === "stopped") return patch({ state: "stopped", message: step.message, scenes: step.scenes });
   if (step.kind === "planned") {
     return patch({ state: "planned", scenes: step.scenes, estimateUsd: step.estimateUsd, upToUsd: step.upToUsd });
   }

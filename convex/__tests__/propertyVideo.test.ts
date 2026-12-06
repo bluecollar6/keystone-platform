@@ -231,8 +231,13 @@ describe("reading the video maker's status", () => {
     expect(videoStep("making", { ...PLANNED, job: null })).toMatchObject({ kind: "stopped", message: expect.stringContaining("restarted") });
     expect(videoStep("planning", { job: null })).toMatchObject({ kind: "stopped" });
     expect(videoStep("making", { job: { action: "make", running: false, code: 1, log: ["step 2", "Kling refused the photo", " "] } })).toEqual({
-      kind: "stopped", message: "The video maker stopped while making the film: Kling refused the photo",
+      kind: "stopped", scenes: 0, message: "The video maker stopped while making the film: Kling refused the photo",
     });
+    // The planner's AI account running dry is said in plain words, and no stale plan is reported.
+    const dry = videoStep("planning", { job: { action: "plan", running: false, code: 1, log: ["BadRequestError: 400 Your credit balance is too low to access the Anthropic API.", "Sorting the photos into rooms failed (exit 1)."] } });
+    expect(dry).toMatchObject({ kind: "stopped", scenes: 0 });
+    expect(dry.kind === "stopped" && dry.message).toContain("(Anthropic) has run out of credit");
+    expect(dry.kind === "stopped" && dry.message).toContain("plan the video again");
   });
 
   it("works out the price and the film to keep", () => {

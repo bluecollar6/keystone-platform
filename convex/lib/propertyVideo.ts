@@ -76,7 +76,7 @@ export type VideoStep =
   | { kind: "working"; label: string; etaSeconds?: number }
   | { kind: "planned"; scenes: number; estimateUsd: number; upToUsd: number }
   | { kind: "ready"; film: WorkerFilm; poster: string | null }
-  | { kind: "stopped"; message: string };
+  | { kind: "stopped"; message: string; scenes: number };
 
 const usd = (n: number) => Math.round(n * 100) / 100;
 
@@ -110,6 +110,8 @@ function lastLine(log: string[] | undefined): string {
  */
 export function videoStep(phase: "planning" | "making", status: WorkerStatus): VideoStep {
   const job = status.job ?? null;
+  // What is planned at the video maker right now. A plan put aside or never finished leaves none.
+  const scenes = (status.shots ?? []).filter((shot) => !shot.left && !shot.landing).length;
   if (job?.running) {
     return {
       kind: "working",
@@ -119,20 +121,29 @@ export function videoStep(phase: "planning" | "making", status: WorkerStatus): V
   }
   if (job && job.code) {
     if (job.noCredit) {
-      return { kind: "stopped", message: "The video account is out of credits. Add credits, then press Check again." };
+      return { kind: "stopped", scenes, message: "The video account is out of credits. Add credits, then press Check again." };
+    }
+    // The planner's own AI account (Anthropic) has run dry: say so in plain words, not as a crash.
+    if ((job.log ?? []).some((entry) => /credit balance is too low/i.test(entry))) {
+      return {
+        kind: "stopped",
+        scenes,
+        message: `The AI account the video maker uses to ${phase === "planning" ? "plan the film" : "check the film"} (Anthropic) has run out of credit, so it stopped. Add credit to that account, then ${phase === "planning" ? "plan the video again" : "press Check again"}.`,
+      };
     }
     const line = lastLine(job.log);
     return {
       kind: "stopped",
+      scenes,
       message: `The video maker stopped while ${phase === "planning" ? "planning" : "making the film"}${line ? `: ${line}` : "."}`,
     };
   }
   const film = filmToKeep(status);
-  const scenes = (status.shots ?? []).filter((shot) => !shot.left && !shot.landing).length;
   if (phase === "making") {
     if (film) return { kind: "ready", film, poster: status.filmPoster ?? null };
     return {
       kind: "stopped",
+      scenes,
       message: "The video maker restarted before the film was finished. The clips already made are kept. Press Check again.",
     };
   }
@@ -143,6 +154,7 @@ export function videoStep(phase: "planning" | "making", status: WorkerStatus): V
   }
   return {
     kind: "stopped",
+    scenes,
     message: "The video maker restarted before the plan was finished. Nothing was made. Plan the video again.",
   };
 }
