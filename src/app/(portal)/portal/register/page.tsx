@@ -33,14 +33,14 @@ export default function RegisterPage() {
 
   if (submitted) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <div className="max-w-md text-center">
-          <h1 className="text-2xl font-bold">Check Your Email</h1>
+      <div className="flex min-h-[60vh] items-center justify-center px-4 py-16 sm:py-24">
+        <div className="max-w-md rounded-xl bg-card p-8 text-center shadow-soft ring-1 ring-foreground/[0.07] sm:p-10">
+          <h1 className="text-2xl">Check Your Email</h1>
           <p className="mt-2 text-muted-foreground">
             We have sent a login link to {email}. Click the link to access your
             account.
           </p>
-          <Link href="/portal/search" className="mt-4 inline-block text-sm hover:underline">
+          <Link href="/portal/search" className="mt-6 inline-block text-sm font-medium text-primary underline decoration-gold underline-offset-4">
             Continue browsing
           </Link>
         </div>
@@ -49,14 +49,14 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-[60vh] items-center justify-center px-4">
-      <div className="w-full max-w-md">
-        <h1 className="text-2xl font-bold">Create Your Account</h1>
-        <p className="mt-1 text-muted-foreground">
+    <div className="flex min-h-[60vh] items-center justify-center px-4 py-16 sm:py-24">
+      <div className="w-full max-w-md rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-10">
+        <h1 className="text-2xl">Create Your Account</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Sign up to save searches, favorite listings, and request showings.
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-8 space-y-5">
           {/* Honeypot field for bot protection */}
           <input
             type="text"
@@ -68,7 +68,7 @@ export default function RegisterPage() {
           />
 
           <div>
-            <Label className="mb-1">Full Name</Label>
+            <Label className="mb-1.5">Full Name</Label>
             <Input
        type="text"
        required
@@ -80,7 +80,7 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <Label className="mb-1">Email</Label>
+            <Label className="mb-1.5">Email</Label>
             <Input
        type="email"
        required
@@ -92,7 +92,7 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <Label className="mb-1">Phone (optional)</Label>
+            <Label className="mb-1.5">Phone (optional)</Label>
             <Input
        type="tel"
        value={phone}
@@ -108,7 +108,7 @@ export default function RegisterPage() {
 
           <p className="text-center text-xs text-muted-foreground">
             Already have an account?{" "}
-            <Link href="/portal/login" className="hover:underline">
+            <Link href="/portal/login" className="font-medium text-primary hover:underline">
               Sign in
             </Link>
           </p>

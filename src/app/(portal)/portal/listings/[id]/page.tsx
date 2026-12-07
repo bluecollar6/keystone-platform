@@ -112,7 +112,7 @@ export default function ListingDetailPage({
 
   if (listing === undefined) {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center">
+      <div className="flex min-h-[50vh] items-center justify-center px-6">
         <p className="text-muted-foreground">Loading...</p>
       </div>
     );
@@ -120,13 +120,13 @@ export default function ListingDetailPage({
 
   if (listing === null) {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center">
+      <div className="flex min-h-[50vh] items-center justify-center px-6">
         <div className="text-center">
-          <h1 className="text-2xl font-bold">Listing Not Found</h1>
+          <h1 className="text-2xl">Listing Not Found</h1>
           <p className="mt-2 text-muted-foreground">
             This listing may have been removed or is no longer available.
           </p>
-          <Link href="/portal/search" className="mt-4 inline-block text-sm hover:underline">
+          <Link href="/portal/search" className="mt-6 inline-block text-sm font-medium text-primary underline decoration-gold underline-offset-4">
             Back to search
           </Link>
         </div>
@@ -137,15 +137,15 @@ export default function ListingDetailPage({
   const photos = listing.photoUrls ?? [];
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6">
+    <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-12">
       {/* MLS Coming Soon Banner */}
-      <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-center text-sm text-blue-700">
+      <div className="mb-6 rounded-md border border-info/20 bg-info-container px-4 py-2.5 text-center text-sm text-info">
         Sample listing — live MLS data from FGCMLS coming soon.
       </div>
 
       {/* Breadcrumb */}
-      <nav className="mb-4 text-sm text-muted-foreground">
-        <Link href="/portal/search" className="hover:underline">
+      <nav className="mb-5 text-sm text-muted-foreground">
+        <Link href="/portal/search" className="transition-colors hover:text-primary">
           Search
         </Link>
         <span className="mx-2">/</span>
@@ -153,13 +153,13 @@ export default function ListingDetailPage({
       </nav>
 
       {/* Photo gallery */}
-      <div className="mb-6 overflow-hidden rounded-lg bg-muted">
+      <div className="mb-10 overflow-hidden rounded-md bg-muted ring-1 ring-border">
         <div className="aspect-[16/9] flex items-center justify-center bg-muted">
           <div className="text-center">
-            <p className="text-lg font-medium text-muted-foreground">
+            <p className="text-base font-medium text-muted-foreground">
               {photos.length > 0 ? `Photo ${selectedPhoto + 1} of ${photos.length}` : "No photos available"}
             </p>
-            <p className="text-sm text-muted-foreground">{photos[selectedPhoto] ?? "Placeholder"}</p>
+            <p className="text-xs text-muted-foreground">{photos[selectedPhoto] ?? "Placeholder"}</p>
           </div>
         </div>
         {photos.length > 1 && (
@@ -169,8 +169,8 @@ export default function ListingDetailPage({
                 key={i}
                 variant="ghost"
                 onClick={() => setSelectedPhoto(i)}
-                className={`h-16 w-20 shrink-0 border-2 bg-muted text-xs ${
-                  i === selectedPhoto ? "border-blue-500" : "border-transparent"
+                className={`h-16 w-20 shrink-0 border-2 bg-card text-xs tabular-nums ${
+                  i === selectedPhoto ? "border-gold text-primary" : "border-transparent"
                 }`}
               >
                 {i + 1}
@@ -180,18 +180,18 @@ export default function ListingDetailPage({
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-10 lg:grid-cols-3">
         {/* Main content */}
         <div className="lg:col-span-2">
           {/* Price and actions */}
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <h1 className="text-3xl font-bold">{formatPrice(listing.price)}</h1>
-              <p className="mt-1 text-lg">{listing.address}</p>
+              <h1 className="text-display-lg tabular-nums text-primary">{formatPrice(listing.price)}</h1>
+              <p className="mt-2 text-lg">{listing.address}</p>
               <p className="text-muted-foreground">
                 {listing.city}, {listing.state} {listing.zip}
               </p>
-              <p className="mt-1 text-sm text-muted-foreground">MLS# {listing.mlsId}</p>
+              <p className="mt-2 text-xs tabular-nums text-muted-foreground">MLS# {listing.mlsId}</p>
             </div>
             <div className="flex gap-2">
               <Button
@@ -208,67 +208,67 @@ export default function ListingDetailPage({
           </div>
 
           {/* Key details */}
-          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border p-4 sm:grid-cols-4">
+          <div className="mt-8 grid grid-cols-2 gap-x-6 gap-y-6 border-y border-border py-6 sm:grid-cols-4">
             {listing.beds !== undefined && (
               <div>
-                <p className="text-sm text-muted-foreground">Bedrooms</p>
-                <p className="text-lg font-semibold">{listing.beds}</p>
+                <p className="text-xs text-muted-foreground">Bedrooms</p>
+                <p className="mt-1 font-display text-xl tabular-nums">{listing.beds}</p>
               </div>
             )}
             {listing.baths !== undefined && (
               <div>
-                <p className="text-sm text-muted-foreground">Bathrooms</p>
-                <p className="text-lg font-semibold">{listing.baths}</p>
+                <p className="text-xs text-muted-foreground">Bathrooms</p>
+                <p className="mt-1 font-display text-xl tabular-nums">{listing.baths}</p>
               </div>
             )}
             {listing.sqft !== undefined && listing.sqft > 0 && (
               <div>
-                <p className="text-sm text-muted-foreground">Square Feet</p>
-                <p className="text-lg font-semibold">{listing.sqft.toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground">Square Feet</p>
+                <p className="mt-1 font-display text-xl tabular-nums">{listing.sqft.toLocaleString()}</p>
               </div>
             )}
             {listing.yearBuilt !== undefined && listing.yearBuilt > 0 && (
               <div>
-                <p className="text-sm text-muted-foreground">Year Built</p>
-                <p className="text-lg font-semibold">{listing.yearBuilt}</p>
+                <p className="text-xs text-muted-foreground">Year Built</p>
+                <p className="mt-1 font-display text-xl tabular-nums">{listing.yearBuilt}</p>
               </div>
             )}
             {listing.propertyType && (
               <div>
-                <p className="text-sm text-muted-foreground">Property Type</p>
-                <p className="text-lg font-semibold capitalize">
+                <p className="text-xs text-muted-foreground">Property Type</p>
+                <p className="mt-1 font-display text-xl capitalize">
                   {listing.propertyType.replace(/([A-Z])/g, " $1").trim()}
                 </p>
               </div>
             )}
             {listing.lotSize !== undefined && listing.lotSize > 0 && (
               <div>
-                <p className="text-sm text-muted-foreground">Lot Size</p>
-                <p className="text-lg font-semibold">{listing.lotSize} acres</p>
+                <p className="text-xs text-muted-foreground">Lot Size</p>
+                <p className="mt-1 font-display text-xl tabular-nums">{listing.lotSize} acres</p>
               </div>
             )}
             {listing.communityName && (
               <div>
-                <p className="text-sm text-muted-foreground">Community</p>
-                <p className="text-lg font-semibold">{listing.communityName}</p>
+                <p className="text-xs text-muted-foreground">Community</p>
+                <p className="mt-1 font-display text-xl tabular-nums">{listing.communityName}</p>
               </div>
             )}
             {listing.mlsStatus && (
               <div>
-                <p className="text-sm text-muted-foreground">Status</p>
-                <p className="text-lg font-semibold capitalize">{listing.mlsStatus}</p>
+                <p className="text-xs text-muted-foreground">Status</p>
+                <p className="mt-1 font-display text-xl capitalize">{listing.mlsStatus}</p>
               </div>
             )}
           </div>
 
           {/* Open houses */}
           {listing.openHouses && listing.openHouses.length > 0 && (
-            <div className="mt-6 rounded-lg border border-blue-200 bg-blue-50 p-4">
-              <h2 className="font-semibold text-blue-800">Open House</h2>
+            <div className="mt-8 rounded-md border border-info/20 bg-info-container p-5">
+              <h2 className="font-medium text-info">Open House</h2>
               <div className="mt-2 space-y-2">
                 {listing.openHouses.map(
                   (oh: { date: string; startTime: string; endTime: string }, i: number) => (
-                    <div key={i} className="text-sm text-blue-700">
+                    <div key={i} className="text-sm text-info/90">
                       {new Date(oh.date + "T12:00:00").toLocaleDateString("en-US", {
                         weekday: "long",
                         month: "long",
@@ -285,15 +285,15 @@ export default function ListingDetailPage({
 
           {/* New construction badge */}
           {listing.isNewConstruction && (
-            <div className="mt-4 inline-block rounded bg-green-100 px-3 py-1 text-sm font-medium text-green-800">
+            <div className="mt-6 inline-flex h-6 items-center rounded-sm bg-success-container px-2.5 text-xs font-medium text-success">
               New Construction
             </div>
           )}
 
           {/* Description */}
-          <div className="mt-6">
-            <h2 className="text-lg font-semibold">Description</h2>
-            <p className="mt-2 leading-relaxed text-muted-foreground">
+          <div className="mt-10">
+            <h2 className="text-xl">Description</h2>
+            <p className="mt-3 max-w-prose leading-relaxed text-muted-foreground">
               {listing.description || "No description available."}
             </p>
           </div>
@@ -303,16 +303,16 @@ export default function ListingDetailPage({
         {/* Sidebar */}
         <div className="space-y-4">
           {/* Request showing */}
-          <div className="rounded-lg border p-4">
-            <h3 className="font-semibold">Interested in this property?</h3>
+          <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
+            <h3 className="font-display text-lg">Interested in this property?</h3>
             {!showRequestForm ? (
-              <Button className="mt-3 w-full" onClick={() => setShowRequestForm(true)}>
+              <Button className="mt-4 w-full" onClick={() => setShowRequestForm(true)}>
                 Request a Showing
               </Button>
             ) : (
-              <div className="mt-3 space-y-3">
+              <div className="mt-4 space-y-4">
                 <div>
-                  <Label className="mb-1">Preferred Date</Label>
+                  <Label className="mb-1.5">Preferred Date</Label>
                   <Input
           type="date"
           value={preferredDate}
@@ -321,7 +321,7 @@ export default function ListingDetailPage({
                   />
                 </div>
                 <div>
-                  <Label className="mb-1">Preferred Time</Label>
+                  <Label className="mb-1.5">Preferred Time</Label>
                   <Input
           type="time"
           value={preferredTime}
@@ -330,12 +330,12 @@ export default function ListingDetailPage({
                   />
                 </div>
                 <div>
-                  <Label className="mb-1">Notes (optional)</Label>
+                  <Label className="mb-1.5">Notes (optional)</Label>
                   <Textarea
                     value={showingNotes}
                     onChange={(e) => setShowingNotes(e.target.value)}
                     rows={3}
-                    className="w-full rounded border px-3 py-2 text-sm"
+                    className="w-full"
                     placeholder="Any special requests..."
                   />
                 </div>
@@ -356,10 +356,10 @@ export default function ListingDetailPage({
           </div>
 
           {/* Agent contact card placeholder */}
-          <div className="rounded-lg border p-4">
-            <h3 className="font-semibold">Your Agent</h3>
-            <div className="mt-3 flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-md bg-muted text-sm">
+          <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
+            <h3 className="font-display text-lg">Your Agent</h3>
+            <div className="mt-4 flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold-wash text-xs text-gold-deep ring-1 ring-gold-bright/50">
                 Agent
               </div>
               <div>
@@ -369,7 +369,7 @@ export default function ListingDetailPage({
                 </p>
               </div>
             </div>
-            <Button variant="outline" className="mt-3 w-full" size="sm">
+            <Button variant="outline" className="mt-4 w-full" size="sm">
               Contact Agent
             </Button>
           </div>
@@ -378,23 +378,23 @@ export default function ListingDetailPage({
 
       {/* Similar listings */}
       {similar && similar.length > 0 && (
-        <div className="mt-12">
-          <h2 className="text-xl font-bold">Similar Listings</h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-20 border-t border-border pt-12">
+          <h2 className="text-2xl">Similar Listings</h2>
+          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {similar.map((sl: any) => (
               <Link
                 key={sl._id}
                 href={`/portal/listings/${sl._id}`}
-                className="overflow-hidden rounded-lg border transition-shadow hover:shadow-md"
+                className="overflow-hidden rounded-md bg-card shadow-soft ring-1 ring-foreground/[0.07] transition-shadow hover:shadow-md"
               >
                 <div className="aspect-[4/3] flex items-center justify-center bg-muted text-sm text-muted-foreground">
                   Photo placeholder
                 </div>
-                <div className="p-3">
-                  <p className="font-bold">{formatPrice(sl.price)}</p>
-                  <p className="mt-0.5 text-sm">{sl.address}</p>
-                  <div className="mt-1 flex gap-2 text-xs text-muted-foreground">
+                <div className="p-4">
+                  <p className="font-display text-xl tabular-nums text-primary">{formatPrice(sl.price)}</p>
+                  <p className="mt-1 text-sm">{sl.address}</p>
+                  <div className="mt-3 flex gap-3 border-t border-border pt-2.5 text-xs tabular-nums text-muted-foreground">
                     {sl.beds !== undefined && <span>{sl.beds} bd</span>}
                     {sl.baths !== undefined && <span>{sl.baths} ba</span>}
                     {sl.sqft !== undefined && sl.sqft > 0 && <span>{sl.sqft.toLocaleString()} sqft</span>}

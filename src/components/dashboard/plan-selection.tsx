@@ -59,11 +59,11 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
   const [isAnnual, setIsAnnual] = useState(false);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {/* Monthly/Annual Toggle */}
       <div className="flex items-center justify-center gap-3">
         <span
-          className={`text-sm ${!isAnnual ? "font-semibold" : "text-muted-foreground"}`}
+          className={`text-sm ${!isAnnual ? "font-medium text-foreground" : "text-muted-foreground"}`}
         >
           Monthly
         </span>
@@ -71,22 +71,22 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
           variant="ghost"
           size="sm"
           onClick={() => setIsAnnual(!isAnnual)}
-          className={`relative h-6 w-11 rounded-md p-0 transition-colors ${isAnnual ? "bg-primary" : "bg-muted"}`}
+          className={`relative h-6 min-h-6 w-11 rounded-full border border-input p-0 transition-colors hover:bg-surface-container-high ${isAnnual ? "border-primary bg-primary hover:bg-forest-soft" : "bg-muted"}`}
         >
           <span
-            className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-md bg-background transition-transform ${isAnnual ? "translate-x-5" : ""}`}
+            className={`absolute left-0.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 rounded-full bg-paper shadow-sm transition-transform ${isAnnual ? "translate-x-5" : ""}`}
           />
         </Button>
         <span
-          className={`text-sm ${isAnnual ? "font-semibold" : "text-muted-foreground"}`}
+          className={`text-sm ${isAnnual ? "font-medium text-foreground" : "text-muted-foreground"}`}
         >
           Annual{" "}
-          <span className="text-success text-xs">(2 months free)</span>
+          <span className="text-xs text-gold-deep">(2 months free)</span>
         </span>
       </div>
 
       {/* Plan Cards */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
         {PLANS.map((plan) => {
           const isCurrent = currentTier === plan.key;
           const price = isAnnual && "annual" in plan
@@ -97,38 +97,39 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
           return (
             <div
               key={plan.key}
-              className={`relative rounded-lg border p-6 ${
-                plan.popular ? "border-primary ring-1 ring-primary" : ""
+              className={`relative flex flex-col overflow-hidden rounded-xl bg-card p-6 ring-1 sm:p-7 ${
+                plan.popular ? "shadow-md ring-gold/50" : "shadow-soft ring-foreground/[0.07]"
               }`}
             >
               {plan.popular && (
-                <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-md bg-primary px-3 py-0.5 text-xs text-primary-foreground">
-                  Most Popular
-                </span>
+                <span aria-hidden="true" className="gold-hairline absolute inset-x-0 top-0" />
               )}
+              <p className="eyebrow min-h-4">
+                {plan.popular ? "Most Popular" : isCurrent ? <span aria-hidden="true">Your plan</span> : null}
+              </p>
 
-              <h3 className="text-lg font-semibold">{plan.name}</h3>
-              <div className="mt-2">
-                <span className="text-3xl font-semibold">${price}</span>
-                <span className="text-muted-foreground">/mo</span>
+              <h3 className="mt-3 text-2xl">{plan.name}</h3>
+              <div className="mt-4 border-b pb-5">
+                <span className="font-display text-4xl tabular-nums">${price}</span>
+                <span className="ml-1 text-sm text-muted-foreground">/mo</span>
                 {"seatPrice" in plan && (
-                  <p className="text-sm text-muted-foreground">
+                  <p className="mt-1 text-sm tabular-nums text-muted-foreground">
                     + ${plan.seatPrice}/seat/mo
                   </p>
                 )}
               </div>
 
-              <ul className="mt-4 space-y-2">
+              <ul className="mt-5 flex-1 space-y-2.5">
                 {plan.features.map((feature) => (
-                  <li key={feature} className="flex items-start gap-2 text-sm">
-                    <span className="text-success mt-0.5">✓</span>
+                  <li key={feature} className="flex items-start gap-2.5 text-sm leading-6">
+                    <span aria-hidden="true" className="text-gold-deep">✓</span>
                     {feature}
                   </li>
                 ))}
               </ul>
 
               <Button
-                className="mt-6 w-full"
+                className="mt-7 w-full"
                 variant={isCurrent ? "outline" : "default"}
                 disabled={isCurrent}
                 onClick={() => onSelect(plan.key, isAnnual)}

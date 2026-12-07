@@ -140,8 +140,8 @@ export function PicturePostSection({ data, stage }: { data: Workspace; stage: Pr
   }
 
   return (
-    <section id="pictures" aria-labelledby="pictures-heading" className="mt-10 scroll-mt-6 border-t pt-6">
-      <h2 id="pictures-heading" className="text-lg font-semibold">
+    <section id="pictures" aria-labelledby="pictures-heading" className="mt-10 scroll-mt-6">
+      <h2 id="pictures-heading" className="text-2xl">
         Picture posts
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
@@ -158,7 +158,7 @@ export function PicturePostSection({ data, stage }: { data: Workspace; stage: Pr
         </p>
       ) : null}
 
-      <div className="mt-4 grid gap-6 md:grid-cols-[minmax(0,22rem)_1fr]">
+      <div className="mt-6 grid gap-8 md:grid-cols-[minmax(0,22rem)_1fr]">
         <div>
           <canvas
             ref={canvas}
@@ -170,7 +170,7 @@ export function PicturePostSection({ data, stage }: { data: Workspace; stage: Pr
           {!ready ? <p className="mt-1 text-xs text-muted-foreground">Drawing the picture…</p> : null}
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-6">
           {allowed.length > 1 ? (
             <div>
               <Label htmlFor="picture-occasion">What is the picture about?</Label>
@@ -202,12 +202,12 @@ export function PicturePostSection({ data, stage }: { data: Workspace; stage: Pr
             />
           </div>
           <fieldset>
-            <legend className="text-sm font-medium">Shape</legend>
+            <legend className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Shape</legend>
             <div className="mt-2 flex flex-wrap gap-2">
               {(Object.keys(PICTURE_SIZES) as PictureSize[]).map((key) => (
                 <label
                   key={key}
-                  className="flex cursor-pointer flex-col rounded-md border px-3 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary"
+                  className="flex cursor-pointer flex-col rounded-lg border bg-card px-3.5 py-2 text-sm transition-colors hover:border-gold/60 has-[:checked]:border-primary has-[:checked]:bg-primary-container/50 has-[:checked]:ring-1 has-[:checked]:ring-primary"
                 >
                   <input type="radio" name="picture-size" className="sr-only" checked={size === key} onChange={() => setSize(key)} />
                   <span className="font-medium">{PICTURE_SIZES[key].name}</span>
@@ -218,7 +218,7 @@ export function PicturePostSection({ data, stage }: { data: Workspace; stage: Pr
           </fieldset>
           {photos.length > 1 ? (
             <fieldset>
-              <legend className="text-sm font-medium">Photo</legend>
+              <legend className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Photo</legend>
               <div className="mt-2 flex flex-wrap gap-2">
                 {photos.slice(0, PHOTO_CHOICES).map((photo, index) => (
                   <label

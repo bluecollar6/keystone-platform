@@ -30,7 +30,7 @@ export function RichTextEditor({
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm max-w-none min-h-[200px] rounded-xl border border-outline-variant/30 bg-surface-container-lowest px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          "prose prose-sm max-w-none min-h-[200px] rounded-md border border-input bg-card px-3 py-2.5 text-sm transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20",
       },
     },
   });
@@ -49,7 +49,7 @@ export function RichTextEditor({
 
   return (
     <div className="space-y-2">
-      <div className="flex gap-1 rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-1">
+      <div className="flex gap-1 rounded-md border border-border bg-muted/60 p-1">
         <Button
           type="button"
           variant="ghost"
@@ -58,10 +58,10 @@ export function RichTextEditor({
           aria-label="Bold"
           aria-pressed={formatting?.bold ?? false}
           className={
-            formatting?.bold ? "bg-surface-container-high text-primary" : ""
+            formatting?.bold ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""
           }
         >
-          <Bold className="h-4 w-4" strokeWidth={2} />
+          <Bold className="h-4 w-4" strokeWidth={1.75} />
         </Button>
         <Button
           type="button"
@@ -71,10 +71,10 @@ export function RichTextEditor({
           aria-label="Italic"
           aria-pressed={formatting?.italic ?? false}
           className={
-            formatting?.italic ? "bg-surface-container-high text-primary" : ""
+            formatting?.italic ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""
           }
         >
-          <Italic className="h-4 w-4" strokeWidth={2} />
+          <Italic className="h-4 w-4" strokeWidth={1.75} />
         </Button>
         <Button
           type="button"
@@ -85,11 +85,11 @@ export function RichTextEditor({
           aria-pressed={formatting?.bulletList ?? false}
           className={
             formatting?.bulletList
-              ? "bg-surface-container-high text-primary"
+              ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]"
               : ""
           }
         >
-          <List className="h-4 w-4" strokeWidth={2} />
+          <List className="h-4 w-4" strokeWidth={1.75} />
         </Button>
         <Button
           type="button"
@@ -100,11 +100,11 @@ export function RichTextEditor({
           aria-pressed={formatting?.orderedList ?? false}
           className={
             formatting?.orderedList
-              ? "bg-surface-container-high text-primary"
+              ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]"
               : ""
           }
         >
-          <ListOrdered className="h-4 w-4" strokeWidth={2} />
+          <ListOrdered className="h-4 w-4" strokeWidth={1.75} />
         </Button>
       </div>
       <EditorContent editor={editor} />

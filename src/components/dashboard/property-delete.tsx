@@ -59,10 +59,10 @@ export function PropertyDeleteButton({
     <>
       {compact ? (
         <Button type="button" variant="ghost" size="icon" aria-label={`Delete ${address}`} onClick={() => setAsking(true)}>
-          <Trash2 aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+          <Trash2 aria-hidden="true" className="h-4 w-4 text-muted-foreground" strokeWidth={1.5} />
         </Button>
       ) : (
-        <Button type="button" variant="outline" onClick={() => setAsking(true)}>
+        <Button type="button" variant="outline" className="text-destructive hover:border-destructive/40 hover:bg-error-container hover:text-destructive" onClick={() => setAsking(true)}>
           <Trash2 aria-hidden="true" className="h-4 w-4" />
           Delete this property
         </Button>

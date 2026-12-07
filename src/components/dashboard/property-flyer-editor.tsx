@@ -100,14 +100,14 @@ function SizePicker({ label, value, onChange }: { label: string; value: FlyerSiz
   return (
     <div role="group" aria-label={label}>
       <p className="text-sm font-medium">{label}</p>
-      <div className="mt-1.5 inline-flex overflow-hidden rounded-md border">
+      <div className="mt-2 inline-flex overflow-hidden rounded-md border border-input bg-paper">
         {FLYER_SIZES.map((size) => (
           <button
             key={size}
             type="button"
             aria-pressed={size === value}
             onClick={() => onChange(size)}
-            className={`border-r px-2.5 py-1 text-sm last:border-r-0 ${size === value ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
+            className={`border-r border-input px-3 py-1.5 text-sm transition-colors last:border-r-0 ${size === value ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
           >
             {FLYER_SIZE_LABELS[size]}
           </button>
@@ -328,8 +328,8 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
   const descriptionLeft = room - description.replace(/\s+/g, " ").trim().length;
 
   return (
-    <section id="flyer" aria-labelledby="flyer-heading" className="mt-10 scroll-mt-6 border-t pt-6">
-      <h2 id="flyer-heading" className="text-lg font-semibold">
+    <section id="flyer" aria-labelledby="flyer-heading" className="mt-10 scroll-mt-6">
+      <h2 id="flyer-heading" className="text-2xl">
         Flyer
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
@@ -346,10 +346,10 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
         </p>
       ) : null}
 
-      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:gap-10">
         {/* ── The page ── */}
         <div className="lg:sticky lg:top-4 lg:self-start">
-          <div className="relative overflow-hidden rounded-sm bg-white shadow-lg ring-1 ring-black/10" style={{ aspectRatio: "612 / 792" }}>
+          <div className="relative overflow-hidden rounded-sm bg-white shadow-lg ring-1 ring-foreground/10" style={{ aspectRatio: "612 / 792" }}>
             {preview?.picture ? (
               // eslint-disable-next-line @next/next/no-img-element -- a picture made in the browser, not a static asset
               <img src={preview.url} alt={`Flyer for ${property.address}`} className={`absolute inset-0 h-full w-full transition-opacity ${drawing ? "opacity-60" : ""}`} />
@@ -362,7 +362,7 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
               />
             ) : null}
             {drawing ? (
-              <p role="status" className="absolute left-2 top-2 rounded bg-background/90 px-2 py-1 text-xs shadow">
+              <p role="status" className="absolute left-2 top-2 rounded-md bg-card/95 px-2.5 py-1 text-xs shadow-sm ring-1 ring-foreground/[0.07]">
                 {preview ? "Updating…" : "Drawing the page…"}
               </p>
             ) : null}
@@ -374,17 +374,17 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
         </div>
 
         {/* ── The controls ── */}
-        <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
+        <fieldset disabled={!canEdit} className="min-w-0 space-y-7">
           <legend className="sr-only">Change this flyer</legend>
 
           <fieldset>
-            <legend className="text-sm font-semibold">Design</legend>
+            <legend className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Design</legend>
             <div className="mt-2 grid grid-cols-2 gap-2">
               {FLYER_LAYOUTS.map((value) => (
                 <label
                   key={value}
                   title={FLYER_LAYOUT_SPECS[value].blurb}
-                  className="flex cursor-pointer items-center gap-2 rounded-md border p-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary"
+                  className="flex cursor-pointer items-center gap-3 rounded-lg border bg-card p-2.5 transition-colors hover:border-gold/60 has-[:checked]:border-primary has-[:checked]:bg-primary-container/50 has-[:checked]:ring-1 has-[:checked]:ring-primary"
                 >
                   <input type="radio" name="flyer-layout" className="sr-only" checked={layout === value} disabled={Boolean(trial)} onChange={() => change({ layout: value })} />
                   <DesignPicture layout={value} color={content.accentColor} />
@@ -392,7 +392,7 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
                 </label>
               ))}
               {ownCopy ? (
-                <label className="flex cursor-pointer items-center gap-2 rounded-md border p-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                <label className="flex cursor-pointer items-center gap-3 rounded-lg border bg-card p-2.5 transition-colors hover:border-gold/60 has-[:checked]:border-primary has-[:checked]:bg-primary-container/50 has-[:checked]:ring-1 has-[:checked]:ring-primary">
                   <input type="radio" name="flyer-layout" className="sr-only" checked={layout === "custom" && !trial} onChange={() => change({ layout: "custom" })} />
                   <CopyPicture copy={ownCopy} color={layout === "custom" ? content.accentColor : ownCopy.accentColor} />
                   <span className="text-sm font-medium">My flyer</span>
@@ -432,7 +432,7 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
                 <input
                   id="flyer-color"
                   type="color"
-                  className="h-8 w-10 cursor-pointer rounded border bg-background p-0.5"
+                  className="h-9 w-11 cursor-pointer rounded-md border border-input bg-paper p-0.5"
                   value={content.accentColor}
                   onChange={(e) => change({ color: e.target.value })}
                 />
@@ -451,11 +451,11 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
 
           {photos.length > 0 ? (
             <fieldset>
-              <legend className="text-sm font-semibold">Main photo</legend>
+              <legend className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Main photo</legend>
               <div className="mt-2 flex items-center gap-3">
                 {chosen[0]?.url ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a signed storage address, not a static asset
-                  <img src={chosen[0].url} alt="The main photo on the flyer" className="h-16 w-24 rounded-md object-cover ring-1 ring-black/10" />
+                  <img src={chosen[0].url} alt="The main photo on the flyer" className="h-16 w-24 rounded-md object-cover ring-1 ring-foreground/10" />
                 ) : null}
                 {photos.length > 1 ? (
                   <Button type="button" variant="outline" size="sm" aria-expanded={choosingPhoto} onClick={() => setChoosingPhoto((open) => !open)}>
@@ -469,7 +469,7 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
                 </p>
               ) : null}
               {choosingPhoto ? (
-                <ul className="mt-3 flex flex-wrap gap-1.5 rounded-md border p-2">
+                <ul className="mt-3 flex flex-wrap gap-2 rounded-lg border bg-card p-2.5">
                   {photos.map((photo, index) => {
                     const main = chosen[0]?._id === photo._id;
                     const name = `Photo ${index + 1}${photo.reading?.roomType ? `, ${photo.reading.roomType}` : ""}`;
@@ -562,7 +562,7 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
               </span>
             ) : null}
             {wordsOpen ? (
-              <div id="flyer-words" className="mt-3 rounded-md border p-3">
+              <div id="flyer-words" className="mt-3 rounded-lg border bg-card p-4">
                 <p className="text-xs text-muted-foreground">
                   These start as your approved listing words. Changing them here changes this flyer only.
                 </p>
@@ -616,8 +616,8 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
             ) : null}
           </div>
 
-          <section aria-labelledby="flyer-check-heading" className="rounded-md border p-3">
-            <h3 id="flyer-check-heading" className="text-sm font-semibold">Wording check</h3>
+          <section aria-labelledby="flyer-check-heading" className="rounded-lg border bg-card p-4">
+            <h3 id="flyer-check-heading" className="font-display text-lg">Wording check</h3>
             {flags.length === 0 ? (
               <p role="status" className="mt-1 text-sm">
                 Nothing found. Your brokerage name is on the flyer, the numbers in the words match the property, and no
@@ -655,7 +655,7 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
         </fieldset>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-2">
+      <div className="mt-8 flex flex-wrap items-center gap-3 border-t pt-6">
         <Button type="button" disabled={making || blocked} onClick={() => void download()}>
           {making ? "Making the flyer…" : "Download the flyer (PDF)"}
         </Button>

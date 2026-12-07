@@ -8,7 +8,7 @@ function ContactsRoute() {
 }
 export default function ContactsPage() {
   return (
-    <Suspense fallback={<p role="status">Loading contacts…</p>}>
+    <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading contacts…</p>}>
       <ContactsRoute />
     </Suspense>
   );

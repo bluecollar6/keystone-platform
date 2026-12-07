@@ -83,7 +83,7 @@ function FlagForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 max-w-lg">
+    <form onSubmit={handleSubmit} className="max-w-lg space-y-5 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
       <div>
         <Label>Name</Label>
         <Input
@@ -185,13 +185,13 @@ function FlagForm({
                   key={id}
                   className="flex items-center gap-2 text-xs text-muted-foreground"
                 >
-                  <code className="rounded bg-muted px-1 py-0.5">{id}</code>
+                  <code className="rounded-sm bg-muted px-1.5 py-0.5">{id}</code>
                   <Button
                     type="button"
                     variant="link"
                     size="sm"
                     onClick={() => removeOrgId(id)}
-                    className="text-red-500"
+                    className="text-error"
                   >
                     remove
                   </Button>
@@ -317,8 +317,8 @@ export default function FeatureFlagsPage() {
   if (showCreate) {
     return (
       <div>
-        <h1 className="text-2xl font-semibold">Create Feature Flag</h1>
-        <div className="mt-4">
+        <h1 className="text-2xl text-primary">Create Feature Flag</h1>
+        <div className="mt-8">
           <FlagForm
             initial={EMPTY_FORM}
             onSubmit={handleCreate}
@@ -333,10 +333,10 @@ export default function FeatureFlagsPage() {
   if (editingFlag) {
     return (
       <div>
-        <h1 className="text-2xl font-semibold">
+        <h1 className="text-2xl text-primary">
           Edit Flag: {editingFlag.name}
         </h1>
-        <div className="mt-4">
+        <div className="mt-8">
           <FlagForm
             initial={{
               name: editingFlag.name,
@@ -358,10 +358,10 @@ export default function FeatureFlagsPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Feature Flags</h1>
-          <p className="mt-1 text-muted-foreground">
+          <h1 className="text-2xl text-primary">Feature Flags</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
             Manage feature flags for the platform
           </p>
         </div>
@@ -369,29 +369,29 @@ export default function FeatureFlagsPage() {
       </div>
 
       {/* Flags Table */}
-      <div className="mt-4 overflow-x-auto">
-        <Table className="w-full text-sm">
+      <div className="mt-8 overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
+        <Table>
           <TableHeader>
-            <TableRow className="border-b text-left">
-              <TableHead className="px-3 py-2">Name</TableHead>
-              <TableHead className="px-3 py-2">Description</TableHead>
-              <TableHead className="px-3 py-2">Scope</TableHead>
-              <TableHead className="px-3 py-2">Enabled</TableHead>
-              <TableHead className="px-3 py-2">Actions</TableHead>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Name</TableHead>
+              <TableHead>Description</TableHead>
+              <TableHead>Scope</TableHead>
+              <TableHead>Enabled</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {flags?.map((flag: any) => (
-              <TableRow key={flag._id} className="border-b hover:bg-muted/40">
-                <TableCell className="px-3 py-2 font-medium font-mono text-sm">
+              <TableRow key={flag._id}>
+                <TableCell className="font-medium font-mono text-sm">
                   {flag.name}
                 </TableCell>
-                <TableCell className="px-3 py-2 text-muted-foreground max-w-xs truncate">
+                <TableCell className="text-muted-foreground max-w-xs truncate">
                   {flag.description || "—"}
                 </TableCell>
-                <TableCell className="px-3 py-2">{scopeLabel(flag)}</TableCell>
-                <TableCell className="px-3 py-2">
+                <TableCell>{scopeLabel(flag)}</TableCell>
+                <TableCell>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -400,25 +400,25 @@ export default function FeatureFlagsPage() {
                     className="p-0 h-auto"
                   >
                     <span
-                      className={`relative inline-flex h-6 w-11 items-center rounded-md transition-colors ${
-                        flag.isEnabled ? "bg-green-500" : "bg-gray-300"
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                        flag.isEnabled ? "bg-success" : "bg-input"
                       }`}
                     >
                       <span
-                        className={`inline-block h-4 w-4 rounded-md bg-white transition-transform ${
+                        className={`inline-block h-4 w-4 rounded-full bg-card shadow-sm transition-transform ${
                           flag.isEnabled ? "translate-x-6" : "translate-x-1"
                         }`}
                       />
                     </span>
                   </Button>
                 </TableCell>
-                <TableCell className="px-3 py-2">
+                <TableCell>
                   <div className="flex gap-2">
                     <Button
                       variant="link"
                       size="sm"
                       onClick={() => setEditingFlag(flag)}
-                      className="text-info"
+                      className="text-primary"
                     >
                       Edit
                     </Button>
@@ -458,12 +458,12 @@ export default function FeatureFlagsPage() {
           </TableBody>
         </Table>
         {flags !== undefined && flags.length === 0 && (
-          <p className="py-8 text-center text-muted-foreground">
+          <p className="py-12 text-center text-sm text-muted-foreground">
             No feature flags yet. Create one to get started.
           </p>
         )}
         {flags === undefined && (
-          <p className="py-8 text-center text-muted-foreground">Loading...</p>
+          <p className="py-12 text-center text-sm text-muted-foreground">Loading...</p>
         )}
       </div>
     </div>

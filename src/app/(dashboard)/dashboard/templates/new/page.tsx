@@ -17,7 +17,7 @@ export default function NewTemplatePage() {
   const [body, setBody] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  return <form className="mx-auto max-w-3xl space-y-5" onSubmit={async (event) => {
+  return <form className="mx-auto max-w-3xl space-y-6" onSubmit={async (event) => {
     event.preventDefault();
     if (!name.trim() || !subject.trim() || !body.trim()) { setError("Name, subject, and body are required"); return; }
     setSaving(true); setError("");
@@ -27,11 +27,11 @@ export default function NewTemplatePage() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save the template"); }
     finally { setSaving(false); }
   }}>
-    <h1 className="font-sans text-3xl font-semibold">New Email Template</h1>
-    <div><Label htmlFor="template-name">Name</Label><Input id="template-name" value={name} onChange={(event) => setName(event.target.value)} required /></div>
-    <div><Label htmlFor="template-subject">Subject</Label><Input id="template-subject" value={subject} onChange={(event) => setSubject(event.target.value)} required /></div>
+    <h1 className="text-2xl text-primary">New Email Template</h1>
+    <div className="space-y-1.5"><Label htmlFor="template-name">Name</Label><Input id="template-name" value={name} onChange={(event) => setName(event.target.value)} required /></div>
+    <div className="space-y-1.5"><Label htmlFor="template-subject">Subject</Label><Input id="template-subject" value={subject} onChange={(event) => setSubject(event.target.value)} required /></div>
     <RichTextEditor content={body} onChange={setBody} />
-    {error ? <p role="alert">{error}</p> : null}
+    {error ? <p role="alert" className="rounded-lg border border-error/30 bg-error-container p-3 text-sm text-on-error-container">{error}</p> : null}
     <div className="flex gap-3"><Button type="submit" disabled={saving}>{saving ? "Saving…" : "Create Template"}</Button><Button type="button" variant="ghost" onClick={() => router.push("/dashboard/templates")}>Cancel</Button></div>
   </form>;
 }

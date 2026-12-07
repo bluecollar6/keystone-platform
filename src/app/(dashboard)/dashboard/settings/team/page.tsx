@@ -44,7 +44,7 @@ const ROLE_CONFIG: Record<
   owner: {
     icon: Crown,
     label: "Owner",
-    color: "text-primary",
+    color: "text-gold-deep",
     description: "Full access, billing control",
   },
   admin: {
@@ -56,13 +56,13 @@ const ROLE_CONFIG: Record<
   agent: {
     icon: User,
     label: "Agent",
-    color: "text-on-surface",
+    color: "text-foreground",
     description: "CRM, transactions, marketing",
   },
   assistant: {
     icon: Headphones,
     label: "Assistant",
-    color: "text-on-surface-variant",
+    color: "text-muted-foreground",
     description: "Limited access, task support",
   },
 };
@@ -102,17 +102,17 @@ export default function TeamPage() {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h3 className="font-sans text-2xl font-semibold text-on-surface">
+          <h3 className="text-xl">
             Team Members
           </h3>
-          <p className="mt-1 text-sm text-on-surface-variant">
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {memberCount} of {seatInfo.included} seats used on the{" "}
-            <span className="font-medium text-on-surface">
+            <span className="font-medium text-foreground">
               {seatInfo.label}
             </span>{" "}
             plan.
             {tier === "solo" && memberCount >= seatInfo.included && (
-              <span className="ml-1 text-primary">
+              <span className="ml-1 text-gold-deep">
                 Upgrade to Team to add members.
               </span>
             )}
@@ -122,10 +122,10 @@ export default function TeamPage() {
         {isOwnerOrAdmin && (
           <Button
             onClick={() => setShowInvite(!showInvite)}
-            className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2"
+            className="gap-2"
             disabled={tier === "solo" && memberCount >= seatInfo.included}
           >
-            <UserPlus className="h-4 w-4" strokeWidth={2} />
+            <UserPlus className="h-4 w-4" strokeWidth={1.5} />
             Invite Member
           </Button>
         )}
@@ -143,40 +143,39 @@ export default function TeamPage() {
       {members === undefined ? (
         <MembersSkeleton />
       ) : members.length === 0 ? (
-        <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-none">
-          <UserPlus
-            className="h-10 w-10 text-on-surface-variant"
-            strokeWidth={1.5}
-          />
-          <p className="mt-3 font-sans text-lg font-semibold text-on-surface">
+        <div className="flex flex-col items-center rounded-xl bg-card px-6 py-16 text-center shadow-soft ring-1 ring-foreground/[0.07]">
+          <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold/25">
+            <UserPlus className="h-6 w-6" strokeWidth={1.25} />
+          </span>
+          <p className="mt-5 font-display text-2xl text-foreground">
             No team members yet
           </p>
-          <p className="mt-1 text-sm text-on-surface-variant">
+          <p className="mt-2 text-sm text-muted-foreground">
             Invite your first team member to get started.
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none">
-          <table className="w-full">
+        <div className="overflow-x-auto rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
+          <table className="w-full min-w-[36rem]">
             <thead>
-              <tr className="border-b border-surface-container-high text-left">
-                <th className="px-6 py-4 text-xs font-semibold  tracking-normal text-on-surface-variant">
+              <tr className="border-b bg-muted text-left">
+                <th className="px-6 py-3 text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                   Member
                 </th>
-                <th className="px-6 py-4 text-xs font-semibold  tracking-normal text-on-surface-variant">
+                <th className="px-6 py-3 text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                   Role
                 </th>
-                <th className="px-6 py-4 text-xs font-semibold  tracking-normal text-on-surface-variant">
+                <th className="px-6 py-3 text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                   Joined
                 </th>
                 {isOwnerOrAdmin && (
-                  <th className="px-6 py-4 text-xs font-semibold  tracking-normal text-on-surface-variant text-right">
+                  <th className="px-6 py-3 text-right text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                     Actions
                   </th>
                 )}
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-container-low">
+            <tbody className="divide-y divide-border">
               {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
               {members.map((member: any) => {
                 const role = ROLE_CONFIG[member.role] ?? ROLE_CONFIG.agent;
@@ -188,11 +187,11 @@ export default function TeamPage() {
                 return (
                   <tr
                     key={member._id}
-                    className="transition-colors hover:bg-surface-container-low"
+                    className="transition-colors hover:bg-secondary-fixed"
                   >
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-4">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-secondary-container text-xs font-semibold text-primary">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gold-wash font-display text-sm text-gold-deep ring-1 ring-gold/30">
                           {member.agentPhoto ? (
                             <Image
                               width={40}
@@ -207,15 +206,15 @@ export default function TeamPage() {
                           )}
                         </div>
                         <div>
-                          <p className="font-medium text-on-surface">
+                          <p className="font-medium text-foreground">
                             {member.name || "Unnamed"}
                             {isCurrentUser && (
-                              <span className="ml-2 text-xs text-on-surface-variant">
+                              <span className="ml-2 text-xs font-normal text-muted-foreground">
                                 (you)
                               </span>
                             )}
                           </p>
-                          <p className="text-sm text-on-surface-variant">
+                          <p className="text-sm text-muted-foreground">
                             {member.email}
                           </p>
                         </div>
@@ -227,15 +226,15 @@ export default function TeamPage() {
                           className={`h-4 w-4 ${role.color}`}
                           strokeWidth={1.5}
                         />
-                        <span className="text-sm font-medium text-on-surface">
+                        <span className="text-sm font-medium text-foreground">
                           {role.label}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-xs text-on-surface-variant">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {role.description}
                       </p>
                     </td>
-                    <td className="px-6 py-4 text-sm text-on-surface-variant">
+                    <td className="px-6 py-4 text-sm tabular-nums text-muted-foreground">
                       {formatDate(member.createdAt)}
                     </td>
                     {isOwnerOrAdmin && (
@@ -301,17 +300,17 @@ function InviteForm({ organization, onClose }: { organization: any; onClose: () 
   return (
     <form
       onSubmit={handleInvite}
-      className="rounded-xl border border-surface-container-high bg-surface-container-lowest p-6 shadow-none"
+      className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7"
     >
-      <h4 className="font-sans text-lg font-semibold text-on-surface mb-4">
+      <h4 className="mb-5 font-display text-lg text-foreground">
         Invite a Team Member
       </h4>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="sm:col-span-2">
-          <Label htmlFor="invite-email" className="text-xs font-semibold  tracking-normal text-on-surface-variant">
+          <Label htmlFor="invite-email">
             Email Address
           </Label>
-          <div className="relative mt-1">
+          <div className="relative mt-1.5">
             <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" strokeWidth={1.5} />
             <Input
               id="invite-email"
@@ -325,11 +324,11 @@ function InviteForm({ organization, onClose }: { organization: any; onClose: () 
           </div>
         </div>
         <div>
-          <Label htmlFor="invite-role" className="text-xs font-semibold  tracking-normal text-on-surface-variant">
+          <Label htmlFor="invite-role">
             Role
           </Label>
           <Select value={role} onValueChange={(v) => v && setRole(v)}>
-            <SelectTrigger className="mt-1">
+            <SelectTrigger className="mt-1.5 w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -339,7 +338,7 @@ function InviteForm({ organization, onClose }: { organization: any; onClose: () 
           </Select>
         </div>
       </div>
-      <div className="mt-4 flex items-center gap-3">
+      <div className="mt-6 flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={sending || !email}>
           {sending ? "Sending..." : "Send Invitation"}
         </Button>
@@ -390,28 +389,28 @@ function PendingInvitations({ organization }: { organization: OrganizationResour
 
   return (
     <div className="space-y-4">
-      <h4 className="font-sans text-lg font-semibold text-on-surface">
+      <h4 className="font-display text-lg text-foreground">
         Pending Invitations
       </h4>
-      <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none">
-        <ul className="divide-y divide-surface-container-low">
+      <div className="overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
+        <ul className="divide-y divide-border">
           {invitations.map((inv) => (
             <li
               key={inv.id}
               className="flex flex-wrap items-center justify-between gap-3 px-6 py-4"
             >
               <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-md bg-surface-container-high">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted">
                   <Mail
-                    className="h-4 w-4 text-on-surface-variant"
+                    className="h-4 w-4 text-muted-foreground"
                     strokeWidth={1.5}
                   />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-on-surface">
+                  <p className="break-all text-sm font-medium text-foreground">
                     {inv.emailAddress}
                   </p>
-                  <p className="text-xs text-on-surface-variant">
+                  <p className="text-xs text-muted-foreground">
                     Invited{" "}
                     {new Date(inv.createdAt).toLocaleDateString("en-US", {
                       month: "short",
@@ -426,7 +425,7 @@ function PendingInvitations({ organization }: { organization: OrganizationResour
                 size="sm"
                 variant="ghost"
                 onClick={() => handleRevoke(inv.id)}
-                className="text-error hover:text-error/80"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
                 Revoke
               </Button>
@@ -479,7 +478,7 @@ function RemoveMemberButton({
       variant="ghost"
       onClick={handleRemove}
       disabled={removing}
-      className="text-error hover:text-error/80"
+      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
     >
       <Trash2 className="h-4 w-4" strokeWidth={1.5} />
     </Button>
@@ -490,16 +489,16 @@ function RemoveMemberButton({
 
 function MembersSkeleton() {
   return (
-    <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none">
+    <div className="overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
       {Array.from({ length: 3 }).map((_, i) => (
         <div
           key={i}
-          className="flex animate-pulse items-center gap-4 border-b border-surface-container-low px-6 py-4 last:border-0"
+          className="flex animate-pulse items-center gap-4 border-b px-6 py-4 last:border-0"
         >
-          <div className="h-10 w-10 rounded-md bg-surface-container-high" />
+          <div className="h-10 w-10 rounded-full bg-muted" />
           <div className="flex-1 space-y-2">
-            <div className="h-4 w-32 rounded bg-surface-container-high" />
-            <div className="h-3 w-48 rounded bg-surface-container-high" />
+            <div className="h-4 w-32 rounded bg-muted" />
+            <div className="h-3 w-48 rounded bg-muted" />
           </div>
         </div>
       ))}

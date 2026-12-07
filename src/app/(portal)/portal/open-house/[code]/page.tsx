@@ -106,14 +106,15 @@ export default function OpenHouseRegistrationPage({
 
   if (submitted) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center p-6">
+      <div className="flex min-h-[60vh] items-center justify-center px-6 py-16">
         <div className="max-w-md text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-md bg-green-100">
+          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-success-container">
             <svg
-              className="h-8 w-8 text-success"
+              className="h-7 w-7 text-success"
+              aria-hidden
               fill="none"
               viewBox="0 0 24 24"
-              strokeWidth={2}
+              strokeWidth={1.5}
               stroke="currentColor"
             >
               <path
@@ -123,12 +124,12 @@ export default function OpenHouseRegistrationPage({
               />
             </svg>
           </div>
-          <h1 className="text-2xl font-bold">Thank You!</h1>
-          <p className="mt-2 text-muted-foreground">
+          <h1 className="text-2xl">Thank You!</h1>
+          <p className="mt-3 leading-relaxed text-muted-foreground">
             You have been registered for this open house. Your agent will be in touch
             soon with more information about this property.
           </p>
-          <p className="mt-4 text-sm text-muted-foreground">
+          <p className="mt-8 border-t border-border pt-4 text-xs text-muted-foreground">
             Powered by {PLATFORM_NAME}
           </p>
         </div>
@@ -137,15 +138,16 @@ export default function OpenHouseRegistrationPage({
   }
 
   return (
-    <div className="mx-auto max-w-lg p-6">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold">Open House Registration</h1>
-        <p className="mt-1 text-muted-foreground">
+    <div className="mx-auto max-w-lg px-5 py-12 sm:py-20">
+      <div className="mb-8">
+        <span aria-hidden className="gold-rule mb-5" />
+        <h1 className="text-2xl">Open House Registration</h1>
+        <p className="mt-2 leading-relaxed text-muted-foreground">
           Welcome! Please sign in so your agent can follow up with you.
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-5 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
         {/* Honeypot field — hidden from humans */}
         <div className="absolute -left-[9999px] opacity-0" aria-hidden="true">
           <label htmlFor="website">Website</label>
@@ -162,7 +164,7 @@ export default function OpenHouseRegistrationPage({
 
         <div>
           <Label htmlFor="name">
-            Full Name <span className="text-red-500">*</span>
+            Full Name <span className="text-destructive">*</span>
           </Label>
           <Input
             type="text"
@@ -171,14 +173,14 @@ export default function OpenHouseRegistrationPage({
             onChange={(e) => setName(e.target.value)}
             required
             maxLength={200}
-            className="mt-1"
+            className="mt-1.5"
             placeholder="John Smith"
           />
         </div>
 
         <div>
           <Label htmlFor="email">
-            Email <span className="text-red-500">*</span>
+            Email <span className="text-destructive">*</span>
           </Label>
           <Input
             type="email"
@@ -187,14 +189,14 @@ export default function OpenHouseRegistrationPage({
             onChange={(e) => setEmail(e.target.value)}
             required
             maxLength={254}
-            className="mt-1"
+            className="mt-1.5"
             placeholder="john@example.com"
           />
         </div>
 
         <div>
           <Label htmlFor="phone">
-            Phone <span className="text-red-500">*</span>
+            Phone <span className="text-destructive">*</span>
           </Label>
           <Input
             type="tel"
@@ -203,7 +205,7 @@ export default function OpenHouseRegistrationPage({
             onChange={(e) => setPhone(e.target.value)}
             required
             maxLength={20}
-            className="mt-1"
+            className="mt-1.5"
             placeholder="(555) 123-4567"
           />
         </div>
@@ -213,7 +215,7 @@ export default function OpenHouseRegistrationPage({
             Buying Timeline
           </Label>
           <Select value={buyingTimeline} onValueChange={(v) => v !== null && setBuyingTimeline(v)}>
-            <SelectTrigger className="mt-1 w-full">
+            <SelectTrigger className="mt-1.5 w-full">
               <SelectValue placeholder="Select..." />
             </SelectTrigger>
             <SelectContent>
@@ -239,7 +241,7 @@ export default function OpenHouseRegistrationPage({
         </div>
 
         {error && (
-          <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">
+          <div className="rounded-md bg-error-container p-3 text-sm text-error">
             {error}
           </div>
         )}

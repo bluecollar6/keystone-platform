@@ -71,7 +71,7 @@ const ACTIVITY_CONFIG: Record<
   favorite: {
     icon: Heart,
     label: "saved a listing",
-    color: "text-tertiary",
+    color: "text-gold-deep",
   },
   showing_request: {
     icon: CalendarCheck,
@@ -81,7 +81,7 @@ const ACTIVITY_CONFIG: Record<
   page_view: {
     icon: Home,
     label: "visited your site",
-    color: "text-on-surface-variant",
+    color: "text-muted-foreground",
   },
   email_open: {
     icon: Mail,
@@ -91,7 +91,7 @@ const ACTIVITY_CONFIG: Record<
   email_click: {
     icon: MousePointerClick,
     label: "clicked an email link",
-    color: "text-tertiary",
+    color: "text-gold-deep",
   },
   open_house_visit: {
     icon: Building2,
@@ -176,16 +176,16 @@ function getScoreLabel(score: number): { text: string; style: string } {
   if (score >= 50)
     return {
       text: "High",
-      style: "bg-tertiary-container text-on-tertiary-container",
+      style: "bg-warning-container text-warning",
     };
   if (score >= 25)
     return {
       text: "Medium",
-      style: "bg-primary-container text-on-primary-container",
+      style: "bg-info-container text-info",
     };
   return {
     text: "Low",
-    style: "bg-surface-container-high text-on-surface-variant",
+    style: "bg-muted text-muted-foreground",
   };
 }
 
@@ -193,23 +193,23 @@ function getScoreLabel(score: number): { text: string; style: string } {
 
 function StatSkeleton() {
   return (
-    <div className="animate-pulse rounded-xl bg-surface-container-low p-8">
-      <div className="h-3 w-24 rounded bg-surface-container-high" />
-      <div className="mt-4 h-10 w-16 rounded bg-surface-container-high" />
+    <div className="animate-pulse rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
+      <div className="h-3 w-24 rounded bg-muted" />
+      <div className="mt-5 h-10 w-16 rounded bg-muted" />
     </div>
   );
 }
 
 function ListSkeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="overflow-hidden rounded-xl bg-surface-container-lowest p-2 shadow-none">
-      <ul className="divide-y divide-surface-container-low">
+    <div>
+      <ul className="divide-y divide-border border-b">
         {Array.from({ length: rows }).map((_, i) => (
-          <li key={i} className="flex animate-pulse items-center gap-4 p-6">
-            <div className="h-12 w-12 rounded-lg bg-surface-container-high" />
+          <li key={i} className="flex animate-pulse items-center gap-4 py-5">
+            <div className="h-10 w-10 rounded-full bg-muted" />
             <div className="flex-1 space-y-2">
-              <div className="h-4 w-32 rounded bg-surface-container-high" />
-              <div className="h-3 w-24 rounded bg-surface-container-high" />
+              <div className="h-4 w-32 rounded bg-muted" />
+              <div className="h-3 w-24 rounded bg-muted" />
             </div>
           </li>
         ))}
@@ -272,13 +272,16 @@ function FullDashboardPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8">
+    <div className="mx-auto max-w-7xl space-y-10 sm:space-y-14">
       {/* ─── Editorial Welcome ─── */}
-      <section>
-        <h1 className="font-sans text-2xl font-semibold  text-primary">
+      <section className="border-b pb-8 sm:pb-10">
+        <p className="eyebrow" aria-hidden="true">
+          At a glance
+        </p>
+        <h1 className="mt-3 text-display-lg">
           {greeting}{firstName ? `, ${firstName}` : ""}.
         </h1>
-        <p className="mt-1 text-on-surface-variant">
+        <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
           Your upcoming appointments, transactions, and recent activity.
         </p>
       </section>
@@ -295,7 +298,7 @@ function FullDashboardPage() {
       <QRNotificationPrompt />
 
       {/* ─── 4-Column Stat Cards ─── */}
-      <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
         {stats === undefined
           ? Array.from({ length: 4 }).map((_, i) => <StatSkeleton key={i} />)
           : STAT_CARDS.map((stat) => {
@@ -304,17 +307,17 @@ function FullDashboardPage() {
                 <Link
                   key={stat.label}
                   href={stat.href}
-                  className="group block rounded-xl border bg-background p-5 transition-colors hover:bg-accent"
+                  className="group block rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] transition-shadow hover:ring-gold/50"
                 >
-                  <p className="text-xs font-medium text-on-surface-variant">
+                  <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                     {stat.label}
                   </p>
-                  <div className="mt-4 flex items-baseline gap-2">
-                    <span className="font-sans tabular-nums text-2xl font-semibold text-primary">
+                  <div className="mt-5 flex items-baseline justify-between gap-2">
+                    <span className="font-display text-4xl leading-none tabular-nums text-foreground">
                       {stat.value}
                     </span>
                     <Icon
-                      className="h-5 w-5 text-primary opacity-0 transition-opacity group-hover:opacity-100"
+                      className="h-5 w-5 text-gold-deep opacity-0 transition-opacity group-hover:opacity-100"
                       strokeWidth={1.5}
                     />
                   </div>
@@ -324,16 +327,16 @@ function FullDashboardPage() {
       </section>
 
       {/* ─── Two-Column Detail ─── */}
-      <section className="grid grid-cols-1 gap-12 lg:grid-cols-2">
+      <section className="grid grid-cols-1 gap-x-16 gap-y-12 lg:grid-cols-2">
         {/* Upcoming Showings */}
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <h3 className="font-sans text-2xl font-semibold text-on-surface">
+        <div>
+          <div className="flex flex-wrap items-baseline justify-between gap-4 border-b pb-4">
+            <h3 className="text-xl">
               Upcoming Showings
             </h3>
             <Link
               href="/dashboard/showings"
-              className="font-sans text-sm  text-primary hover:underline"
+              className="text-sm font-medium text-primary underline-offset-4 hover:underline"
             >
               View All
             </Link>
@@ -342,19 +345,21 @@ function FullDashboardPage() {
           {stats === undefined ? (
             <ListSkeleton />
           ) : stats.upcomingShowings.length === 0 ? (
-            <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-none">
-              <Clock
-                className="h-10 w-10 text-on-surface-variant"
-                strokeWidth={1.5}
-              />
-              <p className="mt-3 font-sans text-lg font-semibold text-on-surface">
+            <div className="flex flex-col items-center border-b px-4 py-14 text-center">
+              <span
+                aria-hidden="true"
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep"
+              >
+                <Clock className="h-6 w-6" strokeWidth={1.25} />
+              </span>
+              <p className="mt-6 font-display text-xl text-foreground">
                 No upcoming showings
               </p>
-              <p className="mt-1 text-sm text-on-surface-variant">
+              <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
                 Schedule showings from the{" "}
                 <Link
                   href="/dashboard/showings"
-                  className="text-primary hover:underline"
+                  className="font-medium text-primary underline-offset-4 hover:underline"
                 >
                   Showings page
                 </Link>
@@ -362,34 +367,34 @@ function FullDashboardPage() {
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-xl bg-surface-container-lowest p-2 shadow-none">
-              <ul className="divide-y divide-surface-container-low">
+            <div>
+              <ul className="divide-y divide-border border-b">
                 {stats.upcomingShowings.map((showing: UpcomingShowing) => (
                   <li
                     key={showing._id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg p-6 transition-colors hover:bg-surface-container-low"
+                    className="flex flex-wrap items-center justify-between gap-3 py-5"
                   >
                     <div className="flex items-center gap-4">
-                      <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-surface-container-high">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gold-wash">
                         <Building2
-                          className="h-6 w-6 text-on-surface-variant"
+                          className="h-4 w-4 text-gold-deep"
                           strokeWidth={1.5}
                         />
                       </div>
                       <div>
-                        <p className="font-semibold text-on-surface">
+                        <p className="text-sm font-medium text-foreground">
                           {showing.listingAddress}
                         </p>
-                        <p className="text-sm text-on-surface-variant">
+                        <p className="mt-1 text-xs text-muted-foreground">
                           Client: {showing.contactName}
                         </p>
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="font-sans font-semibold text-primary">
+                      <p className="font-display text-lg tabular-nums text-foreground">
                         {formatShowingTime(showing.preferredDateTime)}
                       </p>
-                      <p className="text-xs font-medium text-on-surface-variant">
+                      <p className="text-xs text-muted-foreground">
                         {formatShowingDate(showing.preferredDateTime)}
                       </p>
                     </div>
@@ -401,14 +406,14 @@ function FullDashboardPage() {
         </div>
 
         {/* Hot Leads */}
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <h3 className="font-sans text-2xl font-semibold text-on-surface">
+        <div>
+          <div className="flex flex-wrap items-baseline justify-between gap-4 border-b pb-4">
+            <h3 className="text-xl">
               Hot Leads
             </h3>
             <Link
               href="/dashboard/contacts"
-              className="font-sans text-sm  text-primary hover:underline"
+              className="text-sm font-medium text-primary underline-offset-4 hover:underline"
             >
               View All
             </Link>
@@ -417,50 +422,52 @@ function FullDashboardPage() {
           {stats === undefined ? (
             <ListSkeleton rows={4} />
           ) : stats.hotLeads.length === 0 ? (
-            <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-none">
-              <UserPlus
-                className="h-10 w-10 text-on-surface-variant"
-                strokeWidth={1.5}
-              />
-              <p className="mt-3 font-sans text-lg font-semibold text-on-surface">
+            <div className="flex flex-col items-center border-b px-4 py-14 text-center">
+              <span
+                aria-hidden="true"
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep"
+              >
+                <UserPlus className="h-6 w-6" strokeWidth={1.25} />
+              </span>
+              <p className="mt-6 font-display text-xl text-foreground">
                 No hot leads yet
               </p>
-              <p className="mt-1 text-sm text-on-surface-variant">
+              <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
                 Leads with behavioral scores will appear here as contacts
                 engage.
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none">
-              <ul className="divide-y divide-surface-container-low">
+            <div>
+              <ul className="divide-y divide-border border-b">
                 {stats.hotLeads.map((lead: HotLead) => {
                   const score = getScoreLabel(lead.score);
                   return (
                     <li key={lead._id}>
                       <Link
                         href={`/dashboard/contacts/${lead._id}`}
-                        className="flex items-center gap-4 px-6 py-5 transition-colors hover:bg-surface-container-low"
+                        className="-mx-3 flex items-center gap-4 rounded-lg px-3 py-5 transition-colors hover:bg-accent/60"
                       >
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-secondary-container text-xs font-semibold text-primary">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-medium tracking-wide text-primary">
                           {getInitials(lead.name)}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-on-surface">
+                          <p className="truncate text-sm font-medium text-foreground">
                             {lead.name}
                           </p>
                           {lead.source && (
-                            <p className="text-xs capitalize text-on-surface-variant">
+                            <p className="mt-1 text-xs capitalize text-muted-foreground">
                               {lead.source}
                             </p>
                           )}
                         </div>
                         <div className="flex items-center gap-3">
                           <span
-                            className={`rounded-md px-3 py-1 text-xs font-semibold ${score.style}`}
+                            className={`inline-flex h-5 items-center rounded-3xl px-2.5 text-[0.6875rem] font-medium ${score.style}`}
                           >
                             {score.text}
                           </span>
-                          <span className="font-sans tabular-nums text-lg font-semibold text-primary">
+                          <span className="w-8 text-right font-display text-xl tabular-nums text-gold-deep">
                             {lead.score}
                           </span>
                         </div>
@@ -475,14 +482,14 @@ function FullDashboardPage() {
       </section>
 
       {/* ─── Recent Activity Feed ─── */}
-      <section className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <h3 className="font-sans text-2xl font-semibold text-on-surface">
+      <section>
+        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b pb-4">
+          <h3 className="text-xl">
             Recent Activity
           </h3>
           <Link
             href="/dashboard/alerts"
-            className="font-sans text-sm  text-primary hover:underline"
+            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             View All
           </Link>
@@ -491,27 +498,29 @@ function FullDashboardPage() {
         {stats === undefined ? (
           <ListSkeleton rows={4} />
         ) : stats.recentActivity.length === 0 ? (
-          <div className="flex flex-col items-center rounded-xl bg-surface-container-lowest py-16 text-center shadow-none">
-            <MessageSquare
-              className="h-10 w-10 text-on-surface-variant"
-              strokeWidth={1.5}
-            />
-            <p className="mt-3 font-sans text-lg font-semibold text-on-surface">
+          <div className="flex flex-col items-center border-b px-4 py-14 text-center">
+            <span
+              aria-hidden="true"
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep"
+            >
+              <MessageSquare className="h-6 w-6" strokeWidth={1.25} />
+            </span>
+            <p className="mt-6 font-display text-xl text-foreground">
               No recent activity
             </p>
-            <p className="mt-1 text-sm text-on-surface-variant">
+            <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
               Activity from your contacts will appear here as they engage with
               your portal.
             </p>
           </div>
         ) : (
-          <div className="rounded-xl bg-surface-container-lowest p-2 shadow-none">
-            <ul className="divide-y divide-surface-container-low">
+          <div>
+            <ul className="divide-y divide-border border-b">
               {stats.recentActivity.map((item: ActivityItem) => {
                 const config = ACTIVITY_CONFIG[item.activityType] ?? {
                   icon: Eye,
                   label: item.activityType.replace(/_/g, " "),
-                  color: "text-on-surface-variant",
+                  color: "text-muted-foreground",
                 };
                 const Icon = config.icon;
                 const meta = item.metadata;
@@ -522,31 +531,31 @@ function FullDashboardPage() {
                 return (
                   <li
                     key={item._id}
-                    className="flex items-center gap-4 rounded-lg px-6 py-4 transition-colors hover:bg-surface-container-low"
+                    className="flex items-center gap-4 py-4"
                   >
                     <div
-                      className={`flex h-9 w-9 items-center justify-center rounded-md bg-surface-container-high ${config.color}`}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted ${config.color}`}
                     >
                       <Icon className="h-4 w-4" strokeWidth={1.5} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm text-on-surface">
+                      <p className="text-sm leading-6 text-foreground">
                         <Link
                           href={`/dashboard/contacts/${item.contactId}`}
-                          className="font-medium text-primary hover:underline"
+                          className="font-medium text-primary underline-offset-4 hover:underline"
                         >
                           {item.contactName}
                         </Link>{" "}
                         {config.label}
                         {detail ? (
-                          <span className="text-on-surface-variant">
+                          <span className="text-muted-foreground">
                             {" "}
                             — {detail}
                           </span>
                         ) : null}
                       </p>
                     </div>
-                    <span className="shrink-0 text-xs font-medium text-on-surface-variant">
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                       {formatRelativeTime(item.timestamp)}
                     </span>
                   </li>

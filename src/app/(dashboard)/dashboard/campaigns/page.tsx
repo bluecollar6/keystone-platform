@@ -75,21 +75,21 @@ export default function CampaignsPage() {
   if (showCreate) {
     return (
       <div className="mx-auto max-w-3xl">
-        <button type="button" onClick={() => setShowCreate(false)} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary">
+        <button type="button" onClick={() => setShowCreate(false)} className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-primary">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Campaigns
         </button>
 
-        <h1 className="font-sans text-3xl font-semibold  text-primary">New Campaign</h1>
+        <h1 className="text-2xl text-primary">New Campaign</h1>
 
         <div className="mt-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Campaign Name</Label>
-              <Input type="text" value={name} onChange={(e) => setName(e.target.value)} className="rounded-xl border-outline-variant/30" placeholder="Welcome Series" />
+              <Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Welcome Series" />
             </div>
             <div>
               <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Trigger Tag (optional)</Label>
-              <Input type="text" value={triggerTag} onChange={(e) => setTriggerTag(e.target.value)} className="rounded-xl border-outline-variant/30" placeholder="For example: Buyer" />
+              <Input type="text" value={triggerTag} onChange={(e) => setTriggerTag(e.target.value)} placeholder="For example: Buyer" />
               <p className="mt-1 text-xs text-on-surface-variant">Saved as a label for now. Contacts are not added to a campaign automatically yet.</p>
             </div>
           </div>
@@ -112,12 +112,12 @@ export default function CampaignsPage() {
 
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-medium text-on-surface-variant">Wait</span>
-                    <Input type="number" min="0" value={step.delayDays} onChange={(e) => updateStep(index, { delayDays: parseInt(e.target.value) || 0 })} className="w-16 rounded-lg border-border text-center text-sm" />
+                    <Input type="number" min="0" value={step.delayDays} onChange={(e) => updateStep(index, { delayDays: parseInt(e.target.value) || 0 })} className="w-16 text-center text-sm" />
                     <span className="text-xs text-on-surface-variant">days</span>
                   </div>
 
                   <Select value={step.templateId} onValueChange={(v) => updateStep(index, { templateId: v as Id<"emailTemplates"> })}>
-                    <SelectTrigger className="flex-1 rounded-xl border-border"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="flex-1"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                       {templates?.map((t: any) => <SelectItem key={t._id} value={t._id}>{t.name}</SelectItem>)}
@@ -125,7 +125,7 @@ export default function CampaignsPage() {
                   </Select>
 
                   <Select value={step.channel} onValueChange={(v) => updateStep(index, { channel: v as "email" | "sms" })}>
-                    <SelectTrigger className="w-24 rounded-xl border-border"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="email">Email</SelectItem>
                       <SelectItem value="sms" disabled>Text (not available yet)</SelectItem>
@@ -146,7 +146,7 @@ export default function CampaignsPage() {
                 </div>
               ))}
               {steps.length === 0 && (
-                <div className="py-8 text-center text-on-surface-variant rounded-xl border border-dashed border-outline-variant/30">
+                <div className="py-8 text-center text-on-surface-variant rounded-xl border border-dashed border-input">
                   Add at least one step to create a campaign.
                 </div>
               )}
@@ -154,10 +154,10 @@ export default function CampaignsPage() {
           </div>
 
           <div className="flex gap-3">
-            <Button onClick={handleCreate} disabled={!name || steps.length === 0} className="rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm">
+            <Button onClick={handleCreate} disabled={!name || steps.length === 0}>
               Create Campaign
             </Button>
-            <Button variant="ghost" onClick={() => setShowCreate(false)} className="rounded-md px-6 py-3">Cancel</Button>
+            <Button variant="ghost" onClick={() => setShowCreate(false)}>Cancel</Button>
           </div>
         </div>
       </div>
@@ -165,24 +165,24 @@ export default function CampaignsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-10">
+    <div className="mx-auto max-w-7xl space-y-8">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-sans text-2xl font-semibold  text-primary">Campaigns</h1>
-          <p className="mt-1 text-on-surface-variant">Automated drip email and SMS sequences for lead nurturing.</p>
+          <h1 className="text-2xl text-primary">Campaigns</h1>
+          <p className="mt-1.5 text-sm text-on-surface-variant">Automated drip email and SMS sequences for lead nurturing.</p>
         </div>
-        <Button onClick={() => setShowCreate(true)} className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2">
-          <Plus className="h-4 w-4" strokeWidth={2} /> New Campaign
+        <Button onClick={() => setShowCreate(true)} className="gap-2">
+          <Plus className="h-4 w-4" strokeWidth={1.5} /> New Campaign
         </Button>
       </div>
 
       {/* Filter Bar */}
-      <div className="rounded-xl bg-surface-container-low p-6">
-        <div className="flex flex-wrap gap-2">
+      <div className="border-b border-border">
+        <div className="flex flex-wrap gap-x-7 gap-y-1">
           {(["all", "active", "inactive"] as const).map((value) => (
             <button key={value} type="button" aria-pressed={activeFilter === value} onClick={() => setActiveFilter(value)}
-              className={`rounded-md px-6 py-2 text-xs font-semibold capitalize tracking-normal transition-colors ${activeFilter === value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}>
+              className={`-mb-px border-b-2 px-0.5 pb-3 pt-1 text-sm font-medium capitalize transition-colors ${activeFilter === value ? "border-gold text-primary" : "border-transparent text-on-surface-variant hover:text-primary"}`}>
               {value}
             </button>
           ))}
@@ -193,15 +193,15 @@ export default function CampaignsPage() {
       <div className="space-y-4">
         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {campaigns?.filter((campaign: any) => activeFilter === "all" || campaign.isActive === (activeFilter === "active")).map((campaign: any) => (
-          <div key={campaign._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-container-lowest p-5 shadow-none">
+          <div key={campaign._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:px-6">
             <div className="flex min-w-0 flex-1 items-start gap-3">
-              <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${campaign.isActive ? "bg-success-container text-success" : "bg-surface-container-highest text-on-surface-variant"}`}>
-                <Zap className="h-5 w-5" strokeWidth={1.5} />
+              <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${campaign.isActive ? "bg-success-container text-success" : "bg-surface-container-highest text-on-surface-variant"}`}>
+                <Zap className="h-4 w-4" strokeWidth={1.5} />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-sans text-lg font-semibold text-on-surface">{campaign.name}</p>
-                  <span className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${campaign.isActive ? "bg-success-container text-success" : "bg-surface-container-highest text-on-surface-variant"}`}>
+                  <p className="font-display text-lg font-normal text-on-surface">{campaign.name}</p>
+                  <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium capitalize ${campaign.isActive ? "bg-success-container text-success" : "bg-surface-container-highest text-on-surface-variant"}`}>
                     {campaign.isActive ? "Active" : "Inactive"}
                   </span>
                 </div>
@@ -219,7 +219,7 @@ export default function CampaignsPage() {
               size="sm"
               variant="ghost"
               onClick={() => toggleActive({ id: campaign._id })}
-              className={`rounded-md px-5 py-2 text-xs font-semibold  tracking-normal ${campaign.isActive ? "text-error hover:bg-error-container" : "text-success hover:bg-success-container"}`}
+              className={`text-xs font-medium ${campaign.isActive ? "text-error hover:bg-error-container" : "text-success hover:bg-success-container"}`}
             >
               {campaign.isActive ? "Deactivate" : "Activate"}
             </Button>
@@ -227,10 +227,10 @@ export default function CampaignsPage() {
         ))}
 
         {campaigns?.length === 0 && (
-          <div className="flex flex-col items-center py-20 text-center">
-            <Megaphone className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-            <h3 className="font-sans text-2xl font-semibold text-primary">No Campaigns Yet</h3>
-            <p className="mt-2 text-on-surface-variant">Create your first drip campaign to automate follow-ups.</p>
+          <div className="flex flex-col items-center px-4 py-16 text-center">
+            <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50"><Megaphone className="h-7 w-7 text-gold-deep" strokeWidth={1.25} /></div>
+            <h3 className="font-display text-xl font-normal text-on-surface">No Campaigns Yet</h3>
+            <p className="mt-1.5 max-w-sm text-sm text-on-surface-variant">Create your first drip campaign to automate follow-ups.</p>
           </div>
         )}
       </div>

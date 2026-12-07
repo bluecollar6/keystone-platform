@@ -47,16 +47,16 @@ export function PropertiesList() {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Properties</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          <h1 className="text-display-lg">Properties</h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
             Each property shows its stage and the one thing to do next.
           </p>
         </div>
         {canEdit && !showForm && (
           <Button onClick={() => setAdding(true)}>
-            <Plus aria-hidden="true" className="h-4 w-4" />
+            <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
             Add property
           </Button>
         )}
@@ -65,15 +65,15 @@ export function PropertiesList() {
       {showForm && <PropertyAddForm onCancel={() => setAdding(false)} />}
 
       {properties && properties.length > 0 ? (
-        <div role="group" aria-label="Which properties to show" className="mt-6 flex flex-wrap gap-2">
+        <div role="group" aria-label="Which properties to show" className="mt-10 flex gap-8 border-b">
           {([["active", `Active (${activeCount})`], ["closed", `Closed (${closedCount})`]] as const).map(([value, label]) => (
             <button
               key={value}
               type="button"
               aria-pressed={list === value}
               onClick={() => setList(value)}
-              className={`rounded-full border px-3 py-1.5 text-sm font-medium ${
-                list === value ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-accent"
+              className={`-mb-px border-b-2 pb-3 text-sm font-medium tabular-nums transition-colors ${
+                list === value ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
               {label}
@@ -83,22 +83,25 @@ export function PropertiesList() {
       ) : null}
 
       {properties === undefined || shown === undefined ? (
-        <p role="status" className="mt-8 border-y px-2 py-6 text-sm text-muted-foreground">
+        <p role="status" className="mt-10 border-y px-2 py-16 text-center text-sm text-muted-foreground">
           Loading your properties…
         </p>
       ) : properties.length === 0 ? (
-        <p className="mt-8 border-y px-2 py-6 text-sm text-muted-foreground">
+        <p className="mx-auto mt-10 border-y px-6 py-16 text-center font-display text-xl leading-8 text-foreground [text-wrap:balance] sm:px-24">
+          <span aria-hidden="true" className="mx-auto mb-6 flex size-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep">
+            <Home className="size-6" strokeWidth={1.25} />
+          </span>
           No properties yet. Add the first one you are working on, even if the
           listing is not signed.
         </p>
       ) : shown.length === 0 ? (
-        <p className="mt-4 border-y px-2 py-6 text-sm text-muted-foreground">
+        <p className="border-b px-2 py-14 text-center text-sm text-muted-foreground">
           {list === "closed"
             ? "No closed sales yet. A property moves here when you set its stage to Closed."
             : "No active properties. Your closed sales are under Closed."}
         </p>
       ) : (
-        <ul className="mt-4 border-y">
+        <ul className="border-b">
           {shown.map((property) => {
             const facts = formatFacts(property);
             const price = formatPrice(property.listPrice);
@@ -106,35 +109,35 @@ export function PropertiesList() {
               <li key={property._id} className="flex items-center border-b last:border-0">
                 <Link
                   href={`/dashboard/properties/${property._id}`}
-                  className="flex min-w-0 flex-1 items-center gap-4 px-2 py-4 hover:bg-accent/50"
+                  className="flex min-w-0 flex-1 items-center gap-4 px-2 py-6 transition-colors hover:bg-card sm:gap-6 sm:px-4"
                 >
                   {property.coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={property.coverUrl}
                       alt=""
-                      className="h-16 w-24 shrink-0 rounded-md object-cover"
+                      className="h-16 w-24 shrink-0 rounded-md object-cover ring-1 ring-foreground/10 sm:h-20 sm:w-28"
                     />
                   ) : (
-                    <span className="flex h-16 w-24 shrink-0 items-center justify-center rounded-md bg-muted">
-                      <Home aria-hidden="true" className="h-6 w-6 text-muted-foreground" strokeWidth={1.5} />
+                    <span className="flex h-16 w-24 shrink-0 items-center justify-center rounded-md bg-gold-wash/70 sm:h-20 sm:w-28">
+                      <Home aria-hidden="true" className="h-6 w-6 text-gold-deep" strokeWidth={1.25} />
                     </span>
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-base font-semibold">
+                    <span className="block truncate font-display text-xl leading-7 sm:text-2xl sm:leading-8">
                       {property.address}
                       {property.archivedAt ? (
-                        <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                        <span className="ml-3 inline-flex h-5 items-center rounded-[14px] bg-muted px-2 align-middle text-[11px] font-medium text-muted-foreground font-sans">
                           Archived
                         </span>
                       ) : null}
                     </span>
-                    <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                    <span className="mt-1 block truncate text-sm tabular-nums text-muted-foreground">
                       {[property.city, price, facts].filter(Boolean).join(" · ") || "No details yet"}
                     </span>
-                    <span className="mt-1 block truncate text-sm">
-                      <span className="font-medium">{STAGE_LABELS[property.stage]}</span>
-                      <span className="text-muted-foreground">
+                    <span className="mt-2.5 block text-sm leading-6 sm:truncate">
+                      <span className="mr-1 inline-flex h-5 items-center rounded-[14px] bg-primary-container px-2 align-middle text-[11px] font-medium text-primary">{STAGE_LABELS[property.stage]}</span>
+                      <span className="tabular-nums text-muted-foreground">
                         {" "}
                         · {property.progress.done} of {property.progress.total} done
                         {property.nextStep ? ` · Next: ${property.nextStep.label}` : " · Ready for the next stage"}
@@ -149,7 +152,7 @@ export function PropertiesList() {
         </ul>
       )}
 
-      <label className="mt-4 flex w-fit items-center gap-2 text-sm text-muted-foreground">
+      <label className="mt-6 flex w-fit items-center gap-2.5 text-sm text-muted-foreground">
         <Checkbox
           checked={showArchived}
           onCheckedChange={(checked) => setShowArchived(checked === true)}

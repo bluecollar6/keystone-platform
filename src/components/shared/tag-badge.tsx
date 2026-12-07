@@ -5,7 +5,7 @@ import { getTagBadgeClasses } from "@/lib/tag-colors";
 export function TagBadge({ name }: { name: string }) {
   return (
     <span
-      className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-medium ${getTagBadgeClasses(name)}`}
+      className={`inline-flex h-5 max-w-full items-center rounded-md px-2 text-xs font-medium leading-none ${getTagBadgeClasses(name)}`}
     >
       {name}
     </span>

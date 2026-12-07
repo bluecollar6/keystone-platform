@@ -74,56 +74,56 @@ export default function TagManagerPage() {
 
   if (!tags) {
     return (
-      <div className="p-6">
-        <h1 className="font-sans text-2xl font-semibold text-on-surface">
+      <div className="max-w-3xl">
+        <h1 className="text-xl">
           Tags
         </h1>
-        <p className="mt-2 text-on-surface-variant">Loading...</p>
+        <p className="mt-3 text-sm text-muted-foreground">Loading...</p>
       </div>
     );
   }
 
   return (
-    <div className="max-w-2xl">
-      <h1 className="font-sans text-2xl font-semibold text-on-surface">Tags</h1>
-      <p className="mt-1 text-sm text-on-surface-variant">
+    <div className="max-w-3xl">
+      <h1 className="text-xl">Tags</h1>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
         Tags are labels for groups of people, like Buyer or Past Client. To
         make a new one, open a contact and type it under Tags. Here you can
         rename a tag or remove it everywhere.{" "}
-        <Link href="/dashboard/contacts" className="font-medium text-primary underline">
+        <Link href="/dashboard/contacts" className="font-medium text-primary underline decoration-gold/60">
           Go to contacts
         </Link>
       </p>
 
       {error && (
-        <p role="alert" className="mt-4 text-sm text-destructive">
+        <p role="alert" className="mt-5 rounded-lg bg-error-container px-4 py-3 text-sm text-error">
           {error}
         </p>
       )}
       {!canEdit && (
-        <p className="mt-4 text-sm text-muted-foreground">Read-only access</p>
+        <p className="mt-5 text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Read-only access</p>
       )}
-      <fieldset disabled={!canEdit || saving} className="mt-6 space-y-2">
+      <fieldset disabled={!canEdit || saving} className="mt-8 min-w-0 divide-y divide-border overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07] empty:hidden">
         {tags.map((tag: { name: string; count: number }) => (
           <div
             key={tag.name}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest p-5"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-3.5 sm:px-6"
           >
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <TagBadge name={tag.name} />
-              <span className="text-sm text-on-surface-variant">
+              <span className="text-sm tabular-nums text-muted-foreground">
                 {tag.count} {tag.count === 1 ? "contact" : "contacts"}
               </span>
             </div>
 
-            <div className="flex gap-2">
+            <div className="ml-auto flex min-w-0 gap-1">
               {editingTag === tag.name ? (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Input
                     type="text"
                     aria-label="New tag name" value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    className="px-2 py-1"
+                    className="h-9 w-44"
                     placeholder="New name"
                     autoFocus
                     onKeyDown={(e) => {
@@ -143,8 +143,8 @@ export default function TagManagerPage() {
                   </Button>
                 </div>
               ) : deletingTag === tag.name ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-on-surface-variant">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm text-muted-foreground">
                     Move these contacts to another tag?
                   </span>
                   <Select

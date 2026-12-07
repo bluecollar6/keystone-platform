@@ -22,12 +22,12 @@ export function SettingsNav() {
   const isRoot = pathname === "/dashboard/settings";
 
   return (
-    <div className="mb-8 space-y-4">
+    <div className="mb-10 space-y-5">
       {/* Back link — shown on sub-pages, not on root */}
       {!isRoot && (
         <Link
           href="/dashboard/settings"
-          className="inline-flex items-center gap-2 text-sm font-medium text-primary transition-colors hover:text-primary/80"
+          className="inline-flex min-h-9 items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
           Back to Settings
@@ -35,7 +35,7 @@ export function SettingsNav() {
       )}
 
       {/* Pill nav */}
-      <div className="flex flex-wrap gap-x-6 gap-y-1 border-b">
+      <div className="flex gap-x-7 overflow-x-auto border-b">
         {SETTINGS_TABS.map((tab) => {
           const isActive = pathname === tab.href;
 
@@ -43,10 +43,11 @@ export function SettingsNav() {
             <Link
               key={tab.href}
               href={tab.href}
-              className={`border-b-2 px-1 py-3 text-sm font-medium transition-colors ${
+              aria-current={isActive ? "page" : undefined}
+              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-0.5 py-3 text-sm font-medium transition-colors ${
                 isActive
-                  ? "border-primary text-primary"
-                  : "border-transparent text-muted-foreground hover:text-primary"
+                  ? "border-gold text-foreground"
+                  : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"
               }`}
             >
               {tab.label}

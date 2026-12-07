@@ -7,6 +7,7 @@ import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import {
   Cake,
+  Upload,
   AlertCircle,
   TrendingUp,
   PartyPopper,
@@ -183,32 +184,35 @@ export default function ImportContactsPage() {
   };
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-6xl text-on-surface">
-      <h1 className="text-2xl font-semibold sm:text-3xl">Import Contacts</h1>
-      <p className="mt-2 text-sm leading-6 text-on-surface-variant">Bring your contacts, households, and mailing addresses into your CRM.</p>
-      <ol aria-label="Import progress" className="mt-6 flex flex-wrap gap-x-6 gap-y-2 border-b border-outline-variant pb-4 text-sm">
-        {([['upload', 'Choose file'], ['map', 'Match columns'], ['preview', 'Review & import']] as const).map(([value, label]) => <li key={value} aria-current={step === value || (value === 'preview' && (step === 'importing' || step === 'summary')) ? 'step' : undefined} className="text-on-surface-variant aria-[current=step]:font-semibold aria-[current=step]:text-primary">{label}</li>)}
+    <div className="mx-auto w-full min-w-0 max-w-5xl text-foreground">
+      <h1 className="text-2xl">Import Contacts</h1>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">Bring your contacts, households, and mailing addresses into your CRM.</p>
+      <ol aria-label="Import progress" className="mt-8 flex flex-wrap gap-x-8 gap-y-1 border-b text-sm [counter-reset:step]">
+        {([['upload', 'Choose file'], ['map', 'Match columns'], ['preview', 'Review & import']] as const).map(([value, label]) => <li key={value} aria-current={step === value || (value === 'preview' && (step === 'importing' || step === 'summary')) ? 'step' : undefined} className="-mb-px flex items-center gap-2 border-b-2 border-transparent pb-3 text-muted-foreground [counter-increment:step] before:font-display before:text-base before:text-gold-deep before:content-[counter(step)] aria-[current=step]:border-gold aria-[current=step]:font-medium aria-[current=step]:text-primary">{label}</li>)}
       </ol>
 
-      {fileError && <p role="alert" className="mt-4 text-error">{fileError}</p>}
+      {fileError && <p role="alert" className="mt-6 rounded-lg bg-error-container px-4 py-3 text-sm text-error">{fileError}</p>}
 
       {/* Step 1: Upload */}
       {step === "upload" && (
         <label
           onDrop={handleDrop}
           onDragOver={(e) => e.preventDefault()}
-          className="mt-6 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-outline-variant px-5 py-12 text-center transition-colors hover:border-primary hover:bg-accent/40 focus-within:border-primary"
+          className="mt-8 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-input bg-card px-6 py-14 text-center shadow-soft transition-colors hover:border-gold hover:bg-secondary-fixed focus-within:border-gold sm:py-20"
         >
-          <span className="text-lg font-medium">
+          <span aria-hidden="true" className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold/25">
+            <Upload className="h-6 w-6" strokeWidth={1.25} />
+          </span>
+          <span className="font-display text-2xl">
             Drop your contact list here
           </span>
-          <span className="text-sm text-on-surface-variant">
+          <span className="max-w-xl text-sm leading-6 text-muted-foreground">
             An Excel or CSV file exported from your phone, email, or another CRM. We match the columns for you, and you review everything before it is saved.
           </span>
-          <span className="mt-3 inline-flex h-10 items-center rounded-md bg-primary px-5 text-sm font-semibold text-on-primary">
+          <span className="mt-5 inline-flex h-10 items-center rounded-lg bg-primary px-5 text-sm font-medium tracking-[0.01em] text-primary-foreground shadow-sm">
             Choose a file
           </span>
-          <span className="mt-2 text-xs text-on-surface-variant">
+          <span className="mt-3 text-xs text-muted-foreground">
             The first row should hold the column names. Up to 10,000 contacts, 5 MB.
           </span>
           <input
@@ -226,11 +230,11 @@ export default function ImportContactsPage() {
 
       {/* Step 2: Map Fields */}
       {step === "map" && (
-        <div className="mt-6 space-y-4">
+        <div className="mt-8 max-w-3xl space-y-6">
           {(() => {
             const open = unmatchedHeaders(mapping);
             return (
-              <p className="text-sm leading-6 text-on-surface-variant">
+              <p className="text-sm leading-6 text-muted-foreground">
                 We found {plural(csvRows.length, "contact")} and matched {csvHeaders.length - open.length} of {plural(csvHeaders.length, "column")} for you.{" "}
                 {open.length > 0
                   ? `Choose where ${open.length === 1 ? "this one goes" : `these ${open.length} go`}, or leave ${open.length === 1 ? "it" : "them"} on Skip to leave ${open.length === 1 ? "it" : "them"} out: ${open.join(", ")}.`
@@ -238,7 +242,7 @@ export default function ImportContactsPage() {
               </p>
             );
           })()}
-          <div className="divide-y divide-outline-variant rounded-xl border border-outline-variant bg-surface-container-lowest px-4 [&>div]:py-3">
+          <div className="divide-y divide-border rounded-xl bg-card px-5 shadow-soft ring-1 ring-foreground/[0.07] [&>div]:py-3.5">
             {csvHeaders.map((header) => (
               <div key={header} className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-6">
                 <span className="break-words text-sm font-medium">
@@ -267,17 +271,17 @@ export default function ImportContactsPage() {
 
           <div>
             <Label htmlFor="import-tags">Add a tag to everyone in this file (optional)</Label>
-            <Input id="import-tags" value={batchTags} onChange={(e) => setBatchTags(e.target.value)} placeholder="e.g. Past Client, Sphere" />
+            <Input id="import-tags" className="mt-1.5" value={batchTags} onChange={(e) => setBatchTags(e.target.value)} placeholder="e.g. Past Client, Sphere" />
           </div>
-          <p className="text-sm text-on-surface-variant">Tags are labels you can filter by later. Extra emails, phones, and family details are kept as notes on the contact.</p>
+          <p className="-mt-3 text-sm leading-6 text-muted-foreground">Tags are labels you can filter by later. Extra emails, phones, and family details are kept as notes on the contact.</p>
           <div>
             <Label>If someone in this file is already in your contacts</Label>
-            <p className="text-sm text-on-surface-variant">We treat it as the same person when the email, phone, or mailing address matches.</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">We treat it as the same person when the email, phone, or mailing address matches.</p>
             <Select
               value={duplicateAction}
               onValueChange={(v) => v !== null && setDuplicateAction(v as typeof duplicateAction)}
             >
-              <SelectTrigger className="mt-1 w-full">
+              <SelectTrigger className="mt-2 w-full">
                 <SelectValue>{DUPLICATE_CHOICES[duplicateAction]}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -288,7 +292,7 @@ export default function ImportContactsPage() {
             </Select>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 border-t pt-6">
             <Button
               onClick={() => goToStep("preview")}
               disabled={!hasNameColumn(mapping)}
@@ -300,33 +304,33 @@ export default function ImportContactsPage() {
             </Button>
           </div>
           {!hasNameColumn(mapping) && (
-            <p className="text-sm text-on-surface-variant">Pick the column that holds the person&apos;s name to continue.</p>
+            <p className="text-sm text-muted-foreground">Pick the column that holds the person&apos;s name to continue.</p>
           )}
         </div>
       )}
 
       {/* Step 3: Preview */}
       {step === "preview" && (
-        <div className="mt-6 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="mt-8 space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="text-lg font-semibold">Review your contacts</h2>
-              <p className="mt-1 break-words text-sm text-on-surface-variant">{fileName} · {plural(csvRows.length, "contact")} · If already in your contacts: {DUPLICATE_SUMMARY[duplicateAction]}</p>
+              <h2 className="text-2xl">Review your contacts</h2>
+              <p className="mt-2 break-words text-sm text-muted-foreground">{fileName} · {plural(csvRows.length, "contact")} · If already in your contacts: {DUPLICATE_SUMMARY[duplicateAction]}</p>
             </div>
             <Button variant="outline" onClick={() => { setImportError(""); goToStep("map"); }} disabled={checkingBackend}>Change column matching</Button>
           </div>
-          <p className="text-sm text-on-surface-variant">This is how your contacts will look. Nothing is saved until you press Import.</p>
-          {importError && <div role="alert" className="rounded-xl border border-error/30 bg-error-container/30 p-4 text-sm leading-6 text-error">{importError}</div>}
+          <p className="text-sm text-muted-foreground">This is how your contacts will look. Nothing is saved until you press Import.</p>
+          {importError && <div role="alert" className="rounded-lg bg-error-container px-4 py-3 text-sm leading-6 text-error">{importError}</div>}
           <ContactImportPreview contacts={previewRows} startIndex={previewStart} />
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <p className="tabular-nums text-on-surface-variant">Showing {previewStart + 1}–{Math.min(previewStart + PREVIEW_PAGE_SIZE, csvRows.length)} of {csvRows.length} contacts</p>
+            <p className="tabular-nums text-muted-foreground">Showing {previewStart + 1}–{Math.min(previewStart + PREVIEW_PAGE_SIZE, csvRows.length)} of {csvRows.length} contacts</p>
             <div className="flex gap-2">
-              <Button variant="outline" disabled={previewPage === 0 || checkingBackend} onClick={() => { setPreviewPage((page) => page - 1); window.scrollTo({ top: 0, behavior: "instant" }); }}>Previous</Button>
-              <Button variant="outline" disabled={previewStart + PREVIEW_PAGE_SIZE >= csvRows.length || checkingBackend} onClick={() => { setPreviewPage((page) => page + 1); window.scrollTo({ top: 0, behavior: "instant" }); }}>Next</Button>
+              <Button variant="outline" size="sm" disabled={previewPage === 0 || checkingBackend} onClick={() => { setPreviewPage((page) => page - 1); window.scrollTo({ top: 0, behavior: "instant" }); }}>Previous</Button>
+              <Button variant="outline" size="sm" disabled={previewStart + PREVIEW_PAGE_SIZE >= csvRows.length || checkingBackend} onClick={() => { setPreviewPage((page) => page + 1); window.scrollTo({ top: 0, behavior: "instant" }); }}>Next</Button>
             </div>
           </div>
-          <div className="flex flex-col items-start gap-3 border-t border-outline-variant pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-on-surface-variant">No emails or texts will be sent to anyone.</p>
+          <div className="flex flex-col items-start gap-4 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-muted-foreground">No emails or texts will be sent to anyone.</p>
             <Button onClick={handleImport} disabled={checkingBackend}>{checkingBackend ? "Checking workspace…" : `Import ${plural(csvRows.length, "contact")}`}</Button>
           </div>
         </div>
@@ -334,17 +338,17 @@ export default function ImportContactsPage() {
 
       {/* Step 4: Importing */}
       {step === "importing" && (
-        <div className="mt-6 space-y-4">
-          <p className="text-lg font-medium">Importing...</p>
-          <div className="h-3 w-full rounded-md bg-surface-container-high">
+        <div className="mt-8 max-w-2xl space-y-4 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
+          <p className="font-display text-2xl">Importing...</p>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div
-              className="h-3 rounded-md bg-primary transition-all"
+              className="h-1.5 rounded-full bg-primary transition-all"
               style={{
                 width: `${progress.total ? (progress.current / progress.total) * 100 : 0}%`,
               }}
             />
           </div>
-          <p className="text-sm text-on-surface-variant">
+          <p className="text-sm tabular-nums text-muted-foreground">
             {progress.current} of {progress.total} rows processed
           </p>
         </div>
@@ -352,54 +356,54 @@ export default function ImportContactsPage() {
 
       {/* Step 5: Summary + Celebration */}
       {step === "summary" && (
-        <div className="mt-6 space-y-6">
+        <div className="mt-8 space-y-8">
           {/* Celebration Header */}
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary">
-              {summary.errors.length ? <AlertCircle className="h-6 w-6 text-on-primary" strokeWidth={1.5} /> : <PartyPopper className="h-6 w-6 text-on-primary" strokeWidth={1.5} />}
+          <div className="flex items-center gap-4">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold/25">
+              {summary.errors.length ? <AlertCircle className="h-6 w-6" strokeWidth={1.25} /> : <PartyPopper className="h-6 w-6" strokeWidth={1.25} />}
             </div>
-            <div>
-              <h2 className="font-sans text-2xl font-semibold text-on-surface">
+            <div className="min-w-0">
+              <h2 className="text-2xl">
                 {summary.errors.length ? "Import finished with issues" : `${plural(summary.created + summary.merged, "contact")} saved`}
               </h2>
-              <p className="text-sm text-on-surface-variant">
+              <p className="mt-1 text-sm text-muted-foreground">
                 {summary.errors.length ? "Review the issue below before retrying." : "Your contacts are in. Nobody was emailed or texted."}
               </p>
             </div>
           </div>
 
           {/* Stats */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="rounded-xl bg-success/10 p-4 text-center">
-              <p className="font-sans tabular-nums text-3xl font-semibold text-success">
+          <div className="grid grid-cols-1 divide-y divide-border rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07] md:grid-cols-3 md:divide-x md:divide-y-0">
+            <div className="px-6 py-6">
+              <p className="font-display text-4xl tabular-nums text-foreground">
                 {summary.created}
               </p>
-              <p className="text-sm text-on-surface-variant">New contacts added</p>
+              <p className="mt-2 text-sm text-muted-foreground">New contacts added</p>
             </div>
-            <div className="rounded-xl bg-warning/10 p-4 text-center">
-              <p className="font-sans tabular-nums text-3xl font-semibold text-warning">
+            <div className="px-6 py-6">
+              <p className="font-display text-4xl tabular-nums text-foreground">
                 {summary.skipped}
               </p>
-              <p className="text-sm text-on-surface-variant">Already in your contacts, left as they were</p>
+              <p className="mt-2 text-sm text-muted-foreground">Already in your contacts, left as they were</p>
             </div>
-            <div className="rounded-xl bg-info/10 p-4 text-center">
-              <p className="font-sans tabular-nums text-3xl font-semibold text-info">
+            <div className="px-6 py-6">
+              <p className="font-display text-4xl tabular-nums text-foreground">
                 {summary.merged}
               </p>
-              <p className="text-sm text-on-surface-variant">Existing contacts updated</p>
+              <p className="mt-2 text-sm text-muted-foreground">Existing contacts updated</p>
             </div>
           </div>
 
           {/* Insights Card */}
           {insights && (insights.birthdaysThisWeek > 0 || developmentFeaturesEnabled) && (
-            <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-none space-y-4">
-              <h3 className="font-sans text-lg font-semibold text-on-surface">
+            <div className="space-y-4 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
+              <h3 className="text-lg">
                 Quick Insights
               </h3>
               <div className="space-y-3">
                 {insights.birthdaysThisWeek > 0 && (
                   <div className="flex items-center gap-3 text-sm">
-                    <Cake className="h-5 w-5 text-tertiary" strokeWidth={1.5} />
+                    <Cake className="h-5 w-5 text-gold-deep" strokeWidth={1.5} />
                     <span>
                       <strong>{insights.birthdaysThisWeek}</strong> contact
                       {insights.birthdaysThisWeek !== 1 ? "s have" : " has"} a
@@ -429,7 +433,7 @@ export default function ImportContactsPage() {
                 {!insights.birthdaysThisWeek &&
                   !insights.notContactedIn90Days &&
                   !insights.topScoredContact && (
-                    <p className="text-sm text-on-surface-variant">
+                    <p className="text-sm text-muted-foreground">
                       Insights will appear here as your contacts engage with your
                       portal and communications.
                     </p>
@@ -440,12 +444,12 @@ export default function ImportContactsPage() {
 
           {/* Errors */}
           {summary.errors.length > 0 && (
-            <div className="rounded-xl border border-error/20 bg-error-container/30 p-4">
+            <div className="rounded-lg bg-error-container p-5">
               <p className="font-medium text-error">
                 {summary.errors.length} error
                 {summary.errors.length !== 1 ? "s" : ""}:
               </p>
-              <ul className="mt-2 list-disc pl-5 text-sm text-error/80">
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-on-error-container">
                 {summary.errors.slice(0, 20).map((err, i) => (
                   <li key={i}>{err}</li>
                 ))}
@@ -461,13 +465,11 @@ export default function ImportContactsPage() {
             {safeRetry && summary.errors.length > 0 && <Button variant="outline" onClick={() => { setDuplicateAction("skip"); setImportError(""); goToStep("preview"); }}>Review and try again, keeping the contacts I already have</Button>}
             <Button
               onClick={() => router.push("/dashboard/contacts")}
-              className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm"
             >
               See my contacts
             </Button>
             <Button
               variant="outline"
-              className="rounded-md px-6 py-3"
               onClick={() => {
                 goToStep("upload");
                 setBatchTags("");

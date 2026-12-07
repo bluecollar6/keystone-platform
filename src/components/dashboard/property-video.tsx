@@ -126,7 +126,7 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}
-          className="mt-2 h-2 overflow-hidden rounded-full bg-muted"
+          className="mt-3 h-1 overflow-hidden rounded-full bg-sand"
         >
           <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} />
         </div>
@@ -148,8 +148,8 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
   }
 
   return (
-    <section id="video" aria-labelledby="video-heading" className="mt-10 scroll-mt-6 border-t pt-6">
-      <h2 id="video-heading" className="text-lg font-semibold">
+    <section id="video" aria-labelledby="video-heading" className="mt-10 scroll-mt-6">
+      <h2 id="video-heading" className="text-2xl">
         Promo video
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
@@ -160,13 +160,13 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
       {!info.connected ? (
         <p className="mt-3 text-sm text-muted-foreground">Videos cannot be made until the video maker is connected.</p>
       ) : (
-        <div className="mt-4 rounded-xl border p-4">
-          <ol aria-label="Steps to the film" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <div className="mt-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
+          <ol aria-label="Steps to the film" className="flex flex-wrap gap-x-6 gap-y-1.5 text-[11px] font-semibold uppercase tracking-[0.14em]">
             {STEPS.map((step, index) => (
               <li
                 key={step}
                 aria-current={index === at ? "step" : undefined}
-                className={index === at ? "font-semibold text-primary" : index < at ? "text-foreground" : "text-muted-foreground"}
+                className={index === at ? "text-gold-deep" : index < at ? "text-primary" : "text-muted-foreground"}
               >
                 {index < at ? "✓ " : `${index + 1}. `}
                 {step}
@@ -198,7 +198,7 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
               . You can look at the plan and change it first, for free.
             </p>
           ) : video.state === "stopped" ? (
-            <p role="alert" className="mt-3 rounded-md border border-destructive/40 p-3 text-sm">
+            <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-error-container p-4 text-sm text-on-error-container">
               {video.message || "The video stopped."}
             </p>
           ) : video.state === "ready" ? (
@@ -259,13 +259,13 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
             poster={info.posterUrl ?? undefined}
             src={info.filmUrl}
             aria-label={`Promo video of ${property.address}`}
-            className="w-full max-w-2xl rounded-md border bg-black"
+            className="w-full max-w-2xl rounded-lg border bg-black"
           />
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <a
               href={info.filmUrl}
               download={`${property.address} video.mp4`}
-              className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted"
+              className="inline-flex h-10 items-center rounded-lg border border-input bg-paper px-4 text-sm font-medium transition-colors hover:border-gold/60 hover:bg-secondary-fixed"
             >
               Download the video
             </a>

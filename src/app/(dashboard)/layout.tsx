@@ -16,11 +16,11 @@ export default function DashboardLayout({
   return (
     <ConvexClientProvider>
       <div className="min-h-screen bg-background">
-        <header className="sticky top-0 z-30 border-b bg-background">
+        <header className="surface-forest sticky top-0 z-30 shadow-md">
           <div className="mx-auto flex h-18 max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-8">
             <div className="flex items-center gap-3">
               <MobileNavigation />
-              <Brand href="/dashboard" />
+              <Brand href="/dashboard" tone="dark" />
             </div>
             <WorkspaceNavigation />
             <div className="flex shrink-0 items-center gap-1 sm:gap-3">
@@ -28,7 +28,7 @@ export default function DashboardLayout({
                 <Link
                   href="/dashboard/alerts"
                   aria-label="Notifications"
-                  className="rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-primary"
+                  className="rounded-md p-2 text-cream/70 transition-colors hover:bg-white/10 hover:text-cream"
                 >
                   <Bell className="h-5 w-5" strokeWidth={1.5} />
                 </Link>
@@ -38,18 +38,19 @@ export default function DashboardLayout({
                 <Link
                   href="/dashboard/settings"
                   aria-label="Settings"
-                  className="hidden rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-primary sm:inline-flex"
+                  className="hidden rounded-md p-2 text-cream/70 transition-colors hover:bg-white/10 hover:text-cream sm:inline-flex"
                 >
                   <Settings className="h-5 w-5" strokeWidth={1.5} />
                 </Link>
               )}
-              <UserButton appearance={{ elements: { avatarBox: "h-8 w-8" } }} />
+              <UserButton appearance={{ elements: { avatarBox: "h-8 w-8 ring-1 ring-gold-bright/60 ring-offset-2 ring-offset-forest" } }} />
             </div>
           </div>
+          <div aria-hidden="true" className="gold-hairline opacity-70" />
         </header>
         <main
           id="main-content"
-          className="mx-auto w-full min-w-0 max-w-[1600px] p-4 sm:p-8"
+          className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-6 sm:px-8 sm:py-10"
         >
           <DashboardGuard>{children}</DashboardGuard>
         </main>

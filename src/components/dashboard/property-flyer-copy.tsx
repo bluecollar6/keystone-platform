@@ -125,8 +125,8 @@ export function FlyerCopyPanel({
   }
 
   return (
-    <section aria-labelledby="flyer-copy-heading" className="rounded-md border p-3">
-      <h3 id="flyer-copy-heading" className="text-sm font-semibold">Copy the layout of a flyer you already use</h3>
+    <section aria-labelledby="flyer-copy-heading" className="rounded-lg border bg-card p-4">
+      <h3 id="flyer-copy-heading" className="font-display text-lg">Copy the layout of a flyer you already use</h3>
       <p className="mt-1 text-xs text-muted-foreground">
         Upload one of your own flyers. The assistant notes where the photos, address, price and your details sit, and its
         colours, and draws this listing the same way. Its old photos and wording are not kept. Lettering is the closest
@@ -146,7 +146,7 @@ export function FlyerCopyPanel({
       <div className="mt-3 flex flex-wrap items-start gap-3">
         {picked ? (
           // eslint-disable-next-line @next/next/no-img-element -- a picture made in the browser, not a static asset
-          <img src={picked.preview} alt="The flyer you uploaded" className="h-40 w-auto rounded-sm shadow ring-1 ring-black/10" />
+          <img src={picked.preview} alt="The flyer you uploaded" className="h-40 w-auto rounded-sm shadow-soft ring-1 ring-foreground/10" />
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
           {trial ? (
@@ -179,7 +179,7 @@ export function FlyerCopyPanel({
           {problem ? <p role="alert" className="text-sm font-medium">{problem}</p> : null}
         </div>
       </div>
-      <div className="mt-3 flex flex-wrap gap-3 border-t pt-2">
+      <div className="mt-4 flex flex-wrap gap-4 border-t pt-3">
         <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={onClose}>
           Close
         </button>

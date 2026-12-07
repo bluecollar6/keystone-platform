@@ -90,10 +90,10 @@ export function ContactTextingConsent({
   };
 
   return (
-    <div className="rounded-md border p-3 text-sm" data-testid="texting-consent">
+    <div className="rounded-lg border bg-card px-3.5 py-3 text-sm" data-testid="texting-consent">
       <p className="font-medium">{headline}</p>
       {consent.blockedReason && consent.status !== "revoked" && (
-        <p className="mt-1 text-xs text-muted-foreground">{consent.blockedReason}</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">{consent.blockedReason}</p>
       )}
       <div className="mt-2 flex flex-wrap gap-2">
         {consent.records.length > 0 && (
@@ -108,7 +108,7 @@ export function ContactTextingConsent({
         )}
       </div>
       {showHistory && (
-        <ul className="mt-3 space-y-3 border-t pt-3 text-xs">
+        <ul className="mt-3 space-y-3 border-t pt-3 text-xs leading-5">
           {consent.records.map((record) => (
             <li key={record._id}>
               <p>

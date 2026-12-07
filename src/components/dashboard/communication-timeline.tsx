@@ -25,14 +25,14 @@ const CHANNEL_ICONS: Record<Channel, string> = {
 };
 
 const STATUS_COLORS: Record<string, string> = {
-  queued: "bg-gray-100 text-gray-600",
-  sent: "bg-blue-100 text-blue-700",
-  delivered: "bg-green-100 text-green-700",
-  opened: "bg-emerald-100 text-emerald-700",
-  clicked: "bg-teal-100 text-teal-700",
-  bounced: "bg-red-100 text-red-700",
-  complained: "bg-orange-100 text-orange-700",
-  failed: "bg-red-100 text-red-700",
+  queued: "bg-muted text-muted-foreground",
+  sent: "bg-info-container text-info",
+  delivered: "bg-success-container text-success",
+  opened: "bg-success-container text-success",
+  clicked: "bg-success-container text-success",
+  bounced: "bg-error-container text-error",
+  complained: "bg-warning-container text-warning",
+  failed: "bg-error-container text-error",
 };
 
 interface CommunicationTimelineProps {
@@ -88,9 +88,9 @@ export function CommunicationTimeline({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Actions */}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" onClick={() => setShowLogCall(true)}>
           Log Call
         </Button>
@@ -101,7 +101,7 @@ export function CommunicationTimeline({
 
       {/* Log Call Form */}
       {showLogCall && (
-        <div className="rounded border p-3 space-y-2">
+        <div className="space-y-3 rounded-xl bg-card p-4 shadow-soft ring-1 ring-foreground/[0.07]">
           <div className="flex gap-2">
             <Select value={callDirection} onValueChange={(v) => v !== null && setCallDirection(v as Direction)}>
               <SelectTrigger>
@@ -117,7 +117,7 @@ export function CommunicationTimeline({
             value={callNotes}
             onChange={(e) => setCallNotes(e.target.value)}
             placeholder="Call notes (optional)"
-            className="w-full rounded border px-2 py-1 text-sm"
+            className="w-full"
             rows={2}
           />
           <div className="flex gap-2">
@@ -137,12 +137,12 @@ export function CommunicationTimeline({
 
       {/* Add Note Form */}
       {showAddNote && (
-        <div className="rounded border p-3 space-y-2">
+        <div className="space-y-3 rounded-xl bg-card p-4 shadow-soft ring-1 ring-foreground/[0.07]">
           <Textarea
             value={noteBody}
             onChange={(e) => setNoteBody(e.target.value)}
             placeholder="Add a note..."
-            className="w-full rounded border px-2 py-1 text-sm"
+            className="w-full"
             rows={3}
           />
           <div className="flex gap-2">
@@ -199,30 +199,30 @@ export function CommunicationTimeline({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search messages..."
-          className="flex-1 px-2 py-1"
+          className="min-w-40 flex-1"
         />
       </div>
 
       {/* Timeline */}
-      <div className="space-y-1">
+      <div className="divide-y divide-border border-y empty:border-0">
         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {comms?.map((comm: any) => (
           <div
             key={comm._id}
-            className="rounded border p-3 cursor-pointer hover:bg-muted/40"
+            className="cursor-pointer px-2 py-3.5 transition-colors hover:bg-secondary-fixed"
             onClick={() =>
               setExpandedId(expandedId === comm._id ? null : comm._id)
             }
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium  text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-gold-deep">
                   {CHANNEL_ICONS[comm.channel as Channel] ?? comm.channel}
                 </span>
-                <span className="text-xs">
+                <span className="text-xs text-muted-foreground">
                   {comm.direction === "outbound" ? "↑" : "↓"}
                 </span>
-                <span className="text-sm">
+                <span className="min-w-0 break-words text-sm">
                   {comm.subject ??
                     (comm.body
                       ? comm.body.substring(0, 80) +
@@ -233,12 +233,12 @@ export function CommunicationTimeline({
               <div className="flex items-center gap-2">
                 {comm.status && (
                   <Badge
-                    className={STATUS_COLORS[comm.status] ?? "bg-gray-100 text-gray-600"}
+                    className={`rounded-md capitalize ${STATUS_COLORS[comm.status] ?? "bg-muted text-muted-foreground"}`}
                   >
                     {comm.status}
                   </Badge>
                 )}
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs tabular-nums text-muted-foreground">
                   {formatDate(comm.createdAt)}
                 </span>
               </div>
@@ -246,7 +246,7 @@ export function CommunicationTimeline({
 
             {/* Expanded content */}
             {expandedId === comm._id && comm.body && (
-              <div className="mt-2 rounded bg-muted/20 p-3 text-sm">
+              <div className="mt-3 rounded-lg bg-muted/60 p-4 text-sm leading-6">
                 {comm.channel === "email" ? (
                   <div dangerouslySetInnerHTML={{ __html: safeHtml(comm.body) }} />
                 ) : (
@@ -257,7 +257,7 @@ export function CommunicationTimeline({
           </div>
         ))}
         {comms?.length === 0 && (
-          <p className="py-8 text-center text-muted-foreground">
+          <p className="py-12 text-center text-sm text-muted-foreground">
             No communications yet.
           </p>
         )}

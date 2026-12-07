@@ -233,7 +233,7 @@ export function ReelMaker({
   return (
     <div className="mt-4">
       {atWork ? (
-        <p role="status" className="mb-4 rounded-md border bg-muted/40 p-3 text-sm">
+        <p role="status" className="mb-4 rounded-lg border-l-2 border-gold bg-gold-wash/50 px-4 py-3 text-sm">
           {view.busy
             ? "The film is being changed. Its shots can be chosen again when that is done."
             : `${view.doing || "Making the reel"}. This takes a few minutes. You can leave this page; the new reel appears here when it is done.`}
@@ -263,7 +263,7 @@ export function ReelMaker({
                 playsInline
                 preload="metadata"
                 aria-label={`Reel ${reel} as it is now`}
-                className="mt-2 aspect-[9/16] w-full rounded-md border bg-black"
+                className="mt-2 aspect-[9/16] w-full rounded-lg border bg-black"
               />
               <a
                 href={made.url}
@@ -287,7 +287,7 @@ export function ReelMaker({
             </p>
           </MoreInfo>
           {view.ranked && suggestedIds.length ? (
-            <div className="mt-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+            <div className="mt-3 rounded-lg border bg-card px-4 py-3 text-sm">
               <p>
                 <span className="font-medium">Suggested for a post to {SOCIAL_PURPOSES[purpose].name.toLowerCase()}:</span>{" "}
                 {suggestedIds.length} shots.
@@ -313,7 +313,7 @@ export function ReelMaker({
             {view.shots.map((shot) => {
               const on = chosen.includes(shot.id);
               return (
-                <li key={shot.id} className={`rounded-md border p-1.5 ${on ? "border-primary ring-2 ring-primary" : ""}`}>
+                <li key={shot.id} className={`rounded-lg border bg-card p-2 transition-colors ${on ? "border-primary ring-1 ring-primary" : ""}`}>
                   <label className="block cursor-pointer">
                     {shot.photoUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element -- a signed storage address, not a static asset
@@ -374,7 +374,7 @@ export function ReelMaker({
             </NativeSelect>
           </div>
 
-          <details className="mt-4 rounded-lg border bg-background px-4 py-2.5">
+          <details className="mt-4 rounded-lg border bg-card px-4 py-2.5">
             <summary className="cursor-pointer text-sm font-medium">
               On-screen graphics{" "}
               <span className="font-normal text-muted-foreground">

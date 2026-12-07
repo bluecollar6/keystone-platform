@@ -19,11 +19,11 @@ import { VerificationBadges } from "./verification-badges";
 import { ContactTextingConsent, useTextingConsent } from "./contact-texting-consent";
 const ContactForm = dynamic(
   () => import("./contact-form").then((m) => m.ContactForm),
-  { loading: () => <p role="status">Loading contact form…</p> },
+  { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading contact form…</p> },
 );
 const Timeline = dynamic(
   () => import("./communication-timeline").then((m) => m.CommunicationTimeline),
-  { loading: () => <p role="status">Loading timeline…</p> },
+  { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading timeline…</p> },
 );
 const EmailCompose = dynamic(() =>
   import("./email-compose-modal").then((m) => m.EmailComposeModal),
@@ -52,27 +52,27 @@ function Person({
 }) {
   return (
     <section className="min-w-0">
-      <h3 className="break-words text-base font-semibold">{name}</h3>
-      <p className="mb-3 mt-1 text-xs text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <h3 className="mb-2 mt-1 break-words font-display text-[1.0625rem] leading-6 font-normal">{name}</h3>
       {email ? (
         <a
           href={`mailto:${email}`}
-          className="block break-all text-sm leading-7 hover:underline"
+          className="block break-all text-sm leading-7 decoration-gold/60 hover:underline"
         >
           {email}
         </a>
       ) : (
-        <p className="text-sm text-muted-foreground">No email recorded</p>
+        <p className="text-sm leading-7 text-muted-foreground/80">No email recorded</p>
       )}
       {phone ? (
         <a
           href={`tel:${phone}`}
-          className="block text-sm leading-7 hover:underline"
+          className="block text-sm leading-7 tabular-nums decoration-gold/60 hover:underline"
         >
           {phone}
         </a>
       ) : (
-        <p className="text-sm text-muted-foreground">No phone recorded</p>
+        <p className="text-sm leading-7 text-muted-foreground/80">No phone recorded</p>
       )}
     </section>
   );
@@ -86,7 +86,7 @@ function Address({
 }) {
   return (
     <section className="min-w-0">
-      <h3 className="mb-3 text-sm font-semibold">{label}</h3>
+      <h3 className={`${LABEL} mb-3`}>{label}</h3>
       {value ? (
         <p className="break-words text-sm leading-7">
           {value.street}
@@ -96,11 +96,13 @@ function Address({
             .join(", ")}
         </p>
       ) : (
-        <p className="text-sm text-muted-foreground">No address recorded</p>
+        <p className="text-sm leading-7 text-muted-foreground/80">No address recorded</p>
       )}
     </section>
   );
 }
+/** Small tracked capitals: the label above each group of details. */
+const LABEL = "text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground";
 function revealTaskTitle(input: HTMLInputElement | null) {
   if (!input) return;
   input.focus({ preventScroll: true });
@@ -182,20 +184,21 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   };
   if (contact === undefined)
     return (
-      <p role="status" className="p-8 text-sm text-muted-foreground">
+      <p role="status" className="py-10 text-sm text-muted-foreground sm:px-2">
         Loading contact…
       </p>
     );
   if (!contact)
     return (
-      <div className="p-8">
-        <h2 className="text-xl font-semibold">Contact not found</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
+      <div className="py-10 sm:px-2 sm:py-16">
+        <h2 className="text-2xl">Contact not found</h2>
+        <span aria-hidden="true" className="gold-rule mt-4" />
+        <p className="mt-4 max-w-md text-sm leading-6 text-muted-foreground">
           It may have been removed or belongs to a different workspace.
         </p>
         <Link
           href="/dashboard/contacts"
-          className="mt-4 inline-block text-sm text-primary underline"
+          className="mt-5 inline-block text-sm font-medium text-primary underline decoration-gold/60"
         >
           Return to contacts
         </Link>
@@ -203,8 +206,9 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
     );
   if (editing)
     return (
-      <div className="p-5 sm:p-8">
-        <h2 className="mb-6 text-xl font-semibold">Edit contact</h2>
+      <div className="max-w-3xl rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
+        <h2 className="text-2xl">Edit contact</h2>
+        <span aria-hidden="true" className="gold-rule mb-7 mt-4" />
         <ContactForm
           contact={contact}
           onSave={() => setEditing(false)}
@@ -213,12 +217,12 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
       </div>
     );
   return (
-    <div className="grid min-w-0 gap-8 xl:grid-cols-[minmax(0,1fr)_240px]">
+    <div className="grid min-w-0 gap-10 xl:grid-cols-[minmax(0,1fr)_280px] xl:gap-12">
       <article className="min-w-0">
-        <div className="flex items-start gap-3">
+        <div className="flex items-center gap-4 sm:gap-5">
           <div
             aria-hidden="true"
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-accent text-base font-medium text-primary"
+            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gold-wash font-display text-lg uppercase tracking-wide text-gold-deep ring-1 ring-gold/30 sm:h-16 sm:w-16 sm:text-xl"
           >
             {contact.primaryName
               .split(" ")
@@ -227,10 +231,10 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               .slice(0, 2)}
           </div>
           <div className="min-w-0">
-            <h2 className="break-words text-2xl font-semibold tracking-tight">
+            <h2 className="break-words text-2xl leading-tight sm:text-[2.125rem]">
               {contact.primaryName}
             </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-1.5 text-sm text-muted-foreground">
               {contact.spouseName ? "Household · 2 people" : "Contact details"}
               {contact.source
                 ? ` · ${SOURCE_LABELS[contact.source] ?? contact.source}`
@@ -241,16 +245,16 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
         {contact.unsubscribed && (
           <p
             role="status"
-            className="mt-5 rounded-md bg-warning-container p-3 text-sm text-warning"
+            className="mt-6 rounded-lg bg-warning-container px-4 py-3 text-sm leading-6 text-warning"
           >
             Unsubscribed from marketing. Contact details remain available for
             reference.
           </p>
         )}
         {!canEdit && (
-          <p className="mt-4 text-xs text-muted-foreground">Read-only access</p>
+          <p className="mt-5 text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Read-only access</p>
         )}
-        <div className="mb-6 mt-5 flex flex-wrap gap-2 border-b pb-6">
+        <div className="mb-8 mt-6 flex flex-wrap items-center gap-2 border-b pb-8">
           <Button variant="outline" disabled={!canEdit} onClick={() => setNoteOpen(true)}>
             Add note
           </Button>
@@ -274,7 +278,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
         {taskOpen && (
           <form
             id="household-task"
-            className="mb-6 space-y-3 rounded-lg border bg-background p-3"
+            className="mb-8 max-w-xl space-y-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]"
             onSubmit={(event) => {
               event.preventDefault();
               const due = taskDate ? new Date(taskDate).getTime() : undefined;
@@ -295,21 +299,21 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               );
             }}
           >
-            <label className="block text-xs font-medium">
+            <label className="block text-sm font-medium">
               Task title
               <Input
                 ref={taskTitleInput}
-                className="mt-1"
+                className="mt-1.5"
                 value={taskTitle}
                 required
                 onChange={(e) => setTaskTitle(e.target.value)}
               />
             </label>
-            <label className="block text-xs font-medium">
+            <label className="block text-sm font-medium">
               Due date
               <Input
                 type="datetime-local"
-                className="mt-1"
+                className="mt-1.5"
                 value={taskDate}
                 onChange={(e) => setTaskDate(e.target.value)}
               />
@@ -335,7 +339,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
         )}
         <Tabs value={tab} onValueChange={(value) => setTab(String(value))}>
           {developmentFeaturesEnabled && (
-            <div className="overflow-x-auto">
+            <div className="mb-6 overflow-x-auto">
               <TabsList>
                 <TabsTrigger value="household">Household</TabsTrigger>
                 <TabsTrigger value="timeline">Timeline</TabsTrigger>
@@ -345,12 +349,12 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               </TabsList>
             </div>
           )}
-          <TabsContent value="household" className="space-y-6 pt-0">
+          <TabsContent value="household" className="space-y-8 pt-0">
             <div>
-              <h3 className="mb-4 text-sm font-semibold">
+              <h3 className={`${LABEL} mb-5`}>
                 People & contact details
               </h3>
-              <div className="grid gap-6 sm:grid-cols-2">
+              <div className="grid gap-8 sm:grid-cols-2">
                 <Person
                   name={contact.primaryName}
                   email={contact.primaryEmail}
@@ -369,27 +373,27 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 )}
               </div>
             </div>
-            <div className="grid gap-6 border-t pt-6 sm:grid-cols-2">
+            <div className="grid gap-8 border-t pt-8 sm:grid-cols-2">
               <Address label="Mailing address" value={contact.mailingAddress} />
               <Address
                 label="Secondary address"
                 value={contact.secondaryAddress}
               />
             </div>
-            <div className="flex flex-wrap gap-x-10 gap-y-4 border-t pt-5 text-sm">
+            <div className="flex flex-wrap gap-x-14 gap-y-5 border-t pt-8 text-sm">
               <div>
-                <p className="mb-1 text-xs text-muted-foreground">
+                <p className={`${LABEL} mb-1.5`}>
                   Last contacted
                 </p>
-                {date(contact.lastContactedAt)}
+                <span className={contact.lastContactedAt ? "tabular-nums" : "text-muted-foreground/80"}>{date(contact.lastContactedAt)}</span>
               </div>
               <div>
-                <p className="mb-1 text-xs text-muted-foreground">Added</p>
-                {date(contact.createdAt)}
+                <p className={`${LABEL} mb-1.5`}>Added</p>
+                <span className={contact.createdAt ? "tabular-nums" : "text-muted-foreground/80"}>{date(contact.createdAt)}</span>
               </div>
               {developmentFeaturesEnabled && (
                 <div>
-                  <p className="mb-1 text-xs text-muted-foreground">
+                  <p className={`${LABEL} mb-1.5`}>
                     Behavioral score
                   </p>
                   {contact.behavioralScore ?? "Not available"}
@@ -397,11 +401,11 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               )}
             </div>
             {contact.notes && (
-              <section className="border-t pt-6">
-                <h3 className="mb-3 text-sm font-semibold">
+              <section className="border-t pt-8">
+                <h3 className={`${LABEL} mb-3`}>
                   Imported notes & additional details
                 </h3>
-                <p className="whitespace-pre-wrap break-words text-sm leading-7 text-muted-foreground">
+                <p className="max-w-2xl whitespace-pre-wrap break-words text-sm leading-7 text-foreground/80">
                   {contact.notes}
                 </p>
               </section>
@@ -415,11 +419,11 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
           </TabsContent>
           <TabsContent value="activity" className="space-y-4 pt-6">
             {activities === undefined ? (
-              <p role="status">Loading activity…</p>
+              <p role="status" className="text-muted-foreground">Loading activity…</p>
             ) : activities.length ? (
               activities.map((item) => (
-                <div key={item._id} className="border-b pb-3 text-sm">
-                  <p className="font-medium">
+                <div key={item._id} className="border-b pb-4 text-sm">
+                  <p className="font-medium capitalize">
                     {item.activityType.replaceAll("_", " ")}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
@@ -437,7 +441,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               workspace.
             </p>
             <Link
-              className="text-sm text-primary underline"
+              className="text-sm font-medium text-primary underline decoration-gold/60"
               href="/dashboard/transactions"
             >
               Open transactions
@@ -449,7 +453,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               transaction to view or upload files.
             </p>
             <Link
-              className="text-sm text-primary underline"
+              className="text-sm font-medium text-primary underline decoration-gold/60"
               href="/dashboard/transactions"
             >
               Find a transaction
@@ -459,11 +463,11 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
       </article>
       <aside
         aria-label="Follow-up and notes"
-        className="min-w-0 self-start border-t pt-6 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0"
+        className="min-w-0 self-start border-t pt-8 xl:border-l xl:border-t-0 xl:pl-10 xl:pt-1"
       >
         <section>
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">Next follow-up</h3>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h3 className={`${LABEL} mb-0`}>Next follow-up</h3>
             <Button
               variant="ghost"
               size="sm"
@@ -483,12 +487,12 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             pendingTasks.slice(0, 3).map((task) => (
               <label
                 key={task._id}
-                className="mb-4 flex items-start gap-2 text-sm"
+                className="mb-4 flex items-start gap-3 text-sm last:mb-0"
               >
                 <input
                   type="checkbox"
                   checked={task.status === "completed"}
-                  className="mt-1"
+                  className="mt-0.5 h-4 w-4 shrink-0"
                   aria-label={`Complete ${task.title}`}
                   disabled={!canEdit || saving}
                   onChange={() =>
@@ -501,7 +505,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 />
                 <span className="min-w-0 break-words">
                   <span className="block font-medium">{task.title}</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">
+                  <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">
                     {task.dueDate
                       ? new Date(task.dueDate).toLocaleString(undefined, {
                           month: "short",
@@ -515,14 +519,14 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               </label>
             ))
           ) : (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm leading-6 text-muted-foreground">
               Nothing scheduled. Add a task to remind yourself to reach out.
             </p>
           )}
         </section>
         <ContactProperties contactId={contactId} />
-        <section className="mt-6 border-t pt-5">
-          <h3 className="mb-4 text-sm font-semibold">Recent notes</h3>
+        <section className="mt-8 border-t pt-7">
+          <h3 className={`${LABEL} mb-3`}>Recent notes</h3>
           {noteOpen && (
             <form
               className="mb-5 space-y-2"
@@ -539,7 +543,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               }}
             >
               <label
-                className="block text-xs font-medium"
+                className="block text-sm font-medium"
                 htmlFor="household-note"
               >
                 Note
@@ -578,8 +582,8 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             </p>
           ) : notes.length ? (
             notes.slice(0, 3).map((item) => (
-              <div key={item._id} className="mb-5 text-sm">
-                <p className="mb-2 text-xs text-muted-foreground">
+              <div key={item._id} className="mb-5 border-l border-gold/40 pl-3.5 text-sm last:mb-0">
+                <p className="mb-1 text-xs tabular-nums text-muted-foreground">
                   {date(item.createdAt)}
                 </p>
                 <p className="whitespace-pre-wrap break-words leading-6">
@@ -588,12 +592,12 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               </div>
             ))
           ) : (
-            <p className="text-sm text-muted-foreground">No notes yet. Use Add note to record a call, a meeting, or anything worth remembering.</p>
+            <p className="text-sm leading-6 text-muted-foreground">No notes yet. Use Add note to record a call, a meeting, or anything worth remembering.</p>
           )}
         </section>
         {developmentFeaturesEnabled && (
-          <section className="mt-6 space-y-2 border-t pt-5">
-            <h3 className="mb-3 text-sm font-semibold">Communication</h3>
+          <section className="mt-8 space-y-2 border-t pt-7">
+            <h3 className={`${LABEL} mb-3`}>Communication</h3>
             <Button
               className="w-full justify-start"
               variant="outline"
@@ -616,20 +620,20 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             </Button>
             <ContactTextingConsent contactId={contactId} consent={textingConsent} canEdit={canEdit} />
             <Link
-              className="block py-2 text-sm text-primary underline"
+              className="block py-2 text-sm font-medium text-primary underline decoration-gold/60"
               href="/dashboard/showings"
             >
               Open showings
             </Link>
           </section>
         )}
-        <section className="mt-6 border-t pt-5">
-          <h3 className="mb-3 text-sm font-semibold">Tags</h3>
-          <div className="flex flex-wrap gap-2">
+        <section className="mt-8 border-t pt-7">
+          <h3 className={`${LABEL} mb-3`}>Tags</h3>
+          <div className="flex flex-wrap gap-1.5">
             {contact.tags?.map((value) => (
               <span
                 key={value}
-                className="inline-flex max-w-full items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs"
+                className="inline-flex min-h-5 max-w-full items-center gap-0.5 rounded-md border border-border bg-secondary pl-2 text-xs font-medium text-secondary-foreground"
               >
                 <span className="break-words">{value}</span>
                 {canEdit && (
@@ -637,7 +641,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                     type="button"
                     aria-label={`Remove ${value} tag`}
                     disabled={saving}
-                    className="px-1"
+                    className="rounded-sm px-1.5 text-muted-foreground transition-colors hover:text-destructive"
                     onClick={() =>
                       void attempt(
                         () =>
@@ -658,7 +662,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
           </div>
           {canEdit && (
             <form
-              className="mt-3 flex gap-2"
+              className="mt-4 flex gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (tag.trim())
@@ -693,7 +697,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
           )}
         </section>
         {canEdit && (
-          <section className="mt-8 space-y-3 border-t pt-5">
+          <section className="mt-8 space-y-3 border-t pt-6">
             {developmentFeaturesEnabled && (
               <Button
                 className="w-full justify-start"
@@ -710,8 +714,8 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               </Button>
             )}
             {confirmDelete ? (
-              <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">
+              <div className="space-y-3">
+                <p className="text-xs leading-5 text-muted-foreground">
                   Remove {contact.primaryName} and their notes for good? This
                   cannot be undone.
                 </p>
@@ -739,7 +743,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               </div>
             ) : (
               <Button
-                className="text-destructive"
+                className="-ml-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
                 size="sm"
                 variant="ghost"
                 onClick={() => setConfirmDelete(true)}
@@ -779,14 +783,14 @@ function ContactProperties({ contactId }: { contactId: Id<"contacts"> }) {
     | undefined;
   if (!properties || properties.length === 0) return null;
   return (
-    <section className="mt-6 border-t pt-5">
-      <h3 className="mb-3 text-sm font-semibold">Properties</h3>
+    <section className="mt-8 border-t pt-7">
+      <h3 className={`${LABEL} mb-3`}>Properties</h3>
       <ul className="space-y-2">
         {properties.map((property) => (
           <li key={property._id}>
-            <Link href={`/dashboard/properties/${property._id}`} className="block rounded-md border px-3 py-2 text-sm hover:bg-accent/50">
+            <Link href={`/dashboard/properties/${property._id}`} className="block rounded-lg border bg-card px-3.5 py-2.5 text-sm transition-colors hover:border-gold/60 hover:bg-secondary-fixed">
               <span className="block font-medium">{property.address}</span>
-              <span className="block text-muted-foreground">
+              <span className="mt-0.5 block text-xs text-muted-foreground">
                 {[property.city, STAGE_LABELS[property.stage], property.archivedAt ? "Archived" : null].filter(Boolean).join(" · ")}
               </span>
             </Link>

@@ -64,24 +64,26 @@ export default function IntegrationsPage() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="font-sans text-2xl font-semibold text-on-surface">Integrations</h1>
-      <p className="mt-1 text-sm text-on-surface-variant">
+      <h1 className="text-xl">Integrations</h1>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">
         Connect external services to enhance your platform.
       </p>
 
-      <Tabs defaultValue="mls" className="mt-4">
+      <Tabs defaultValue="mls" className="mt-6">
+        <div className="overflow-x-auto pb-1.5">
         <TabsList>
           <TabsTrigger value="mls">MLS</TabsTrigger>
           <TabsTrigger value="leepa">Property Appraiser</TabsTrigger>
           <TabsTrigger value="social">Social Media</TabsTrigger>
           <TabsTrigger value="email-sync">Email Sync</TabsTrigger>
         </TabsList>
+        </div>
 
         {/* ─── MLS Section ──────────────────────────────────────────── */}
         <TabsContent value="mls">
-          <div className="mt-2 space-y-6">
+          <div className="mt-6 space-y-6">
           <div>
-            <Label className="mb-1">MLS Board</Label>
+            <Label className="mb-1.5">MLS Board</Label>
             <Select value={board} onValueChange={(v) => v !== null && setBoard(v)}>
               <SelectTrigger className="w-full">
                 <SelectValue />
@@ -91,20 +93,20 @@ export default function IntegrationsPage() {
                 <SelectItem value="mock">Mock Data (Development)</SelectItem>
               </SelectContent>
             </Select>
-            <p className="mt-1 text-xs text-on-surface-variant">
+            <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
               Currently using mock data. Additional boards will be supported in
               future updates.
             </p>
           </div>
 
-          <Card className="p-4">
-            <h2 className="font-semibold">RESO Web API Credentials</h2>
-            <p className="mt-1 text-xs text-on-surface-variant">
+          <Card className="gap-0 p-6 sm:p-7">
+            <h2 className="text-lg">RESO Web API Credentials</h2>
+            <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
               Enter your RESO Web API credentials provided by your MLS board.
             </p>
-            <div className="mt-4 space-y-3">
+            <div className="mt-5 space-y-4">
               <div>
-                <Label className="mb-1">
+                <Label className="mb-1.5">
                   Endpoint URL
                 </Label>
                 <Input
@@ -112,11 +114,11 @@ export default function IntegrationsPage() {
                   value={endpoint}
                   onChange={(e) => setEndpoint(e.target.value)}
                   placeholder="https://api.fgcmls.com/reso/odata"
-                  className="w-full rounded-md border px-3 py-2 text-sm"
+                  className="w-full"
                 />
               </div>
               <div>
-                <Label className="mb-1">
+                <Label className="mb-1.5">
                   Client ID
                 </Label>
                 <Input
@@ -128,7 +130,7 @@ export default function IntegrationsPage() {
                 />
               </div>
               <div>
-                <Label className="mb-1">
+                <Label className="mb-1.5">
                   Client Secret
                 </Label>
                 <Input
@@ -156,15 +158,15 @@ export default function IntegrationsPage() {
                     ? "text-success"
                     : connectionStatus === "error"
                       ? "text-error"
-                      : "text-on-surface-variant"
+                      : "text-muted-foreground"
                 }`}
               >
                 <span
-                  className={`h-2 w-2 rounded-md ${
+                  className={`h-2 w-2 rounded-full ${
                     connectionStatus === "connected"
                       ? "bg-success"
                       : connectionStatus === "error"
-                        ? "bg-error-container0"
+                        ? "bg-error"
                         : "bg-warning"
                   }`}
                 />
@@ -178,24 +180,24 @@ export default function IntegrationsPage() {
           </div>
 
           {statusMessage && (
-            <p className="rounded-lg bg-surface-container-low/40 p-3 text-sm">
+            <p className="rounded-lg bg-muted/70 px-4 py-3 text-sm leading-6">
               {statusMessage}
             </p>
           )}
 
           {connectionStatus === "connected" && (
-            <Card className="p-4">
-              <h2 className="font-semibold">Sync Status</h2>
+            <Card className="gap-0 p-6 sm:p-7">
+              <h2 className="text-lg">Sync Status</h2>
               <div className="mt-3 space-y-2 text-sm">
                 <p>
                   <span className="font-medium">Last sync:</span>{" "}
-                  <span className="text-on-surface-variant">
+                  <span className="text-muted-foreground">
                     Using mock data (no sync required)
                   </span>
                 </p>
                 <p>
                   <span className="font-medium">Listings:</span>{" "}
-                  <span className="text-on-surface-variant">
+                  <span className="text-muted-foreground">
                     20 mock listings
                   </span>
                 </p>
@@ -215,17 +217,17 @@ export default function IntegrationsPage() {
 
         {/* ─── LEEPA Section ────────────────────────────────────────── */}
         <TabsContent value="leepa">
-          <div className="mt-2 space-y-6">
-          <Card className="p-4">
-            <h2 className="font-semibold">Property Appraiser Configuration</h2>
-            <p className="mt-1 text-xs text-on-surface-variant">
+          <div className="mt-6 space-y-6">
+          <Card className="gap-0 p-6 sm:p-7">
+            <h2 className="text-lg">Property Appraiser Configuration</h2>
+            <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
               Configure property appraiser data lookups for owner information,
               tax records, and community bulk searches.
             </p>
 
-            <div className="mt-4 space-y-3">
+            <div className="mt-5 space-y-4">
               <div>
-                <Label className="mb-1">
+                <Label className="mb-1.5">
                   County
                 </Label>
                 <Select value={leepaCounty} onValueChange={(v) => v !== null && setLeepaCounty(v)}>
@@ -249,9 +251,9 @@ export default function IntegrationsPage() {
                 <Label htmlFor="leepaEnabled" className="text-sm">Enable property appraiser lookups</Label>
               </div>
 
-              <div className="rounded-lg bg-surface-container-low/40 p-3 text-sm">
+              <div className="rounded-lg bg-muted/70 px-4 py-3.5 text-sm">
                 <p className="font-medium">Current Status: Mock Data</p>
-                <p className="mt-1 text-xs text-on-surface-variant">
+                <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
                   Using mock property records for development. Real LEEPA
                   integration will use GIS data and web scraping when
                   configured.
@@ -260,7 +262,7 @@ export default function IntegrationsPage() {
 
               <div className="text-sm">
                 <p className="font-medium">Features</p>
-                <ul className="mt-1 list-disc pl-5 text-xs text-on-surface-variant space-y-1">
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5 text-muted-foreground">
                   <li>Individual address lookup: owner name, parcel ID, assessed value</li>
                   <li>Community bulk lookup: all parcels in a subdivision</li>
                   <li>CSV export for mail merge</li>
@@ -274,15 +276,15 @@ export default function IntegrationsPage() {
 
         {/* ─── Social Media Section ─────────────────────────────────── */}
         <TabsContent value="social">
-          <div className="mt-2 space-y-6">
-          <Card className="p-4">
-            <h2 className="font-semibold">Social Media Accounts</h2>
-            <p className="mt-1 text-xs text-on-surface-variant">
+          <div className="mt-6 space-y-6">
+          <Card className="gap-0 p-6 sm:p-7">
+            <h2 className="text-lg">Social Media Accounts</h2>
+            <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
               Connect your social media accounts to schedule and publish posts
               directly from the dashboard.
             </p>
 
-            <div className="mt-4 space-y-3">
+            <div className="mt-5 space-y-4">
               {/* Facebook */}
               <SocialAccountRow
                 platform="Facebook Page"
@@ -338,25 +340,25 @@ export default function IntegrationsPage() {
 
         {/* ─── Email Sync Section ───────────────────────────────────── */}
         <TabsContent value="email-sync">
-          <div className="mt-2 space-y-6">
-          <Card className="p-4">
-            <h2 className="font-semibold">Email Sync</h2>
-            <p className="mt-1 text-xs text-on-surface-variant">
+          <div className="mt-6 space-y-6">
+          <Card className="gap-0 p-6 sm:p-7">
+            <h2 className="text-lg">Email Sync</h2>
+            <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
               Connect Gmail or Outlook to automatically sync emails with your
               CRM contacts. Synced emails appear in the contact communication
               timeline.
             </p>
 
-            <div className="mt-4 space-y-3">
+            <div className="mt-5 space-y-4">
               {/* Gmail */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-paper px-4 py-3.5">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded bg-red-100 text-xs font-semibold text-error">
+                  <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-wash font-display text-sm text-gold-deep ring-1 ring-gold/25">
                     G
                   </span>
                   <div>
                     <p className="text-sm font-medium">Gmail</p>
-                    <p className="text-xs text-on-surface-variant">
+                    <p className="text-xs text-muted-foreground">
                       Sync emails via Gmail API
                     </p>
                   </div>
@@ -375,14 +377,14 @@ export default function IntegrationsPage() {
               </div>
 
               {/* Outlook */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-paper px-4 py-3.5">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded bg-info-container text-xs font-semibold text-info">
+                  <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-wash font-display text-sm text-gold-deep ring-1 ring-gold/25">
                     O
                   </span>
                   <div>
                     <p className="text-sm font-medium">Outlook</p>
-                    <p className="text-xs text-on-surface-variant">
+                    <p className="text-xs text-muted-foreground">
                       Sync emails via Microsoft Graph
                     </p>
                   </div>
@@ -403,22 +405,19 @@ export default function IntegrationsPage() {
               {/* Connected accounts */}
               {emailSyncAccounts && emailSyncAccounts.length > 0 && (
                 <div className="mt-4">
-                  <h3 className="mb-2 text-sm font-medium">
+                  <h3 className="mb-3 text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                     Connected Accounts
                   </h3>
                   {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                   {emailSyncAccounts.map((account: any) => (
                     <div
                       key={account._id}
-                      className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest p-5"
+                      className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-paper px-4 py-3.5"
                     >
                       <div className="flex items-center gap-3">
                         <span
-                          className={`flex h-8 w-8 items-center justify-center rounded text-xs font-semibold ${
-                            account.provider === "gmail"
-                              ? "bg-red-100 text-error"
-                              : "bg-info-container text-info"
-                          }`}
+                          aria-hidden="true"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-wash font-display text-sm text-gold-deep ring-1 ring-gold/25"
                         >
                           {account.provider === "gmail" ? "G" : "O"}
                         </span>
@@ -426,7 +425,7 @@ export default function IntegrationsPage() {
                           <p className="text-sm font-medium">
                             {account.emailAddress}
                           </p>
-                          <div className="flex items-center gap-2 text-xs text-on-surface-variant">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                             <span>
                               Sync:{" "}
                               {account.syncEnabled ? "Enabled" : "Disabled"}
@@ -448,7 +447,7 @@ export default function IntegrationsPage() {
                           </div>
                         </div>
                       </div>
-                      <div className="flex gap-1">
+                      <div className="flex flex-wrap gap-1.5">
                         <Select
                           value={account.syncMode}
                           onValueChange={(v) =>
@@ -490,9 +489,9 @@ export default function IntegrationsPage() {
             </div>
           </Card>
 
-          <div className="rounded-lg bg-surface-container-low/40 p-3 text-sm">
+          <div className="rounded-lg bg-muted/70 px-4 py-3.5 text-sm">
             <p className="font-medium">How Email Sync Works</p>
-            <ul className="mt-1 list-disc pl-5 text-xs text-on-surface-variant space-y-1">
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5 text-muted-foreground">
               <li>Syncs new emails every 15 minutes</li>
               <li>
                 Matches sender/recipient against contact emails in your CRM
@@ -528,9 +527,9 @@ function SocialAccountRow({
   const isConnected = account?.isConnected;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest p-5">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-paper px-4 py-3.5">
       <div className="flex items-center gap-3">
-        <span className="flex h-8 w-8 items-center justify-center rounded bg-surface-container-highest text-xs font-semibold">
+        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-wash font-display text-xs text-gold-deep ring-1 ring-gold/25">
           {icon}
         </span>
         <div>
@@ -540,7 +539,7 @@ function SocialAccountRow({
               Connected as {account.accountName}
             </p>
           ) : (
-            <p className="text-xs text-on-surface-variant">Not connected</p>
+            <p className="text-xs text-muted-foreground">Not connected</p>
           )}
         </div>
       </div>

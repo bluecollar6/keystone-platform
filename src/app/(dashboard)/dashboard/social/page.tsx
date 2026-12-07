@@ -83,39 +83,39 @@ export default function SocialPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-10">
+    <div className="mx-auto max-w-7xl space-y-8">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-sans text-2xl font-semibold  text-primary">Social Media</h1>
-          <p className="mt-1 text-on-surface-variant">Create, schedule, and track posts across platforms.</p>
+          <h1 className="text-2xl text-primary">Social Media</h1>
+          <p className="mt-1.5 text-sm text-on-surface-variant">Create, schedule, and track posts across platforms.</p>
         </div>
-        <div className="flex gap-3">
-          <div className="flex rounded-md bg-surface-container-high p-1">
-            <button type="button" onClick={() => setView("list")} className={`rounded-md px-4 py-1.5 text-xs font-semibold  tracking-normal transition-colors ${view === "list" ? "bg-primary text-on-primary shadow-md" : "text-on-surface-variant"}`}>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex rounded-lg bg-muted p-1">
+            <button type="button" onClick={() => setView("list")} className={`rounded-md px-4 py-1.5 text-xs font-medium transition-colors ${view === "list" ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : "text-on-surface-variant hover:text-primary"}`}>
               <List className="inline h-3.5 w-3.5 mr-1" strokeWidth={1.5} /> List
             </button>
-            <button type="button" onClick={() => setView("calendar")} className={`rounded-md px-4 py-1.5 text-xs font-semibold  tracking-normal transition-colors ${view === "calendar" ? "bg-primary text-on-primary shadow-md" : "text-on-surface-variant"}`}>
+            <button type="button" onClick={() => setView("calendar")} className={`rounded-md px-4 py-1.5 text-xs font-medium transition-colors ${view === "calendar" ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : "text-on-surface-variant hover:text-primary"}`}>
               <CalendarDays className="inline h-3.5 w-3.5 mr-1" strokeWidth={1.5} /> Calendar
             </button>
           </div>
-          <Button onClick={() => setShowComposer(true)} className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2">
-            <Plus className="h-4 w-4" strokeWidth={2} /> New Post
+          <Button onClick={() => setShowComposer(true)} className="gap-2">
+            <Plus className="h-4 w-4" strokeWidth={1.5} /> New Post
           </Button>
         </div>
       </div>
 
       {/* Connected Accounts */}
-      <div className="rounded-xl bg-surface-container-lowest border border-border p-6">
+      <div className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
         <p className="text-xs font-medium text-on-surface-variant mb-3">Connected Accounts</p>
         <div className="flex flex-wrap gap-3">
           {accounts && accounts.length > 0 ? (
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             accounts.map((account: any) => (
-              <div key={account._id} className="flex items-center gap-2 rounded-xl border border-border bg-surface-container-low px-4 py-2">
+              <div key={account._id} className="flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-2">
                 <span className="text-xs font-semibold text-primary">{PLATFORM_ICONS[account.platform as Platform]}</span>
                 <span className="text-sm text-on-surface">{account.accountName}</span>
-                <span className={`h-2 w-2 rounded-md ${account.isConnected ? "bg-success" : "bg-error"}`} />
+                <span className={`h-2 w-2 rounded-full ${account.isConnected ? "bg-success" : "bg-error"}`} />
               </div>
             ))
           ) : (
@@ -126,17 +126,17 @@ export default function SocialPage() {
 
       {/* Composer */}
       {showComposer && (
-        <div className="rounded-xl border border-border bg-surface-container-lowest p-6 shadow-none space-y-4">
+        <div className="space-y-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
           <p className="text-xs font-medium text-on-surface-variant">Compose Post</p>
           <div className="flex gap-2">
             {(Object.keys(PLATFORM_LIMITS) as Platform[]).map((platform) => (
               <button key={platform} type="button" onClick={() => togglePlatform(platform)}
-                className={`rounded-md px-4 py-1.5 text-xs font-semibold  tracking-normal transition-colors ${selectedPlatforms.includes(platform) ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant"}`}>
+                className={`rounded-md px-4 py-1.5 text-xs font-medium transition-colors ${selectedPlatforms.includes(platform) ? "bg-primary text-on-primary" : "bg-muted text-on-surface-variant hover:text-primary"}`}>
                 {PLATFORM_LIMITS[platform].name}
               </button>
             ))}
           </div>
-          <Textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="What would you like to share?" rows={4} className="rounded-xl border-outline-variant/30" />
+          <Textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="What would you like to share?" rows={4} />
           <div className="flex gap-4 text-xs">
             {selectedPlatforms.map((platform) => {
               const info = charCounts[platform];
@@ -150,28 +150,28 @@ export default function SocialPage() {
           <div className="flex gap-3">
             <div>
               <Label className="text-xs font-medium text-on-surface-variant mb-1 block">Date</Label>
-              <Input type="date" value={scheduledDate} onChange={(e) => setScheduledDate(e.target.value)} className="rounded-xl border-outline-variant/30" />
+              <Input type="date" value={scheduledDate} onChange={(e) => setScheduledDate(e.target.value)} />
             </div>
             <div>
               <Label className="text-xs font-medium text-on-surface-variant mb-1 block">Time</Label>
-              <Input type="time" value={scheduledTime} onChange={(e) => setScheduledTime(e.target.value)} className="rounded-xl border-outline-variant/30" />
+              <Input type="time" value={scheduledTime} onChange={(e) => setScheduledTime(e.target.value)} />
             </div>
           </div>
           <div className="flex gap-3">
-            <Button onClick={handleCreate} disabled={!content.trim() || selectedPlatforms.length === 0} className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm">
+            <Button onClick={handleCreate} disabled={!content.trim() || selectedPlatforms.length === 0}>
               {scheduledDate ? "Schedule Post" : "Save as Draft"}
             </Button>
-            <Button variant="ghost" onClick={() => setShowComposer(false)} className="rounded-md px-6 py-3">Cancel</Button>
+            <Button variant="ghost" onClick={() => setShowComposer(false)}>Cancel</Button>
           </div>
         </div>
       )}
 
       {/* Filter Bar */}
-      <div className="rounded-xl bg-surface-container-low p-6">
-        <div className="flex flex-wrap gap-2">
+      <div className="border-b border-border">
+        <div className="flex flex-wrap gap-x-7 gap-y-1">
           {["all", "draft", "scheduled", "published", "failed"].map((s) => (
             <button key={s} type="button" onClick={() => setStatusFilter(s)}
-              className={`rounded-md px-6 py-2 text-xs font-semibold  tracking-normal transition-colors ${statusFilter === s ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}>
+              className={`-mb-px border-b-2 px-0.5 pb-3 pt-1 text-sm font-medium transition-colors ${statusFilter === s ? "border-gold text-primary" : "border-transparent text-on-surface-variant hover:text-primary"}`}>
               {s === "all" ? "All" : s.charAt(0).toUpperCase() + s.slice(1)}
             </button>
           ))}
@@ -181,17 +181,17 @@ export default function SocialPage() {
       {/* Posts */}
       {view === "list" ? (
         <div className="space-y-4">
-          {posts === undefined && <p className="py-12 text-center text-on-surface-variant">Loading...</p>}
+          {posts === undefined && <p className="py-12 text-center text-sm text-on-surface-variant">Loading...</p>}
           {posts && posts
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             .filter((p: any) => statusFilter === "all" || p.status === statusFilter)
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             .map((post: any) => (
-              <div key={post._id} className="rounded-xl bg-surface-container-lowest px-8 py-6 shadow-none">
+              <div key={post._id} className="rounded-xl bg-card px-5 py-5 shadow-soft ring-1 ring-foreground/[0.07] sm:px-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[post.status] ?? ""}`}>{post.status}</span>
+                      <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium capitalize ${STATUS_STYLES[post.status] ?? ""}`}>{post.status}</span>
                       {post.platforms.map((p: string) => (
                         <span key={p} className="rounded bg-surface-container-high px-2 py-0.5 text-[10px] font-semibold text-on-surface-variant">{PLATFORM_ICONS[p as Platform] ?? p}</span>
                       ))}
@@ -227,10 +227,10 @@ export default function SocialPage() {
               </div>
             ))}
           {posts && posts.length === 0 && (
-            <div className="flex flex-col items-center py-20 text-center">
-              <Share2 className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-              <h3 className="font-sans text-2xl font-semibold text-primary">No Posts Yet</h3>
-              <p className="mt-2 text-on-surface-variant">Create your first social post to reach your audience.</p>
+            <div className="flex flex-col items-center px-4 py-16 text-center">
+              <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50"><Share2 className="h-7 w-7 text-gold-deep" strokeWidth={1.25} /></div>
+              <h3 className="font-display text-xl font-normal text-on-surface">No Posts Yet</h3>
+              <p className="mt-1.5 max-w-sm text-sm text-on-surface-variant">Create your first social post to reach your audience.</p>
             </div>
           )}
         </div>
@@ -240,15 +240,15 @@ export default function SocialPage() {
           {(() => {
             const calendarData = getCalendarData();
             const dates = Object.keys(calendarData).sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
-            if (dates.length === 0) return <p className="py-12 text-center text-on-surface-variant">No posts to display.</p>;
+            if (dates.length === 0) return <p className="py-12 text-center text-sm text-on-surface-variant">No posts to display.</p>;
             return dates.map((date) => (
               <div key={date} className="mb-6">
-                <h3 className="text-xs font-medium text-on-surface-variant mb-3">{date}</h3>
+                <h3 className="mb-3 text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-on-surface-variant">{date}</h3>
                 <div className="space-y-2">
                   {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                   {calendarData[date].map((post: any) => (
-                    <div key={post._id} className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-lowest px-6 py-3">
-                      <span className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[post.status] ?? ""}`}>{post.status}</span>
+                    <div key={post._id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
+                      <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium capitalize ${STATUS_STYLES[post.status] ?? ""}`}>{post.status}</span>
                       {post.platforms.map((p: string) => (
                         <span key={p} className="rounded bg-surface-container-high px-2 py-0.5 text-[10px] font-semibold text-on-surface-variant">{PLATFORM_ICONS[p as Platform] ?? p}</span>
                       ))}

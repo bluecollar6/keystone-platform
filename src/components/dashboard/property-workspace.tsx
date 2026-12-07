@@ -91,7 +91,7 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
 
   if (data === undefined) {
     return (
-      <p role="status" className="mx-auto max-w-4xl text-sm text-muted-foreground">
+      <p role="status" className="mx-auto max-w-4xl py-16 text-center text-sm text-muted-foreground">
         Loading property…
       </p>
     );
@@ -99,11 +99,11 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
   if (data === null) {
     return (
       <div className="mx-auto max-w-4xl">
-        <h1 className="text-2xl font-semibold tracking-tight">Property not found</h1>
+        <h1 className="text-display-lg">Property not found</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           It may have been removed, or the link is wrong.
         </p>
-        <Link href="/dashboard/properties" className="mt-4 inline-block text-sm font-medium text-primary hover:underline">
+        <Link href="/dashboard/properties" className="mt-6 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">
           Back to properties
         </Link>
       </div>
@@ -134,37 +134,39 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
     <div className="mx-auto max-w-4xl">
       <Link
         href="/dashboard/properties"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+        className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground"
       >
-        <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+        <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.5} />
         Properties
       </Link>
-      <div className="mt-3">
+      <div className="mt-8">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight">{property.address}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p aria-hidden="true" className="eyebrow">Property</p>
+          <h1 className="mt-3 text-display-lg">{property.address}</h1>
+          <span aria-hidden="true" className="gold-rule mt-5" />
+          <p className="mt-5 text-[0.9375rem] leading-7 tabular-nums text-muted-foreground">
             {[property.city, property.state, property.zip].filter(Boolean).join(", ") || "No city yet"}
             {facts.length ? ` · ${facts.join(" · ")}` : ""}
             {data.seller ? (
               <>
                 {" · Seller: "}
-                <Link href={`/dashboard/contacts/${data.seller._id}`} className="font-medium text-primary hover:underline">
+                <Link href={`/dashboard/contacts/${data.seller._id}`} className="font-medium text-primary underline-offset-4 hover:underline">
                   {data.seller.name}
                 </Link>
               </>
             ) : null}
           </p>
         </div>
-        <Button type="button" className="mt-3" aria-expanded={info} onClick={() => setInfo((open) => !open)}>
-          <Info aria-hidden="true" className="h-4 w-4" />
+        <Button type="button" variant="outline" className="mt-6" aria-expanded={info} onClick={() => setInfo((open) => !open)}>
+          <Info aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
           {info ? "Close property info" : "Property info"}
         </Button>
         {!info ? (
-          <span className="ml-3 text-sm text-muted-foreground">Address, price, beds and baths, seller, more facts.</span>
+          <span className="mt-3 block text-sm text-muted-foreground sm:ml-4 sm:mt-0 sm:inline">Address, price, beds and baths, seller, more facts.</span>
         ) : null}
       </div>
       {property.archivedAt ? (
-        <p className="mt-3 rounded-md border px-3 py-2 text-sm">
+        <p className="mt-6 rounded-lg bg-warning-container px-4 py-3 text-sm text-warning">
           This property is archived. It is hidden from your list and from Today.
         </p>
       ) : null}
@@ -184,19 +186,19 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
       />
 
       {/* Each stage shows its own tools and nothing else, one at a time. */}
-      <div id="tools" className="scroll-mt-6">
+      <div id="tools" className="mt-14 scroll-mt-6 border-t empty:hidden">
         {tools.length > 1 ? (
-          <div role="group" aria-label="Tools for this stage" className="mt-8 flex flex-wrap gap-2">
+          <div role="group" aria-label="Tools for this stage" className="flex flex-wrap gap-x-8 gap-y-1">
             {tools.map((tool) => (
               <button
                 key={tool}
                 type="button"
                 aria-pressed={tool === showing}
                 onClick={() => openTool(tool)}
-                className={`rounded-full border px-3 py-1.5 text-sm font-medium ${
+                className={`-mt-px border-t-2 pb-1 pt-4 text-sm font-medium transition-colors ${
                   tool === showing
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "bg-background text-muted-foreground hover:bg-accent"
+                    ? "border-gold text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {TOOL_LABELS[tool]}
@@ -281,11 +283,11 @@ function StageSection({
   }
 
   return (
-    <section aria-labelledby="stage-heading" className="mt-8">
+    <section aria-labelledby="stage-heading" className="mt-12">
       <h2 id="stage-heading" className="sr-only">
         Stage
       </h2>
-      <ol className="flex flex-wrap gap-2">
+      <ol className="grid grid-cols-3 gap-x-1.5 gap-y-5 sm:grid-cols-6">
         {PROPERTY_STAGES.map((stage, index) => {
           const current = stage === property.stage;
           return (
@@ -295,10 +297,12 @@ function StageSection({
                 aria-current={current ? "step" : undefined}
                 disabled={!canEdit || busy}
                 onClick={() => void moveTo(stage)}
-                className={`rounded-full border px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed ${
+                className={`block w-full border-t-2 pt-3 pr-2 text-left text-[11px] font-semibold uppercase leading-4 tracking-[0.08em] transition-colors disabled:cursor-not-allowed ${
                   current
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "bg-background text-muted-foreground hover:bg-accent disabled:hover:bg-background"
+                    ? "border-gold text-foreground"
+                    : index < PROPERTY_STAGES.indexOf(property.stage)
+                      ? "border-primary text-primary hover:border-forest-soft"
+                      : "border-sand text-muted-foreground hover:border-gold-bright hover:text-foreground disabled:hover:border-sand disabled:hover:text-muted-foreground"
                 }`}
               >
                 {index + 1}. {STAGE_LABELS[stage]}
@@ -308,20 +312,20 @@ function StageSection({
         })}
       </ol>
 
-      <div className="mt-5 rounded-xl border p-4">
+      <div className="mt-10 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-base font-semibold">{STAGE_LABELS[viewing]}</h3>
-          <p className="text-sm text-muted-foreground">
+          <h3 className="text-2xl">{STAGE_LABELS[viewing]}</h3>
+          <p className="text-sm tabular-nums text-muted-foreground">
             {progress.done} of {progress.total} done
           </p>
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">{STAGE_BLURBS[viewing]}</p>
+        <p className="mt-1.5 text-sm text-muted-foreground">{STAGE_BLURBS[viewing]}</p>
 
-        <ul className="mt-4 divide-y border-y">
+        <ul className="mt-6 divide-y border-y">
           {steps.map((step) => {
             const section = step.tool && step.tool !== "details" ? SECTION_FOR_TOOL[step.tool] : null;
             return (
-              <li key={step.key} className="flex items-start gap-3 py-3">
+              <li key={step.key} className="flex flex-wrap items-start gap-x-3.5 gap-y-1 py-4 sm:flex-nowrap">
                 {step.manual ? (
                   <Checkbox
                     className="mt-0.5"
@@ -340,14 +344,14 @@ function StageSection({
                     {step.done ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
                   </span>
                 )}
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-0">
                   <p className="text-sm font-medium">
                     {step.label}
                     {!step.manual ? (
                       <span className="sr-only">{step.done ? " (done)" : " (not done yet)"}</span>
                     ) : null}
                     {step.comingSoon ? (
-                      <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                      <span className="ml-2 inline-flex h-5 items-center rounded-[14px] bg-muted px-2 align-middle text-[11px] font-medium text-muted-foreground">
                         Tool coming soon
                       </span>
                     ) : null}
@@ -355,12 +359,12 @@ function StageSection({
                   <p className="mt-0.5 text-sm text-muted-foreground">{step.hint}</p>
                 </div>
                 {section && !step.done ? (
-                  <button type="button" onClick={() => onOpenTool(section.tool)} className="shrink-0 text-sm font-medium text-primary hover:underline">
+                  <button type="button" onClick={() => onOpenTool(section.tool)} className="ml-[1.875rem] shrink-0 text-sm font-medium text-primary underline-offset-4 hover:underline sm:ml-0">
                     {section.label}
                   </button>
                 ) : null}
                 {step.tool === "details" && !step.done ? (
-                  <button type="button" onClick={onOpenInfo} className="shrink-0 text-sm font-medium text-primary hover:underline">
+                  <button type="button" onClick={onOpenInfo} className="ml-[1.875rem] shrink-0 text-sm font-medium text-primary underline-offset-4 hover:underline sm:ml-0">
                     Open property info
                   </button>
                 ) : null}
@@ -370,14 +374,14 @@ function StageSection({
         </ul>
 
         {following && canEdit ? (
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button
               variant={stageDone ? "default" : "outline"}
               disabled={busy}
               onClick={() => void moveTo(following)}
             >
               Move to {STAGE_LABELS[following]}
-              <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              <ArrowRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
             </Button>
             {!stageDone ? (
               <p className="text-sm text-muted-foreground">
@@ -488,12 +492,12 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
   );
 
   return (
-    <section id="details" aria-labelledby="details-heading" className="mt-6 scroll-mt-6">
-      <h2 id="details-heading" className="text-base font-semibold">
+    <section id="details" aria-labelledby="details-heading" className="mt-12 scroll-mt-6">
+      <h2 id="details-heading" className="text-2xl">
         Property info
       </h2>
-      <form onSubmit={save} className="mt-3 rounded-xl border p-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <form onSubmit={save} className="mt-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
+        <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
           <div className="sm:col-span-2">{text("address", "Street address", 300)}</div>
           {text("city", "City", 120)}
           <div className="grid grid-cols-2 gap-4">
@@ -524,7 +528,7 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
               disabled={!canEdit}
               onChange={(e) => set("extraFacts")(e.target.value)}
             />
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1.5 text-xs text-muted-foreground">
               The assistant uses these when it drafts the description.
             </p>
           </div>
@@ -551,7 +555,7 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
           </div>
         </div>
         {canEdit ? (
-          <Button type="submit" className="mt-4" disabled={saving}>
+          <Button type="submit" className="mt-6" disabled={saving}>
             {saving ? "Saving…" : "Save details"}
           </Button>
         ) : null}
@@ -653,17 +657,17 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
   return (
     <section id="photos" aria-labelledby="photos-heading" className="mt-10 scroll-mt-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="photos-heading" className="text-base font-semibold">
+        <h2 id="photos-heading" className="text-2xl">
           Photos
         </h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm tabular-nums text-muted-foreground">
           {photos.length} of {MAX_PHOTOS_PER_PROPERTY}. The first photo is the cover.
           {canEdit && photos.length > 1 ? " Drag a photo to move it." : ""}
         </p>
       </div>
 
       {canEdit ? (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
           <input
             ref={input}
             id="photo-files"
@@ -689,9 +693,9 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
       ) : null}
 
       {photos.length > 0 ? (
-        <div className="mt-4 rounded-xl border p-4">
-          <p className="text-sm font-semibold">Have the assistant read the photos</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+        <div className="mt-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
+          <p className="font-display text-lg">Have the assistant read the photos</p>
+          <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
             It writes down exactly what is in each photo, so the description and
             later marketing only claim what a buyer will actually see. You can
             correct anything it gets wrong.
@@ -712,7 +716,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
             </Button>
           ) : null}
           {data.assistant.spentUsd > 0 ? (
-            <p className="mt-2 text-xs text-muted-foreground">
+            <p className="mt-3 text-xs tabular-nums text-muted-foreground">
               Spent on this property so far: ${data.assistant.spentUsd.toFixed(2)} of a $
               {data.assistant.budgetUsd} limit.
             </p>
@@ -721,11 +725,11 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
       ) : null}
 
       {photos.length === 0 ? (
-        <p className="mt-3 border-y px-2 py-6 text-sm text-muted-foreground">
+        <p className="mt-6 rounded-xl border border-dashed border-input bg-card/60 px-6 py-12 text-center text-sm text-muted-foreground">
           No photos yet. Upload the photographer&apos;s originals; 8 to 15 good ones is plenty.
         </p>
       ) : (
-        <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3">
           {photos.map((photo, index) => (
             <li
               key={photo._id}
@@ -747,7 +751,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
                 setDragging(null);
                 setDropTarget(null);
               }}
-              className={`overflow-hidden rounded-lg border ${canEdit && photos.length > 1 ? "cursor-grab" : ""} ${dragging === index ? "opacity-50" : ""} ${dropTarget === index && dragging !== null && dragging !== index ? "ring-2 ring-primary" : ""}`}
+              className={`overflow-hidden rounded-lg border bg-card ${canEdit && photos.length > 1 ? "cursor-grab" : ""} ${dragging === index ? "opacity-50" : ""} ${dropTarget === index && dragging !== null && dragging !== index ? "ring-2 ring-primary" : ""}`}
             >
               {photo.url ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -761,7 +765,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
                   Photo unavailable
                 </div>
               )}
-              <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+              <div className="flex items-center justify-between gap-1 px-3 py-1.5">
                 <span className="truncate text-xs text-muted-foreground">
                   {index === 0 ? "Cover" : `Photo ${index + 1}`}
                   {photo.reading ? ` · ${photo.reading.roomType}` : ""}
@@ -776,7 +780,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
                       disabled={busy || index === 0}
                       onClick={() => move(index, -1)}
                     >
-                      <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+                      <ArrowLeft aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
                     </Button>
                     <Button
                       type="button"
@@ -786,7 +790,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
                       disabled={busy || index === photos.length - 1}
                       onClick={() => move(index, 1)}
                     >
-                      <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                      <ArrowRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
                     </Button>
                     <Button
                       type="button"
@@ -796,7 +800,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
                       disabled={busy}
                       onClick={() => remove(photo)}
                     >
-                      <Trash2 aria-hidden="true" className="h-4 w-4" />
+                      <Trash2 aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
                     </Button>
                   </span>
                 ) : null}
@@ -835,7 +839,7 @@ function PhotoReading({ photo, canEdit }: { photo: Photo; canEdit: boolean }) {
 
   if (!reading) return null;
   return (
-    <details className="border-t px-2 py-1.5 text-xs">
+    <details className="border-t px-3 py-2 text-xs">
       <summary className="cursor-pointer font-medium text-primary">What the assistant saw</summary>
       <form onSubmit={save} className="mt-2 space-y-2">
         <Label htmlFor={`room-${photo._id}`} className="text-xs">
@@ -934,15 +938,15 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
 
   return (
     <section id="description" aria-labelledby="description-heading" className="mt-10 scroll-mt-6">
-      <h2 id="description-heading" className="text-base font-semibold">
+      <h2 id="description-heading" className="text-2xl">
         Listing description
       </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <p className="mt-2 text-sm text-muted-foreground">
         Nothing is used in flyers, posts or emails until you save it here.
       </p>
 
       {canEdit && data.assistant.configured ? (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
           <Button type="button" variant="outline" disabled={drafting} onClick={() => void writeDraft()}>
             {drafting
               ? "Writing a draft…"
@@ -958,12 +962,12 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
       ) : null}
 
       {draft ? (
-        <div className="mt-3 rounded-xl border p-4">
-          <p className="text-sm font-semibold">The assistant wrote a draft for you to review</p>
-          <p className="mt-2 text-sm font-medium">{draft.headline}</p>
-          <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{draft.description}</p>
+        <div className="mt-6 rounded-xl border border-gold/40 bg-gold-wash/40 p-5 sm:p-7">
+          <p className="eyebrow">The assistant wrote a draft for you to review</p>
+          <p className="mt-3 font-display text-xl">{draft.headline}</p>
+          <p className="mt-2 max-w-prose whitespace-pre-line text-sm leading-6 text-muted-foreground">{draft.description}</p>
           {canEdit ? (
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-5 flex flex-wrap gap-2">
               <Button type="button" variant="outline" onClick={copyDraft}>
                 Copy draft into the editor
               </Button>
@@ -975,7 +979,7 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
         </div>
       ) : null}
 
-      <form onSubmit={save} className="mt-3 rounded-xl border p-4">
+      <form onSubmit={save} className="mt-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
         <Label htmlFor="description-headline">Headline</Label>
         <Input
           id="description-headline"
@@ -985,7 +989,7 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
           disabled={!canEdit}
           onChange={(e) => setHeadline(e.target.value)}
         />
-        <Label htmlFor="description-body" className="mt-4 block">
+        <Label htmlFor="description-body" className="mt-5 block">
           Description
         </Label>
         <Textarea
@@ -996,7 +1000,7 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
           disabled={!canEdit}
           onChange={(e) => setDescription(e.target.value)}
         />
-        <Label htmlFor="description-points" className="mt-4 block">
+        <Label htmlFor="description-points" className="mt-5 block">
           Selling points, one per line
         </Label>
         <Textarea
@@ -1007,7 +1011,7 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
           onChange={(e) => setPoints(e.target.value)}
         />
         {canEdit ? (
-          <Button type="submit" className="mt-4" disabled={saving}>
+          <Button type="submit" className="mt-6" disabled={saving}>
             {saving ? "Saving…" : "Approve and save"}
           </Button>
         ) : null}
@@ -1034,7 +1038,7 @@ function ArchiveSection({ property, canEdit }: { property: Property; canEdit: bo
   }
 
   return (
-    <section className="mt-4">
+    <section className="mt-8 border-t pt-6">
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => void toggle()}>
           {archived ? "Restore this property" : "Archive this property"}

@@ -85,15 +85,15 @@ export default function AudiencesPage() {
   if (showBuilder) {
     return (
       <div className="mx-auto max-w-3xl">
-        <button type="button" onClick={resetForm} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary">
+        <button type="button" onClick={resetForm} className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-primary">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Audiences
         </button>
-        <h1 className="font-sans text-3xl font-semibold  text-primary">Build Audience Segment</h1>
+        <h1 className="text-2xl text-primary">Build Audience Segment</h1>
 
         <div className="mt-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Segment Name</Label><Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Active Buyers" className="rounded-xl border-outline-variant/30" /></div>
-            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Description</Label><Input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" className="rounded-xl border-outline-variant/30" /></div>
+            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Segment Name</Label><Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Active Buyers" /></div>
+            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Description</Label><Input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" /></div>
           </div>
 
           <div className="rounded-xl border border-border bg-surface-container-lowest p-6 space-y-5">
@@ -104,25 +104,25 @@ export default function AudiencesPage() {
               <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Tags (match any)</Label>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {filters.tags?.map((tag) => (
-                  <button key={tag} type="button" onClick={() => handleRemoveTag(tag)} className="rounded-md bg-secondary-container/30 px-3 py-1 text-[10px] font-semibold  text-on-secondary-container hover:bg-error-container hover:text-error transition-colors">
+                  <button key={tag} type="button" onClick={() => handleRemoveTag(tag)} className="rounded-md bg-secondary px-2.5 py-1 text-xs font-medium text-on-secondary-container hover:bg-error-container hover:text-error transition-colors">
                     {tag} &times;
                   </button>
                 ))}
               </div>
               <div className="flex gap-2">
-                <Input type="text" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddTag(); } }} placeholder="Add tag..." className="rounded-xl border-outline-variant/30" />
-                <Button size="sm" variant="ghost" onClick={handleAddTag} className="rounded-xl text-primary"><Tag className="h-4 w-4" strokeWidth={1.5} /></Button>
+                <Input type="text" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddTag(); } }} placeholder="Add tag..." />
+                <Button size="sm" variant="ghost" onClick={handleAddTag} className="text-primary"><Tag className="h-4 w-4" strokeWidth={1.5} /></Button>
               </div>
             </div>
 
             {/* Score Range */}
             <div className="flex gap-4">
-              <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Min Score</Label><Input type="number" value={filters.minScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, minScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="0" className="w-24 rounded-xl border-outline-variant/30" /></div>
-              <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Max Score</Label><Input type="number" value={filters.maxScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, maxScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="100" className="w-24 rounded-xl border-outline-variant/30" /></div>
+              <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Min Score</Label><Input type="number" value={filters.minScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, minScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="0" className="w-24" /></div>
+              <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Max Score</Label><Input type="number" value={filters.maxScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, maxScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="100" className="w-24" /></div>
             </div>
 
             {/* Activity */}
-            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Active in last N days</Label><Input type="number" value={filters.lastActivityDays ?? ""} onChange={(e) => setFilters((f) => ({ ...f, lastActivityDays: e.target.value ? Number(e.target.value) : undefined }))} placeholder="30" className="w-32 rounded-xl border-outline-variant/30" /></div>
+            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Active in last N days</Label><Input type="number" value={filters.lastActivityDays ?? ""} onChange={(e) => setFilters((f) => ({ ...f, lastActivityDays: e.target.value ? Number(e.target.value) : undefined }))} placeholder="30" className="w-32" /></div>
 
             {/* Contact info */}
             <div className="flex gap-6">
@@ -153,8 +153,8 @@ export default function AudiencesPage() {
           )}
 
           <div className="flex gap-3">
-            <Button onClick={handleCreate} disabled={!name.trim()} className="rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm">Create Segment</Button>
-            <Button variant="ghost" onClick={resetForm} className="rounded-md px-6 py-3">Cancel</Button>
+            <Button onClick={handleCreate} disabled={!name.trim()}>Create Segment</Button>
+            <Button variant="ghost" onClick={resetForm}>Cancel</Button>
           </div>
         </div>
       </div>
@@ -162,19 +162,19 @@ export default function AudiencesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-10">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-7xl space-y-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-sans text-2xl font-semibold  text-primary">Audiences</h1>
-          <p className="mt-1 text-on-surface-variant">Build audience segments and export for ad retargeting.</p>
+          <h1 className="text-2xl text-primary">Audiences</h1>
+          <p className="mt-1.5 text-sm text-on-surface-variant">Build audience segments and export for ad retargeting.</p>
         </div>
-        <Button onClick={() => setShowBuilder(true)} className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2">
-          <Plus className="h-4 w-4" strokeWidth={2} /> New Segment
+        <Button onClick={() => setShowBuilder(true)} className="gap-2">
+          <Plus className="h-4 w-4" strokeWidth={1.5} /> New Segment
         </Button>
       </div>
 
       {/* Upload Guide */}
-      <div className="rounded-xl border border-dashed border-outline-variant/30 bg-surface-container-lowest p-6">
+      <div className="rounded-xl border border-dashed border-input p-6">
         <p className="text-xs font-medium text-on-surface-variant mb-4">How to Upload Audiences</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs text-on-surface-variant">
           <div>
@@ -200,14 +200,14 @@ export default function AudiencesPage() {
 
       {/* Segments */}
       <div className="space-y-4">
-        {segments === undefined && <p className="py-12 text-center text-on-surface-variant">Loading...</p>}
+        {segments === undefined && <p className="py-12 text-center text-sm text-on-surface-variant">Loading...</p>}
         {segments && segments.map(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (segment: any) => (
-            <div key={segment._id} className="rounded-xl bg-surface-container-lowest px-8 py-6 shadow-none">
+            <div key={segment._id} className="rounded-xl bg-card px-5 py-5 shadow-soft ring-1 ring-foreground/[0.07] sm:px-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-sans text-lg font-semibold text-on-surface">{segment.name}</h3>
+                  <h3 className="font-display text-lg font-normal text-on-surface">{segment.name}</h3>
                   {segment.description && <p className="mt-1 text-sm text-on-surface-variant">{segment.description}</p>}
                   <div className="mt-3 flex flex-wrap gap-3 text-xs text-on-surface-variant">
                     <span className="flex items-center gap-1"><UsersRound className="h-3 w-3" strokeWidth={1.5} /> {segment.matchCount ?? 0} contacts</span>
@@ -233,10 +233,10 @@ export default function AudiencesPage() {
           )
         )}
         {segments && segments.length === 0 && !showBuilder && (
-          <div className="flex flex-col items-center py-20 text-center">
-            <UsersRound className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-            <h3 className="font-sans text-2xl font-semibold text-primary">No Segments Yet</h3>
-            <p className="mt-2 text-on-surface-variant">Create an audience segment to export contacts for ad retargeting.</p>
+          <div className="flex flex-col items-center px-4 py-16 text-center">
+            <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50"><UsersRound className="h-7 w-7 text-gold-deep" strokeWidth={1.25} /></div>
+            <h3 className="font-display text-xl font-normal text-on-surface">No Segments Yet</h3>
+            <p className="mt-1.5 max-w-sm text-sm text-on-surface-variant">Create an audience segment to export contacts for ad retargeting.</p>
           </div>
         )}
       </div>

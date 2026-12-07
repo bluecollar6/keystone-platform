@@ -109,40 +109,41 @@ export default function SearchPage() {
   const totalPages = results ? Math.ceil(results.total / PAGE_SIZE) : 0;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6">
+    <div className="mx-auto max-w-7xl px-5 py-10 sm:px-8 sm:py-14">
       {/* MLS Coming Soon Banner */}
-      <div className="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4 text-center">
-        <p className="font-medium text-blue-900">
+      <div className="mb-10 rounded-md border border-info/20 bg-info-container p-4 text-center">
+        <p className="font-medium text-info">
           Live MLS Data Coming Soon
         </p>
-        <p className="mt-1 text-sm text-blue-700">
+        <p className="mt-1 text-sm text-info/90">
           We&apos;re connecting to the Florida Gulf Coast MLS (FGCMLS). Browse
           sample listings below to preview the experience.
         </p>
       </div>
 
-      <h1 className="text-2xl font-bold">Property Search</h1>
+      <span aria-hidden className="gold-rule mb-5" />
+      <h1 className="text-display-lg">Property Search</h1>
 
       {/* Mobile filter toggle */}
-      <div className="mt-4 lg:hidden">
+      <div className="mt-6 lg:hidden">
         <Button variant="outline" onClick={() => setShowFilters(!showFilters)}>
           {showFilters ? "Hide Filters" : "Show Filters"}
         </Button>
       </div>
 
-      <div className="mt-4 flex gap-6">
+      <div className="mt-6 flex flex-col gap-8 lg:mt-10 lg:flex-row">
         {/* Filter panel */}
         <aside
           className={`w-full shrink-0 space-y-4 lg:block lg:w-64 ${
             showFilters ? "block" : "hidden"
           }`}
         >
-          <Card className="p-4">
-            <h2 className="mb-3 font-semibold">Filters</h2>
+          <Card className="p-5">
+            <h2 className="eyebrow mb-4">Filters</h2>
 
             {/* Price range */}
-            <div className="mb-3">
-              <Label className="mb-1">Price Range</Label>
+            <div className="mb-4">
+              <Label className="mb-1.5">Price Range</Label>
               <div className="flex gap-2">
                 <Input
                   type="number"
@@ -151,7 +152,7 @@ export default function SearchPage() {
                   onChange={(e) => setMinPrice(e.target.value)}
                   className="px-2"
                 />
-                <span className="self-center text-sm">-</span>
+                <span className="self-center text-sm text-muted-foreground">-</span>
                 <Input
                   type="number"
                   placeholder="Max"
@@ -163,8 +164,8 @@ export default function SearchPage() {
             </div>
 
             {/* Bedrooms */}
-            <div className="mb-3">
-              <Label className="mb-1">Bedrooms</Label>
+            <div className="mb-4">
+              <Label className="mb-1.5">Bedrooms</Label>
               <Select value={minBeds} onValueChange={(v) => v !== null && setMinBeds(v)}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Any" />
@@ -181,8 +182,8 @@ export default function SearchPage() {
             </div>
 
             {/* Bathrooms */}
-            <div className="mb-3">
-              <Label className="mb-1">Bathrooms</Label>
+            <div className="mb-4">
+              <Label className="mb-1.5">Bathrooms</Label>
               <Select value={minBaths} onValueChange={(v) => v !== null && setMinBaths(v)}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Any" />
@@ -198,8 +199,8 @@ export default function SearchPage() {
             </div>
 
             {/* Square footage */}
-            <div className="mb-3">
-              <Label className="mb-1">Square Feet</Label>
+            <div className="mb-4">
+              <Label className="mb-1.5">Square Feet</Label>
               <div className="flex gap-2">
                 <Input
                   type="number"
@@ -208,7 +209,7 @@ export default function SearchPage() {
                   onChange={(e) => setMinSqft(e.target.value)}
                   className="px-2"
                 />
-                <span className="self-center text-sm">-</span>
+                <span className="self-center text-sm text-muted-foreground">-</span>
                 <Input
                   type="number"
                   placeholder="Max"
@@ -220,9 +221,9 @@ export default function SearchPage() {
             </div>
 
             {/* Property type */}
-            <div className="mb-3">
-              <Label className="mb-1">Property Type</Label>
-              <div className="space-y-1">
+            <div className="mb-4">
+              <Label className="mb-1.5">Property Type</Label>
+              <div className="space-y-2">
                 {PROPERTY_TYPES.map((type) => (
                   <div key={type.value} className="flex items-center gap-2">
                     <Checkbox
@@ -237,8 +238,8 @@ export default function SearchPage() {
             </div>
 
             {/* Keywords */}
-            <div className="mb-3">
-              <Label className="mb-1">Keywords</Label>
+            <div className="mb-4">
+              <Label className="mb-1.5">Keywords</Label>
               <Input
                 type="text"
                 placeholder="Search description..."
@@ -249,7 +250,7 @@ export default function SearchPage() {
             </div>
 
             {/* New construction toggle */}
-            <div className="mb-4 flex items-center gap-2">
+            <div className="mb-5 flex items-center gap-2 border-t border-border pt-4">
               <Checkbox
                 id="newConstruction"
                 checked={isNewConstruction}
@@ -270,9 +271,9 @@ export default function SearchPage() {
         </aside>
 
         {/* Results */}
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           {/* Results header */}
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
             <p className="text-sm text-muted-foreground">
               {results ? `${results.total} listing${results.total !== 1 ? "s" : ""} found` : "Loading..."}
             </p>
@@ -291,13 +292,13 @@ export default function SearchPage() {
           {/* Listings. There is no map view: the map feature was removed on 3 December 2026. */}
           <>
               {/* List view */}
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
                 {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                 {results?.listings.map((listing: any) => (
                   <a
                     key={listing._id}
                     href={`/portal/listings/${listing._id}`}
-                    className="group overflow-hidden rounded-lg border transition-shadow hover:shadow-md"
+                    className="group overflow-hidden rounded-md bg-card shadow-soft ring-1 ring-foreground/[0.07] transition-shadow hover:shadow-md"
                   >
                     <div className="aspect-[4/3] bg-muted relative">
                       {listing.photoUrls?.[0] ? (
@@ -310,23 +311,23 @@ export default function SearchPage() {
                         </div>
                       )}
                       {listing.isNewConstruction && (
-                        <span className="absolute left-2 top-2 rounded bg-green-600 px-2 py-0.5 text-xs font-medium text-white">
+                        <span className="absolute left-3 top-3 inline-flex h-5 items-center rounded-sm bg-success-container px-2 text-xs font-medium text-success">
                           New Construction
                         </span>
                       )}
                       {listing.openHouses?.length > 0 && (
-                        <span className="absolute right-2 top-2 rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">
+                        <span className="absolute right-3 top-3 inline-flex h-5 items-center rounded-sm bg-info-container px-2 text-xs font-medium text-info">
                           Open House
                         </span>
                       )}
                     </div>
-                    <div className="p-3">
-                      <p className="text-lg font-bold">{formatPrice(listing.price)}</p>
-                      <p className="mt-0.5 text-sm">{listing.address}</p>
+                    <div className="p-5">
+                      <p className="font-display text-2xl tabular-nums text-primary">{formatPrice(listing.price)}</p>
+                      <p className="mt-1.5 text-sm font-medium">{listing.address}</p>
                       <p className="text-xs text-muted-foreground">
                         {listing.city}, {listing.state} {listing.zip}
                       </p>
-                      <div className="mt-2 flex gap-3 text-xs text-muted-foreground">
+                      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs tabular-nums text-muted-foreground">
                         {listing.beds !== undefined && <span>{listing.beds} bed{listing.beds !== 1 ? "s" : ""}</span>}
                         {listing.baths !== undefined && <span>{listing.baths} bath{listing.baths !== 1 ? "s" : ""}</span>}
                         {listing.sqft !== undefined && listing.sqft > 0 && (
@@ -342,7 +343,7 @@ export default function SearchPage() {
               </div>
 
               {results?.listings.length === 0 && (
-                <p className="py-12 text-center text-muted-foreground">
+                <p className="py-16 text-center text-sm text-muted-foreground">
                   No listings match your search criteria. Try adjusting your filters.
                 </p>
               )}
@@ -350,7 +351,7 @@ export default function SearchPage() {
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <div className="mt-6 flex items-center justify-between">
+            <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-6">
               <span className="text-sm text-muted-foreground">
                 Page {page + 1} of {totalPages}
               </span>

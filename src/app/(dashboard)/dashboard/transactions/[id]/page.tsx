@@ -132,9 +132,9 @@ export default function TransactionDetailPage({
   if (txn === null) {
     return (
       <div className="mx-auto max-w-2xl py-20 text-center">
-        <h1 className="font-sans text-3xl font-semibold text-on-surface">Transaction Not Found</h1>
-        <Link href="/dashboard/transactions" className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary">
-          <ArrowLeft className="h-4 w-4" /> Back to Transactions
+        <h1 className="text-2xl text-primary">Transaction Not Found</h1>
+        <Link href="/dashboard/transactions" className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline">
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Transactions
         </Link>
       </div>
     );
@@ -243,7 +243,7 @@ export default function TransactionDetailPage({
   return (
     <div className="mx-auto max-w-7xl">
       {/* Back nav */}
-      <Link href="/dashboard/transactions" className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-primary">
+      <Link href="/dashboard/transactions" className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-primary">
         <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Transactions
       </Link>
 
@@ -253,33 +253,33 @@ export default function TransactionDetailPage({
           {/* Header */}
           <div>
             <div className="flex items-center gap-3 mb-2">
-              <span className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[txn.status] ?? ""}`}>
+              <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium capitalize ${STATUS_STYLES[txn.status] ?? ""}`}>
                 {txn.status}
               </span>
               <span className="text-xs font-medium text-on-surface-variant capitalize">{txn.type} Transaction</span>
             </div>
-            <h1 className="font-sans text-2xl font-semibold text-on-surface">{txn.propertyAddress}</h1>
-            <div className="mt-2 font-sans tabular-nums text-3xl font-semibold text-primary">{formatPrice(txn.price)}</div>
+            <h1 className="text-2xl text-primary">{txn.propertyAddress}</h1>
+            <div className="mt-2 font-display tabular-nums text-3xl text-primary">{formatPrice(txn.price)}</div>
           </div>
 
           {/* Stats row */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="rounded-xl bg-surface-container-low p-6">
+            <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
               <p className="text-xs font-medium text-on-surface-variant">Closing</p>
-              <p className={`mt-2 font-sans tabular-nums text-3xl font-semibold ${closingDays !== null && closingDays < 7 ? "text-error" : closingDays !== null && closingDays < 30 ? "text-warning" : "text-on-surface"}`}>
+              <p className={`mt-2 font-display tabular-nums text-3xl ${closingDays !== null && closingDays < 7 ? "text-error" : closingDays !== null && closingDays < 30 ? "text-warning" : "text-on-surface"}`}>
                 {closingDays !== null ? (closingDays < 0 ? `${Math.abs(closingDays)}d Overdue` : closingDays === 0 ? "Today" : `${closingDays} Days`) : "—"}
               </p>
               <p className="mt-1 text-xs text-on-surface-variant">{formatDate(txn.closingDate)}</p>
             </div>
-            <div className="rounded-xl bg-surface-container-low p-6">
+            <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
               <p className="text-xs font-medium text-on-surface-variant">Progress</p>
-              <p className="mt-2 font-sans tabular-nums text-3xl font-semibold text-primary">{txn.progressPercent ?? 0}%</p>
+              <p className="mt-2 font-display tabular-nums text-3xl text-primary">{txn.progressPercent ?? 0}%</p>
               {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
               <p className="mt-1 text-xs text-on-surface-variant">{checklist.filter((i: any) => i.completed).length}/{checklist.length} items</p>
             </div>
-            <div className="rounded-xl bg-surface-container-low p-6">
+            <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
               <p className="text-xs font-medium text-on-surface-variant">Overdue Items</p>
-              <p className={`mt-2 font-sans tabular-nums text-3xl font-semibold ${(txn.overdueCount ?? 0) > 0 ? "text-error" : "text-on-surface"}`}>{txn.overdueCount ?? 0}</p>
+              <p className={`mt-2 font-display tabular-nums text-3xl ${(txn.overdueCount ?? 0) > 0 ? "text-error" : "text-on-surface"}`}>{txn.overdueCount ?? 0}</p>
             </div>
           </div>
 
@@ -289,16 +289,16 @@ export default function TransactionDetailPage({
               <span className="text-xs font-medium text-on-surface-variant">Completion</span>
               <span className="font-semibold text-primary">{txn.progressPercent ?? 0}%</span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-md bg-surface-container-high">
-              <div className="h-full rounded-md bg-primary transition-all" style={{ width: `${txn.progressPercent ?? 0}%` }} />
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${txn.progressPercent ?? 0}%` }} />
             </div>
           </div>
 
           {/* Tab nav */}
-          <div className="flex gap-8 border-b border-border">
+          <div className="flex gap-7 overflow-x-auto border-b border-border">
             {tabs.map((tab) => (
               <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)}
-                className={`pb-4 text-sm font-medium tracking-wide transition-colors ${activeTab === tab.key ? "border-b-2 border-primary font-semibold text-primary" : "text-on-surface-variant hover:text-primary"}`}>
+                className={`-mb-px shrink-0 border-b-2 pb-3 text-sm font-medium transition-colors ${activeTab === tab.key ? "border-gold text-primary" : "border-transparent text-on-surface-variant hover:text-primary"}`}>
                 {tab.label}{tab.count !== undefined ? ` (${tab.count})` : ""}
               </button>
             ))}
@@ -332,7 +332,7 @@ export default function TransactionDetailPage({
                           value={shiftDaysValue}
                           onChange={(e) => setShiftDaysValue(e.target.value)}
                           placeholder="e.g. 7 or -3"
-                          className="rounded-xl border-outline-variant/30"
+                         
                         />
                       </div>
                       <DialogFooter>
@@ -350,7 +350,7 @@ export default function TransactionDetailPage({
                             setShowShiftDialog(false);
                           }}
                           disabled={!shiftDaysValue || isNaN(parseInt(shiftDaysValue))}
-                          className="rounded-md bg-primary text-on-primary"
+                         
                         >
                           Shift Deadlines
                         </Button>
@@ -363,7 +363,7 @@ export default function TransactionDetailPage({
               {orderedChecklist
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 .map((item: any, index: number) => (
-                  <div key={item.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface-container-lowest px-5 py-4 transition-colors hover:bg-surface-container-low/50">
+                  <div key={item.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:bg-secondary-fixed sm:px-5">
                     <Checkbox
                       id={`cl-${item.id}`}
                       checked={item.completed}
@@ -400,7 +400,7 @@ export default function TransactionDetailPage({
                     )}
                     <Input type="date" value={item.dueDate ? new Date(item.dueDate).toISOString().split("T")[0] : ""}
                       onChange={(e) => updateItem({ transactionId, itemId: item.id, dueDate: e.target.value ? new Date(e.target.value).getTime() : undefined })}
-                      className="w-28 rounded-lg border-border bg-surface-container-low text-xs" />
+                      className="w-36 text-xs" />
                     <Button variant="ghost" size="sm" aria-label={`Move ${item.title} up`} disabled={index === 0} onClick={() => handleMoveItem(index, -1)}>
                       <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </Button>
@@ -416,8 +416,8 @@ export default function TransactionDetailPage({
               <div className="flex gap-2 mt-4">
                 <Input type="text" value={newItemTitle} onChange={(e) => setNewItemTitle(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddItem(); } }}
-                  placeholder="Add checklist item..." className="flex-1 rounded-xl border-outline-variant/30 bg-surface-container-lowest" />
-                <Button size="sm" variant="ghost" onClick={handleAddItem} className="rounded-xl text-primary gap-1">
+                  placeholder="Add checklist item..." className="flex-1" />
+                <Button size="sm" variant="ghost" onClick={handleAddItem} className="text-primary gap-1">
                   <Plus className="h-4 w-4" strokeWidth={1.5} /> Add
                 </Button>
               </div>
@@ -435,18 +435,18 @@ export default function TransactionDetailPage({
                 <form onSubmit={handleAddDocument} className="rounded-xl border border-border bg-surface-container-lowest p-6 space-y-4">
                   <p className="text-xs font-medium text-on-surface-variant">Add Document</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">Name *</Label><Input type="text" value={docName} onChange={(e) => setDocName(e.target.value)} required className="rounded-xl border-outline-variant/30" /></div>
+                    <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">Name *</Label><Input type="text" value={docName} onChange={(e) => setDocName(e.target.value)} required /></div>
                     <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">Category</Label>
                       <Select value={docCategory} onValueChange={(v) => v !== null && setDocCategory(v)}>
-                        <SelectTrigger className="rounded-xl border-outline-variant/30"><SelectValue /></SelectTrigger>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>{Object.entries(CATEGORY_LABELS).map(([val, label]) => <SelectItem key={val} value={val}>{label}</SelectItem>)}</SelectContent>
                       </Select>
                     </div>
                   </div>
-                  <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">URL *</Label><Input type="url" value={docUrl} onChange={(e) => setDocUrl(e.target.value)} required placeholder="https://..." className="rounded-xl border-outline-variant/30" /></div>
-                  <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">Signing URL (optional)</Label><Input type="url" value={docSignUrl} onChange={(e) => setDocSignUrl(e.target.value)} placeholder="DocuSign link..." className="rounded-xl border-outline-variant/30" /></div>
+                  <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">URL *</Label><Input type="url" value={docUrl} onChange={(e) => setDocUrl(e.target.value)} required placeholder="https://..." /></div>
+                  <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">Signing URL (optional)</Label><Input type="url" value={docSignUrl} onChange={(e) => setDocSignUrl(e.target.value)} placeholder="DocuSign link..." /></div>
                   <div className="flex gap-2">
-                    <Button type="submit" size="sm" className="rounded-md bg-primary text-on-primary">Save</Button>
+                    <Button type="submit" size="sm">Save</Button>
                     <Button type="button" size="sm" variant="ghost" onClick={() => setShowDocForm(false)} className="rounded-md">Cancel</Button>
                   </div>
                 </form>
@@ -456,7 +456,7 @@ export default function TransactionDetailPage({
                 <div className="space-y-2">
                   {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                   {documents.map((doc: any) => (
-                    <div key={doc._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-container-lowest px-5 py-4">
+                    <div key={doc._id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 sm:px-5">
                       <div className="flex items-center gap-3">
                         <FileText className="h-5 w-5 text-primary" strokeWidth={1.5} />
                         <div>
@@ -480,12 +480,12 @@ export default function TransactionDetailPage({
 
           {/* ─── Timeline Tab ─── */}
           {activeTab === "timeline" && (
-            <div className="relative space-y-0 before:absolute before:left-[1.125rem] before:top-4 before:bottom-4 before:w-px before:bg-outline-variant/30">
+            <div className="relative space-y-0 before:absolute before:left-[1.125rem] before:top-4 before:bottom-4 before:w-px before:bg-border">
               {(txn.timeline ?? []).slice().reverse().map(
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 (entry: any, idx: number) => (
                   <div key={idx} className="relative flex gap-6 pb-6 items-start">
-                    <div className="z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-container-highest text-primary shadow-sm">
+                    <div className="z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold-bright/50">
                       <Clock className="h-4 w-4" strokeWidth={1.5} />
                     </div>
                     <div className="flex-1">
@@ -509,16 +509,16 @@ export default function TransactionDetailPage({
             <div>
               {editingNotes ? (
                 <div className="space-y-3">
-                  <Textarea value={notesValue} onChange={(e) => setNotesValue(e.target.value)} rows={6} className="rounded-xl border-outline-variant/30 bg-surface-container-lowest" />
+                  <Textarea value={notesValue} onChange={(e) => setNotesValue(e.target.value)} rows={6} />
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={handleSaveNotes} className="rounded-md bg-primary text-on-primary">Save</Button>
+                    <Button size="sm" onClick={handleSaveNotes}>Save</Button>
                     <Button size="sm" variant="ghost" onClick={() => setEditingNotes(false)} className="rounded-md">Cancel</Button>
                   </div>
                 </div>
               ) : (
                 <div className="rounded-xl border border-border bg-surface-container-lowest p-6">
                   <p className="text-sm leading-relaxed whitespace-pre-wrap text-on-surface">
-                    {txn.notes || <span className="text-on-surface-variant ">No notes yet.</span>}
+                    {txn.notes || <span className="text-on-surface-variant">No notes yet.</span>}
                   </p>
                   <Button size="sm" variant="ghost" className="mt-4 rounded-md gap-1 text-primary"
                     onClick={() => { setNotesValue(txn.notes ?? ""); setEditingNotes(true); }}>
@@ -533,10 +533,10 @@ export default function TransactionDetailPage({
         {/* ─── Right Sidebar ─── */}
         <div className="min-w-0 lg:col-span-4 space-y-6">
           {/* Contact */}
-          <div className="rounded-xl bg-surface-container p-6 shadow-none">
+          <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
             <p className="text-xs font-medium text-on-surface-variant mb-4">Client</p>
             <Link href={`/dashboard/contacts/${txn.contactId}`} className="flex items-center gap-3 group">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-surface-container-high text-sm font-semibold text-on-surface-variant">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gold-wash text-sm font-medium text-gold-deep ring-1 ring-gold-bright/50">
                 {txn.contactName?.split(" ").map((w: string) => w[0]).join("").slice(0, 2)}
               </div>
               <div>
@@ -553,10 +553,10 @@ export default function TransactionDetailPage({
           </div>
 
           {/* Status Actions */}
-          <div className="rounded-xl bg-surface-container-low p-6 space-y-3">
+          <div className="space-y-3 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
             <p className="text-xs font-medium text-on-surface-variant mb-2">Actions</p>
             {NEXT_STATUS[txn.status] && (
-              <Button onClick={handleStatusAdvance} className="w-full rounded-md bg-primary text-on-primary gap-2">
+              <Button onClick={handleStatusAdvance} className="w-full gap-2">
                 Move to {NEXT_STATUS[txn.status]} <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
               </Button>
             )}
@@ -568,18 +568,18 @@ export default function TransactionDetailPage({
           </div>
 
           {/* Quick info */}
-          <div className="rounded-xl bg-surface-container-low p-6 space-y-4">
+          <div className="space-y-4 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
             <div>
-              <p className="text-[10px] font-semibold  tracking-normal text-on-surface-variant mb-1">Type</p>
-              <p className="text-sm font-sans  text-primary capitalize">{txn.type}</p>
+              <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-on-surface-variant">Type</p>
+              <p className="text-sm font-medium capitalize">{txn.type}</p>
             </div>
             <div>
-              <p className="text-[10px] font-semibold  tracking-normal text-on-surface-variant mb-1">Closing Date</p>
+              <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-on-surface-variant">Closing Date</p>
               {editingClosing ? (
                 <div className="space-y-2">
                   <Input type="date" aria-label="Closing date" value={closingValue} onChange={(e) => setClosingValue(e.target.value)} className="rounded-lg text-sm" />
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={handleSaveClosing} disabled={!closingValue} className="rounded-md bg-primary text-on-primary">Save</Button>
+                    <Button size="sm" onClick={handleSaveClosing} disabled={!closingValue}>Save</Button>
                     <Button size="sm" variant="ghost" onClick={() => setEditingClosing(false)} className="rounded-md">Cancel</Button>
                   </div>
                 </div>
@@ -594,13 +594,13 @@ export default function TransactionDetailPage({
               )}
             </div>
             <div>
-              <p className="text-[10px] font-semibold  tracking-normal text-on-surface-variant mb-1">Created</p>
+              <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-on-surface-variant">Created</p>
               <p className="text-sm font-medium">{new Date(txn.createdAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</p>
             </div>
           </div>
 
           {/* Delete */}
-          <div className="rounded-xl border border-border p-6">
+          <div className="rounded-xl border border-error/20 p-6">
             <p className="text-xs font-medium text-on-surface-variant mb-3">Danger Zone</p>
             {!showDeleteConfirm ? (
               <Button variant="ghost" size="sm" onClick={() => setShowDeleteConfirm(true)} className="w-full justify-start gap-2 rounded-lg text-sm text-error">

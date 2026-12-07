@@ -2,10 +2,10 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* Meridian: white working surfaces, forest actions, sage selection. */
+/* Estate Vision — Heritage: ivory paper, forest ink, gold detail. Colours come from the logo. */
 @theme inline {
   --color-background: var(--background); --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter); --font-heading: var(--font-inter); --font-mono: ui-monospace, monospace;
+  --font-sans: var(--font-inter); --font-heading: var(--font-marcellus), Georgia, serif; --font-display: var(--font-marcellus), Georgia, serif; --font-mono: ui-monospace, monospace;
   --color-sidebar-ring: var(--ring); --color-sidebar-border: var(--border);
   --color-sidebar-accent-foreground: var(--foreground); --color-sidebar-accent: var(--accent);
   --color-sidebar-primary-foreground: var(--primary-foreground); --color-sidebar-primary: var(--primary);
@@ -18,63 +18,86 @@
   --color-primary-foreground: var(--primary-foreground); --color-primary: var(--primary);
   --color-popover-foreground: var(--foreground); --color-popover: var(--card);
   --color-card-foreground: var(--foreground); --color-card: var(--card);
-  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px; --radius-2xl: 12px; --radius-3xl: 16px; --radius-4xl: 16px;
-  --color-primary-container: #edf2ec; --color-on-primary: #ffffff; --color-on-primary-container: #173e38;
-  --color-primary-fixed: #e2ebe1; --color-primary-fixed-dim: #d4e2d3;
-  --color-secondary-container: #edf2ec; --color-on-secondary-container: #284a3f; --color-secondary-fixed: #f2f6f1;
-  --color-tertiary: #386c66; --color-tertiary-container: #e4f0ed; --color-on-tertiary: #ffffff; --color-on-tertiary-container: #234e49; --color-tertiary-fixed: #e4f0ed;
-  --color-surface: #ffffff; --color-surface-dim: #f1f4f1; --color-surface-bright: #ffffff;
-  --color-surface-container-lowest: #ffffff; --color-surface-container-low: #f8faf8;
-  --color-surface-container: #edf2ec; --color-surface-container-high: #e5ece4; --color-surface-container-highest: #dce6dc;
-  --color-on-surface: #243b35; --color-on-surface-variant: #5b6b61;
-  --color-outline: #87998e; --color-outline-variant: #dfe5df;
-  --color-inverse-surface: #173e38; --color-inverse-on-surface: #ffffff; --color-inverse-primary: #c9dfcc;
-  --color-error: #b23b3b; --color-error-container: #fceeee; --color-on-error: #ffffff; --color-on-error-container: #8e2929;
-  --color-success: #267149; --color-success-container: #eaf4ec;
-  --color-warning: #8a610e; --color-warning-container: #faf2df;
-  --color-info: #315e85; --color-info-container: #edf3f8;
-  --shadow-soft: 0 4px 16px rgb(23 62 56 / 0.04);
-  --shadow-sm: 0 2px 5px rgb(23 62 56 / 0.05); --shadow-md: 0 6px 20px rgb(23 62 56 / 0.08);
-  --shadow-lg: 0 10px 28px rgb(23 62 56 / 0.1); --shadow-xl: 0 14px 36px rgb(23 62 56 / 0.12);
+  --radius-sm: 3px; --radius-md: 5px; --radius-lg: 6px; --radius-xl: 10px; --radius-2xl: 10px; --radius-3xl: 14px; --radius-4xl: 14px;
+
+  /* Brand: the three logo colours and their working shades. */
+  --color-forest: #123f35; --color-forest-deep: #0b2a23; --color-forest-soft: #1d5447;
+  --color-gold: #a67c2e; --color-gold-bright: #d4b473; --color-gold-deep: #80601a; --color-gold-wash: #f6edd9;
+  --color-ivory: #faf7f0; --color-cream: #f3ead8; --color-paper: #fffdf8; --color-linen: #f3eee2; --color-sand: #e6dfcf;
+
+  --color-primary-container: #e7ede3; --color-on-primary: #f6f0e2; --color-on-primary-container: #123f35;
+  --color-primary-fixed: #dde6d9; --color-primary-fixed-dim: #cfdccb;
+  --color-secondary-container: #f0e9d9; --color-on-secondary-container: #2b4439; --color-secondary-fixed: #f6f1e5;
+  --color-tertiary: #80601a; --color-tertiary-container: #f6edd9; --color-on-tertiary: #fffdf8; --color-on-tertiary-container: #654a10; --color-tertiary-fixed: #f6edd9;
+  --color-surface: #fffdf8; --color-surface-dim: #efe9db; --color-surface-bright: #fffdf8;
+  --color-surface-container-lowest: #fffdf8; --color-surface-container-low: #f8f4ea;
+  --color-surface-container: #f2ecdf; --color-surface-container-high: #ebe4d3; --color-surface-container-highest: #e3dbc8;
+  --color-on-surface: #1b2a25; --color-on-surface-variant: #5a655c;
+  --color-outline: #948d7b; --color-outline-variant: #e6dfcf;
+  --color-inverse-surface: #123f35; --color-inverse-on-surface: #f3ead8; --color-inverse-primary: #d4b473;
+  --color-error: #a8362f; --color-error-container: #fbeeea; --color-on-error: #ffffff; --color-on-error-container: #862821;
+  --color-success: #2a6b47; --color-success-container: #e8f1e6;
+  --color-warning: #85600f; --color-warning-container: #f8efd8;
+  --color-info: #34587a; --color-info-container: #eaf0f4;
+  --shadow-soft: 0 1px 2px rgb(27 42 37 / 0.04), 0 8px 24px -12px rgb(27 42 37 / 0.10);
+  --shadow-sm: 0 1px 2px rgb(27 42 37 / 0.05), 0 2px 6px rgb(27 42 37 / 0.04); --shadow-md: 0 2px 4px rgb(27 42 37 / 0.04), 0 12px 28px -8px rgb(27 42 37 / 0.14);
+  --shadow-lg: 0 4px 8px rgb(27 42 37 / 0.04), 0 20px 44px -12px rgb(27 42 37 / 0.18); --shadow-xl: 0 8px 16px rgb(27 42 37 / 0.05), 0 32px 64px -16px rgb(27 42 37 / 0.22);
 }
 :root {
   color-scheme: light;
-  --background: #ffffff; --foreground: #243b35; --card: #ffffff; --popover: #ffffff;
-  --card-foreground: #243b35; --popover-foreground: #243b35;
-  --primary: #173e38; --primary-foreground: #ffffff;
-  --secondary: #edf2ec; --secondary-foreground: #173e38;
-  --muted: #f3f6f2; --muted-foreground: #5b6b61;
-  --accent: #edf2ec; --accent-foreground: #173e38;
-  --destructive: #b23b3b; --border: #dfe5df; --input: #bcc9c0; --ring: #2d6658; --radius: 0.5rem;
-  --chart-1: #386c5a; --chart-2: #537b9a; --chart-3: #a17e35; --chart-4: #8c5a70; --chart-5: #748d66;
+  --background: #faf7f0; --foreground: #1b2a25; --card: #fffdf8; --popover: #fffdf8;
+  --card-foreground: #1b2a25; --popover-foreground: #1b2a25;
+  --primary: #123f35; --primary-foreground: #f6f0e2;
+  --secondary: #f0e9d9; --secondary-foreground: #123f35;
+  --muted: #f3eee2; --muted-foreground: #5a655c;
+  --accent: #f2ecdf; --accent-foreground: #123f35;
+  --destructive: #a8362f; --border: #e6dfcf; --input: #cfc6b1; --ring: #a67c2e; --radius: 0.375rem;
+  --chart-1: #1d5447; --chart-2: #a67c2e; --chart-3: #53718a; --chart-4: #8c5a62; --chart-5: #7f9070;
 }
 @layer base {
-  * { @apply border-border outline-ring/50; scrollbar-width: thin; scrollbar-color: #b9c8bd transparent; }
+  * { @apply border-border outline-ring/50; scrollbar-width: thin; scrollbar-color: #cfc6b1 transparent; }
   html { @apply font-sans; scroll-padding-top: 6rem; }
-  body { @apply bg-background text-foreground; line-height: 1.5; }
+  body { @apply bg-background text-foreground; line-height: 1.5; font-feature-settings: "cv11", "ss01"; }
   button, input, textarea, select { font: inherit; }
-  input, textarea { caret-color: var(--primary); }
-  ::selection { background: #d8e8d8; color: #173e38; }
+  input, textarea { caret-color: var(--color-gold); }
+  ::selection { background: #ecdcb6; color: #123f35; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-  h1, h2, h3, h4 { letter-spacing: -0.025em; text-wrap: balance; }
+  h1, h2, h3, h4 { letter-spacing: -0.015em; text-wrap: balance; }
   button:not(:disabled), [role=button]:not([aria-disabled=true]), summary { cursor: pointer; }
   button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
   a { text-underline-offset: 3px; }
   .skip-to-content { @apply sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground focus:font-medium; }
 }
 @layer utilities {
-  .text-display-xl { font-size: clamp(2.25rem, 4vw, 3.5rem); line-height: 1.12; font-weight: 600; letter-spacing: -0.035em; }
-  .text-display-lg { font-size: clamp(1.75rem, 3vw, 2.5rem); line-height: 1.2; font-weight: 600; letter-spacing: -0.025em; }
-  .text-display-md { font-size: 1.375rem; line-height: 1.4; font-weight: 600; }
+  .text-display-xl { font-family: var(--font-marcellus), Georgia, serif; font-size: clamp(2.5rem, 5vw, 4.25rem); line-height: 1.06; font-weight: 400; letter-spacing: -0.01em; }
+  .text-display-lg { font-family: var(--font-marcellus), Georgia, serif; font-size: clamp(1.875rem, 3.4vw, 2.75rem); line-height: 1.15; font-weight: 400; letter-spacing: -0.005em; }
+  .text-display-md { font-family: var(--font-marcellus), Georgia, serif; font-size: 1.5rem; line-height: 1.35; font-weight: 400; }
   .meridian-page { @apply mx-auto w-full min-w-0 max-w-7xl; }
+  /* Small gold capitals above a title. */
+  .eyebrow { font-size: 0.6875rem; line-height: 1rem; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; color: var(--color-gold-deep); }
+  /* A short gold line: the one piece of ornament. */
+  .gold-rule { display: block; height: 1px; width: 3rem; background: linear-gradient(90deg, var(--color-gold), var(--color-gold-bright)); }
+  .gold-hairline { background: linear-gradient(90deg, transparent, var(--color-gold-bright) 20%, var(--color-gold) 50%, var(--color-gold-bright) 80%, transparent); height: 1px; }
+  /* The deep green surface used for the top bar, heroes and closing bands. */
+  .surface-forest { background: radial-gradient(120% 140% at 15% 0%, #185045 0%, #123f35 45%, #0b2a23 100%); color: var(--color-cream); }
 }
 /* Shared native controls also occur in lightweight forms outside the component library. */
 @layer base {
   input:not([data-slot]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=hidden]):not([type=file]), textarea:not([data-slot]), select:not([data-slot]) {
-    border: 1px solid var(--input); border-radius: 6px; background-color: #fff; color: var(--foreground); padding: .55rem .75rem; min-height: 40px; max-width: 100%;
+    border: 1px solid var(--input); border-radius: 5px; background-color: var(--color-paper); color: var(--foreground); padding: .55rem .75rem; min-height: 40px; max-width: 100%;
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  input:not([data-slot]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=hidden]):not([type=file]):focus-visible, textarea:not([data-slot]):focus-visible, select:not([data-slot]):focus-visible {
+    outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px rgb(166 124 46 / 0.18);
   }
   input[type=checkbox], input[type=radio] { accent-color: var(--primary); }
 }
+/* Titles are set in the display face wherever they appear. These rules sit outside the
+   layers on purpose so one place decides it; the sizes stay with each screen. */
+h1, :is(h2, h3):is([class*="text-lg"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"], [class*="text-4xl"], [class*="text-5xl"], [class*="text-display"]) {
+  font-family: var(--font-marcellus), Georgia, serif; font-weight: 400; letter-spacing: -0.005em;
+}
+h1[class*="text-2xl"] { font-size: 1.875rem; line-height: 2.25rem; }
 @media (pointer: coarse) { button, [role=button], summary { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

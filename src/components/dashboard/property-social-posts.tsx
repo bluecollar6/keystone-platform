@@ -144,8 +144,8 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
   }
 
   return (
-    <section id="social" aria-labelledby="social-heading" className="mt-10 scroll-mt-6 border-t pt-6">
-      <h2 id="social-heading" className="text-xl font-semibold tracking-tight">
+    <section id="social" aria-labelledby="social-heading" className="mt-10 scroll-mt-6">
+      <h2 id="social-heading" className="text-2xl">
         Social posts
       </h2>
       <MoreInfo className="mt-1">
@@ -160,7 +160,7 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
       ) : !property.description?.trim() ? (
         <p role="status" className="mt-3 text-sm">Approve a listing description in Prep first. The posts are written from it.</p>
       ) : canEdit ? (
-        <div className="mt-5 grid gap-x-5 gap-y-4 rounded-xl border bg-card p-5 shadow-sm sm:p-6 sm:grid-cols-2">
+        <div className="mt-5 grid gap-x-5 gap-y-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6 sm:grid-cols-2">
           {allowed.length > 1 ? (
             <div>
               <Label htmlFor="social-occasion">What is the post about?</Label>
@@ -210,7 +210,7 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
             />
           </div> : null}
           {choices ? (
-            <details className="rounded-lg border bg-background px-4 py-2.5 sm:col-span-2">
+            <details className="rounded-lg border bg-background/60 px-4 py-2.5 sm:col-span-2">
               <summary className="cursor-pointer text-sm font-medium">
                 Options{" "}
                 <span className="font-normal text-muted-foreground">
@@ -312,7 +312,7 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
       ) : null}
 
       {mine.length > 0 && social ? (
-        <div className="mt-8 rounded-xl border bg-card p-5 shadow-sm sm:p-6">
+        <div className="mt-8 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
             {SOCIAL_OCCASIONS[occasion]} posts <span className="font-normal normal-case tracking-normal">· check every fact before you post</span>
           </p>
@@ -329,7 +329,7 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
                 onClick={() => setPlatform(key)}
                 onKeyDown={moveTab}
                 className={`-mb-px whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium ${
-                  platform === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+                  platform === key ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {SOCIAL_PLATFORMS[key].name}
@@ -358,8 +358,8 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
         </div>
       ) : null}
 
-      <div className="mt-8 rounded-xl border bg-card p-5 shadow-sm sm:p-6">
-        <h3 className="text-base font-semibold tracking-tight">Make a picture or a reel to post</h3>
+      <div className="mt-8 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
+        <h3 className="text-xl">Make a picture or a reel to post</h3>
         <MoreInfo label="What these make" className="mt-1">
           <p>
             The picture is made from this property’s photos, with the address and price on it. The reel is a short
@@ -524,7 +524,7 @@ function PostPanel({
             {canEdit ? "Read or change it" : "Read it"}
           </Button>
           {toFix.length ? (
-            <span className="text-xs font-medium text-amber-700">{toFix.length} to look at before you post</span>
+            <span className="text-xs font-medium text-warning">{toFix.length} to look at before you post</span>
           ) : null}
         </div>
       </div>

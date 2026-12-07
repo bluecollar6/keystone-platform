@@ -80,7 +80,7 @@ export function SMSComposePanel({
         <div className="space-y-4">
           <div>
             <Label>To</Label>
-            <div className="mt-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+            <div className="mt-1.5 break-words rounded-md border bg-muted/60 px-3 py-2.5 text-sm text-muted-foreground">
               {contactName} ({contactPhone})
             </div>
           </div>
@@ -101,11 +101,11 @@ export function SMSComposePanel({
             <Textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              className="mt-1.5 w-full"
               rows={4}
               placeholder="Type your message..."
             />
-            <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+            <div className="mt-1.5 flex justify-between gap-3 text-xs tabular-nums text-muted-foreground">
               <span>
                 {body.length} chars &middot; {segmentInfo.segments} segment
                 {segmentInfo.segments !== 1 ? "s" : ""} &middot;{" "}
@@ -115,7 +115,7 @@ export function SMSComposePanel({
             </div>
           </div>
 
-          {error && <p className="text-sm text-error">{error}</p>}
+          {error && <p className="rounded-lg bg-error-container px-4 py-3 text-sm text-error">{error}</p>}
         </div>
 
         <DialogFooter>

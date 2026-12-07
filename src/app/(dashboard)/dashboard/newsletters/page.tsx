@@ -124,26 +124,26 @@ export default function NewslettersPage() {
   if (view === "create" || view === "edit") {
     return (
       <div className="mx-auto max-w-3xl">
-        <button type="button" onClick={() => { resetForm(); setView("list"); }} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary">
+        <button type="button" onClick={() => { resetForm(); setView("list"); }} className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-primary">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Newsletters
         </button>
-        <h1 className="font-sans text-3xl font-semibold  text-primary">
+        <h1 className="text-2xl text-primary">
           {view === "create" ? "New Newsletter" : "Edit Newsletter"}
         </h1>
 
         <div className="mt-6 space-y-6">
           <div>
             <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Name</Label>
-            <Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Monthly Update" className="rounded-xl border-outline-variant/30" />
+            <Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Monthly Update" />
           </div>
           <div>
             <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Subject Line</Label>
-            <Input type="text" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Your monthly real estate update" className="rounded-xl border-outline-variant/30" />
+            <Input type="text" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Your monthly real estate update" />
             <p className="mt-1 text-xs text-on-surface-variant">Supports variables: {"{{firstName}}"}, {"{{agentName}}"}</p>
           </div>
           <div>
             <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Content</Label>
-            <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} className="rounded-xl border-outline-variant/30 font-mono text-sm" placeholder="Write newsletter content. HTML supported." />
+            <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} className="font-mono text-sm" placeholder="Write newsletter content. HTML supported." />
           </div>
 
           {/* Recipients */}
@@ -161,7 +161,7 @@ export default function NewslettersPage() {
             </RadioGroup>
             {recipientFilter === "tags" && (
               <div>
-                <Input type="text" value={recipientTags} onChange={(e) => setRecipientTags(e.target.value)} placeholder="Buyer, Seller, Open House" className="rounded-xl border-outline-variant/30" />
+                <Input type="text" value={recipientTags} onChange={(e) => setRecipientTags(e.target.value)} placeholder="Buyer, Seller, Open House" />
                 <p className="mt-1 text-xs text-on-surface-variant">Comma-separated tags</p>
               </div>
             )}
@@ -176,25 +176,25 @@ export default function NewslettersPage() {
             <div className="rounded-xl border border-border bg-surface-container-lowest p-6 space-y-3">
               <p className="text-xs font-medium text-on-surface-variant">Schedule</p>
               <div className="flex gap-3">
-                <Input type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} className="rounded-xl border-outline-variant/30" />
-                <Input type="time" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} className="rounded-xl border-outline-variant/30" />
+                <Input type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} />
+                <Input type="time" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} />
               </div>
             </div>
           )}
 
           <div className="flex gap-3">
             {view === "create" ? (
-              <Button onClick={handleCreate} disabled={!name.trim() || !subject.trim()} className="rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm">Create Draft</Button>
+              <Button onClick={handleCreate} disabled={!name.trim() || !subject.trim()}>Create Draft</Button>
             ) : (
               <>
-                <Button onClick={handleUpdate} disabled={!name.trim() || !subject.trim()} className="rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm">Save</Button>
+                <Button onClick={handleUpdate} disabled={!name.trim() || !subject.trim()}>Save</Button>
                 {editId && (
                   <>
-                    <Button variant="ghost" onClick={() => handleSendNow(editId)} className="rounded-md px-6 py-3 gap-1 text-primary">
+                    <Button variant="ghost" onClick={() => handleSendNow(editId)} className="gap-1 text-primary">
                       <Send className="h-4 w-4" strokeWidth={1.5} /> Send Now
                     </Button>
                     {scheduleDate && scheduleTime && (
-                      <Button variant="ghost" onClick={() => handleSchedule(editId)} className="rounded-md px-6 py-3 gap-1 text-primary">
+                      <Button variant="ghost" onClick={() => handleSchedule(editId)} className="gap-1 text-primary">
                         <Clock className="h-4 w-4" strokeWidth={1.5} /> Schedule
                       </Button>
                     )}
@@ -202,7 +202,7 @@ export default function NewslettersPage() {
                 )}
               </>
             )}
-            <Button variant="ghost" onClick={() => { resetForm(); setView("list"); }} className="rounded-md px-6 py-3">Cancel</Button>
+            <Button variant="ghost" onClick={() => { resetForm(); setView("list"); }}>Cancel</Button>
           </div>
         </div>
       </div>
@@ -211,23 +211,23 @@ export default function NewslettersPage() {
 
   // ─── List View ─────────────────────────────────────
   return (
-    <div className="mx-auto max-w-7xl space-y-10">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-7xl space-y-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-sans text-2xl font-semibold  text-primary">Newsletters</h1>
-          <p className="mt-1 text-on-surface-variant">Create and send email newsletters to your contacts.</p>
+          <h1 className="text-2xl text-primary">Newsletters</h1>
+          <p className="mt-1.5 text-sm text-on-surface-variant">Create and send email newsletters to your contacts.</p>
         </div>
-        <Button onClick={() => setView("create")} className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2">
-          <Plus className="h-4 w-4" strokeWidth={2} /> New Newsletter
+        <Button onClick={() => setView("create")} className="gap-2">
+          <Plus className="h-4 w-4" strokeWidth={1.5} /> New Newsletter
         </Button>
       </div>
 
       {/* Filter Bar */}
-      <div className="rounded-xl bg-surface-container-low p-6">
-        <div className="flex flex-wrap gap-2">
+      <div className="border-b border-border">
+        <div className="flex flex-wrap gap-x-7 gap-y-1">
           {(["all", "draft", "scheduled", "sent"] as const).map((s) => (
             <button key={s} type="button" onClick={() => {/* status filter TBD */}}
-              className="rounded-md px-6 py-2 text-xs font-semibold  tracking-normal transition-colors bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest">
+              className="-mb-px border-b-2 px-0.5 pb-3 pt-1 text-sm font-medium transition-colors border-transparent text-on-surface-variant hover:text-primary">
               {s === "all" ? "All" : s.charAt(0).toUpperCase() + s.slice(1)}
             </button>
           ))}
@@ -236,12 +236,12 @@ export default function NewslettersPage() {
 
       <div className="space-y-4">
         {newsletters?.map((nl: Newsletter) => (
-          <div key={nl._id} className="rounded-xl bg-surface-container-lowest px-8 py-6 shadow-none">
+          <div key={nl._id} className="rounded-xl bg-card px-5 py-5 shadow-soft ring-1 ring-foreground/[0.07] sm:px-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-3">
-                  <p className="font-sans text-lg font-semibold text-on-surface">{nl.name}</p>
-                  <span className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[nl.status] ?? ""}`}>
+                  <p className="font-display text-lg font-normal text-on-surface">{nl.name}</p>
+                  <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium capitalize ${STATUS_STYLES[nl.status] ?? ""}`}>
                     {nl.status}
                   </span>
                 </div>
@@ -275,13 +275,13 @@ export default function NewslettersPage() {
           </div>
         ))}
         {newsletters?.length === 0 && (
-          <div className="flex flex-col items-center py-20 text-center">
-            <Newspaper className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-            <h3 className="font-sans text-2xl font-semibold text-primary">No Newsletters Yet</h3>
-            <p className="mt-2 text-on-surface-variant">Create your first newsletter to engage your contacts.</p>
+          <div className="flex flex-col items-center px-4 py-16 text-center">
+            <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50"><Newspaper className="h-7 w-7 text-gold-deep" strokeWidth={1.25} /></div>
+            <h3 className="font-display text-xl font-normal text-on-surface">No Newsletters Yet</h3>
+            <p className="mt-1.5 max-w-sm text-sm text-on-surface-variant">Create your first newsletter to engage your contacts.</p>
           </div>
         )}
-        {newsletters === undefined && <p className="py-12 text-center text-on-surface-variant">Loading...</p>}
+        {newsletters === undefined && <p className="py-12 text-center text-sm text-on-surface-variant">Loading...</p>}
       </div>
     </div>
   );

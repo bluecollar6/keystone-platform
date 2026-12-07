@@ -32,9 +32,11 @@ Agents work in a browser on desktop and mobile. Existing contact lists may arriv
 
 ## Brand Commitments
 
-The user requested a fresh, unrestricted redesign that is easy to use, minimalist, and clearly professional. The user selected Meridian and authorized its implementation as the standard across all application pages and controls. The default contact task is finding a person and reviewing household context; navigation keeps core tools directly accessible and groups secondary tools. There is no commitment to retain the existing cream/gold styling.
+The product is named Estate Vision (`PLATFORM_NAME` in `src/lib/constants.ts`). On 2026-12-07 the owner asked for the whole site to look like a luxury, high-end product, with the palette completed from the logo and the logo added. That request replaced the earlier Meridian look (white, sage, sans-only) and its rule against cream and gold. The current system is **Heritage**, recorded in `DESIGN.md`: ivory paper, forest ink, gold detail, Marcellus titles.
 
-`RealPlatform` is the current UI placeholder; repository instructions say the final product name is undecided. Use the existing name until the user supplies a replacement. No final logo, commercial positioning, or marketing claims have been approved in this design conversation.
+The logo is the owner's own artwork (originals in `~/Desktop/Estate Vision logo/`); the versions the site uses are in `public/brand/`. The originals carry a "Property Films" line from the earlier video product; the site uses the wordmark without it. Whether a new line belongs under the wordmark is the owner's call.
+
+The redesign changes appearance only. Workflows, wording on controls, navigation scope and the save/send separation are unchanged. No commercial positioning or marketing claims have been approved.
 
 ## Evidence on Hand
 

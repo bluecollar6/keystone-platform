@@ -72,7 +72,7 @@ export function EmailComposeModal({
         <div className="space-y-4">
           <div>
             <Label>To</Label>
-            <div className="mt-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+            <div className="mt-1.5 break-words rounded-md border bg-muted/60 px-3 py-2.5 text-sm text-muted-foreground">
               {contactName} &lt;{contactEmail}&gt;
             </div>
           </div>
@@ -94,20 +94,20 @@ export function EmailComposeModal({
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="mt-1"
+              className="mt-1.5"
               placeholder="Email subject"
             />
           </div>
 
           <div>
             <Label>Body</Label>
-            <div className="mt-1">
+            <div className="mt-1.5">
               <RichTextEditor content={body} onChange={setBody} />
             </div>
           </div>
 
           {error && (
-            <p className="text-sm text-error">{error}</p>
+            <p className="rounded-lg bg-error-container px-4 py-3 text-sm text-error">{error}</p>
           )}
         </div>
 

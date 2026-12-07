@@ -63,31 +63,31 @@ export default function AccountPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-6">
-      <h1 className="text-2xl font-bold">My Account</h1>
+    <div className="mx-auto max-w-4xl px-5 py-12 sm:py-16">
+      <h1 className="text-2xl">My Account</h1>
 
       {/* Navigation */}
-      <div className="mt-4 flex gap-4 border-b pb-2 text-sm">
-        <span className="border-b-2 border-black pb-2 font-medium">Saved Searches</span>
-        <Link href="/portal/account/favorites" className="pb-2 text-muted-foreground hover:underline">
+      <div className="mt-6 flex gap-7 overflow-x-auto border-b border-border text-sm">
+        <span className="-mb-px shrink-0 border-b-2 border-gold pb-3 font-medium text-primary">Saved Searches</span>
+        <Link href="/portal/account/favorites" className="shrink-0 pb-3 text-muted-foreground transition-colors hover:text-primary">
           Favorites
         </Link>
-        <Link href="/portal/account/showings" className="pb-2 text-muted-foreground hover:underline">
+        <Link href="/portal/account/showings" className="shrink-0 pb-3 text-muted-foreground transition-colors hover:text-primary">
           Showing Requests
         </Link>
       </div>
 
       {/* Saved searches */}
-      <div className="mt-6">
-        <h2 className="text-lg font-semibold">Saved Searches</h2>
+      <div className="mt-10">
+        <h2 className="text-xl">Saved Searches</h2>
 
         {savedSearches === undefined && (
-          <p className="mt-4 text-muted-foreground">Loading...</p>
+          <p className="mt-4 text-sm text-muted-foreground">Loading...</p>
         )}
 
         {savedSearches?.length === 0 && (
-          <Card className="mt-4 p-8 text-center">
-            <p className="text-muted-foreground">No saved searches yet.</p>
+          <Card className="mt-6 gap-0 p-10 text-center">
+            <p className="font-display text-lg">No saved searches yet.</p>
             <p className="mt-1 text-sm text-muted-foreground">
               Save a search from the property search page to receive alerts.
             </p>
@@ -99,10 +99,10 @@ export default function AccountPage() {
           </Card>
         )}
 
-        <div className="mt-4 space-y-3">
+        <div className="mt-6 space-y-3">
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {savedSearches?.map((search: any) => (
-            <Card key={search._id} className="p-4">
+            <Card key={search._id} className="p-5">
               {editingId === search._id ? (
                 <div className="space-y-3">
                   <Input
@@ -132,9 +132,9 @@ export default function AccountPage() {
                 </div>
               ) : (
                 <>
-                  <div className="flex items-start justify-between">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
-                      <h3 className="font-medium">{search.name}</h3>
+                      <h3 className="font-display text-lg">{search.name}</h3>
                       <p className="mt-1 text-sm text-muted-foreground">
                         {formatCriteria(search.criteria)}
                       </p>

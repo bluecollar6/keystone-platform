@@ -30,6 +30,12 @@ const COLOURS = [
   ["#8a6d1d", "Gold"], ["#3b3f8f", "Indigo"], ["#0f6b6b", "Teal"], ["#5a4634", "Walnut"],
 ] as const;
 
+/** Small tracked capitals above each group of choices. */
+const LEGEND = "text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground";
+/** One selectable card. The chosen one gets a gold edge and wash, so it is not shown by colour alone. */
+const CHOICE =
+  "cursor-pointer rounded-lg border border-input bg-paper transition-colors hover:border-gold/60 has-[:checked]:border-gold has-[:checked]:bg-gold-wash/60 has-[:checked]:shadow-[inset_0_0_0_1px_var(--color-gold)] has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/40";
+
 /**
  * Personalize: set once, used on every new listing. The agent's contact line,
  * the look of their flyers and how the assistant writes for them.
@@ -43,7 +49,7 @@ export function PersonalizeForm({ show }: { show?: string } = {}) {
   const saved = useAuthedQuery(api.personalize.get, {}) as Saved | undefined;
   if (saved === undefined) {
     return (
-      <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
+      <p role="status" className="mx-auto max-w-5xl text-sm text-muted-foreground">
         Loading your preferences…
       </p>
     );
@@ -103,21 +109,21 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
   );
 
   return (
-    <form onSubmit={submit} aria-label="Personalize" className="mx-auto max-w-3xl">
-      <h1 className="text-2xl font-semibold tracking-tight">Personalize</h1>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">
+    <form onSubmit={submit} aria-label="Personalize" className="mx-auto w-full min-w-0 max-w-5xl">
+      <h1 className="text-2xl tracking-tight">Personalize</h1>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
         Set these once. Every flyer, picture, description and social post made for you follows them, on every listing.
       </p>
 
-      <div role="group" aria-label="Parts of Personalize" className="mt-6 flex flex-wrap gap-2">
+      <div role="group" aria-label="Parts of Personalize" className="mt-8 flex gap-x-7 overflow-x-auto border-b">
         {(Object.keys(PARTS) as Part[]).map((key) => (
           <button
             key={key}
             type="button"
             aria-pressed={key === part}
             onClick={() => setPart(key)}
-            className={`rounded-full border px-3 py-1.5 text-sm font-medium ${
-              key === part ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-accent"
+            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-0.5 py-3 text-sm font-medium transition-colors ${
+              key === part ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"
             }`}
           >
             {PARTS[key]}
@@ -126,10 +132,10 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
       </div>
 
       {/* Every part stays in the form while hidden, so one Save keeps them all. */}
-      <section hidden={part !== "contact"} aria-labelledby="who-heading" className="mt-6 border-t pt-6">
-        <h2 id="who-heading" className="text-lg font-semibold">Your contact line</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Printed at the bottom of your flyers and pictures, and used in your posts.</p>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <section hidden={part !== "contact"} aria-labelledby="who-heading" className="mt-10 max-w-3xl">
+        <h2 id="who-heading" className="text-2xl">Your contact line</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">Printed at the bottom of your flyers and pictures, and used in your posts.</p>
+        <div className="mt-7 grid gap-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:grid-cols-2 sm:p-7">
           {field("name", "Name")}
           {field("brokerageName", "Brokerage")}
           {field("phone", "Phone", "(239) 555-0100")}
@@ -139,9 +145,9 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
         </div>
       </section>
 
-      <section hidden={part !== "design"} id="design" aria-labelledby="look-heading" className="mt-6 border-t pt-6">
-        <h2 id="look-heading" className="text-lg font-semibold">Design: one look for everything</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+      <section hidden={part !== "design"} id="design" aria-labelledby="look-heading" className="mt-10">
+        <h2 id="look-heading" className="text-2xl">Design: one look for everything</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
           Your logo, headshot, colours and fonts, picked once. Flyers and picture posts are made in this look.
         </p>
 
@@ -153,13 +159,13 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
           onUse={(look) => setForm((f) => ({ ...f, ...look }))}
         />
 
-        <div className="mt-6 grid gap-6 md:grid-cols-[1fr_minmax(0,17rem)]">
-          <div>
+        <div className="mt-10 grid gap-10 border-t pt-10 md:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-14">
+          <div className="min-w-0 space-y-9">
             <fieldset>
-              <legend className="text-sm font-medium">Main colour</legend>
-              <div className="mt-2 flex flex-wrap gap-2">
+              <legend className={LEGEND}>Main colour</legend>
+              <div className="mt-3 flex flex-wrap gap-2">
                 {COLOURS.map(([value, name]) => (
-                  <label key={value} className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                  <label key={value} className={`flex items-center gap-2.5 py-2 pl-2 pr-3 text-sm ${CHOICE}`}>
                     <input
                       type="radio"
                       name="accent"
@@ -167,11 +173,11 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
                       checked={form.accentColor === value}
                       onChange={() => set("accentColor")(value)}
                     />
-                    <span aria-hidden="true" className="h-5 w-5 rounded-full border" style={{ backgroundColor: value }} />
+                    <span aria-hidden="true" className="h-6 w-6 rounded-full border border-foreground/10 shadow-sm" style={{ backgroundColor: value }} />
                     {name}
                   </label>
                 ))}
-                <label className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
+                <label className="flex items-center gap-2.5 rounded-lg border border-dashed border-input bg-paper py-2 pl-2 pr-3 text-sm transition-colors hover:border-gold/60">
                   <input
                     type="color"
                     aria-label="Your own main colour"
@@ -184,11 +190,11 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
               </div>
             </fieldset>
 
-            <fieldset className="mt-4">
-              <legend className="text-sm font-medium">Second colour</legend>
-              <p className="text-xs text-muted-foreground">For small touches: the label on a picture, the line above your name.</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+            <fieldset>
+              <legend className={LEGEND}>Second colour</legend>
+              <p className="mt-1.5 text-xs leading-5 text-muted-foreground">For small touches: the label on a picture, the line above your name.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <label className={`flex items-center gap-2.5 px-3 py-2 text-sm ${CHOICE}`}>
                   <input
                     type="radio"
                     name="second"
@@ -198,7 +204,7 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
                   />
                   Same as the main colour
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                <label className={`flex items-center gap-2.5 px-3 py-2 text-sm ${CHOICE}`}>
                   <input
                     type="radio"
                     name="second"
@@ -218,11 +224,11 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
               </div>
             </fieldset>
 
-            <fieldset className="mt-4">
-              <legend className="text-sm font-medium">Fonts</legend>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <fieldset>
+              <legend className={LEGEND}>Fonts</legend>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
                 {FONT_STYLES.map((value) => (
-                  <label key={value} className="cursor-pointer rounded-md border px-3 py-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                  <label key={value} className={`px-4 py-3.5 ${CHOICE}`}>
                     <input
                       type="radio"
                       name="font-style"
@@ -239,17 +245,17 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
                     >
                       {FONT_STYLE_LABELS[value].name}
                     </span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{FONT_STYLE_LABELS[value].blurb}</span>
+                    <span className="mt-1.5 block text-xs leading-5 text-muted-foreground">{FONT_STYLE_LABELS[value].blurb}</span>
                   </label>
                 ))}
               </div>
             </fieldset>
 
-            <fieldset className="mt-4">
-              <legend className="text-sm font-medium">Picture post layout</legend>
-              <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            <fieldset>
+              <legend className={LEGEND}>Picture post layout</legend>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
                 {POST_LAYOUTS.map((value) => (
-                  <label key={value} className="cursor-pointer rounded-md border px-3 py-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                  <label key={value} className={`px-4 py-3.5 ${CHOICE}`}>
                     <input
                       type="radio"
                       name="post-layout"
@@ -258,7 +264,7 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
                       onChange={() => set("postLayout")(value)}
                     />
                     <span className="block text-sm font-medium">{POST_LAYOUT_LABELS[value].name}</span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{POST_LAYOUT_LABELS[value].blurb}</span>
+                    <span className="mt-1 block text-xs leading-5 text-muted-foreground">{POST_LAYOUT_LABELS[value].blurb}</span>
                   </label>
                 ))}
               </div>
@@ -272,11 +278,11 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
             headshotUrl={saved.headshotUrl}
           />
         </div>
-        <label className="mt-4 flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={form.flyerShowPrice} onChange={(e) => set("flyerShowPrice")(e.target.checked)} />
+        <label className="mt-10 flex items-center gap-2.5 border-t pt-8 text-sm">
+          <input type="checkbox" className="h-4 w-4 shrink-0" checked={form.flyerShowPrice} onChange={(e) => set("flyerShowPrice")(e.target.checked)} />
           Show the asking price on flyers and pictures
         </label>
-        <div className="mt-4">
+        <div className="mt-6 max-w-3xl">
           <Label htmlFor="me-small">Small print (optional)</Label>
           <Input
             id="me-small"
@@ -286,13 +292,14 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
             value={form.flyerSmallPrint}
             onChange={(e) => set("flyerSmallPrint")(e.target.value)}
           />
-          <p className="mt-1 text-xs text-muted-foreground">Printed in small type at the very bottom of each flyer. Ask your broker what is required.</p>
+          <p className="mt-1.5 text-xs leading-5 text-muted-foreground">Printed in small type at the very bottom of each flyer. Ask your broker what is required.</p>
         </div>
       </section>
 
-      <section hidden={part !== "writing"} aria-labelledby="write-heading" className="mt-6 border-t pt-6">
-        <h2 id="write-heading" className="text-lg font-semibold">How the assistant writes for you</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <section hidden={part !== "writing"} aria-labelledby="write-heading" className="mt-10 max-w-3xl">
+        <h2 id="write-heading" className="text-2xl">How the assistant writes for you</h2>
+        <div className="mt-7 space-y-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
+        <div className="grid gap-5 sm:grid-cols-2">
           <div>
             <Label htmlFor="me-style">Tone</Label>
             <NativeSelect id="me-style" className="mt-1.5" value={form.writingStyle} onChange={(e) => set("writingStyle")(e.target.value)}>
@@ -316,7 +323,7 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
             </NativeSelect>
           </div>
         </div>
-        <div className="mt-4">
+        <div>
           <Label htmlFor="me-closing">Closing line (optional)</Label>
           <Input
             id="me-closing"
@@ -327,7 +334,7 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
             onChange={(e) => set("closingLine")(e.target.value)}
           />
         </div>
-        <div className="mt-4">
+        <div>
           <Label htmlFor="me-avoid">Words you never use (optional)</Label>
           <Textarea
             id="me-avoid"
@@ -336,9 +343,9 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
             value={form.avoidWords}
             onChange={(e) => set("avoidWords")(e.target.value)}
           />
-          <p className="mt-1 text-xs text-muted-foreground">Separate them with commas.</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">Separate them with commas.</p>
         </div>
-        <div className="mt-4">
+        <div>
           <Label htmlFor="me-tags">Your hashtags (optional)</Label>
           <Input
             id="me-tags"
@@ -349,13 +356,14 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
             onChange={(e) => set("hashtags")(e.target.value)}
           />
         </div>
+        </div>
       </section>
 
-      <div className="mt-8 border-t pt-6">
-        <Button type="submit" disabled={saving}>
+      <div className="mt-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-6">
+        <Button type="submit" disabled={saving} className="min-w-28">
           {saving ? "Saving…" : "Save"}
         </Button>
-        <span className="ml-3 text-sm text-muted-foreground">Saves all three parts at once.</span>
+        <span className="text-sm text-muted-foreground">Saves all three parts at once.</span>
       </div>
     </form>
   );

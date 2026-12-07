@@ -9,7 +9,7 @@ export default function ContactDetailPage({
 }) {
   const { id } = use(params);
   return (
-    <Suspense fallback={<p role="status">Loading household…</p>}>
+    <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading household…</p>}>
       <ContactWorkspace key={id} selectedId={id as Id<"contacts">} />
     </Suspense>
   );
