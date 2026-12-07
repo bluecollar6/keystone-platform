@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { loadBitmap, prepareHeadshot, prepareLogo, preparePastPost } from "@/lib/design-image";
 import type { FlyerAgent } from "@/lib/flyer-content";
 import { loadLookFonts } from "@/lib/look-fonts";
+import { type LogoColours, measureLogoColours } from "@/lib/logo-colors";
 import { sharedColors } from "@/lib/look-palette";
 import { PICTURE_SIZES, type PictureAssets, drawPicturePost, picturePostContent, samplePhoto } from "@/lib/picture-post";
 import { api } from "../../../convex/_generated/api";
@@ -129,6 +130,110 @@ function DesignImage({ kind, url }: { kind: ImageKind; url: string | null }) {
             </Button>
           ) : null}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── The logo's own colours ─────────────────────────────────────────
+
+type Colours = { accentColor: string; secondColor: string | null };
+
+function Swatch({ label, hex, none }: { label: string; hex: string | null; none: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="flex items-center gap-1.5">
+        {hex ? (
+          <>
+            <span aria-hidden="true" className="h-5 w-5 rounded-full border border-foreground/10 shadow-sm" style={{ backgroundColor: hex }} />
+            {hex}
+          </>
+        ) : (
+          none
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * Once there is a logo, its main and second colour are measured here in the
+ * browser (free) and offered. Nothing changes until the agent says to use them.
+ */
+export function LogoColoursOffer({
+  logoUrl,
+  current,
+  onUse,
+}: {
+  logoUrl: string | null;
+  current: Colours;
+  onUse: (colours: Colours) => void;
+}) {
+  const apply = useMutation(api.personalize.applyColors);
+  const [measured, setMeasured] = useState<{ url: string; result: LogoColours | null | "unreadable" } | null>(null);
+  const [declined, setDeclined] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+
+  useEffect(() => {
+    if (!logoUrl) return;
+    let live = true;
+    void measureLogoColours(logoUrl).then((result) => {
+      if (live) setMeasured({ url: logoUrl, result });
+    });
+    return () => {
+      live = false;
+    };
+  }, [logoUrl]);
+
+  if (!logoUrl || declined === logoUrl) return null;
+  const result = measured?.url === logoUrl ? measured.result : undefined;
+  const quiet = "mt-4 max-w-2xl text-sm leading-6 text-muted-foreground";
+  if (result === undefined) return <p role="status" className={quiet}>Measuring the colours in your logo…</p>;
+  if (result === "unreadable") return <p className={quiet}>Your logo&apos;s colours could not be measured. Pick your colours below.</p>;
+  if (result === null) {
+    return (
+      <p role="status" className={quiet}>
+        Your logo has no colour to take: it is black, white or grey. Your colours stay as they are; pick them below.
+      </p>
+    );
+  }
+  if (current.accentColor === result.main && (current.secondColor ?? null) === result.second) {
+    return <p className={quiet}>Your colours match your logo.</p>;
+  }
+  const found = result;
+
+  async function use() {
+    setWorking(true);
+    try {
+      const chosen = { accentColor: found.main, secondColor: found.second };
+      await apply(chosen);
+      onUse(chosen);
+      toast.success("Your logo's colours are saved. New flyers and pictures will use them. You can still change them below.");
+    } catch {
+      toast.error("That could not be saved. Try again.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <div role="region" aria-labelledby="logo-colours-heading" className="mt-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
+      <h3 id="logo-colours-heading" className="font-display text-lg font-normal">The colours in your logo</h3>
+      <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+        Measured from your logo. Use them on your flyers and pictures? Nothing changes until you say so.
+      </p>
+      <dl className="mt-4 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+        <Swatch label="Main colour" hex={found.main} none="" />
+        <Swatch label="Second colour" hex={found.second} none="Same as the main colour" />
+      </dl>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button type="button" size="sm" disabled={working} onClick={() => void use()}>
+          {working ? "Saving…" : "Use my logo's colours"}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" disabled={working} onClick={() => setDeclined(logoUrl)}>
+          Keep my colours
+        </Button>
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser } from "./auth";
 import { descriptionLength, fontStyle, postLayout, writingStyle } from "./schema";
 import {
+  DEFAULT_ACCENT,
   LOOK_ESTIMATE_USD,
   LOOK_MAX_POSTS,
   LOOK_MIN_POSTS,
@@ -120,6 +121,8 @@ export const get = query({
       logoUrl: card.logoUrl,
       headshotUrl: card.headshotUrl,
       lookSummary: style?.lookSummary ?? "",
+      // Whether a colour has ever been saved. The starting green and a saved green look the same otherwise.
+      colorsSaved: Boolean(style?.accentColor),
       look: {
         // Whether the server has a key. Never the key itself.
         configured: Boolean(process.env.ANTHROPIC_API_KEY),
@@ -241,6 +244,88 @@ export const fillDetails = mutation({
   },
 });
 
+/**
+ * Fill Personalize from the agent's own website, after they said yes. Unlike
+ * fillDetails, this checks the stored values at the moment of saving and
+ * fills only what is still empty, so something the agent filled in meanwhile
+ * (in another tab, or while the website was being read) is never replaced.
+ *
+ * - Details: only lines that are still empty.
+ * - Logo: only when there is no logo yet. An upload that is not used is deleted.
+ * - Colours: only when no colour was ever saved, or, with `replaceStarting`
+ *   (the agent ticked it knowingly), when the saved colours are still the
+ *   starting ones.
+ *
+ * Returns what was saved and what was left alone because it was already filled.
+ */
+export const fillFromWebsite = mutation({
+  args: {
+    details: v.object({
+      phone: v.optional(v.string()),
+      email: v.optional(v.string()),
+      brokerageName: v.optional(v.string()),
+      website: v.optional(v.string()),
+    }),
+    logoStorageId: v.optional(v.id("_storage")),
+    colors: v.optional(v.object({ accentColor: v.string(), secondColor: v.union(v.string(), v.null()), replaceStarting: v.boolean() })),
+  },
+  returns: v.object({ saved: v.array(v.string()), kept: v.array(v.string()), problem: v.optional(v.string()) }),
+  handler: async (ctx, args) => {
+    // A person's own preferences: any member of the workspace may save theirs.
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const existing = await styleOf(ctx, org._id, identity.subject);
+    // What Personalize shows now, including the name and brokerage it falls back to.
+    const card = await agentCard(ctx, org, identity);
+    const saved: string[] = [];
+    const kept: string[] = [];
+    let problem: string | undefined;
+    const values: Partial<Doc<"agentStyles">> = {};
+
+    const details = cleanFlyerDetails(args.details);
+    for (const field of ["brokerageName", "phone", "email", "website"] as const) {
+      const value = details[field];
+      if (!value) continue;
+      if (card[field]?.trim()) kept.push(field);
+      else {
+        values[field] = value;
+        saved.push(field);
+      }
+    }
+
+    if (args.logoStorageId) {
+      if (existing?.logoStorageId) {
+        kept.push("logo");
+        if (!(await alreadyAttached(ctx, args.logoStorageId))) await ctx.storage.delete(args.logoStorageId);
+      } else {
+        problem = (await designUploadProblem(ctx, args.logoStorageId)) ?? undefined;
+        if (!problem) {
+          values.logoStorageId = args.logoStorageId;
+          saved.push("logo");
+        }
+      }
+    }
+
+    if (args.colors) {
+      const { accentColor, secondColor, replaceStarting } = args.colors;
+      if (!isHex(accentColor) || (secondColor !== null && !isHex(secondColor))) throw new Error("Choose a colour");
+      const starting = !existing?.secondColor && (!existing?.accentColor || existing.accentColor === DEFAULT_ACCENT);
+      if (!existing?.accentColor || (replaceStarting && starting)) {
+        const main = accentColor.toLowerCase();
+        const second = secondColor?.toLowerCase();
+        values.accentColor = main;
+        values.secondColor = second === main ? undefined : second;
+        saved.push("colours");
+      } else kept.push("colours");
+    }
+
+    if (saved.length) {
+      if (existing) await ctx.db.patch(existing._id, { ...values, updatedAt: Date.now() });
+      else await ctx.db.insert("agentStyles", { organizationId: org._id, clerkUserId: identity.subject, ...values, updatedAt: Date.now() });
+    }
+    return { saved, kept, ...(problem ? { problem } : {}) };
+  },
+});
+
 // ─── Design: logo and headshot ──────────────────────────────────────
 
 const refusal = v.object({ ok: v.literal(false), message: v.string() });
@@ -266,6 +351,24 @@ async function alreadyAttached(ctx: MutationCtx, storageId: Id<"_storage">): Pro
 }
 
 /**
+ * What is wrong with an uploaded file as a logo or headshot, or null when it
+ * can be used. A file of the wrong type or size is deleted; one that already
+ * belongs to something else is left alone.
+ */
+async function designUploadProblem(ctx: MutationCtx, storageId: Id<"_storage">): Promise<string | null> {
+  if (await alreadyAttached(ctx, storageId)) return "That file is already in use. Choose the picture again.";
+  const file = await ctx.db.system.get("_storage", storageId);
+  if (!file) return "The picture did not finish uploading. Try again.";
+  const problem = !/^image\/(png|jpeg)$/.test(file.contentType ?? "")
+    ? "Use a PNG or JPG picture."
+    : file.size > MAX_DESIGN_IMAGE_BYTES
+      ? "That picture is larger than 5 MB. Use a smaller one."
+      : null;
+  if (problem) await ctx.storage.delete(storageId);
+  return problem;
+}
+
+/**
  * Keep an uploaded picture as the caller's logo or headshot, or remove the one
  * they have (`storageId: null`). The file must be a PNG or JPEG, which is what
  * flyers can print, within the size limit, and not attached to anything else.
@@ -281,20 +384,8 @@ export const setDesignImage = mutation({
     const field = args.kind === "logo" ? "logoStorageId" : "headshotStorageId";
     const { storageId } = args;
     if (storageId) {
-      if (await alreadyAttached(ctx, storageId)) {
-        return { ok: false as const, message: "That file is already in use. Choose the picture again." };
-      }
-      const file = await ctx.db.system.get("_storage", storageId);
-      if (!file) return { ok: false as const, message: "The picture did not finish uploading. Try again." };
-      const problem = !/^image\/(png|jpeg)$/.test(file.contentType ?? "")
-        ? "Use a PNG or JPG picture."
-        : file.size > MAX_DESIGN_IMAGE_BYTES
-          ? "That picture is larger than 5 MB. Use a smaller one."
-          : null;
-      if (problem) {
-        await ctx.storage.delete(storageId);
-        return { ok: false as const, message: problem };
-      }
+      const problem = await designUploadProblem(ctx, storageId);
+      if (problem) return { ok: false as const, message: problem };
     }
     const existing = await styleOf(ctx, org._id, identity.subject);
     const previous = existing?.[field];
@@ -369,6 +460,31 @@ export const recordLookSpend = internalMutation({
         updatedAt: Date.now(),
       });
     }
+    return null;
+  },
+});
+
+/**
+ * Keep two colours the agent accepted: the ones measured from their logo, or
+ * the ones found on their website. Touches only the colours; the fonts,
+ * layout and everything else stay as they are. `secondColor: null` means the
+ * second colour is the same as the main one.
+ */
+export const applyColors = mutation({
+  args: { accentColor: v.string(), secondColor: v.union(v.string(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    // A person's own preferences: any member of the workspace may save theirs.
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    if (!isHex(args.accentColor) || (args.secondColor !== null && !isHex(args.secondColor))) {
+      throw new Error("Choose a colour");
+    }
+    const accentColor = args.accentColor.toLowerCase();
+    const second = args.secondColor?.toLowerCase();
+    const values = { accentColor, secondColor: second === accentColor ? undefined : second, updatedAt: Date.now() };
+    const existing = await styleOf(ctx, org._id, identity.subject);
+    if (existing) await ctx.db.patch(existing._id, values);
+    else await ctx.db.insert("agentStyles", { organizationId: org._id, clerkUserId: identity.subject, ...values });
     return null;
   },
 });

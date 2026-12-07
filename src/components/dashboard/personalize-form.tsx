@@ -11,7 +11,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { Upload } from "lucide-react";
-import { DesignImages, LearnLook, LookPreview } from "@/components/dashboard/personalize-design";
+import { DesignImages, LearnLook, LogoColoursOffer, LookPreview } from "@/components/dashboard/personalize-design";
+import { WebsiteBrand } from "@/components/dashboard/personalize-website";
 import { FlyerCopyPanel } from "@/components/dashboard/property-flyer-copy";
 import type { FlyerCopy } from "../../../convex/lib/flyerCopy";
 import { LOOK_FONTS, cssFont, loadLookFonts } from "@/lib/look-fonts";
@@ -76,6 +77,8 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
   // Copying the agent's own flyer: the panel is open, and a layout that was read but not yet kept.
   const [copying, setCopying] = useState(false);
   const [trial, setTrial] = useState<FlyerCopy | null>(null);
+  // Bumped when the Contact part sends the agent to "Bring in your brand from your website".
+  const [toWebsite, setToWebsite] = useState(0);
   // The font cards show each style in its own lettering, so all of them are fetched once.
   const [, setFontsReady] = useState(false);
   useEffect(() => {
@@ -168,6 +171,16 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
         >
           Have a flyer with these on it? Fill them in from the flyer
         </button>
+        <button
+          type="button"
+          className="mt-2 block text-sm font-medium text-primary hover:underline"
+          onClick={() => {
+            setPart("design");
+            setToWebsite((count) => count + 1);
+          }}
+        >
+          Have a website? Fill these in from it
+        </button>
       </section>
 
       <section hidden={part !== "design"} id="design" aria-labelledby="look-heading" className="mt-10">
@@ -177,6 +190,20 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
         </p>
 
         <DesignImages logoUrl={saved.logoUrl} headshotUrl={saved.headshotUrl} />
+        <LogoColoursOffer
+          logoUrl={saved.logoUrl}
+          current={{ accentColor: form.accentColor, secondColor: form.secondColor }}
+          onUse={(colours) => setForm((f) => ({ ...f, ...colours }))}
+        />
+        <WebsiteBrand
+          agent={{ brokerageName: form.brokerageName, phone: form.phone, email: form.email, website: form.website }}
+          logoUrl={saved.logoUrl}
+          colours={{ accentColor: form.accentColor, secondColor: form.secondColor }}
+          coloursSaved={Boolean(saved.colorsSaved)}
+          focusSignal={toWebsite}
+          onFilled={(details) => setForm((f) => ({ ...f, ...details }))}
+          onColours={(colours) => setForm((f) => ({ ...f, ...colours }))}
+        />
 
         <LearnLook
           settings={saved.look}
