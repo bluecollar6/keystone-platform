@@ -32,7 +32,7 @@ bottom of the section they belong to. Last updated 2026-12-06 (Design section an
 - [ ] Try the saved page in the browser, signed in: save a real listing page, choose the file, tick the box, and see the photos arrive. Not yet clicked through. Safari's own save format (.webarchive) and saved pages from Realtor.com and Redfin are untested
 - [ ] Show small pictures of the photos about to be brought in, so a wrong one can be unticked before it is saved
 - [ ] Replace imported photos in one step when better ones arrive later ("use these instead").
-- [ ] If the agent is signed out when the button opens Estate Vision, the listing is lost after sign-in. Keep it across sign-in.
+- [x] If the agent is signed out when the button opens Estate Vision, the listing is lost after sign-in. Keep it across sign-in. (No longer applies, checked 2026-12-07: the browser button this was about has been removed.)
 - [ ] **Try a real PDF and a real long screenshot** through the import; so far only pasted text has been run against the real assistant.
 
 - [ ] **Make a link or address enough on its own** for the facts (price, beds, baths, size, year built), with no copying. Needs a licensed property-data service (for example RentCast or ATTOM, an account and a monthly fee) or the MLS feed. This is the real answer to "I pasted the link and the fields were empty". Photos would still come from the agent.
@@ -107,7 +107,7 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Title, office phone and office address (added to Personalize 2026-12-07): printed in the flyer's contact block and filled from a copied flyer. Not yet looked at on a printed flyer: with all three the block is five lines, so check it fits each design and a copied layout
 - [ ] Title, office phone and office address are not yet used on picture posts or social posts
 - [ ] Details from a flyer: the headshot and logo are cut from the uploaded picture, so they are less sharp than the original files; for a PDF, cut them from a larger drawing of the page
-- [ ] Details from a flyer: offer the same "fill my details" from the Contact part of Personalize, for an agent who wants the details but not the layout
+- [x] Details from a flyer: offer the same "fill my details" from the Contact part of Personalize, for an agent who wants the details but not the layout (Already built: Contact has "Have a flyer with these on it? Fill them in from the flyer". Checked 2026-12-07.)
 - [ ] Copy a flyer: no way yet to nudge a box that landed slightly off, and the small print can sit over a dark block at the bottom of a copied layout
 - [ ] Copy a realtor's own flyer, level 2 (later, after level 1): keep their actual page as the background with the old photos and lettering blanked out, and place the new ones in the same spots. Good on plain backgrounds and from an original PDF; poor where words sit over a photo or pattern unless an image-editing service is connected. Needs a "nudge this box" step
 - [ ] More ready-made flyer designs once real flyers have been looked at with Colin (side photo strip, two-photo split, text over the photo)
@@ -121,7 +121,7 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Tick "Property flyer" on the Marketing checklist by itself once the flyer is downloaded
 - [ ] Make the "Scan for the listing" words under the flyer's QR code larger
 - [ ] Try the flyer editor with a real listing: real photos, a real description, printed on paper
-- [ ] The flyer preview may stay blank on some phones (they do not show a PDF inside a page); show a picture of the page there instead
+- [x] The flyer preview may stay blank on some phones (they do not show a PDF inside a page); show a picture of the page there instead (Already built: the preview is drawn as a picture. Not yet tried on a real phone. Checked 2026-12-07.)
 - [ ] Team name on flyers: Florida says a team name may not be larger than the brokerage name or contain words like "realty". Not needed until team details exist in Personalize
 - [ ] Retire the old hidden "Property flyers" screen (`/dashboard/flyers`), now that the flyer lives on the property (Colin agreed in principle on 2026-12-06 by choosing the property editor; confirm before deleting)
 - [ ] Later, as a lower-tier subscription option only (Colin, 2026-12-06): a free designer where anything can be dragged and restyled. Not part of the current work
@@ -276,7 +276,7 @@ yet clicked through in a browser.
 Still to build. Each needs a backend change, so it has to be done from a
 session opened in the `murging` worktree:
 
-- [ ] **Incoming texts can be filed under another agent's contact** (a STOP too). Being fixed with the texting consent work already under way in `murging`.
+- [x] **Incoming texts can be filed under another agent's contact** (a STOP too). Being fixed with the texting consent work already under way in `murging`. (Fixed, checked in the code 2026-12-07: an incoming text is matched only inside the workspace that owns the number texted.)
 - [ ] **Failed emails are probably recorded as sent.** Check against a real Resend account, then record failures and retry.
 - [ ] Contact list stops at 500 people. Load in pages so nobody is hidden.
 - [ ] "Last contact" date never updates when an email, text or call is logged.
@@ -337,22 +337,4 @@ MLS listings (only when other brokers' listings are shown; read `docs/mls-rules/
 
 ## Needs Colin
 
-- [ ] Paste one of your own listing pages, tick the photo box, and say what happened
-- [ ] FGCMLS API access: do you have it, or have you applied?
-- [ ] Resend account (email) and Twilio account (texting) when we reach the features that need them
-- [ ] Feedback from one real listing run through the assistant
-- [ ] In Stripe (Settings, then Emails): switch on "Successful payments" so every agent is emailed a receipt. In Stripe (Settings, then Billing, then Customer portal): switch on "Invoice history". Put Estate Vision's legal business name and address under Settings, then Business details, because that is what prints on the receipt agents give their tax preparer
-- [ ] Ask a tax adviser for one sentence we may say to agents about deducting the subscription; until then the product says only "for your bookkeeper or your tax return"
-- [ ] Decide: should Gmail, Outlook and Google Calendar connect to Estate Vision? Each needs a Google or Microsoft developer sign-up and a review by them that takes weeks
-- [ ] Decide: keep or remove "Audiences" (it exports client emails and phones to upload into Facebook and Google ads). Today the export file is empty. Uploading clients to ad platforms needs their consent and a line in the privacy policy, so I left it unfinished until you choose
-- [ ] Decide the plan limits: are 500 texts and 5,000 emails a month for Solo (old Keystone numbers) still right for Estate Vision?
-- [ ] Decide: which hidden screens should agents see? Deals, templates, campaigns, newsletters and billing are built but switched off for everyone; only Today, Properties, Contacts, Tasks, Personalize and Settings show
-- [ ] Mailing address for the footer of marketing emails (the law requires a real postal address on each one)
-- [ ] Decide: how should an existing client who never filled in a form agree to texts? Suggested: a link you send them that they open and tick
-- [ ] In Personalize, add your real logo and headshot, then choose five or so of your old posts under "Match the look of your old posts" and press the button (about $0.15). Say whether the suggested look is right
-- [ ] Decide: buy a royalty-free music library for videos, or stay with silent export
-- [ ] Decide: does Tasks stay in the menu? (The agreed menu was Today / Properties / Contacts)
-- [ ] Say yes or no to pushing the `murging` branch to GitHub. Until then all of the work exists only on this Mac
-- [ ] Book four conversations. The questions are written out under "Open questions for professionals" in `reports/Estate Vision product legal tools.md`: a Florida real estate attorney (texting law first), a trademark attorney (is the name Estate Vision clear to use), an insurance broker, and a tax adviser
-- [ ] Ask Royal Palm Coast (the Fort Myers MLS, mlstrestle@rpcra.org) and the Naples board what a vendor feed costs, how long approval takes, and whether a "powered by Estate Vision" line is allowed on listing pages
-- [ ] Ask Florida Realtors what a vendor forms licence costs
+Moved on 2026-12-07 to `docs/product/your-to-do-list.md`, the one page the build bot keeps for Colin: things to try, decide, and sign up for.

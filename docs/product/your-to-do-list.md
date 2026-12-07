@@ -1,0 +1,53 @@
+# Your to-do list
+
+The one page for Colin. The build bot keeps it current: it adds what it finished for you
+to try, and what only you can decide, sign up for or pay for. Last updated 2026-12-07.
+
+## 1. Try these
+
+Nothing new from the bot yet. Each finished feature will appear here with where to click.
+
+Still waiting from before (each needs a real listing or real money, so the bot cannot do it):
+
+- Run one real listing end to end: paste the link, let the assistant read 8 to 15 photos and draft the description, make the flyer and print it, write the social posts, make a picture post. Say what you would have changed.
+- Run one real promo video from a property page (about $3 to plan, about $13 to make), then cut one reel from chosen shots and try "Change the film". Write down every scene you would have changed.
+- Copy a flyer: upload one of your own flyers in the flyer editor (about $0.08) and say how close it comes, and whether the details it offers for Personalize are right.
+- In Personalize, add your real logo and headshot, choose five or so of your old posts under "Match the look of your old posts" and press the button (about $0.15). Say whether the look is right.
+- Print a flyer with your title, office phone and office address filled in, and check the contact block fits on each design.
+- Paste a Redfin link and a Realtor.com link of your own listings and say what comes in (only Zillow is tested).
+- Save a listing page from Safari and choose the file on the new property form.
+- Import contacts from a real Follow Up Boss, kvCORE or Google Contacts export file.
+- Open the flyer editor and the new screens on your phone and say what feels wrong.
+
+## 2. Decide
+
+- **Which hidden screens should agents see?** Deals, templates, campaigns, newsletters, billing, the open house sign-in page and agent websites are built but switched off for everyone. Recommendation: switch on Deals first, because linking a property to its deal checklist is waiting on it. Several items on the bot's list build things on these screens that nobody can see until you choose.
+- **May the open house sign-in page be public?** The QR code on a property is no use until visitors can open the page it points to. Recommendation: yes, that one page.
+- **Music on reels.** Reels made today carry one of four music tracks from the video maker, and nothing on screen says "silent". Your earlier decision was silent export first, and the rule is never to ship music without a licence. Please check the licence for those four tracks (they were made with ElevenLabs through fal.ai) or say to switch reels to silent.
+- **Does a note count as "contact"?** The bot is making "Last contacted" update on calls, emails and texts. Recommendation: a plain note does not count.
+- **Does Tasks stay in the menu?** The agreed menu was Today / Properties / Contacts.
+- **Plan limits:** are 500 texts and 5,000 emails a month for Solo still right?
+- **Audiences:** keep or remove (it would export client emails and phones for Facebook and Google ads; uploading clients needs their consent).
+- **Gmail, Outlook and Google Calendar:** connect them or not? Each needs a developer sign-up and a review that takes weeks.
+- **How should an existing client who never filled in a form agree to texts?** Suggested: a link you send them that they open and tick.
+- **Push the `murging` branch to GitHub?** An older copy is on GitHub; the latest work is only on this Mac.
+- **Delete the old hidden "Property flyers" screen?** You agreed in principle on 2026-12-06; confirm before it is removed.
+- **Items the bot will not do because they change a finished feature.** They are listed under "Blocked" in `bot-queue.md`. Say which, if any, you want done anyway. Recommendation: allow one now, blocking a picture post download when the brokerage name is missing, because Florida requires the name on every ad.
+
+## 3. Sign up or pay for
+
+- **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
+- **Twilio** (texting): needed before any text is sent.
+- **FGCMLS API access:** do you have it, or have you applied? Also ask Royal Palm Coast (mlstrestle@rpcra.org) and the Naples board what a vendor feed costs, how long approval takes, and whether a "powered by Estate Vision" line is allowed.
+- **A property-data service** (for example RentCast or ATTOM): so a link or an address alone fills in the facts, and for comparable sales.
+- **Stripe:** switch on "Successful payments" emails and "Invoice history" in the customer portal, and put the legal business name and address under Business details.
+- **Hosting for the video maker:** it only works while your Mac is on, and so does bringing a listing in from its link.
+- **Dropbox and Google app sign-ups:** for importing photos from a photographer's folder link.
+- **Meta approval:** for posting straight to Facebook and Instagram.
+- **Four conversations to book** (questions are written out in `reports/Estate Vision product legal tools.md`): a Florida real estate attorney (texting law first; also whether an agent's own listing may be read from Zillow by link, and the wording of the Florida checklist steps), a trademark attorney, an insurance broker, and a tax adviser (including one sentence we may say about deducting the subscription).
+- **Ask Florida Realtors** what a vendor forms licence costs.
+- **Someone qualified** to read the flyer wording check's phrase list and the assistant's output for fair housing.
+
+## 4. The bot got stuck on
+
+Nothing yet.
