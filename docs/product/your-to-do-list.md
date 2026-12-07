@@ -5,7 +5,12 @@ to try, and what only you can decide, sign up for or pay for. Last updated 2026-
 
 ## 1. Try these
 
-Nothing new from the bot yet. Each finished feature will appear here with where to click.
+New from the bot on 2026-12-07:
+
+- **Pick which listing photos come in.** Properties, "Add property", paste your Zillow link, tick the box, press "Bring in the details and photos". Small pictures appear above the "Add property" button: untick any you do not want, then add. The house should open with its photos showing, and "Property info" should say when you confirmed the photos are yours. Paste the same link again and it should warn that the house is already there. To undo: tell the bot "undo the photo picker".
+- **Bring your brand in from your website.** Personalize, Design, the card "Bring in your brand from your website": type your website address and press "Read my website". It should offer your logo, colours, phone and email, and only fill what is empty. It has only been tried on a stand-in site, so say what it gets wrong on yours. To undo: tell the bot "undo read my website".
+- **Use my logo's colours.** Personalize, Design: once your logo is uploaded, a card shows its two main colours with a "Use my logo's colours" button.
+- **Last contacted.** Open a contact and send them an email: "Last contacted" should show today. A plain note should not change it.
 
 Still waiting from before (each needs a real listing or real money, so the bot cannot do it):
 
@@ -33,6 +38,15 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Push the `murging` branch to GitHub?** An older copy is on GitHub; the latest work is only on this Mac.
 - **Delete the old hidden "Property flyers" screen?** You agreed in principle on 2026-12-06; confirm before it is removed.
 - **Items the bot will not do because they change a finished feature.** They are listed under "Blocked" in `bot-queue.md`. Say which, if any, you want done anyway. Recommendation: allow one now, blocking a picture post download when the brokerage name is missing, because Florida requires the name on every ad.
+
+- **What the new-person tester tripped on in screens you already approved.** The bot did not change these, because they are finished features. Say if you want any changed:
+  - Pressing a stage name ("2. Prep", "3. Marketing", "4. Live") just to look moves the house to that stage. The tester moved a house to Live by accident. Recommendation: let a stage be looked at without moving the house, with a separate "Move here" button.
+  - A house brought in from a live Zillow listing still starts at "1. Win the listing" with "Listing agreement signed" to do. Recommendation: ask "Is this already listed?" and start it at Marketing or Live.
+  - The Prep checklist can say "Approve the listing description (done)" when the description came in from the listing and nobody pressed Approve.
+  - Words the tester did not understand: "organization", "workspace", "Excel or CSV", "Cover" on the first photo, "Tool coming soon", "the assistant".
+  - On Today, "Add a property" opens the Properties page, where "Add property" has to be pressed again.
+- **If an email bounces later, should "Last contacted" still show that day?** Today it stays. Recommendation: leave it; a bounce is rare and the timeline shows it.
+- **Should a brokerage name found on your website replace the workspace name Personalize shows by default?** Today the workspace name counts as filled in, so the website's brokerage is never used.
 
 ## 3. Sign up or pay for
 

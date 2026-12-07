@@ -5,6 +5,14 @@ and what the bot found in the code. Colin's rules for this run: work the to-do l
 order; never change how a finished feature works (flyers, promo video, social posts);
 keep the Heritage look; anything that needs him goes on `your-to-do-list.md`.
 
+## Where the bot stopped (2026-12-07, evening)
+
+Colin paused the run. Everything is committed; nothing is half-written on disk. To pick up:
+
+1. **Add property work (d61461d):** reviewed, findings fixed, checks green. Still owed: one fresh new-person walk of adding a Zillow listing and leaving photos out (the first walk graded C; its findings were fixed). If it grades below B, fix and walk again.
+2. **Personalize website and logo colours (e9ad171):** reviewed once, findings fixed, checks green. Still owed: the second review of the fixes (it was cut short; see its notes below if any) and a new-person walk.
+3. Then carry on with item 6 in the table below.
+
 ## Up next
 
 Order: first anything that shows the agent something untrue, then the to-do list top to
@@ -12,16 +20,9 @@ bottom, then the build list.
 
 | # | What | Section | Size | Needs backend change | State |
 |---|------|---------|------|----------------------|-------|
-| 1 | "Last contacted" updates when a call is logged or an email or text goes out or comes in | Old Keystone plan (pulled ahead: the date shown today is wrong) | small | yes | ready |
-| 2 | An email that failed to send is recorded as failed, not as sent | Old Keystone plan (pulled ahead: untrue; hidden screen) | small | yes | ready |
-| 3 | When the link reader cannot be reached, the form says so instead of blaming the listing site | Getting started | small | yes | ready |
-| 4 | The "this is my own listing" tick is kept on the property with its date | Getting started | small | yes | ready |
-| 5 | Small pictures of the photos about to come in, each with a tick to leave it out | Getting started | small | no | ready |
 | 6 | "Use these instead": swap all of a property's photos for a new set in one step | Getting started | medium | yes | ready |
-| 7 | Paste your website address: logo and colours come in, only where Personalize is empty | Getting started | medium | yes | ready |
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
 | 9 | Team name and members kept in Personalize (not printed on flyers yet) | Personalize | medium | yes | ready |
-| 10 | "Use my logo's colours": measured from the logo, free, offered not forced | Personalize | small | no | ready |
 | 11 | "Put in walkthrough order" button for a property's photos | Personalize / Assistant quality | small | no | ready |
 | 12 | The agent's usual photo order saved in Personalize and applied once photos are read | Personalize | medium | yes | ready |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
@@ -55,6 +56,10 @@ bottom, then the build list.
 ## Done
 | What | Saved as | Date | New-person grade |
 |------|----------|------|------------------|
+| Add property: small pictures of the copied photos with a tick each; the "my own listing" tick kept on the property; a truthful message when a link cannot be read; opens on the photos; warns when the house is already in Properties | d61461d | 2026-12-07 | C on the first walk, fixed; re-walk owed |
+| Personalize: "Read my website" brings in logo, colours and details where missing; "Use my logo's colours" | e9ad171 | 2026-12-07 | walk and second review owed |
+| "Last contacted" updates on a logged call or a sent or received email or text; never on a note or a failed send | 7bb4414 | 2026-12-07 | not walked: no screen changed; reviewed twice |
+| A refused email is recorded and shown as failed, keeps what was typed, is not counted, is retried safely; drip, newsletter and weekly report too | 7bb4414 | 2026-12-07 | not walked: needs a real email service; reviewed twice |
 
 ## Parked
 | What | Why | What would unpark it |
@@ -90,4 +95,5 @@ try-out is there.
 | AI that writes or rewrites contract or addendum wording | "AI that drafts contract clauses or answers a client's questions about rights and deadlines" |
 
 ## Pretend people the bot created
-None yet.
+- buildbot.pat.0050165+clerk_test@example.com ("Pat Palmetto Homes"; two test houses)
+- buildbot.pat.2227411+clerk_test@example.com
