@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAction, useMutation } from "convex/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,8 @@ import {
 import { isLink, parseListingLink } from "@/lib/listing-link";
 import { sliceForReading } from "@/lib/image-resize";
 import { api } from "../../../convex/_generated/api";
-import { readableListingLink } from "../../../convex/lib/listingPage";
+import { readableListingLink, savedPageUrl } from "../../../convex/lib/listingPage";
+import { PHOTO_SOURCE_PASTED, PHOTO_SOURCE_SAVED, cleanPhotoSource } from "../../../convex/lib/photoRights";
 import {
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_FILES,
@@ -55,6 +57,46 @@ const COPY_KEYS = ON_MAC ? "⌘A then ⌘C" : "Ctrl+A then Ctrl+C";
 const PASTE_KEYS = ON_MAC ? "⌘V" : "Ctrl+V";
 const SAVE_KEYS = ON_MAC ? "⌘S" : "Ctrl+S";
 
+/** Where copied photos came from, for the property's record: the page's own link when known, else the kind of page. */
+const sourceOf = (link: string | undefined, kind: string) => (link ? cleanPhotoSource(link) : null) ?? kind;
+
+/**
+ * A pasted page is credited to the link pasted before it only when the page names that link's street
+ * address. Otherwise it may be another listing's page, and it is kept as "pasted page".
+ */
+function pastedSource(text: string, link: string | undefined): string {
+  const address = link ? parseListingLink(link)?.address : undefined;
+  const squash = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const named = address ? squash(address) : "";
+  return named && squash(text).includes(named) ? sourceOf(link, PHOTO_SOURCE_PASTED) : PHOTO_SOURCE_PASTED;
+}
+
+/** A street address with case, punctuation and the usual short forms evened out, so "3609 Valle Santa Circle" matches "3609 valle santa cir.". */
+const SHORT_FORMS: Record<string, string> = {
+  street: "st", avenue: "ave", av: "ave", circle: "cir", drive: "dr", road: "rd", boulevard: "blvd", lane: "ln",
+  court: "ct", terrace: "ter", place: "pl", parkway: "pkwy", highway: "hwy", trail: "trl",
+  north: "n", south: "s", east: "e", west: "w", northeast: "ne", northwest: "nw", southeast: "se", southwest: "sw",
+};
+function looseStreet(street: string): string {
+  return street.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean).map((word) => SHORT_FORMS[word] ?? word).join(" ");
+}
+const looseZip = (zip: string | undefined) => /\d{5}/.exec(zip ?? "")?.[0];
+
+/** A property already in the workspace at this address: same street, and the same ZIP when both have one. */
+export function sameHouse(
+  form: { address: string; zip: string },
+  properties: { _id: string; address: string; zip?: string }[] | undefined,
+): { _id: string; address: string } | undefined {
+  const street = looseStreet(form.address);
+  if (!street || !/\d/.test(street)) return undefined;
+  const zip = looseZip(form.zip);
+  return properties?.find((p) => {
+    if (looseStreet(p.address) !== street) return false;
+    const theirs = looseZip(p.zip);
+    return !zip || !theirs || zip === theirs;
+  });
+}
+
 /** The fields worth telling the agent about when a listing did not state them. */
 const EXPECTED: [keyof Form, string][] = [
   ["address", "street address"], ["city", "city"], ["listPrice", "asking price"], ["beds", "beds"],
@@ -81,6 +123,10 @@ export function PropertyAddForm({
   const status = useAuthedQuery(api.properties.assistantStatus, {}) as
     | { configured: boolean; importEstimateUsd: number }
     | undefined;
+  // The workspace's properties, archived ones too, to notice a house that is already here.
+  const existing = useAuthedQuery(api.properties.list, { includeArchived: true }) as
+    | { _id: string; address: string; zip?: string }[]
+    | undefined;
   const createProperty = useMutation(api.properties.create);
   const saveDescription = useMutation(api.properties.saveDescription);
   const extractListing = useAction(api.propertyAssistantActions.extractListing);
@@ -96,12 +142,28 @@ export function PropertyAddForm({
   const [pastedText, setPasted] = useState(incoming?.text.slice(0, MAX_IMPORT_TEXT_CHARS) ?? "");
   // Photos the agent chose themselves, and photos copied from a listing page by the browser button.
   const [ownPhotos, setOwnPhotos] = useState<File[]>([]);
-  const [copiedPhotos, setCopiedPhotos] = useState<File[]>(incoming?.photos ?? []);
+  const [copiedPhotos, replaceCopiedPhotos] = useState<File[]>(incoming?.photos ?? []);
+  // Copied photos the agent unticked after seeing them. They stay on screen but are not uploaded.
+  const [leftOut, setLeftOut] = useState<ReadonlySet<File>>(() => new Set());
+  /** New copied photos all start ticked, and the files unticked before are let go. */
+  function setCopiedPhotos(photos: File[]) {
+    replaceCopiedPhotos(photos);
+    setLeftOut(new Set());
+  }
+  const keptPhotos = copiedPhotos.filter((photo) => !leftOut.has(photo));
+  // The upload fills the property with the agent's own photos first, then these, up to the limit.
+  const copiedToAdd = keptPhotos.slice(0, Math.max(0, MAX_PHOTOS_PER_PROPERTY - ownPhotos.length));
+  // Where the copied photos came from, kept on the property with the agent's tick.
+  const [copiedFrom, setCopiedFrom] = useState(() => sourceOf(incoming?.url, PHOTO_SOURCE_PASTED));
   const [rights, setRights] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
 
   // Pictures named in the page the agent pasted, waiting for them to tick the box.
   const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  // Where those pictures were named: the page's link if known, else "pasted page" or "saved page".
+  const [photoUrlsFrom, setPhotoUrlsFrom] = useState(PHOTO_SOURCE_PASTED);
+  // True when they came from reading the pasted link, where the agent already ticked that the listing is theirs.
+  const [photosViaLink, setPhotosViaLink] = useState(false);
   // True when they came from a saved page's own gallery list: every photo of this home and no other.
   const [photosWhole, setPhotosWhole] = useState(false);
   const [copying, setCopying] = useState(false);
@@ -118,6 +180,7 @@ export function PropertyAddForm({
     try {
       const { photos, skipped } = await fetchPhotos(photoUrls, MAX_PHOTO_BYTES);
       setCopiedPhotos(photos);
+      setCopiedFrom(photoUrlsFrom);
       if (photos.length === 0) {
         setRights(false);
         toast.error("That site would not let the photos be copied. Add them from your computer below.");
@@ -170,10 +233,14 @@ export function PropertyAddForm({
         setMissing(EXPECTED.filter(([key]) => !facts[key as keyof typeof facts] && !form[key]).map(([, label]) => label));
         setFilled(true);
       }
+      const from = sourceOf(linkHelp.url, PHOTO_SOURCE_PASTED);
       setPhotoUrls(result.photoUrls);
+      setPhotoUrlsFrom(from);
+      setPhotosViaLink(true);
       setPhotosWhole(result.wholeGallery);
       const { photos, skipped } = await fetchPhotos(result.photoUrls, MAX_PHOTO_BYTES);
       setCopiedPhotos(photos);
+      setCopiedFrom(from);
       setRights(photos.length > 0);
       const count = `${photos.length} ${photos.length === 1 ? "photo" : "photos"}`;
       if (!facts) {
@@ -221,6 +288,9 @@ export function PropertyAddForm({
     const found = photoUrlsFromHtml(html);
     if (found.length > 0) {
       setPhotoUrls(found);
+      // Copied in by hand after pasting a link: credited to that link only if the page names its address.
+      setPhotoUrlsFrom(pastedSource(text, linkHelp?.url));
+      setPhotosViaLink(false);
       setPhotosWhole(false);
     }
     const clipped = text.slice(0, MAX_IMPORT_TEXT_CHARS);
@@ -234,6 +304,7 @@ export function PropertyAddForm({
   const [filled, setFilled] = useState(false);
   const [saving, setSaving] = useState(false);
   const set = (key: keyof Form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const already = sameHouse(form, existing);
 
   /**
    * A listing page the agent saved from their browser. Unlike a copied page it holds the page's own data, so it
@@ -251,6 +322,8 @@ export function PropertyAddForm({
       return;
     }
     setPhotoUrls(urls);
+    setPhotoUrlsFrom(sourceOf(savedPageUrl(html), PHOTO_SOURCE_SAVED));
+    setPhotosViaLink(false);
     setPhotosWhole(whole);
     setCopiedPhotos([]);
     setRights(false);
@@ -349,7 +422,7 @@ export function PropertyAddForm({
       if (!named) set("address")("");
       return;
     }
-    if (copiedPhotos.length > 0 && !rights) {
+    if (copiedToAdd.length > 0 && !rights) {
       toast.error("Tick the box to confirm you may use the photos from the listing, or remove them.");
       return;
     }
@@ -371,7 +444,13 @@ export function PropertyAddForm({
     setSaving(true);
     try {
       const extraFacts = textToExtraFacts(form.extraFacts);
-      const id = await createProperty({ ...args, ...(extraFacts.length ? { extraFacts } : {}) });
+      // The agent's tick is kept on the property as a record, with where the photos came from.
+      const photoRights = copiedToAdd.length > 0 && rights ? { source: copiedFrom } : undefined;
+      const id = await createProperty({
+        ...args,
+        ...(extraFacts.length ? { extraFacts } : {}),
+        ...(photoRights ? { photoRights } : {}),
+      });
       if (form.description.trim()) {
         await saveDescription({
           id,
@@ -380,15 +459,18 @@ export function PropertyAddForm({
           sellingPoints: form.sellingPoints.split("\n").map((line) => line.trim()).filter(Boolean),
         });
       }
-      const photos = [...ownPhotos, ...copiedPhotos];
+      const photos = [...ownPhotos, ...copiedToAdd];
+      let added = 0;
       if (photos.length > 0) {
         const result = await uploadPhotos(id, photos, MAX_PHOTOS_PER_PROPERTY, setProgress);
         for (const problem of result.problems) toast.error(problem);
+        added = result.added;
         toast.success(`Property added with ${result.added} ${result.added === 1 ? "photo" : "photos"}.`);
       } else {
         toast.success("Property added.");
       }
-      router.push(`/dashboard/properties/${id}`);
+      // With photos, the property opens on them (whatever its stage), so the agent sees what came in.
+      router.push(`/dashboard/properties/${id}${added > 0 ? "?show=photos" : ""}`);
     } catch {
       toast.error("The property could not be added. Try again.");
       setSaving(false);
@@ -436,12 +518,10 @@ export function PropertyAddForm({
             Already listed somewhere? Paste it in
           </h2>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Open the listing (MLS, Zillow, an email), select everything on the page,
-            copy it and paste it here. If the page has photos, a tick box appears to
-            bring them in too. For every photo, save the listing page
-            ({SAVE_KEYS} on that page) and choose the saved file below. A PDF of the MLS sheet or screenshots work
-            too, and you can paste a screenshot straight in. The assistant fills in
-            the form below with everything it finds. Nothing is saved until you add it.
+            Paste the listing&rsquo;s link in the box below. For your own listing on Zillow, the link alone
+            brings in the details and every photo, free. Other ways: copy the whole listing page and paste it in,
+            choose the page saved from your browser ({SAVE_KEYS}), or a PDF of the MLS sheet or screenshots.
+            Nothing is saved until you add it.
           </p>
           {linkHelp ? (
             <div role="status" className="mt-5 rounded-lg border border-gold/50 bg-gold-wash/40 p-4 text-sm leading-6 sm:p-5">
@@ -462,9 +542,20 @@ export function PropertyAddForm({
                     This is my own listing and I have the right to use its photos.
                   </label>
                   <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <Button type="button" size="sm" disabled={!linkMine || linkReading} onClick={() => void bringInFromLink()}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!linkMine || linkReading}
+                      aria-describedby={linkMine ? undefined : "link-tick-first"}
+                      onClick={() => void bringInFromLink()}
+                    >
                       {linkReading ? "Bringing the listing in…" : "Bring in the details and photos"}
                     </Button>
+                    {!linkMine ? (
+                      <span id="link-tick-first" className="text-muted-foreground">
+                        Tick the box first.
+                      </span>
+                    ) : null}
                     {!linkByHand ? (
                       <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setLinkByHand(true)}>
                         Or copy the page in yourself
@@ -538,6 +629,8 @@ export function PropertyAddForm({
               const found = photoUrlsFromHtml(e.clipboardData?.getData("text/html") ?? "");
               if (found.length > 0) {
                 setPhotoUrls(found);
+                setPhotoUrlsFrom(pastedSource(e.clipboardData?.getData("text/plain") ?? "", linkHelp?.url));
+                setPhotosViaLink(false);
                 setPhotosWhole(false);
               }
               if (images.length === 0) return;
@@ -545,7 +638,7 @@ export function PropertyAddForm({
               setFiles((current) => [...current, ...images].slice(0, MAX_IMPORT_FILES));
             }}
           />
-          {photoUrls.length > 0 ? (
+          {photoUrls.length > 0 && !photosViaLink ? (
             <label className="mt-3 flex items-start gap-2.5 text-sm leading-6">
               <input
                 type="checkbox"
@@ -563,7 +656,7 @@ export function PropertyAddForm({
               </span>
             </label>
           ) : null}
-          {photoUrls.length > 0 && !photosWhole ? (
+          {photoUrls.length > 0 && !photosViaLink && !photosWhole ? (
             <p className="mt-1 pl-[1.625rem] text-sm leading-6 text-muted-foreground">
               These are the pictures that were showing on the page, so some may be of other homes and some of this
               home may be missing. For every photo of this home and nothing else, open the listing, press{" "}
@@ -694,6 +787,32 @@ export function PropertyAddForm({
             <p className="mt-1 text-sm text-muted-foreground">
               Have better ones from your photographer? Remove these and choose your own above.
             </p>
+            <p className="mt-3 text-sm">
+              <span aria-live="polite" className="font-medium tabular-nums">
+                {copiedToAdd.length < keptPhotos.length
+                  ? `${keptPhotos.length} of ${copiedPhotos.length} ticked, but ${copiedToAdd.length === 0 ? "none" : `only ${copiedToAdd.length}`} will be added: a property holds ${MAX_PHOTOS_PER_PROPERTY} photos and your ${ownPhotos.length} own ${ownPhotos.length === 1 ? "photo comes" : "photos come"} first.`
+                  : `${keptPhotos.length} of ${copiedPhotos.length} will be added.`}
+              </span>{" "}
+              <span className="text-muted-foreground">Untick any you do not want.</span>
+            </p>
+            <ul aria-label="Copied photos" className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5">
+              {copiedPhotos.map((photo, index) => (
+                <CopiedPhoto
+                  key={`${index}-${photo.name}`}
+                  file={photo}
+                  number={index + 1}
+                  kept={!leftOut.has(photo)}
+                  onKeep={(keep) =>
+                    setLeftOut((current) => {
+                      const next = new Set(current);
+                      if (keep) next.delete(photo);
+                      else next.add(photo);
+                      return next;
+                    })
+                  }
+                />
+              ))}
+            </ul>
             <label className="mt-3 flex items-start gap-2.5 text-sm leading-6">
               <input
                 type="checkbox"
@@ -717,7 +836,16 @@ export function PropertyAddForm({
             </Button>
           </div>
         ) : null}
-        <div className="mt-9 flex flex-wrap gap-3 border-t pt-7">
+        {already ? (
+          <p role="status" className="mt-9 rounded-lg bg-warning-container px-4 py-3 text-sm leading-6 text-warning">
+            {already.address} is already in your properties.{" "}
+            <Link href={`/dashboard/properties/${already._id}`} className="font-medium underline underline-offset-4">
+              Open it
+            </Link>{" "}
+            instead, or add it again if this is a new listing of the same house.
+          </p>
+        ) : null}
+        <div className={`${already ? "mt-5" : "mt-9"} flex flex-wrap gap-3 border-t pt-7`}>
           <Button type="submit" disabled={saving || filling}>
             {saving ? (progress ?? "Adding…") : "Add property"}
           </Button>
@@ -727,5 +855,56 @@ export function PropertyAddForm({
         </div>
       </form>
     </div>
+  );
+}
+
+/**
+ * One copied photo, small, with a tick to keep it. The picture is read straight from the file in the
+ * browser; its address is let go when the photo changes or leaves the screen.
+ */
+function CopiedPhoto({ file, number, kept, onKeep }: { file: File; number: number; kept: boolean; onKeep: (keep: boolean) => void }) {
+  const picture = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const img = picture.current;
+    // Browsers without object addresses (and test runners) show the grey box instead.
+    if (!img || typeof URL.createObjectURL !== "function") return;
+    const url = URL.createObjectURL(file);
+    img.src = url;
+    return () => {
+      img.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+
+  return (
+    <li className="overflow-hidden rounded-lg border bg-card focus-within:ring-2 focus-within:ring-ring">
+      <label className="block cursor-pointer">
+        <span className="relative block aspect-[4/3] w-full bg-muted">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            ref={picture}
+            alt=""
+            className={`block size-full object-cover transition-opacity motion-reduce:transition-none ${kept ? "" : "opacity-40"}`}
+          />
+          {!kept ? (
+            <span aria-hidden="true" className="absolute inset-x-1 top-1 rounded-[3px] bg-card/95 px-1 py-0.5 text-center text-[11px] font-medium leading-4 text-foreground shadow-soft">
+              Left out
+            </span>
+          ) : null}
+        </span>
+        <span className="flex items-center gap-1.5 px-1.5 py-1.5">
+          <input
+            type="checkbox"
+            className="size-4 shrink-0"
+            aria-label={`Photo ${number}, keep`}
+            checked={kept}
+            onChange={(e) => onKeep(e.target.checked)}
+          />
+          <span aria-hidden="true" className="min-w-0 text-xs leading-4 text-muted-foreground">
+            Photo {number}
+          </span>
+        </span>
+      </label>
+    </li>
   );
 }

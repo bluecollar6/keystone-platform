@@ -4,8 +4,9 @@ import { query, mutation } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { agentCard } from "./personalize";
+import { cleanPhotoSource } from "./lib/photoRights";
 import { propertyStage } from "./schema";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
@@ -105,6 +106,8 @@ export const list = query({
         address: p.address,
         city: p.city,
         state: p.state,
+        // With the street, how the add form notices a house that is already here.
+        zip: p.zip,
         stage: p.stage,
         listPrice: p.listPrice,
         beds: p.beds,
@@ -149,8 +152,17 @@ export const get = query({
     }
 
     const unread = photoRows.filter((photo) => !photo.reading).length;
+    // The agent's word about the copied photos goes out without the sign-in id: as "you", or by name.
+    const { photoRights: rights, ...shown } = property;
+    let photoRights: { at: number; source: string; byYou: boolean; by: string } | null = null;
+    if (rights) {
+      const byYou = rights.clerkUserId === identity.subject;
+      const confirmer = byYou ? null : await getOrgUser(ctx, org._id, rights.clerkUserId);
+      photoRights = { at: rights.at, source: rights.source, byYou, by: byYou ? "You" : confirmer?.name.trim() || "A teammate" };
+    }
     return {
-      property,
+      property: shown,
+      photoRights,
       photos,
       seller,
       video: {
@@ -301,14 +313,25 @@ function cleanFields(args: {
 }
 
 export const create = mutation({
-  args: { ...editableFields, address: v.string(), stage: v.optional(propertyStage) },
+  args: {
+    ...editableFields,
+    address: v.string(),
+    stage: v.optional(propertyStage),
+    // Sent only when photos copied from a listing come with the agent's tick that they may use them.
+    photoRights: v.optional(v.object({ source: v.string() })),
+  },
   returns: v.id("properties"),
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const fields = cleanFields(args);
     if (!fields.address) throw new Error("Enter the property address");
     if (/^https?:\/\//i.test(fields.address)) throw new Error("That is a link, not an address");
     await assertOwnedContact(ctx, org._id, args.sellerContactId);
+    let photoSource: string | null = null;
+    if (args.photoRights) {
+      photoSource = cleanPhotoSource(args.photoRights.source);
+      if (!photoSource) throw new Error("Where the photos came from is not a page that can be kept");
+    }
     const now = Date.now();
     return await ctx.db.insert("properties", {
       organizationId: org._id,
@@ -316,6 +339,7 @@ export const create = mutation({
       address: fields.address,
       sellerContactId: args.sellerContactId,
       extraFacts: cleanExtraFacts(args.extraFacts).length ? cleanExtraFacts(args.extraFacts) : undefined,
+      photoRights: photoSource ? { at: now, clerkUserId: identity.subject, source: photoSource } : undefined,
       stage: args.stage ?? "prospect",
       stageChangedAt: now,
       photoCount: 0,

@@ -835,6 +835,13 @@ export default defineSchema({
     ),
     // Checklist steps the agent ticked by hand (keys from lib/propertyStages).
     completedSteps: v.optional(v.array(v.string())),
+    // Kept as a record: the agent confirmed, when photos were copied from a listing,
+    // that it is their own listing and they may use its photos. Who is read from the
+    // sign-in, never sent by the browser. `source` is the listing's link, or
+    // "pasted page" / "saved page" (lib/photoRights).
+    photoRights: v.optional(
+      v.object({ at: v.number(), clerkUserId: v.string(), source: v.string() }),
+    ),
     photoCount: v.number(),
     photosReadCount: v.number(),
     // Running total of AI spend on this property, in US dollars. Only goes up.

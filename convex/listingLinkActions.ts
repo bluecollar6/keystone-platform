@@ -102,6 +102,14 @@ export const read = action({
     }
 
     logger.warn("A listing link could not be read", { site: link.site, relay: relayed.ok ? "empty" : relayed.status });
+    // Only an answer saying the site turned the page down (a 400) is the site's doing. Anything else from
+    // the second way (not set up, switched off, timed out, failing, or turning us away) is ours.
+    if (!relayed.ok && relayed.status !== 400) {
+      return {
+        ok: false,
+        message: "Reading listing links is not available right now. Use the steps below instead: they bring in the same details and photos.",
+      };
+    }
     return {
       ok: false,
       message: `${link.site} would not let its page be opened just now. Use the steps below instead: they bring in the same details and photos.`,

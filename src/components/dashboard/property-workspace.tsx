@@ -33,6 +33,7 @@ import {
   textToExtraFacts,
   type PropertyStep,
 } from "../../../convex/lib/propertyStages";
+import { photoSourceLabel } from "../../../convex/lib/photoRights";
 
 type Workspace = NonNullable<FunctionReturnType<typeof api.properties.get>>;
 type Property = Workspace["property"];
@@ -560,6 +561,14 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
           </Button>
         ) : null}
       </form>
+      {data.photoRights ? (
+        <p className="mt-3 text-sm text-muted-foreground">
+          {data.photoRights.by} confirmed on{" "}
+          {new Date(data.photoRights.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} that
+          this is {data.photoRights.byYou ? "your listing and you" : "their listing and they"} may use its photos (from{" "}
+          {photoSourceLabel(data.photoRights.source)}).
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -54,6 +54,61 @@ describe("properties: create, edit and list", () => {
     ).rejects.toThrow("Price");
   });
 
+  it("keeps the agent's word that copied listing photos are theirs: when, who and from where", async () => {
+    const { t, orgA, asA, asB } = await twoOrgs();
+    const before = Date.now();
+    // A second agent in workspace A, not its owner.
+    await t.run((ctx) => ctx.db.insert("users", {
+      organizationId: orgA, clerkUserId: "user_sam", role: "agent", name: "Sam Carter", email: "sam@example.test", createdAt: Date.now(),
+    }));
+    const asSam = t.withIdentity(makeIdentity("org_a", "user_sam"));
+    const link = "https://www.zillow.com/homedetails/1-A-St/1_zpid/#photos";
+    const id = await asSam.mutation(api.properties.create, { address: "1 A St", photoRights: { source: ` ${link} ` } });
+
+    // Stored with the id from the sign-in, never from what the browser sent.
+    const stored = await t.run((ctx) => ctx.db.get(id));
+    expect(stored?.photoRights).toEqual({
+      at: expect.any(Number), clerkUserId: "user_sam", source: "https://www.zillow.com/homedetails/1-A-St/1_zpid/",
+    });
+    expect(stored!.photoRights!.at).toBeGreaterThanOrEqual(before);
+
+    // The one who confirmed sees "you"; a teammate sees their name. The sign-in id never leaves the server.
+    const mine = await asSam.query(api.properties.get, { id });
+    expect(mine?.photoRights).toEqual({
+      at: stored!.photoRights!.at, source: "https://www.zillow.com/homedetails/1-A-St/1_zpid/", byYou: true, by: "You",
+    });
+    const theirs = await asA.query(api.properties.get, { id });
+    expect(theirs?.photoRights).toMatchObject({ byYou: false, by: "Sam Carter" });
+    expect(JSON.stringify(mine)).not.toContain("user_sam");
+    expect(JSON.stringify(theirs)).not.toContain("user_sam");
+
+    // Confirmed by someone with no name on file (here the owner): "A teammate".
+    for (const source of ["pasted page", "saved page"]) {
+      const other = await asA.mutation(api.properties.create, { address: "2 B St", photoRights: { source } });
+      expect((await asA.query(api.properties.get, { id: other }))?.photoRights).toMatchObject({ source, byYou: true, by: "You" });
+      expect((await asSam.query(api.properties.get, { id: other }))?.photoRights).toMatchObject({ source, byYou: false, by: "A teammate" });
+    }
+
+    // Another workspace cannot read it.
+    expect(await asB.query(api.properties.get, { id })).toBeNull();
+    // Who confirmed cannot be sent in from the browser.
+    await expect(asA.mutation(api.properties.create, {
+      address: "3 C St", photoRights: { source: "pasted page", clerkUserId: "someone_else" } as never,
+    })).rejects.toThrow();
+  });
+
+  it("keeps no record when the photos were not confirmed, and refuses a source that is not a page", async () => {
+    const { t, asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    expect((await asA.query(api.properties.get, { id }))?.photoRights).toBeNull();
+    expect((await t.run((ctx) => ctx.db.get(id)))?.photoRights).toBeUndefined();
+    for (const source of ["javascript:alert(1)", "anything", "", `https://www.zillow.com/${"a".repeat(3000)}`, "https://user:pw@zillow.com/"]) {
+      await expect(asA.mutation(api.properties.create, { address: "1 A St", photoRights: { source } })).rejects.toThrow(
+        "Where the photos came from",
+      );
+    }
+  });
+
   it("updates and clears fields, and refuses to set and clear the same one", async () => {
     const { asA } = await twoOrgs();
     const id = await asA.mutation(api.properties.create, { address: "1 A St", listPrice: 400000, beds: 3 });

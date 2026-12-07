@@ -79,10 +79,44 @@ describe("reading a pasted listing link", () => {
     web.relay.mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: "zillow.com blocked the automated request (403)." }) });
     const result = await asA.action(api.listingLinkActions.read, { url: ZILLOW, ownListing: true });
     expect(result).toEqual({ ok: false, message: expect.stringContaining("Zillow would not let its page be opened just now") });
+  });
 
-    // With the video maker switched off, the same plain answer.
+  it("does not blame the site when the second way of reading is not there", async () => {
+    const { asA } = await setup();
+    web.site.mockResolvedValue(page(WALL));
+    const unavailable = {
+      ok: false,
+      message: "Reading listing links is not available right now. Use the steps below instead: they bring in the same details and photos.",
+    };
+
+    // Switched off: the request never gets an answer.
+    web.relay.mockRejectedValue(new TypeError("fetch failed"));
+    expect(await asA.action(api.listingLinkActions.read, { url: ZILLOW, ownListing: true })).toEqual(unavailable);
+
+    // Too slow to answer.
+    web.relay.mockRejectedValue(new DOMException("The operation timed out.", "TimeoutError"));
+    expect(await asA.action(api.listingLinkActions.read, { url: ZILLOW, ownListing: true })).toEqual(unavailable);
+
+    // Failing, busy, turning us away (wrong password) or too old to know the request: still ours, not the site's.
+    for (const status of [500, 502, 503, 401, 404, 429]) {
+      web.relay.mockResolvedValue({ ok: false, status, json: async () => ({ error: "Something went wrong." }) });
+      expect(await asA.action(api.listingLinkActions.read, { url: ZILLOW, ownListing: true })).toEqual(unavailable);
+    }
+
+    // Only its answer that the site blocked the page blames the site.
+    web.relay.mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: "zillow.com blocked the automated request (403)." }) });
+    expect(await asA.action(api.listingLinkActions.read, { url: ZILLOW, ownListing: true })).toEqual({
+      ok: false, message: expect.stringContaining("Zillow would not let its page be opened just now"),
+    });
+
+    // Not set up at all.
     delete process.env.VIDEO_MAKER_URL;
-    expect(await asA.action(api.listingLinkActions.read, { url: ZILLOW, ownListing: true })).toMatchObject({ ok: false });
+    web.relay.mockReset();
+    expect(await asA.action(api.listingLinkActions.read, { url: ZILLOW, ownListing: true })).toEqual(unavailable);
+    expect(web.relay).not.toHaveBeenCalled();
+
+    // Nothing on the agent's screen names the machinery behind it.
+    expect(unavailable.message).not.toMatch(/video maker|mac/i);
   });
 
   it("opens nothing without the agent's tick, for a site it does not know, or for someone signed out", async () => {

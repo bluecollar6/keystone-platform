@@ -55,6 +55,8 @@ import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_propertyStages from "../lib/propertyStages.js";
 import type * as lib_propertyVideo from "../lib/propertyVideo.js";
 import type * as lib_publicForms from "../lib/publicForms.js";
+import type * as lib_photoRights from "../lib/photoRights.js";
+import type * as lib_pinnedFetch from "../lib/pinnedFetch.js";
 import type * as lib_smsConsent from "../lib/smsConsent.js";
 import type * as lib_subdomains from "../lib/subdomains.js";
 import type * as lib_verifiedDomains from "../lib/verifiedDomains.js";
@@ -167,6 +169,8 @@ declare const fullApi: ApiFromModules<{
   "lib/smsConsent": typeof lib_smsConsent;
   "lib/subdomains": typeof lib_subdomains;
   "lib/verifiedDomains": typeof lib_verifiedDomains;
+  "lib/photoRights": typeof lib_photoRights;
+  "lib/pinnedFetch": typeof lib_pinnedFetch;
   "lib/videoWorker": typeof lib_videoWorker;
   "lib/webhookReceipt": typeof lib_webhookReceipt;
   "lib/withRetry": typeof lib_withRetry;
