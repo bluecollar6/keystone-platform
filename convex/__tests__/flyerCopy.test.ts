@@ -135,6 +135,9 @@ describe("the agent's own details on the flyer", () => {
     brokerageName: "Pacific Real Estate Solutions",
     licenseNumber: "",
     website: "www.pacrealsolutions.com",
+    title: "Listing Agent",
+    officePhone: "(206) 555-5232",
+    officeAddress: "8800 Waterfront Dr, Suite 100,\nSeattle, WA, 98109",
   };
 
   it("are read in the same look, tidied, and not saved by the reading", async () => {
@@ -148,6 +151,9 @@ describe("the agent's own details on the flyer", () => {
       phone: "(206) 555-4455",
       brokerageName: "Pacific Real Estate Solutions",
       website: "www.pacrealsolutions.com",
+      title: "Listing Agent",
+      officePhone: "(206) 555-5232",
+      officeAddress: "8800 Waterfront Dr, Suite 100, Seattle, WA, 98109",
     });
     expect((await agentOf(asA)).name ?? "").not.toBe("Derek Williamson");
     // An older answer with no details still works.
@@ -170,6 +176,13 @@ describe("the agent's own details on the flyer", () => {
     expect(await asB.mutation(api.personalize.fillDetails, { brokerageName: "Pacific Real Estate Solutions" })).toEqual({ saved: ["brokerageName"] });
     expect((await asB.query(api.personalize.get, {})).brokerageName).toBe("Pacific Real Estate Solutions");
     await expect(t.mutation(api.personalize.fillDetails, { name: "Nobody" })).rejects.toThrow();
+    // The title, office phone and office address are kept, reach the flyer's contact block, and survive a Save of the form.
+    await asA.mutation(api.personalize.fillDetails, { title: "Listing Agent", officePhone: "(206) 555-5232", officeAddress: "8800 Waterfront Dr, Seattle, WA 98109" });
+    expect(await agentOf(asA)).toMatchObject({ title: "Listing Agent", officePhone: "(206) 555-5232", officeAddress: "8800 Waterfront Dr, Seattle, WA 98109" });
+    const form = await asA.query(api.personalize.get, {});
+    await asA.mutation(api.personalize.save, { name: form.name, title: form.title, officePhone: "", officeAddress: form.officeAddress });
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ title: "Listing Agent", officePhone: "", officeAddress: "8800 Waterfront Dr, Seattle, WA 98109" });
+    expect((await agentOf(asB)).title).toBeUndefined();
   });
 });
 

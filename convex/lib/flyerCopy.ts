@@ -149,25 +149,30 @@ export function copyPointsRoom(copy: FlyerCopy, textScale = 1): number {
 // ─── The agent's own details, read off the same flyer ──────────────
 
 /** What a flyer usually prints about its agent. Each can fill the matching line in Personalize. */
-export const FLYER_DETAIL_FIELDS = ["name", "phone", "email", "brokerageName", "licenseNumber", "website"] as const;
+export const FLYER_DETAIL_FIELDS = ["name", "title", "phone", "officePhone", "email", "brokerageName", "officeAddress", "licenseNumber", "website"] as const;
 export type FlyerDetailField = (typeof FLYER_DETAIL_FIELDS)[number];
 export type FlyerDetails = Partial<Record<FlyerDetailField, string>>;
 
 export const FLYER_DETAIL_LABELS: Record<FlyerDetailField, string> = {
   name: "Name",
+  title: "Title",
   phone: "Phone",
+  officePhone: "Office phone",
+  officeAddress: "Office address",
   email: "Email",
   brokerageName: "Brokerage",
   licenseNumber: "Licence number",
   website: "Website",
 };
 
-const DETAIL_MAX: Record<FlyerDetailField, number> = { name: 120, phone: 40, email: 200, brokerageName: 120, licenseNumber: 60, website: 200 };
+const DETAIL_MAX: Record<FlyerDetailField, number> = {
+  name: 120, title: 60, phone: 40, officePhone: 40, email: 200, brokerageName: 120, officeAddress: 200, licenseNumber: 60, website: 200,
+};
 
 /** True when a value is the right kind of thing for its line (an email has an @, a phone has digits). */
 function detailLooksRight(field: FlyerDetailField, value: string): boolean {
   if (field === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-  if (field === "phone") return value.replace(/\D/g, "").length >= 7;
+  if (field === "phone" || field === "officePhone") return value.replace(/\D/g, "").length >= 7;
   if (field === "website") return /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(value);
   return true;
 }

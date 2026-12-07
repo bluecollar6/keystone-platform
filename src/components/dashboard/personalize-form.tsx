@@ -65,7 +65,8 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
   const [part, setPart] = useState<Part>(first);
   const [form, setForm] = useState({
     name: saved.name, phone: saved.phone, email: saved.email, brokerageName: saved.brokerageName,
-    licenseNumber: saved.licenseNumber, website: saved.website, accentColor: saved.accentColor,
+    licenseNumber: saved.licenseNumber, website: saved.website, title: saved.title ?? "", officePhone: saved.officePhone ?? "",
+    officeAddress: saved.officeAddress ?? "", accentColor: saved.accentColor,
     secondColor: saved.secondColor, fontStyle: saved.fontStyle as FontStyle, postLayout: saved.postLayout as PostLayout,
     flyerShowPrice: saved.flyerShowPrice, flyerSmallPrint: saved.flyerSmallPrint,
     writingStyle: saved.writingStyle ?? "", descriptionLength: saved.descriptionLength,
@@ -107,8 +108,13 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
     }
   }
 
-  const field = (key: "name" | "phone" | "email" | "brokerageName" | "licenseNumber" | "website", label: string, hint?: string) => (
-    <div>
+  const field = (
+    key: "name" | "title" | "phone" | "officePhone" | "email" | "brokerageName" | "officeAddress" | "licenseNumber" | "website",
+    label: string,
+    hint?: string,
+    wide = false,
+  ) => (
+    <div className={wide ? "sm:col-span-2" : undefined}>
       <Label htmlFor={`me-${key}`}>{label}</Label>
       <Input id={`me-${key}`} className="mt-1.5" value={form[key]} placeholder={hint} onChange={(e) => set(key)(e.target.value)} />
     </div>
@@ -143,9 +149,12 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
         <p className="mt-2 text-sm leading-6 text-muted-foreground">Printed at the bottom of your flyers and pictures, and used in your posts.</p>
         <div className="mt-7 grid gap-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:grid-cols-2 sm:p-7">
           {field("name", "Name")}
+          {field("title", "Title (optional)", "Broker Associate")}
           {field("brokerageName", "Brokerage")}
-          {field("phone", "Phone", "(239) 555-0100")}
           {field("email", "Email")}
+          {field("phone", "Phone", "(239) 555-0100")}
+          {field("officePhone", "Office phone (optional)", "(239) 555-0199")}
+          {field("officeAddress", "Office address (optional)", "100 Main St, Suite 2, Cape Coral, FL 33904", true)}
           {field("licenseNumber", "Licence number")}
           {field("website", "Website", "yourname.com")}
         </div>
@@ -181,7 +190,8 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
               place="personalize"
               agent={{
                 name: form.name, phone: form.phone, email: form.email, brokerageName: form.brokerageName,
-                licenseNumber: form.licenseNumber, website: form.website, logoUrl: saved.logoUrl, headshotUrl: saved.headshotUrl,
+                licenseNumber: form.licenseNumber, website: form.website, title: form.title, officePhone: form.officePhone,
+                officeAddress: form.officeAddress, logoUrl: saved.logoUrl, headshotUrl: saved.headshotUrl,
               }}
               hasCopy={false}
               trial={trial}

@@ -871,6 +871,10 @@ export default defineSchema({
     brokerageName: v.optional(v.string()),
     licenseNumber: v.optional(v.string()),
     website: v.optional(v.string()),
+    // More of what agents print about themselves: "Broker Associate", the office line and the office address.
+    title: v.optional(v.string()),
+    officePhone: v.optional(v.string()),
+    officeAddress: v.optional(v.string()),
     accentColor: v.optional(v.string()),
     flyerShowPrice: v.optional(v.boolean()),
     flyerSmallPrint: v.optional(v.string()),

@@ -42,6 +42,26 @@ export type FlyerProperty = {
   sellingPoints?: string[];
 };
 
+/**
+ * The agent's contact block, one printed line each: who they are, how to reach
+ * them, where the office is, and their licence. Anything not known is left out.
+ * With an office phone the numbers get a line of their own, so no line runs long.
+ */
+export function agentLinesOf(agent: FlyerAgent | null | undefined): string[] {
+  if (!agent) return [];
+  const clean = (value: string | undefined) => value?.trim() ?? "";
+  const name = [clean(agent.name), clean(agent.title)].filter(Boolean).join(", ");
+  const officePhone = clean(agent.officePhone);
+  const phones = [clean(agent.phone), officePhone ? `Office ${officePhone}` : ""].filter(Boolean);
+  const online = [clean(agent.email), clean(agent.website).replace(/^https?:\/\//i, "").replace(/\/$/, "")].filter(Boolean);
+  return [
+    [name, clean(agent.brokerageName)].filter(Boolean).join(" · "),
+    ...(officePhone ? [phones.join(" · "), online.join(" · ")] : [[...phones, ...online].join(" · ")]),
+    clean(agent.officeAddress),
+    agent.licenseNumber ? `License ${agent.licenseNumber}` : "",
+  ].filter(Boolean);
+}
+
 export type FlyerAgent = {
   name?: string;
   phone?: string;
@@ -49,6 +69,10 @@ export type FlyerAgent = {
   brokerageName?: string;
   licenseNumber?: string;
   website?: string;
+  /** Job title ("Broker Associate"), the office line and the office address, when the agent prints them. */
+  title?: string;
+  officePhone?: string;
+  officeAddress?: string;
   accentColor?: string;
   secondColor?: string;
   fontStyle?: string;
@@ -195,11 +219,7 @@ export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null, 
     points: shows.points
       ? (edits?.points ?? property.sellingPoints ?? []).map((point) => shorten(point, FLYER_POINT_CHARS)).filter(Boolean).slice(0, spec.points)
       : [],
-    agentLines: [
-      [agent?.name, agent?.brokerageName].filter(Boolean).join(" · "),
-      [agent?.phone, agent?.email, agent?.website?.replace(/^https?:\/\//i, "").replace(/\/$/, "")].filter(Boolean).join(" · "),
-      agent?.licenseNumber ? `License ${agent.licenseNumber}` : "",
-    ].filter(Boolean),
+    agentLines: agentLinesOf(agent),
     smallPrint: agent?.flyerSmallPrint?.trim() ?? "",
     accentColor: look.accentColor,
     secondColor: look.secondColor,

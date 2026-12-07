@@ -140,8 +140,14 @@ describe("the Design section of Personalize", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Contact line" }));
     expect((screen.getByLabelText("Website") as HTMLInputElement).value).toBe("www.pacrealsolutions.com");
+    // The extra lines an agent may print about themselves are on the form and saved with it.
+    fireEvent.change(screen.getByLabelText("Title (optional)"), { target: { value: "Broker Associate" } });
+    fireEvent.change(screen.getByLabelText("Office phone (optional)"), { target: { value: "(239) 555-0199" } });
+    fireEvent.change(screen.getByLabelText("Office address (optional)"), { target: { value: "100 Main St, Cape Coral, FL" } });
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
-    await waitFor(() => expect(called("personalize:save")[0]).toMatchObject({ name: "Sam Agent", website: "www.pacrealsolutions.com" }));
+    await waitFor(() => expect(called("personalize:save")[0]).toMatchObject({
+      name: "Sam Agent", website: "www.pacrealsolutions.com", title: "Broker Associate", officePhone: "(239) 555-0199", officeAddress: "100 Main St, Cape Coral, FL",
+    }));
   });
 
   it("says in plain words when the server refuses a picture", async () => {

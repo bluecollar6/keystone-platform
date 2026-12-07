@@ -87,13 +87,16 @@ const COPY_SCHEMA = {
         "The listing agent's own contact details, exactly as printed on the flyer. Only what is printed: never guess, complete or correct anything. Leave out template filler such as \"Agent Name\" or \"Company slogan here\".",
       properties: {
         name: detail("The agent's name."),
+        title: detail('The agent\'s job title as printed, such as "Broker Associate" or "Listing Agent".'),
         phone: detail("The agent's main phone number: the mobile or direct number when several are printed."),
+        officePhone: detail("The office phone number, only when it is printed as well as the agent's own number and differs from it."),
+        officeAddress: detail("The brokerage's office address on one line, with commas between its parts. Never the address of the property for sale."),
         email: detail("The agent's email address."),
         brokerageName: detail("The brokerage or company name."),
         licenseNumber: detail("The agent's licence number, without the label in front of it."),
         website: detail("The agent's or brokerage's website address."),
       },
-      required: ["name", "phone", "email", "brokerageName", "licenseNumber", "website"],
+      required: ["name", "title", "phone", "officePhone", "email", "brokerageName", "officeAddress", "licenseNumber", "website"],
       additionalProperties: false,
     },
   },
@@ -128,6 +131,9 @@ export const read = action({
       // The agent's details as printed on the flyer. Only the ones found.
       details: v.object({
         name: v.optional(v.string()),
+        title: v.optional(v.string()),
+        officePhone: v.optional(v.string()),
+        officeAddress: v.optional(v.string()),
         phone: v.optional(v.string()),
         email: v.optional(v.string()),
         brokerageName: v.optional(v.string()),

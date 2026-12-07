@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLYER_DESCRIPTION_CHARS, flyerContent, flyerGaps } from "@/lib/flyer-content";
+import { FLYER_DESCRIPTION_CHARS, flyerContent, flyerGaps, agentLinesOf } from "@/lib/flyer-content";
 
 const FULL = {
   address: "3609 Valle Santa Cir", city: "Cape Coral", state: "FL", zip: "33909",
@@ -42,6 +42,24 @@ describe("what goes on a property flyer", () => {
   it("leaves out whatever is not known instead of printing blanks", () => {
     const content = flyerContent({ address: "9 Bay St", beds: 1 }, null);
     expect(content).toMatchObject({ price: null, cityLine: "", facts: ["1 bed"], headline: "", description: "", points: [], agentLines: [] });
+  });
+
+  it("prints the title, office phone and office address when the agent has them, each on a line that stays short", () => {
+    const agent = { name: "Derek Williamson", title: "Listing Agent", brokerageName: "Pacific Real Estate Solutions", phone: "(206) 555-4455", website: "https://www.pacrealsolutions.com/", licenseNumber: "SL1" };
+    // Without an office phone the contact details stay on one line, as before.
+    expect(agentLinesOf(agent)).toEqual([
+      "Derek Williamson, Listing Agent · Pacific Real Estate Solutions",
+      "(206) 555-4455 · www.pacrealsolutions.com",
+      "License SL1",
+    ]);
+    expect(agentLinesOf({ ...agent, officePhone: "(206) 555-5232", officeAddress: " 8800 Waterfront Dr, Suite 100, Seattle, WA 98109 " })).toEqual([
+      "Derek Williamson, Listing Agent · Pacific Real Estate Solutions",
+      "(206) 555-4455 · Office (206) 555-5232",
+      "www.pacrealsolutions.com",
+      "8800 Waterfront Dr, Suite 100, Seattle, WA 98109",
+      "License SL1",
+    ]);
+    expect(agentLinesOf(null)).toEqual([]);
   });
 
   it("cuts a long description at the end of a sentence so it fits the page", () => {
