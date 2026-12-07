@@ -22,10 +22,10 @@ export function EmptyState({
 }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
-      <div className="rounded-xl bg-surface-container-low p-4 mb-4">
-        <Icon className="h-8 w-8 text-on-surface-variant" />
+      <div className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
+        <Icon className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
       </div>
-      <h3 className="font-sans text-lg font-semibold text-on-surface mb-1">
+      <h3 className="font-display text-xl font-normal text-on-surface mb-1.5">
         {title}
       </h3>
       <p className="text-sm text-on-surface-variant max-w-sm mb-6">

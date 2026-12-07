@@ -12,7 +12,7 @@ export function NativeSelect({
       <select
         {...props}
         className={cn(
-          "h-10 w-full min-w-0 appearance-none truncate rounded-md border border-input bg-background py-2 pl-3 pr-9 text-sm disabled:opacity-50",
+          "h-10 w-full min-w-0 appearance-none truncate rounded-md border border-input bg-paper py-2 pl-3 pr-9 text-sm disabled:opacity-50",
           className,
         )}
       />
