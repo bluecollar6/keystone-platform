@@ -400,7 +400,7 @@ export function PropertyAddForm({
       <Label htmlFor={`new-${key}`}>{label}</Label>
       <Input
         id={`new-${key}`}
-        className="mt-1.5"
+        className="mt-2"
         value={form[key]}
         maxLength={max}
         required={required}
@@ -410,14 +410,14 @@ export function PropertyAddForm({
   );
 
   return (
-    <div className="mt-6 rounded-xl border p-4">
+    <div className="mt-10 max-w-3xl rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-9">
       {notice ? (
-        <p role="status" className="mb-4 rounded-md border px-3 py-2 text-sm">
+        <p role="status" className="mb-6 rounded-lg border-l-2 border-gold bg-gold-wash/50 px-4 py-3 text-sm leading-6">
           {notice}
         </p>
       ) : null}
       {incoming ? (
-        <p role="status" className="mb-4 rounded-md border px-3 py-2 text-sm">
+        <p role="status" className="mb-6 rounded-lg border-l-2 border-gold bg-gold-wash/50 px-4 py-3 text-sm leading-6">
           Received the listing from your browser
           {incoming.photos.length > 0
             ? ` with ${incoming.photos.length} ${incoming.photos.length === 1 ? "photo" : "photos"}`
@@ -430,11 +430,12 @@ export function PropertyAddForm({
         </p>
       ) : null}
       {status?.configured ? (
-        <section aria-labelledby="import-heading" className="border-b pb-5">
-          <h2 id="import-heading" className="text-base font-semibold">
+        <section aria-labelledby="import-heading" className="border-b pb-9">
+          <p aria-hidden="true" className="eyebrow">Bring a listing in</p>
+          <h2 id="import-heading" className="mt-3 text-2xl">
             Already listed somewhere? Paste it in
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
             Open the listing (MLS, Zillow, an email), select everything on the page,
             copy it and paste it here. If the page has photos, a tick box appears to
             bring them in too. For every photo, save the listing page
@@ -443,29 +444,29 @@ export function PropertyAddForm({
             the form below with everything it finds. Nothing is saved until you add it.
           </p>
           {linkHelp ? (
-            <div role="status" className="mt-3 rounded-md border-2 border-primary p-3 text-sm">
+            <div role="status" className="mt-5 rounded-lg border border-gold/50 bg-gold-wash/40 p-4 text-sm leading-6 sm:p-5">
               {readableListingLink(linkHelp.url) ? (
-                <div className={linkByHand ? "mb-3 border-b pb-3" : ""}>
+                <div className={linkByHand ? "mb-4 border-b border-gold/30 pb-4" : ""}>
                   <p className="font-semibold">
                     {linkHelp.gotAddress ? `The address is filled in from your ${linkHelp.site} link. ` : ""}
                     Is this your own listing? Then the details and every photo can come in from the link, free.
                   </p>
-                  <label className="mt-2 flex items-start gap-2">
+                  <label className="mt-3 flex items-start gap-2.5">
                     <input
                       type="checkbox"
-                      className="mt-0.5"
+                      className="mt-1 size-4 shrink-0"
                       checked={linkMine}
                       disabled={linkReading}
                       onChange={(e) => setLinkMine(e.target.checked)}
                     />
                     This is my own listing and I have the right to use its photos.
                   </label>
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
                     <Button type="button" size="sm" disabled={!linkMine || linkReading} onClick={() => void bringInFromLink()}>
                       {linkReading ? "Bringing the listing in…" : "Bring in the details and photos"}
                     </Button>
                     {!linkByHand ? (
-                      <button type="button" className="font-medium text-primary hover:underline" onClick={() => setLinkByHand(true)}>
+                      <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setLinkByHand(true)}>
                         Or copy the page in yourself
                       </button>
                     ) : null}
@@ -484,20 +485,20 @@ export function PropertyAddForm({
                   ? "This way the listing comes from your own screen."
                   : `A link on its own only gives the address: ${linkHelp.site} does not let other services open its pages, so the listing has to come from your own screen.`}
               </p>
-              <ol className="mt-2 list-decimal space-y-2 pl-5">
+              <ol className="mt-3 list-decimal space-y-2.5 pl-5 marker:text-gold-deep">
                 <li>
                   <a
                     href={linkHelp.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-medium text-primary underline"
+                    className="font-medium text-primary underline underline-offset-4"
                   >
                     Open the listing
                   </a>{" "}
                   (it opens in a new tab).
                 </li>
                 <li>
-                  On that page press <kbd className="rounded border px-1">{COPY_KEYS}</kbd> to select everything and
+                  On that page press <kbd className="rounded border border-input bg-paper px-1.5 py-0.5 font-sans text-xs">{COPY_KEYS}</kbd> to select everything and
                   copy it.
                 </li>
                 <li>
@@ -507,9 +508,9 @@ export function PropertyAddForm({
                   </Button>
                 </li>
               </ol>
-              <p className="mt-2">
+              <p className="mt-4">
                 <span className="font-semibold">Want every photo?</span> Copying only brings the pictures showing on
-                screen. Instead, on the listing page press <kbd className="rounded border px-1">{SAVE_KEYS}</kbd> to
+                screen. Instead, on the listing page press <kbd className="rounded border border-input bg-paper px-1.5 py-0.5 font-sans text-xs">{SAVE_KEYS}</kbd> to
                 save the page, then choose that file under &ldquo;Or the saved listing page&rdquo; below. On Zillow
                 that also fills in the details for free.
               </p>
@@ -517,12 +518,12 @@ export function PropertyAddForm({
               ) : null}
             </div>
           ) : null}
-          <Label htmlFor="import-text" className="mt-3 block">
+          <Label htmlFor="import-text" className="mt-6 block">
             Listing text
           </Label>
           <Textarea
             id="import-text"
-            className="mt-1.5 max-h-60 min-h-24"
+            className="mt-2 max-h-60 min-h-28"
             value={pastedText}
             maxLength={MAX_IMPORT_TEXT_CHARS}
             onChange={(e) => {
@@ -545,10 +546,10 @@ export function PropertyAddForm({
             }}
           />
           {photoUrls.length > 0 ? (
-            <label className="mt-2 flex items-start gap-2 text-sm">
+            <label className="mt-3 flex items-start gap-2.5 text-sm leading-6">
               <input
                 type="checkbox"
-                className="mt-0.5"
+                className="mt-1 size-4 shrink-0"
                 disabled={copying}
                 checked={rights && (copying || copiedPhotos.length > 0)}
                 onChange={(e) => void copyPastedPhotos(e.target.checked)}
@@ -563,13 +564,13 @@ export function PropertyAddForm({
             </label>
           ) : null}
           {photoUrls.length > 0 && !photosWhole ? (
-            <p className="mt-1 pl-6 text-sm text-muted-foreground">
+            <p className="mt-1 pl-[1.625rem] text-sm leading-6 text-muted-foreground">
               These are the pictures that were showing on the page, so some may be of other homes and some of this
               home may be missing. For every photo of this home and nothing else, open the listing, press{" "}
-              <kbd className="rounded border px-1">{SAVE_KEYS}</kbd> to save the page, and choose the saved file below.
+              <kbd className="rounded border border-input bg-paper px-1.5 py-0.5 font-sans text-xs">{SAVE_KEYS}</kbd> to save the page, and choose the saved file below.
             </p>
           ) : null}
-          <Label htmlFor="import-file" className="mt-3 block">
+          <Label htmlFor="import-file" className="mt-6 block">
             Or the saved listing page, a PDF or screenshots
           </Label>
           <input
@@ -578,7 +579,7 @@ export function PropertyAddForm({
             type="file"
             multiple
             accept="application/pdf,image/jpeg,image/png,image/webp,text/html,.html,.htm,.webarchive"
-            className="mt-1.5 block w-full text-sm file:mr-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm"
+            className="mt-2 block w-full text-sm text-muted-foreground file:mr-4 file:h-10 file:cursor-pointer file:rounded-lg file:border file:border-solid file:border-input file:bg-paper file:px-4 file:text-sm file:font-medium file:text-foreground file:transition-colors hover:file:border-gold/60"
             onChange={(e) => {
               // A saved listing page is read here in the browser; PDFs and screenshots wait for the assistant.
               const chosen = Array.from(e.target.files ?? []);
@@ -592,7 +593,7 @@ export function PropertyAddForm({
               {files.length === 1 ? files[0].name : `${files.length} files chosen`}.{" "}
               <button
                 type="button"
-                className="font-medium text-primary hover:underline"
+                className="font-medium text-primary underline-offset-4 hover:underline"
                 onClick={() => {
                   setFiles([]);
                   if (fileInput.current) fileInput.current.value = "";
@@ -602,15 +603,15 @@ export function PropertyAddForm({
               </button>
             </p>
           ) : null}
-          <Button type="button" className="mt-4" disabled={filling || saving} onClick={() => void fill()}>
+          <Button type="button" className="mt-6" disabled={filling || saving} onClick={() => void fill()}>
             {filling ? "Reading the listing…" : `Fill in the form for about $${status.importEstimateUsd.toFixed(2)}`}
           </Button>
         </section>
       ) : null}
 
-      <form onSubmit={add} aria-label="Add a property" className={status?.configured ? "pt-5" : ""}>
+      <form onSubmit={add} aria-label="Add a property" className={status?.configured ? "pt-9" : ""}>
         {filled ? (
-          <div role="status" className="mb-4 rounded-md border px-3 py-2 text-sm">
+          <div role="status" className="mb-6 rounded-lg border-l-2 border-gold bg-gold-wash/50 px-4 py-3 text-sm leading-6">
             <p>
               This was filled in from what you gave it. Check each field,
               and fix or clear anything that is wrong.
@@ -623,7 +624,7 @@ export function PropertyAddForm({
             ) : null}
           </div>
         ) : null}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
           <div className="sm:col-span-2">{field("address", "Street address", 300, true)}</div>
           {field("city", "City", 120)}
           <div className="grid grid-cols-2 gap-4">
@@ -635,18 +636,18 @@ export function PropertyAddForm({
           ))}
           {field("propertyType", "Property type", 80)}
         </div>
-        <div className="mt-4">
+        <div className="mt-5">
           <Label htmlFor="new-facts">More facts, one per line</Label>
           <Textarea
             id="new-facts"
-            className="mt-1.5 min-h-20"
+            className="mt-2 min-h-24"
             placeholder={"Lot size: 0.23 acres\nHOA fee: $120 a month"}
             value={form.extraFacts}
             onChange={(e) => set("extraFacts")(e.target.value)}
           />
         </div>
         {filled || form.description ? (
-          <div className="mt-4 space-y-4">
+          <div className="mt-8 space-y-5 border-t pt-8">
             {field("headline", "Headline", 200)}
             <div>
               <Label htmlFor="new-description">Listing description</Label>
@@ -669,14 +670,14 @@ export function PropertyAddForm({
             </div>
           </div>
         ) : null}
-        <div className="mt-4">
+        <div className="mt-8 border-t pt-8">
           <Label htmlFor="new-photos">Listing photos (optional)</Label>
           <input
             id="new-photos"
             type="file"
             multiple
             accept="image/*"
-            className="mt-1.5 block w-full text-sm file:mr-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm"
+            className="mt-2 block w-full text-sm text-muted-foreground file:mr-4 file:h-10 file:cursor-pointer file:rounded-lg file:border file:border-solid file:border-input file:bg-paper file:px-4 file:text-sm file:font-medium file:text-foreground file:transition-colors hover:file:border-gold/60"
             onChange={(e) => setOwnPhotos(Array.from(e.target.files ?? []).slice(0, MAX_PHOTOS_PER_PROPERTY))}
           />
           {ownPhotos.length > 0 ? (
@@ -686,17 +687,17 @@ export function PropertyAddForm({
           ) : null}
         </div>
         {copiedPhotos.length > 0 ? (
-          <div className="mt-4 rounded-md border p-3">
+          <div className="mt-5 rounded-lg border bg-background/60 p-4">
             <p className="text-sm font-medium">
               {copiedPhotos.length} {copiedPhotos.length === 1 ? "photo" : "photos"} copied from the listing page
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
               Have better ones from your photographer? Remove these and choose your own above.
             </p>
-            <label className="mt-2 flex items-start gap-2 text-sm">
+            <label className="mt-3 flex items-start gap-2.5 text-sm leading-6">
               <input
                 type="checkbox"
-                className="mt-0.5"
+                className="mt-1 size-4 shrink-0"
                 checked={rights}
                 onChange={(e) => setRights(e.target.checked)}
               />
@@ -706,7 +707,7 @@ export function PropertyAddForm({
               type="button"
               variant="outline"
               size="sm"
-              className="mt-2"
+              className="mt-3"
               onClick={() => {
                 setCopiedPhotos([]);
                 setRights(false);
@@ -716,7 +717,7 @@ export function PropertyAddForm({
             </Button>
           </div>
         ) : null}
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-9 flex flex-wrap gap-3 border-t pt-7">
           <Button type="submit" disabled={saving || filling}>
             {saving ? (progress ?? "Adding…") : "Add property"}
           </Button>

@@ -78,8 +78,8 @@ function AddressFields({
   onChange: (address: Address) => void;
 }) {
   return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">{label}</legend>
+    <fieldset className="space-y-2.5">
+      <legend className="mb-2 text-sm font-medium">{label}</legend>
       <Input
         type="text"
         aria-label={`${label} street`}
@@ -87,7 +87,7 @@ function AddressFields({
         onChange={(e) => onChange({ ...value, street: e.target.value })}
         placeholder="Street"
       />
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <Input
           type="text"
           aria-label={`${label} city`}
@@ -242,19 +242,19 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Names */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
         <div>
           <Label htmlFor="contact-primary-name">
-            Primary Name <span className="text-red-500">*</span>
+            Primary Name <span className="text-destructive">*</span>
           </Label>
           <Input
             type="text"
             id="contact-primary-name"
             value={primaryName}
             onChange={(e) => setPrimaryName(e.target.value)}
-            className="mt-1"
+            className="mt-1.5"
             placeholder="e.g. Pat Quinn"
             required
           />
@@ -266,13 +266,13 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             id="contact-household-name"
             value={spouseName}
             onChange={(e) => setSpouseName(e.target.value)}
-            className="mt-1"
+            className="mt-1.5"
           />
         </div>
       </div>
 
       {/* Phone */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
         <div>
           <Label htmlFor="contact-primary-phone">Primary Phone</Label>
           <Input
@@ -280,7 +280,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             id="contact-primary-phone"
             value={primaryPhone}
             onChange={(e) => setPrimaryPhone(e.target.value)}
-            className="mt-1"
+            className="mt-1.5"
             placeholder="(239) 555-0110"
           />
         </div>
@@ -293,13 +293,13 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             id="contact-household-phone"
             value={spousePhone}
             onChange={(e) => setSpousePhone(e.target.value)}
-            className="mt-1"
+            className="mt-1.5"
           />
         </div>
       </div>
 
       {/* Email */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
         <div>
           <Label htmlFor="contact-primary-email">Primary Email</Label>
           <Input
@@ -307,7 +307,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             id="contact-primary-email"
             value={primaryEmail}
             onChange={(e) => setPrimaryEmail(e.target.value)}
-            className="mt-1"
+            className="mt-1.5"
             placeholder="name@example.com"
           />
         </div>
@@ -320,7 +320,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             id="contact-household-email"
             value={spouseEmail}
             onChange={(e) => setSpouseEmail(e.target.value)}
-            className="mt-1"
+            className="mt-1.5"
           />
         </div>
       </div>
@@ -329,7 +329,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
         <Button
           type="button"
           variant="link"
-          className="h-auto min-h-9 justify-start whitespace-normal p-0 text-left"
+          className="h-auto min-h-9 justify-start whitespace-normal p-0 text-left decoration-gold/60"
           onClick={() => setShowHousehold(true)}
         >
           + Add a spouse or household member
@@ -337,6 +337,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
       )}
 
       {/* Addresses */}
+      <div aria-hidden="true" className="border-t" />
       <AddressFields
         label="Mailing Address"
         value={mailingAddress}
@@ -352,7 +353,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
         <Button
           type="button"
           variant="link"
-          className="h-auto min-h-9 justify-start whitespace-normal p-0 text-left"
+          className="h-auto min-h-9 justify-start whitespace-normal p-0 text-left decoration-gold/60"
           onClick={() => setShowSecondAddress(true)}
         >
           + Add a second address
@@ -360,6 +361,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
       )}
 
       {/* Source */}
+      <div aria-hidden="true" className="border-t" />
       <div>
         <Label id="contact-source-label">How you met (optional)</Label>
         <Select
@@ -369,7 +371,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
         >
           <SelectTrigger
             aria-labelledby="contact-source-label"
-            className="mt-1 w-full"
+            className="mt-1.5 w-full sm:max-w-sm"
           >
             <SelectValue placeholder="Choose one" />
           </SelectTrigger>
@@ -387,7 +389,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
       {/* Tags */}
       <div>
         <Label>Tags</Label>
-        <div className="mt-1 flex flex-wrap gap-1">
+        <div className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden">
           {tags.map((tag) => (
             <Tooltip key={tag}>
               <TooltipTrigger>
@@ -395,7 +397,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
                   variant="ghost"
                   size="sm"
                   onClick={() => handleRemoveTag(tag)}
-                  className="group p-0 h-auto"
+                  className="group h-auto min-h-0 p-0"
                 >
                   <TagBadge name={tag} />
                 </Button>
@@ -431,19 +433,19 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
           id="contact-notes"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+          className="mt-1.5 w-full"
           rows={3}
         />
       </div>
 
       {error && (
-        <p role="alert" className="text-sm text-error">
+        <p role="alert" className="rounded-lg bg-error-container px-4 py-3 text-sm text-error">
           {error}
         </p>
       )}
 
       {/* Actions */}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2 border-t pt-6">
         <Button onClick={handleSave} disabled={saving}>
           {saving ? "Saving..." : contact ? "Update Contact" : "Create Contact"}
         </Button>

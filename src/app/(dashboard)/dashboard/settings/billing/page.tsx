@@ -28,25 +28,25 @@ function UsageBar({
 
   return (
     <div>
-      <div className="flex justify-between text-sm">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="font-medium">{label}</span>
         <span
           className={
             isLimit
-              ? "text-error font-semibold"
+              ? "font-medium tabular-nums text-error"
               : isWarning
-                ? "text-warning"
-                : "text-on-surface-variant"
+                ? "tabular-nums text-warning"
+                : "tabular-nums text-muted-foreground"
           }
         >
           {used.toLocaleString()} / {limit.toLocaleString()}
         </span>
       </div>
-      <div className="mt-1 h-3 w-full rounded-md bg-surface-container-low">
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className={`h-3 rounded-md transition-all ${
+          className={`h-1.5 rounded-full transition-all ${
             isLimit
-              ? "bg-error-container0"
+              ? "bg-error"
               : isWarning
                 ? "bg-warning"
                 : "bg-primary"
@@ -55,7 +55,7 @@ function UsageBar({
         />
       </div>
       {isLimit && (
-        <p className="mt-1 text-xs text-error">
+        <p className="mt-2 text-xs text-error">
           Limit reached — sends blocked. Upgrade your plan.
         </p>
       )}
@@ -118,7 +118,7 @@ export default function BillingPage() {
   };
 
   if (!usage || !org) {
-    return <p className="text-on-surface-variant">Loading...</p>;
+    return <p className="text-sm text-muted-foreground">Loading...</p>;
   }
 
   const tierInfo =
@@ -130,19 +130,19 @@ export default function BillingPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <h1 className="font-sans text-2xl font-semibold text-on-surface">Billing & Usage</h1>
+      <h1 className="text-xl">Billing & Usage</h1>
 
       {/* Payment Failed Banner */}
       {org.status === "past_due" && (
-        <div className="rounded-lg bg-error-container border border-error/30 p-4 text-error">
+        <div className="rounded-lg bg-error-container px-5 py-4 text-error">
           <p className="font-medium">Payment failed</p>
-          <p className="text-sm mt-1">
+          <p className="mt-1 text-sm leading-6">
             Please update your payment method to avoid service interruption.
           </p>
           <Button
             size="sm"
             variant="outline"
-            className="mt-2"
+            className="mt-3"
             onClick={handleManageBilling}
           >
             Update Payment Method
@@ -152,9 +152,9 @@ export default function BillingPage() {
 
       {/* Trial Banner */}
       {org.status === "trialing" && org.trialEndsAt && (
-        <div className="rounded-lg bg-blue-50 border border-blue-200 p-4 text-info">
+        <div className="rounded-lg bg-info-container px-5 py-4 text-info">
           <p className="font-medium">Free Trial Active</p>
-          <p className="text-sm mt-1">
+          <p className="mt-1 text-sm leading-6">
             Your trial ends on{" "}
             {new Date(org.trialEndsAt).toLocaleDateString()}. You have full
             Team-tier access during your trial.
@@ -164,37 +164,40 @@ export default function BillingPage() {
 
       {/* Cancellation Notice */}
       {org.subscriptionCanceledAt && org.status === "active" && (
-        <div className="rounded-lg bg-warning-container border border-yellow-200 p-4 text-warning">
+        <div className="rounded-lg bg-warning-container px-5 py-4 text-warning">
           <p className="font-medium">Cancellation Scheduled</p>
-          <p className="text-sm mt-1">
+          <p className="mt-1 text-sm leading-6">
             Your plan remains active until the end of the current billing period.
           </p>
         </div>
       )}
 
       {/* Current Plan */}
-      <Card className="p-4">
-        <h2 className="text-xs font-medium text-on-surface-variant">
+      <Card className="gap-0 p-6 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:p-7">
+        <div className="min-w-0">
+        <h2 className="eyebrow">
           Current Plan
         </h2>
-        <p className="mt-1 text-lg font-semibold capitalize">{tierInfo.name}</p>
-        <p className="text-sm text-on-surface-variant">
+        <span aria-hidden="true" className="gold-rule mt-3" />
+        <p className="mt-4 font-display text-3xl capitalize">{tierInfo.name}</p>
+        <p className="mt-2 text-sm text-muted-foreground">
           Status:{" "}
           <span
-            className={
+            className={`inline-flex h-5 items-center rounded-md px-2 text-xs font-medium capitalize ${
               org.status === "active"
-                ? "text-success"
+                ? "bg-success-container text-success"
                 : org.status === "past_due"
-                  ? "text-error"
+                  ? "bg-error-container text-error"
                   : org.status === "trialing"
-                    ? "text-info"
-                    : "text-on-surface-variant"
-            }
+                    ? "bg-info-container text-info"
+                    : "bg-muted text-muted-foreground"
+            }`}
           >
             {org.status}
           </span>
         </p>
-        <div className="mt-3 flex gap-2">
+        </div>
+        <div className="mt-5 flex flex-wrap gap-2 sm:mt-0">
           <Button
             variant="outline"
             size="sm"
@@ -227,14 +230,14 @@ export default function BillingPage() {
 
       {/* Receipts */}
       {org.stripeCustomerId && !STRIPE_BYPASS_MODE && (
-        <Card className="p-4 space-y-2">
-          <h3 className="font-semibold">Receipts for your records</h3>
-          <p className="text-sm text-on-surface-variant">
+        <Card className="gap-3 p-6 sm:p-7">
+          <h3 className="text-lg">Receipts for your records</h3>
+          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
             Every payment has an invoice showing the date, the amount and
             who was paid. Download them for your bookkeeper or your tax
             return.
           </p>
-          <Button variant="outline" size="sm" onClick={handleManageBilling}>
+          <Button variant="outline" size="sm" className="self-start" onClick={handleManageBilling}>
             View and download receipts
           </Button>
         </Card>
@@ -250,13 +253,13 @@ export default function BillingPage() {
 
       {/* Cancel Confirmation */}
       {showCancelConfirm && (
-        <Card className="border-error/30 p-4 space-y-3">
-          <h3 className="font-semibold">Cancel Subscription?</h3>
-          <p className="text-sm text-on-surface-variant">
+        <Card className="gap-3 p-6 ring-destructive/30 sm:p-7">
+          <h3 className="text-lg">Cancel Subscription?</h3>
+          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
             Your plan will remain active until the end of the current billing
             period. You can reactivate anytime.
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="destructive"
               size="sm"
@@ -276,12 +279,12 @@ export default function BillingPage() {
       )}
 
       {/* Usage */}
-      <Card className="p-4 space-y-4">
-        <div className="flex justify-between items-center">
-          <h2 className="text-xs font-medium text-on-surface-variant">
+      <Card className="gap-6 p-6 sm:p-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="eyebrow">
             Usage This Period
           </h2>
-          <span className="text-xs text-on-surface-variant">
+          <span className="text-xs tabular-nums text-muted-foreground">
             {new Date(usage.billingPeriodStart).toLocaleDateString()} —{" "}
             {new Date(usage.billingPeriodEnd).toLocaleDateString()}
           </span>
@@ -300,26 +303,26 @@ export default function BillingPage() {
 
       {/* Stripe Bypass Mode Banner */}
       {STRIPE_BYPASS_MODE && (
-        <div className="rounded-lg bg-yellow-50 border border-yellow-200 p-3 text-sm text-yellow-800">
+        <div className="rounded-lg bg-warning-container px-5 py-4 text-sm leading-6 text-warning">
           Stripe is in bypass mode. Plan changes take effect immediately without payment processing. Connect Stripe when ready.
         </div>
       )}
 
       {/* Stripe Bypass Confirmation Dialog */}
       {bypassDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <Card className="mx-4 max-w-md p-6 space-y-4">
-            <h3 className="font-sans text-lg font-semibold">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-forest-deep/50 backdrop-blur-[2px]">
+          <Card className="mx-4 max-w-md space-y-4 p-6 shadow-lg">
+            <h3 className="text-lg">
               Activate {
                 SUBSCRIPTION_TIERS[bypassDialog.tier as keyof typeof SUBSCRIPTION_TIERS]?.name
                 ?? bypassDialog.tier
               } Plan
             </h3>
-            <p className="text-sm text-on-surface-variant">
+            <p className="text-sm leading-6 text-muted-foreground">
               Stripe billing is not connected yet. This will activate the plan
               immediately without payment processing.
             </p>
-            <p className="text-sm text-on-surface-variant">
+            <p className="text-sm leading-6 text-muted-foreground">
               When Stripe is connected later, you can migrate to real billing.
               No charges will be made until then.
             </p>

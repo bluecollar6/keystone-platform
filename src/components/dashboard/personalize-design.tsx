@@ -43,7 +43,7 @@ type ImageKind = keyof typeof IMAGE_KINDS;
 /** The agent's logo and headshot. Each is saved the moment it is chosen; there is no Save to remember. */
 export function DesignImages({ logoUrl, headshotUrl }: { logoUrl: string | null; headshotUrl: string | null }) {
   return (
-    <div className="mt-4 grid gap-4 sm:grid-cols-2">
+    <div className="mt-8 grid gap-5 sm:grid-cols-2">
       <DesignImage kind="logo" url={logoUrl} />
       <DesignImage kind="headshot" url={headshotUrl} />
     </div>
@@ -95,9 +95,9 @@ function DesignImage({ kind, url }: { kind: ImageKind; url: string | null }) {
   }
 
   return (
-    <div className="flex gap-3 rounded-md border p-3">
+    <div className="flex gap-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
       <div
-        className={`flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden border bg-white text-xs text-muted-foreground ${kind === "headshot" ? "rounded-full" : "rounded-md"}`}
+        className={`flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden border bg-white text-center text-xs text-muted-foreground ${url ? "" : "border-dashed border-input"} ${kind === "headshot" ? "rounded-full" : "rounded-md"}`}
       >
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element -- a signed storage address, not a static asset
@@ -107,9 +107,9 @@ function DesignImage({ kind, url }: { kind: ImageKind; url: string | null }) {
         )}
       </div>
       <div className="min-w-0">
-        <h3 className="text-sm font-semibold">{settings.title}</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">{settings.hint}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <h3 className="font-display text-lg font-normal">{settings.title}</h3>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">{settings.hint}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <input
             ref={input}
             id={`design-${kind}`}
@@ -230,25 +230,25 @@ export function LearnLook({
   }
 
   return (
-    <div className="mt-4 rounded-md border p-3">
-      <h3 className="text-sm font-semibold">Match the look of your old posts</h3>
-      <p className="mt-0.5 text-sm text-muted-foreground">
+    <div className="mt-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
+      <h3 className="font-display text-lg font-normal">Match the look of your old posts</h3>
+      <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
         Choose {settings.minPosts} to {settings.maxPosts} pictures you have already posted (screenshots are fine). The
         assistant looks at them and suggests colours, fonts and a layout to match. You decide whether to use it.
       </p>
       {summary && !proposal ? (
-        <p className="mt-2 text-sm">
+        <p className="mt-3 max-w-2xl border-l border-gold/50 pl-3.5 text-sm leading-6">
           <span className="font-medium">What it saw last time:</span> {summary}
         </p>
       ) : null}
       {!settings.configured ? (
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className="mt-3 max-w-2xl rounded-lg bg-muted/70 px-4 py-3 text-sm leading-6 text-muted-foreground">
           This cannot be used until the assistant is connected. You can still pick your look by hand below.
         </p>
       ) : (
         <>
           {posts.length > 0 ? (
-            <ul className="mt-3 flex flex-wrap gap-2" aria-label="Posts you chose">
+            <ul className="mt-4 flex flex-wrap gap-2.5" aria-label="Posts you chose">
               {posts.map((post, index) => (
                 <li key={post.preview} className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element -- a picture held in the browser only */}
@@ -256,7 +256,7 @@ export function LearnLook({
                   <button
                     type="button"
                     aria-label={`Remove post ${index + 1}`}
-                    className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border bg-background text-xs leading-none"
+                    className="absolute -right-1.5 -top-1.5 flex h-5 min-h-5 w-5 items-center justify-center rounded-full border border-input bg-paper text-xs leading-none shadow-sm transition-colors hover:border-destructive hover:text-destructive"
                     disabled={working !== ""}
                     onClick={() => drop(index)}
                   >
@@ -266,7 +266,7 @@ export function LearnLook({
               ))}
             </ul>
           ) : null}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <input
               ref={input}
               type="file"
@@ -294,23 +294,23 @@ export function LearnLook({
               <span role="status" className="text-sm">{working}</span>
             ) : null}
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">
             Your pictures are looked at once and not kept. Only the look you choose to use is saved.
           </p>
         </>
       )}
       {proposal ? (
-        <div role="status" className="mt-3 rounded-md border bg-muted/40 p-3">
-          <h4 className="text-sm font-semibold">Suggested look</h4>
-          <p className="mt-1 text-sm">{proposal.summary}</p>
+        <div role="status" className="mt-5 rounded-lg bg-gold-wash/60 p-5 ring-1 ring-gold/30">
+          <h4 className="eyebrow">Suggested look</h4>
+          <p className="mt-2 text-sm leading-6">{proposal.summary}</p>
           {!proposal.consistent ? (
-            <p className="mt-1 text-sm">Your posts did not all share one look, so this is its best single suggestion.</p>
+            <p className="mt-2 text-sm leading-6">Your posts did not all share one look, so this is its best single suggestion.</p>
           ) : null}
-          <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+          <dl className="mt-4 grid gap-x-8 gap-y-2 border-t border-gold/25 pt-4 text-sm sm:grid-cols-2">
             <div className="flex items-center gap-2">
               <dt className="text-muted-foreground">Main colour</dt>
               <dd className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="h-5 w-5 rounded-full border" style={{ backgroundColor: proposal.accentColor }} />
+                <span aria-hidden="true" className="h-5 w-5 rounded-full border border-foreground/10 shadow-sm" style={{ backgroundColor: proposal.accentColor }} />
                 {proposal.accentColor}
               </dd>
             </div>
@@ -319,7 +319,7 @@ export function LearnLook({
               <dd className="flex items-center gap-1.5">
                 {proposal.secondColor ? (
                   <>
-                    <span aria-hidden="true" className="h-5 w-5 rounded-full border" style={{ backgroundColor: proposal.secondColor }} />
+                    <span aria-hidden="true" className="h-5 w-5 rounded-full border border-foreground/10 shadow-sm" style={{ backgroundColor: proposal.secondColor }} />
                     {proposal.secondColor}
                   </>
                 ) : (
@@ -336,7 +336,7 @@ export function LearnLook({
               <dd>{POST_LAYOUT_LABELS[proposal.postLayout].name}</dd>
             </div>
           </dl>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-5 flex flex-wrap gap-2">
             <Button type="button" size="sm" disabled={working !== ""} onClick={() => void use(proposal)}>
               {working || "Use this look"}
             </Button>
@@ -401,14 +401,14 @@ export function LookPreview({
   }, [assets, content, look.accentColor, look.secondColor, look.fontStyle, look.postLayout]); // eslint-disable-line react-hooks/exhaustive-deps -- the look is these four values
 
   return (
-    <figure className="self-start md:sticky md:top-4">
+    <figure className="self-start rounded-xl bg-card p-3 shadow-soft ring-1 ring-foreground/[0.07] md:sticky md:top-24">
       <canvas
         ref={canvas}
         role="img"
         aria-label="A sample picture post in your look"
-        className="aspect-square w-full rounded-md border bg-muted"
+        className="aspect-square w-full rounded-md bg-muted"
       />
-      <figcaption className="mt-1 text-xs text-muted-foreground">
+      <figcaption className="px-1 pb-1 pt-3 text-xs leading-5 text-muted-foreground">
         A sample picture post in your look. It changes as you choose; press Save to keep it.
       </figcaption>
     </figure>

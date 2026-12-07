@@ -14,11 +14,11 @@ const api = _api as any;
 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-4 border-b py-3">
-      <span className="w-40 shrink-0 text-sm font-medium text-muted-foreground">
+    <div className="flex items-start gap-4 border-b border-border py-3">
+      <span className="w-32 shrink-0 text-sm text-muted-foreground sm:w-40">
         {label}
       </span>
-      <span className="text-sm">{value ?? "—"}</span>
+      <span className="min-w-0 break-words text-sm">{value ?? "—"}</span>
     </div>
   );
 }
@@ -33,18 +33,18 @@ function UsageBar({
   limit: number;
 }) {
   const pct = limit > 0 ? Math.min((used / limit) * 100, 100) : 0;
-  const color = pct >= 90 ? "bg-red-500" : pct >= 70 ? "bg-yellow-500" : "bg-green-500";
+  const color = pct >= 90 ? "bg-error" : pct >= 70 ? "bg-warning" : "bg-success";
   return (
     <div>
-      <div className="flex justify-between text-xs text-muted-foreground">
+      <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
         <span>{label}</span>
         <span>
           {used.toLocaleString()} / {limit.toLocaleString()}
         </span>
       </div>
-      <div className="mt-1 h-2 w-full rounded-md bg-muted">
+      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className={`h-2 rounded-md ${color}`}
+          className={`h-1.5 rounded-full ${color}`}
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -64,8 +64,8 @@ export default function OrgDetailPage({
   if (org === undefined) {
     return (
       <div>
-        <h1 className="text-2xl font-semibold">Organization Detail</h1>
-        <p className="mt-4 text-muted-foreground">Loading...</p>
+        <h1 className="text-2xl text-primary">Organization Detail</h1>
+        <p className="mt-4 text-sm text-muted-foreground">Loading...</p>
       </div>
     );
   }
@@ -73,11 +73,11 @@ export default function OrgDetailPage({
   if (org === null) {
     return (
       <div>
-        <h1 className="text-2xl font-semibold">Organization Not Found</h1>
-        <p className="mt-4 text-muted-foreground">
+        <h1 className="text-2xl text-primary">Organization Not Found</h1>
+        <p className="mt-4 text-sm text-muted-foreground">
           The requested organization does not exist.
         </p>
-        <Link href="/admin/organizations" className="mt-4 inline-block text-sm text-info hover:underline">
+        <Link href="/admin/organizations" className="mt-4 inline-block text-sm font-medium text-primary hover:underline">
           Back to Organizations
         </Link>
       </div>
@@ -85,10 +85,10 @@ export default function OrgDetailPage({
   }
 
   const statusColors: Record<string, string> = {
-    active: "bg-green-100 text-green-800",
-    trialing: "bg-blue-100 text-blue-800",
-    past_due: "bg-yellow-100 text-yellow-800",
-    canceled: "bg-red-100 text-red-800",
+    active: "bg-success-container text-success",
+    trialing: "bg-info-container text-info",
+    past_due: "bg-warning-container text-warning",
+    canceled: "bg-error-container text-error",
   };
 
   const handleImpersonate = () => {
@@ -107,17 +107,17 @@ export default function OrgDetailPage({
 
   return (
     <div>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Link
           href="/admin/organizations"
-          className="text-sm text-muted-foreground hover:underline"
+          className="text-sm text-muted-foreground transition-colors hover:text-primary"
         >
           Organizations
         </Link>
         <span className="text-muted-foreground">/</span>
-        <h1 className="text-2xl font-semibold">{org.name}</h1>
+        <h1 className="text-2xl text-primary">{org.name}</h1>
         <span
-          className={`rounded px-2 py-0.5 text-xs font-medium ${statusColors[org.status] ?? "bg-gray-100"}`}
+          className={`inline-flex h-5 items-center rounded-sm px-2 text-xs font-medium ${statusColors[org.status] ?? "bg-muted text-muted-foreground"}`}
         >
           {org.status}
         </span>
@@ -131,8 +131,8 @@ export default function OrgDetailPage({
       </div>
 
       {/* Organization Info */}
-      <div className="mt-6">
-        <h2 className="text-lg font-semibold">Details</h2>
+      <div className="mt-12">
+        <h2 className="text-lg">Details</h2>
         <div className="mt-2 max-w-xl">
           <DetailRow label="Name" value={org.name} />
           <DetailRow
@@ -152,7 +152,7 @@ export default function OrgDetailPage({
                   {org.customDomainVerified ? (
                     <span className="ml-2 text-success text-xs">Verified</span>
                   ) : (
-                    <span className="ml-2 text-yellow-600 text-xs">
+                    <span className="ml-2 text-xs text-warning">
                       Unverified
                     </span>
                   )}
@@ -181,33 +181,33 @@ export default function OrgDetailPage({
       </div>
 
       {/* Stats */}
-      <div className="mt-6">
-        <h2 className="text-lg font-semibold">Stats</h2>
-        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:grid-cols-4 max-w-xl">
-          <div className="rounded-lg border p-3 text-center">
-            <p className="text-2xl font-semibold">{org.contactCount}</p>
-            <p className="text-xs text-muted-foreground">Contacts</p>
+      <div className="mt-12">
+        <h2 className="text-lg">Stats</h2>
+        <div className="mt-4 grid max-w-2xl grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className="rounded-xl bg-card p-4 text-center shadow-soft ring-1 ring-foreground/[0.07]">
+            <p className="font-display text-3xl tabular-nums text-primary">{org.contactCount}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Contacts</p>
           </div>
-          <div className="rounded-lg border p-3 text-center">
-            <p className="text-2xl font-semibold">{org.userCount}</p>
-            <p className="text-xs text-muted-foreground">Users</p>
+          <div className="rounded-xl bg-card p-4 text-center shadow-soft ring-1 ring-foreground/[0.07]">
+            <p className="font-display text-3xl tabular-nums text-primary">{org.userCount}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Users</p>
           </div>
-          <div className="rounded-lg border p-3 text-center">
-            <p className="text-2xl font-semibold">{org.listingCount}</p>
-            <p className="text-xs text-muted-foreground">Listings</p>
+          <div className="rounded-xl bg-card p-4 text-center shadow-soft ring-1 ring-foreground/[0.07]">
+            <p className="font-display text-3xl tabular-nums text-primary">{org.listingCount}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Listings</p>
           </div>
-          <div className="rounded-lg border p-3 text-center">
-            <p className="text-2xl font-semibold">{org.activeListingCount}</p>
-            <p className="text-xs text-muted-foreground">Active Listings</p>
+          <div className="rounded-xl bg-card p-4 text-center shadow-soft ring-1 ring-foreground/[0.07]">
+            <p className="font-display text-3xl tabular-nums text-primary">{org.activeListingCount}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Active Listings</p>
           </div>
         </div>
       </div>
 
       {/* Usage */}
-      <div className="mt-6 max-w-xl">
-        <h2 className="text-lg font-semibold">Current Period Usage</h2>
+      <div className="mt-12 max-w-xl">
+        <h2 className="text-lg">Current Period Usage</h2>
         {org.usage ? (
-          <div className="mt-2 space-y-3">
+          <div className="mt-4 space-y-4">
             <UsageBar
               label="Emails"
               used={org.usage.emailsSent}
@@ -228,25 +228,25 @@ export default function OrgDetailPage({
 
       {/* Team Members */}
       {org.users && org.users.length > 0 && (
-        <div className="mt-6">
-          <h2 className="text-lg font-semibold">Team Members</h2>
-          <Table className="mt-2 w-full max-w-xl text-sm">
+        <div className="mt-12">
+          <h2 className="text-lg">Team Members</h2>
+          <Table className="mt-4 max-w-xl">
             <TableHeader>
-              <TableRow className="border-b text-left">
-                <TableHead className="px-3 py-2">Name</TableHead>
-                <TableHead className="px-3 py-2">Email</TableHead>
-                <TableHead className="px-3 py-2">Role</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>Name</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead>Role</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
               {org.users.map((user: any) => (
-                <TableRow key={user._id} className="border-b">
-                  <TableCell className="px-3 py-2">{user.name}</TableCell>
-                  <TableCell className="px-3 py-2 text-muted-foreground">
+                <TableRow key={user._id}>
+                  <TableCell>{user.name}</TableCell>
+                  <TableCell className="text-muted-foreground">
                     {user.email}
                   </TableCell>
-                  <TableCell className="px-3 py-2 capitalize">{user.role}</TableCell>
+                  <TableCell className="capitalize">{user.role}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -255,8 +255,8 @@ export default function OrgDetailPage({
       )}
 
       {/* MLS Connections */}
-      <div className="mt-6">
-        <h2 className="text-lg font-semibold">MLS Connections</h2>
+      <div className="mt-12">
+        <h2 className="text-lg">MLS Connections</h2>
         {org.mlsConnections && org.mlsConnections.length > 0 ? (
           <ul className="mt-2 space-y-1">
             {org.mlsConnections.map((mls: string) => (

@@ -72,6 +72,20 @@ const STATUS_STYLES: Record<string, string> = {
   completed: "bg-success-container text-success",
 };
 
+// Filters read as quiet text tabs: the chosen one is ink with a gold line under it.
+const FILTER_GROUP =
+  "relative flex flex-wrap items-center gap-x-5 gap-y-1 pl-[4.75rem] lg:pl-0";
+const FILTER_LABEL =
+  "absolute left-0 top-2.5 text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-muted-foreground lg:static";
+const filterClass = (active: boolean) =>
+  `relative inline-flex h-9 items-center text-sm transition-colors after:absolute after:inset-x-0 after:bottom-1 after:h-px after:transition-colors ${
+    active
+      ? "font-medium text-foreground after:bg-gold"
+      : "text-muted-foreground after:bg-transparent hover:text-foreground"
+  }`;
+const CHIP =
+  "inline-flex h-5 items-center rounded-3xl px-2.5 text-[0.6875rem] font-medium";
+
 function formatDate(ts?: number) {
   return ts
     ? new Date(ts).toLocaleDateString("en-US", {
@@ -140,7 +154,7 @@ export default function TasksPage() {
             setShowCreate(false);
             setEditingTask(null);
           }}
-          className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-primary"
+          className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Tasks
         </button>
@@ -160,42 +174,43 @@ export default function TasksPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-10">
+    <div className="mx-auto max-w-4xl">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-sans text-2xl font-semibold  text-primary">
-            Tasks
-          </h1>
-          <p className="mt-1 text-on-surface-variant">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5 border-b pb-8 sm:pb-10">
+        <div className="min-w-0">
+          <p className="eyebrow" aria-hidden="true">
+            Follow-ups
+          </p>
+          <h1 className="mt-3 text-display-lg">Tasks</h1>
+          <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
             Stay on top of deadlines and follow-ups.
           </p>
         </div>
         <Button
           disabled={!canEdit || pending}
           onClick={() => setShowCreate(true)}
-          className="rounded-md bg-primary px-6 py-3 text-on-primary shadow-sm gap-2"
+          className="w-full sm:w-auto"
         >
-          <Plus className="h-4 w-4" strokeWidth={2} /> New Task
+          <Plus className="h-4 w-4" strokeWidth={1.5} /> New Task
         </Button>
-      </div>
+      </header>
 
       {/* Filters */}
-      <div className="space-y-4 rounded-xl bg-surface-container-low p-6">
+      <div className="mt-8 sm:mt-10">
         {/* Search */}
         <Input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search tasks..."
-          className="w-full rounded-md border-none bg-surface-container-lowest pl-4 pr-4 py-2.5 text-sm focus:ring-2 focus:ring-primary"
+          className="w-full sm:max-w-sm"
         />
 
         {/* Pills row */}
-        <div className="flex flex-wrap items-center gap-6">
+        <div className="mt-6 flex flex-col gap-y-3 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-10">
           {/* Status pills */}
-          <div className="flex flex-wrap gap-2">
-            <span className="text-xs font-medium text-on-surface-variant mr-1 self-center">
+          <div className={FILTER_GROUP}>
+            <span className={FILTER_LABEL}>
               Status
             </span>
             {STATUS_FILTERS.map((f) => (
@@ -203,7 +218,7 @@ export default function TasksPage() {
                 key={f.value}
                 type="button"
                 onClick={() => setStatusFilter(f.value)}
-                className={`rounded-md px-5 py-2 text-xs font-semibold  tracking-normal transition-colors ${statusFilter === f.value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}
+                className={filterClass(statusFilter === f.value)}
               >
                 {f.label}
               </button>
@@ -211,8 +226,8 @@ export default function TasksPage() {
           </div>
 
           {/* Priority pills */}
-          <div className="flex flex-wrap gap-2">
-            <span className="text-xs font-medium text-on-surface-variant mr-1 self-center">
+          <div className={FILTER_GROUP}>
+            <span className={FILTER_LABEL}>
               Priority
             </span>
             {PRIORITY_FILTERS.map((f) => (
@@ -220,7 +235,7 @@ export default function TasksPage() {
                 key={f.value}
                 type="button"
                 onClick={() => setPriorityFilter(f.value)}
-                className={`rounded-md px-5 py-2 text-xs font-semibold  tracking-normal transition-colors ${priorityFilter === f.value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}
+                className={filterClass(priorityFilter === f.value)}
               >
                 {f.label}
               </button>
@@ -228,8 +243,8 @@ export default function TasksPage() {
           </div>
 
           {/* Due pills */}
-          <div className="flex flex-wrap gap-2">
-            <span className="text-xs font-medium text-on-surface-variant mr-1 self-center">
+          <div className={FILTER_GROUP}>
+            <span className={FILTER_LABEL}>
               Due
             </span>
             {DUE_FILTERS.map((f) => (
@@ -238,7 +253,7 @@ export default function TasksPage() {
                 type="button"
                 aria-pressed={dueFilter === f.value}
                 onClick={() => setDueFilter(f.value)}
-                className={`rounded-md px-5 py-2 text-xs font-semibold  tracking-normal transition-colors ${dueFilter === f.value ? "bg-primary text-on-primary shadow-md" : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"}`}
+                className={filterClass(dueFilter === f.value)}
               >
                 {f.label}
               </button>
@@ -248,7 +263,7 @@ export default function TasksPage() {
       </div>
 
       {/* Task list */}
-      <div className="space-y-2">
+      <div className="mt-6 border-t sm:mt-8">
         {tasks?.map((task: Task) => (
           <div
             key={task._id}
@@ -262,12 +277,10 @@ export default function TasksPage() {
                 return;
               if (canEdit) setEditingTask(task);
             }}
-            className={`group flex cursor-pointer flex-wrap items-center gap-3 sm:gap-4 rounded-xl border px-6 py-4 transition-colors ${
+            className={`group flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-3 border-b py-5 transition-colors sm:flex-nowrap ${
               isOverdue(task)
-                ? "border-error/30 bg-error-container/20"
-                : isDueSoon(task)
-                  ? "border-warning/30 bg-warning-container/20"
-                  : "border-border bg-surface-container-lowest hover:bg-surface-container-low/50"
+                ? "bg-error-container/40 hover:bg-error-container/60"
+                : "hover:bg-accent/60"
             }`}
           >
             {/* Checkbox */}
@@ -286,17 +299,17 @@ export default function TasksPage() {
                   checked === true ? "Marked as done" : "Moved back to To do",
                 )
               }
-              className="shrink-0"
+              className="mx-1 shrink-0"
             />
 
             {/* Content */}
-            <div className="min-w-0 basis-[calc(100%-3rem)] sm:flex-1 sm:basis-auto">
+            <div className="min-w-0 basis-[calc(100%-3.5rem)] sm:flex-1 sm:basis-auto">
               <p
-                className={`text-sm font-semibold ${task.status === "completed" ? "line-through text-on-surface-variant" : "text-on-surface"}`}
+                className={`text-sm font-medium ${task.status === "completed" ? "text-muted-foreground line-through decoration-muted-foreground/50" : "text-foreground"}`}
               >
                 <button
                   type="button"
-                  className="text-left hover:underline"
+                  className="min-h-0 text-left underline-offset-4 hover:underline"
                   disabled={!canEdit}
                   onClick={() => setEditingTask(task)}
                 >
@@ -304,19 +317,19 @@ export default function TasksPage() {
                 </button>
               </p>
               {task.description && (
-                <p className="mt-0.5 text-xs text-on-surface-variant truncate">
+                <p className="mt-1 truncate text-xs text-muted-foreground">
                   {task.description}
                 </p>
               )}
-              <div className="mt-1.5 flex flex-wrap gap-3 text-xs text-on-surface-variant">
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground empty:hidden">
                 {task.contactName && (
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1.5">
                     <User className="h-3 w-3" strokeWidth={1.5} />{" "}
                     {task.contactName}
                   </span>
                 )}
                 {task.transactionAddress && (
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1.5">
                     <Building2 className="h-3 w-3" strokeWidth={1.5} />{" "}
                     {task.transactionAddress}
                   </span>
@@ -325,17 +338,17 @@ export default function TasksPage() {
             </div>
 
             {/* Badges */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="ml-10 flex flex-1 items-center gap-2 empty:hidden sm:ml-0 sm:flex-none sm:shrink-0">
               {task.priority && (
                 <span
-                  className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${PRIORITY_STYLES[task.priority] ?? ""}`}
+                  className={`${CHIP} ${PRIORITY_STYLES[task.priority] ?? ""}`}
                 >
                   {PRIORITY_LABELS[task.priority] ?? task.priority}
                 </span>
               )}
               {task.status === "completed" && (
                 <span
-                  className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[task.status] ?? ""}`}
+                  className={`${CHIP} ${STATUS_STYLES[task.status] ?? ""}`}
                 >
                   {STATUS_LABELS[task.status]}
                 </span>
@@ -345,13 +358,13 @@ export default function TasksPage() {
             {/* Due date */}
             {task.dueDate && (
               <div
-                className={`shrink-0 text-right ${isOverdue(task) ? "text-error" : isDueSoon(task) ? "text-warning" : "text-on-surface-variant"}`}
+                className={`shrink-0 text-right tabular-nums ${isOverdue(task) ? "text-destructive" : isDueSoon(task) ? "text-warning" : "text-muted-foreground"}`}
               >
                 <p className="text-xs font-medium">
                   {formatDate(task.dueDate)}
                 </p>
                 {isOverdue(task) && (
-                  <p className="text-[10px] font-semibold">Overdue</p>
+                  <p className="text-[0.6875rem] font-medium">Overdue</p>
                 )}
               </div>
             )}
@@ -370,7 +383,7 @@ export default function TasksPage() {
               >
                 <SelectTrigger
                   aria-label={`Status for ${task.title}`}
-                  className="w-28 shrink-0 rounded-lg border-border bg-surface-container-lowest text-xs"
+                  className="ml-auto w-32 shrink-0 text-xs sm:ml-0"
                 >
                   <SelectValue>{STATUS_LABELS[task.status] ?? task.status}</SelectValue>
                 </SelectTrigger>
@@ -394,7 +407,7 @@ export default function TasksPage() {
                     "Task deleted",
                   );
               }}
-              className="shrink-0 text-error hover:text-error rounded-md p-2"
+              className="shrink-0 px-2 text-muted-foreground hover:bg-error-container hover:text-destructive"
             >
               <Trash2 className="h-4 w-4" strokeWidth={1.5} />
             </Button>
@@ -402,17 +415,19 @@ export default function TasksPage() {
         ))}
 
         {tasks?.length === 0 && (
-          <div className="flex flex-col items-center py-20 text-center">
-            <CheckSquare
-              className="h-12 w-12 text-on-surface-variant/30 mb-4"
-              strokeWidth={1}
-            />
-            <h3 className="font-sans text-2xl font-semibold text-primary">
+          <div className="flex flex-col items-center border-b px-4 py-16 text-center sm:py-20">
+            <span
+              aria-hidden="true"
+              className="mb-6 flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep"
+            >
+              <CheckSquare className="h-6 w-6" strokeWidth={1.25} />
+            </span>
+            <h3 className="text-2xl">
               {search || statusFilter !== "all" || priorityFilter !== "all"
                 ? "Nothing matches"
                 : "No follow-ups yet"}
             </h3>
-            <p className="mt-2 max-w-md text-on-surface-variant">
+            <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
               {search || statusFilter !== "all" || priorityFilter !== "all"
                 ? "No task matches your search or filters."
                 : "A task is a reminder to call, write, or visit someone. Give it a date and you will see it when it is due."}
@@ -420,7 +435,7 @@ export default function TasksPage() {
             {search || statusFilter !== "all" || priorityFilter !== "all" ? (
               <Button
                 variant="outline"
-                className="mt-5"
+                className="mt-7"
                 onClick={() => {
                   setSearch("");
                   setStatusFilter("all");
@@ -431,17 +446,17 @@ export default function TasksPage() {
               </Button>
             ) : (
               <Button
-                className="mt-5 gap-2"
+                className="mt-7"
                 disabled={!canEdit}
                 onClick={() => setShowCreate(true)}
               >
-                <Plus className="h-4 w-4" strokeWidth={2} /> Add your first task
+                <Plus className="h-4 w-4" strokeWidth={1.5} /> Add your first task
               </Button>
             )}
           </div>
         )}
         {tasks === undefined && (
-          <p className="py-12 text-center text-on-surface-variant">
+          <p className="border-b py-8 text-sm text-muted-foreground">
             Loading...
           </p>
         )}
@@ -572,18 +587,23 @@ function TaskForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <h1 className="font-sans text-3xl font-semibold  text-primary">
-        {isEdit ? "Edit Task" : "New Task"}
-      </h1>
+      <header className="border-b pb-8">
+        <p className="eyebrow" aria-hidden="true">
+          Follow-ups
+        </p>
+        <h1 className="mt-3 text-display-lg">
+          {isEdit ? "Edit Task" : "New Task"}
+        </h1>
+      </header>
       {error && (
-        <div className="rounded-xl border border-error bg-error-container p-4 text-sm text-on-error-container">
+        <div className="rounded-lg border border-error/30 bg-error-container px-4 py-3 text-sm text-on-error-container">
           {error}
         </div>
       )}
       <div>
         <Label
           htmlFor="task-title"
-          className="text-xs font-medium text-on-surface-variant mb-2 block"
+          className="mb-2 block"
         >
           Title *
         </Label>
@@ -594,13 +614,12 @@ function TaskForm({
           id="task-title"
           placeholder="e.g. Call Pat about the new listing"
           required
-          className="rounded-xl border-outline-variant/30"
         />
       </div>
       <div>
         <Label
           htmlFor="task-description"
-          className="text-xs font-medium text-on-surface-variant mb-2 block"
+          className="mb-2 block"
         >
           Description
         </Label>
@@ -610,14 +629,13 @@ function TaskForm({
           rows={3}
           id="task-description"
           placeholder="Anything you want to remember (optional)"
-          className="rounded-xl border-outline-variant/30"
         />
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-6">
         <div>
           <Label
             htmlFor="task-due"
-            className="text-xs font-medium text-on-surface-variant mb-2 block"
+            className="mb-2 block"
           >
             Due Date
           </Label>
@@ -626,11 +644,10 @@ function TaskForm({
             type="date"
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
-            className="rounded-xl border-outline-variant/30"
           />
         </div>
         <div>
-          <Label className="text-xs font-medium text-on-surface-variant mb-2 block">
+          <Label className="mb-2 block">
             Priority
           </Label>
           <Select
@@ -646,7 +663,7 @@ function TaskForm({
           >
             <SelectTrigger
               aria-label="Priority"
-              className="rounded-xl border-outline-variant/30"
+              className="w-full"
             >
               <SelectValue />
             </SelectTrigger>
@@ -658,10 +675,10 @@ function TaskForm({
           </Select>
         </div>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-6">
         {(
           <div>
-            <Label className="text-xs font-medium text-on-surface-variant mb-2 block">
+            <Label className="mb-2 block">
               Link Contact
             </Label>
             <Select
@@ -677,7 +694,7 @@ function TaskForm({
             >
               <SelectTrigger
                 aria-label="Link contact"
-                className="rounded-xl border-outline-variant/30"
+                className="w-full"
               >
                 <SelectValue placeholder="None" />
               </SelectTrigger>
@@ -695,7 +712,7 @@ function TaskForm({
         )}
         {developmentFeaturesEnabled && (
           <div>
-            <Label className="text-xs font-medium text-on-surface-variant mb-2 block">
+            <Label className="mb-2 block">
               Link Transaction
             </Label>
             <Select
@@ -711,7 +728,7 @@ function TaskForm({
             >
               <SelectTrigger
                 aria-label="Link transaction"
-                className="rounded-xl border-outline-variant/30"
+                className="w-full"
               >
                 <SelectValue placeholder="None" />
               </SelectTrigger>
@@ -728,12 +745,8 @@ function TaskForm({
           </div>
         )}
       </div>
-      <div className="flex gap-3">
-        <Button
-          type="submit"
-          disabled={saving}
-          className="rounded-md bg-primary px-8 py-3 text-on-primary shadow-sm"
-        >
+      <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row">
+        <Button type="submit" disabled={saving}>
           {saving
             ? isEdit
               ? "Updating..."
@@ -746,7 +759,6 @@ function TaskForm({
           type="button"
           variant="ghost"
           onClick={onCancel}
-          className="rounded-md px-6 py-3"
         >
           Cancel
         </Button>

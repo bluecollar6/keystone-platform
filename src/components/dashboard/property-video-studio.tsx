@@ -34,8 +34,8 @@ type Tab = (typeof TABS)[number][0];
 export function VideoStudio(props: Props) {
   const [tab, setTab] = useState<Tab>("plan");
   return (
-    <div className="mt-4 rounded-md border p-3">
-      <div role="tablist" aria-label="Change the film" className="flex flex-wrap gap-2">
+    <div className="mt-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
+      <div role="tablist" aria-label="Change the film" className="flex flex-wrap gap-x-7 gap-y-1 border-b">
         {TABS.map(([key, label]) => (
           <Button
             key={key}
@@ -43,7 +43,8 @@ export function VideoStudio(props: Props) {
             role="tab"
             size="sm"
             aria-selected={tab === key}
-            variant={tab === key ? "default" : "outline"}
+            variant="ghost"
+            className={`-mb-px h-auto rounded-none border-0 border-b-2 px-0 pb-3 pt-1 text-sm shadow-none hover:bg-transparent ${tab === key ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
             onClick={() => setTab(key)}
           >
             {label}
@@ -195,7 +196,7 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
           const { title, note, numbered } = titles[index];
           const id = `scene-${scene.photo}`;
           return (
-            <li key={scene.photo} aria-label={note ? `${title}, ${note}` : title} className="rounded-md border p-3">
+            <li key={scene.photo} aria-label={note ? `${title}, ${note}` : title} className="rounded-lg border bg-card p-4">
               <div className="flex gap-3">
                 {scene.photoUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a signed storage link, not a static asset
@@ -276,7 +277,7 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
       </ol>
 
       {lined.length ? (
-        <div role="status" className="mt-3 rounded-md border border-primary/40 p-3 text-sm">
+        <div role="status" className="mt-3 rounded-lg border border-gold/50 bg-gold-wash/40 p-4 text-sm">
           <p>
             <strong>Lined up to make again: {linedNames.join(", ")}.</strong> They are made one after another, about 10 to
             20 minutes each, and the film is cut again with the new takes. You can leave this page.
@@ -334,7 +335,7 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
         </p>
       ) : null}
 
-      <div className="mt-5 border-t pt-4">
+      <div className="mt-6 border-t pt-5">
         <Label htmlFor="video-rules">Rules for this house</Label>
         <p className="mt-1 text-sm text-muted-foreground">
           Things the planner must follow for this home, in your own words. They are read the next time the film is planned.
@@ -482,7 +483,7 @@ function SceneOptions({
       {scene.takes.length ? (
         <ul className="space-y-2">
           {scene.takes.map((take, index) => (
-            <li key={take.file} className="rounded border p-2">
+            <li key={take.file} className="rounded-md border bg-card p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium">
                   Take {index + 1}
@@ -578,7 +579,7 @@ function EditorTab({ propertyId, working }: Props) {
       <div aria-label="Conversation with the AI editor" role="log" className="mt-3 max-h-96 space-y-2 overflow-y-auto">
         {view.items.map((item, index) =>
           item.kind === "card" ? (
-            <div key={`${item.id}-${index}`} className="rounded-md border border-primary/40 p-3 text-sm">
+            <div key={`${item.id}-${index}`} className="rounded-lg border border-gold/50 bg-gold-wash/40 p-4 text-sm">
               <p className="font-medium">{item.text}</p>
               {item.cost ? <p className="mt-1">{item.cost}</p> : null}
               {item.state === "waiting" ? (
@@ -597,7 +598,7 @@ function EditorTab({ propertyId, working }: Props) {
           ) : (
             <p
               key={index}
-              className={`whitespace-pre-wrap rounded-md p-2 text-sm ${item.kind === "you" ? "ml-8 bg-muted" : item.kind === "note" ? "text-muted-foreground" : "mr-8 border"}`}
+              className={`whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${item.kind === "you" ? "ml-8 bg-muted" : item.kind === "note" ? "text-muted-foreground" : "mr-8 border bg-card"}`}
             >
               {item.kind === "you" ? <span className="sr-only">You: </span> : item.kind === "editor" ? <span className="sr-only">Editor: </span> : null}
               {item.text}
@@ -669,7 +670,7 @@ function KitTab({ propertyId, working }: Props) {
         Written by the video maker to go with the film. Check every fact before you post or send.
       </p>
       {view.posts.map((post, index) => (
-        <div key={index} className="rounded-md border p-3">
+        <div key={index} className="rounded-lg border bg-card p-4">
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-sm font-semibold capitalize">{post.kind || `Post ${index + 1}`}</h4>
             <Button type="button" variant="outline" size="sm" onClick={() => void copy("Post", post.text)}>
@@ -680,7 +681,7 @@ function KitTab({ propertyId, working }: Props) {
         </div>
       ))}
       {email ? (
-        <div className="rounded-md border p-3">
+        <div className="rounded-lg border bg-card p-4">
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-sm font-semibold">Announcement email: {email.subject}</h4>
             <Button type="button" variant="outline" size="sm" onClick={() => void copy("Email", `${email.subject}\n\n${email.text}`)}>

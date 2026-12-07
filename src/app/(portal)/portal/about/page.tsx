@@ -30,25 +30,26 @@ export default function PortalAboutPage() {
   const primaryColor = org?.primaryColor ?? "#173e38";
 
   return (
-    <div className="mx-auto max-w-4xl px-6 py-12">
-      <h1 className="text-3xl font-bold">About {agentName}</h1>
+    <div className="mx-auto max-w-4xl px-6 py-16 sm:py-24">
+      <span aria-hidden className="gold-rule mb-6" />
+      <h1 className="text-display-lg">About {agentName}</h1>
 
-      <div className="mt-8 flex flex-col gap-8 sm:flex-row">
+      <div className="mt-10 flex flex-col gap-10 sm:flex-row sm:gap-14">
         {agentPhoto && (
           <Image
             src={agentPhoto}
             alt={agentName}
             width={256}
             height={256}
-            className="h-64 w-64 shrink-0 rounded-lg object-cover"
+            className="h-64 w-64 shrink-0 rounded-md object-cover shadow-soft"
           />
         )}
 
-        <div className="space-y-4">
-          <p className="text-muted-foreground leading-relaxed">{bio}</p>
+        <div className="space-y-6">
+          <p className="text-base leading-relaxed text-muted-foreground">{bio}</p>
 
           {(license || brokerage) && (
-            <div className="space-y-1 text-sm">
+            <div className="space-y-1.5 border-y border-border py-4 text-sm">
               {license && (
                 <p>
                   <span className="font-medium">License:</span> {license}
@@ -63,13 +64,13 @@ export default function PortalAboutPage() {
           )}
 
           {socialLinks && (
-            <div className="flex gap-4 text-sm">
+            <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
               {socialLinks.facebook && (
                 <a
                   href={socialLinks.facebook}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
                 >
                   Facebook
                 </a>
@@ -79,7 +80,7 @@ export default function PortalAboutPage() {
                   href={socialLinks.instagram}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
                 >
                   Instagram
                 </a>
@@ -89,7 +90,7 @@ export default function PortalAboutPage() {
                   href={socialLinks.linkedin}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
                 >
                   LinkedIn
                 </a>
@@ -99,7 +100,7 @@ export default function PortalAboutPage() {
                   href={socialLinks.youtube}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
                 >
                   YouTube
                 </a>
@@ -109,7 +110,7 @@ export default function PortalAboutPage() {
                   href={socialLinks.twitter}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
                 >
                   Twitter
                 </a>

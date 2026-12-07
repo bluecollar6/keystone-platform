@@ -79,10 +79,10 @@ export function ActivationCard({ progress, orgCreatedAt }: ActivationCardProps) 
   const pct = Math.round((completedSteps / STEPS.length) * 100);
 
   return (
-    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-none">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary">
-          <Sparkles className="h-5 w-5 text-on-primary" strokeWidth={1.5} />
+    <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
+      <div className="mb-5 flex items-center gap-4">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-gold-wash ring-1 ring-gold-bright/50">
+          <Sparkles className="h-5 w-5 text-gold-deep" strokeWidth={1.25} />
         </div>
         <div>
           <h3 className="font-sans text-lg font-semibold text-on-surface">
@@ -95,9 +95,9 @@ export function ActivationCard({ progress, orgCreatedAt }: ActivationCardProps) 
       </div>
 
       {/* Progress bar */}
-      <div className="h-2 w-full rounded-md bg-surface-container-high mb-5">
+      <div className="mb-5 h-0.5 w-full rounded-full bg-surface-container-high">
         <div
-          className="h-2 rounded-md bg-primary transition-all duration-500"
+          className="h-0.5 rounded-full bg-gold transition-all duration-500"
           style={{ width: `${pct}%` }}
         />
       </div>

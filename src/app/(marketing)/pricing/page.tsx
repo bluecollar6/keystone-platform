@@ -4,9 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SUBSCRIPTION_TIERS } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
-import { buttonVariants } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
-import { Card } from "@/components/ui/card";
 
 const COMPARISON_FEATURES = [
   { category: "Core", features: [
@@ -69,12 +67,12 @@ const FAQ_ITEMS = [
 
 function CellValue({ value }: { value: boolean | string }) {
   if (value === true) {
-    return <span className="text-success font-medium">&#10003;</span>;
+    return <span className="text-gold-deep">&#10003;</span>;
   }
   if (value === false) {
-    return <span className="text-muted-foreground">&mdash;</span>;
+    return <span className="text-muted-foreground/60">&mdash;</span>;
   }
-  return <span className="text-sm">{value}</span>;
+  return <span className="text-sm tabular-nums text-foreground">{value}</span>;
 }
 
 export default function PricingPage() {
@@ -87,31 +85,37 @@ export default function PricingPage() {
   return (
     <div>
       {/* Header */}
-      <section className="mx-auto max-w-4xl px-6 py-16 text-center">
-        <h1 className="text-4xl font-bold">Pricing</h1>
-        <p className="mt-3 text-lg text-muted-foreground">
+      <section className="mx-auto flex max-w-3xl flex-col items-center px-6 pb-14 pt-20 text-center sm:px-8 sm:pb-16 sm:pt-28">
+        <p className="eyebrow">Plans</p>
+        <span className="gold-rule mt-4" aria-hidden="true" />
+        <h1 className="mt-7 text-display-xl text-foreground">Pricing</h1>
+        <p className="mt-6 text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
           Simple, transparent pricing for agents, teams, and brokerages. Start free for 14 days.
         </p>
       </section>
 
       {/* Plan Selection */}
-      <section className="mx-auto max-w-5xl px-6 pb-16">
+      <section className="mx-auto max-w-5xl px-6 pb-20 sm:px-8 sm:pb-28">
         <PlanSelection onSelect={handlePlanSelect} />
       </section>
 
       {/* Feature Comparison Table */}
-      <section className="border-t bg-muted/30 py-16">
-        <div className="mx-auto max-w-5xl px-6">
-          <h2 className="text-center text-2xl font-bold">Full Feature Comparison</h2>
+      <section className="border-y bg-linen px-6 py-20 sm:px-8 sm:py-24 lg:py-28">
+        <div className="mx-auto max-w-5xl">
+          <div className="flex flex-col items-center text-center">
+            <p className="eyebrow">Compare</p>
+            <span className="gold-rule mt-4" aria-hidden="true" />
+            <h2 className="mt-6 text-display-lg text-foreground">Full Feature Comparison</h2>
+          </div>
 
-          <div className="mt-8 overflow-x-auto">
+          <div className="mt-14 overflow-x-auto rounded-xl bg-card shadow-soft ring-1 ring-border">
             <Table className="w-full text-sm">
               <TableHeader>
                 <TableRow className="border-b">
-                  <TableHead className="px-4 py-3 text-left">Feature</TableHead>
-                  <TableHead className="px-4 py-3 text-center">{SUBSCRIPTION_TIERS.solo.name}</TableHead>
-                  <TableHead className="px-4 py-3 text-center">{SUBSCRIPTION_TIERS.team.name}</TableHead>
-                  <TableHead className="px-4 py-3 text-center">{SUBSCRIPTION_TIERS.brokerage.name}</TableHead>
+                  <TableHead className="px-5 py-4 text-left">Feature</TableHead>
+                  <TableHead className="px-5 py-4 text-center">{SUBSCRIPTION_TIERS.solo.name}</TableHead>
+                  <TableHead className="px-5 py-4 text-center">{SUBSCRIPTION_TIERS.team.name}</TableHead>
+                  <TableHead className="px-5 py-4 text-center">{SUBSCRIPTION_TIERS.brokerage.name}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -120,21 +124,21 @@ export default function PricingPage() {
                     <TableRow>
                       <TableCell
                         colSpan={4}
-                        className="bg-muted/50 px-4 py-2 text-xs font-semibold  tracking-normal text-muted-foreground"
+                        className="bg-muted/60 px-5 pb-2.5 pt-6 text-[0.6875rem] font-semibold uppercase tracking-[0.22em] text-gold-deep"
                       >
                         {group.category}
                       </TableCell>
                     </TableRow>
                     {group.features.map((feat) => (
                       <TableRow key={feat.name} className="border-b">
-                        <TableCell className="px-4 py-2.5">{feat.name}</TableCell>
-                        <TableCell className="px-4 py-2.5 text-center">
+                        <TableCell className="px-5 py-3.5 text-foreground">{feat.name}</TableCell>
+                        <TableCell className="px-5 py-3.5 text-center">
                           <CellValue value={feat.solo} />
                         </TableCell>
-                        <TableCell className="px-4 py-2.5 text-center">
+                        <TableCell className="px-5 py-3.5 text-center">
                           <CellValue value={feat.team} />
                         </TableCell>
-                        <TableCell className="px-4 py-2.5 text-center">
+                        <TableCell className="px-5 py-3.5 text-center">
                           <CellValue value={feat.brokerage} />
                         </TableCell>
                       </TableRow>
@@ -148,27 +152,35 @@ export default function PricingPage() {
       </section>
 
       {/* FAQ */}
-      <section className="mx-auto max-w-3xl px-6 py-16">
-        <h2 className="text-center text-2xl font-bold">Pricing FAQ</h2>
-        <div className="mt-8 space-y-6">
+      <section className="mx-auto max-w-3xl px-6 py-20 sm:px-8 sm:py-24 lg:py-28">
+        <div className="flex flex-col items-center text-center">
+          <p className="eyebrow">Questions</p>
+          <span className="gold-rule mt-4" aria-hidden="true" />
+          <h2 className="mt-6 text-display-lg text-foreground">Pricing FAQ</h2>
+        </div>
+        <div className="mt-14 border-t">
           {FAQ_ITEMS.map((faq) => (
-            <Card key={faq.question} className="p-6">
-              <h3 className="font-semibold">{faq.question}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">{faq.answer}</p>
-            </Card>
+            <div key={faq.question} className="border-b py-8">
+              <h3 className="text-xl leading-7 text-foreground">{faq.question}</h3>
+              <p className="mt-3 text-sm leading-7 text-muted-foreground">{faq.answer}</p>
+            </div>
           ))}
         </div>
       </section>
 
       {/* CTA */}
-      <section className="border-t bg-primary py-12 text-primary-foreground">
-        <div className="mx-auto max-w-3xl px-6 text-center">
-          <h2 className="text-2xl font-bold">Ready to Get Started?</h2>
-          <p className="mt-2 text-primary-foreground/80">
+      <section className="surface-forest px-6 py-24 sm:px-8 lg:py-32">
+        <div className="mx-auto max-w-3xl text-center">
+          <span className="gold-rule mx-auto" aria-hidden="true" />
+          <h2 className="mt-8 text-display-lg text-cream">Ready to Get Started?</h2>
+          <p className="mx-auto mt-5 max-w-xl text-base leading-7 text-cream/75 sm:text-lg sm:leading-8">
             Start your 14-day free trial today. No credit card required.
           </p>
-          <div className="mt-6">
-            <Link href="/sign-up" className={buttonVariants({ size: "lg", variant: "secondary" })}>
+          <div className="mt-10">
+            <Link
+              href="/sign-up"
+              className="inline-flex h-12 items-center justify-center rounded-md bg-paper px-7 text-base font-medium text-forest shadow-soft transition-colors hover:bg-cream"
+            >
               Start Free Trial
             </Link>
           </div>

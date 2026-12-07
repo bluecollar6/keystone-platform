@@ -32,7 +32,7 @@ function BrandingTab() {
   const [agentBrokerage, setAgentBrokerage] = useState("");
   const [initialized, setInitialized] = useState(false);
 
-  if (!settings) return <p className="text-on-surface-variant">Loading...</p>;
+  if (!settings) return <p className="text-sm text-muted-foreground">Loading...</p>;
 
   if (!initialized) {
     setLogoUrl(settings.logoUrl ?? "");
@@ -65,42 +65,42 @@ function BrandingTab() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2">
+    <div className="max-w-3xl space-y-6 pt-6">
+      <div className="grid gap-5 sm:grid-cols-2">
         <div>
-          <Label className="mb-1">Logo URL</Label>
+          <Label className="mb-1.5">Logo URL</Label>
           <Input
             type="url"
             value={logoUrl}
             onChange={(e) => setLogoUrl(e.target.value)}
             placeholder="https://..."
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="w-full"
           />
-          <p className="mt-1 text-xs text-on-surface-variant">
+          <p className="mt-1.5 text-xs text-muted-foreground">
             Upload your logo elsewhere and paste the URL here.
           </p>
         </div>
         <div>
-          <Label className="mb-1">Agent Photo URL</Label>
+          <Label className="mb-1.5">Agent Photo URL</Label>
           <Input
             type="url"
             value={agentPhoto}
             onChange={(e) => setAgentPhoto(e.target.value)}
             placeholder="https://..."
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="w-full"
           />
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-5 sm:grid-cols-2">
         <div>
-          <Label className="mb-1">Primary Color</Label>
+          <Label className="mb-1.5">Primary Color</Label>
           <div className="flex gap-2 items-center">
             <input
               type="color"
               value={primaryColor}
               onChange={(e) => setPrimaryColor(e.target.value)}
-              className="h-9 w-12 cursor-pointer rounded border p-0.5"
+              className="h-10 w-12 shrink-0 cursor-pointer rounded-md border border-input bg-paper p-1"
             />
             <Input
               type="text"
@@ -111,7 +111,7 @@ function BrandingTab() {
           </div>
         </div>
         <div>
-          <Label className="mb-1">
+          <Label className="mb-1.5">
             Secondary Color
           </Label>
           <div className="flex gap-2 items-center">
@@ -119,7 +119,7 @@ function BrandingTab() {
               type="color"
               value={secondaryColor}
               onChange={(e) => setSecondaryColor(e.target.value)}
-              className="h-9 w-12 cursor-pointer rounded border p-0.5"
+              className="h-10 w-12 shrink-0 cursor-pointer rounded-md border border-input bg-paper p-1"
             />
             <Input
               type="text"
@@ -132,19 +132,19 @@ function BrandingTab() {
       </div>
 
       <div>
-        <Label className="mb-1">Agent Bio</Label>
+        <Label className="mb-1.5">Agent Bio</Label>
         <Textarea
           value={agentBio}
           onChange={(e) => setAgentBio(e.target.value)}
           rows={4}
           placeholder="Tell visitors about yourself..."
-          className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+          className="w-full"
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-5 sm:grid-cols-2">
         <div>
-          <Label className="mb-1">
+          <Label className="mb-1.5">
             License Number
           </Label>
           <Input
@@ -156,7 +156,7 @@ function BrandingTab() {
           />
         </div>
         <div>
-          <Label className="mb-1">
+          <Label className="mb-1.5">
             Brokerage Name
           </Label>
           <Input
@@ -169,9 +169,11 @@ function BrandingTab() {
         </div>
       </div>
 
-      <Button onClick={handleSave} disabled={saving}>
-        {saving ? "Saving..." : "Save Branding"}
-      </Button>
+      <div className="border-t pt-6">
+        <Button onClick={handleSave} disabled={saving}>
+          {saving ? "Saving..." : "Save Branding"}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -186,7 +188,7 @@ function HomepageTab() {
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [initialized, setInitialized] = useState(false);
 
-  if (!settings) return <p className="text-on-surface-variant">Loading...</p>;
+  if (!settings) return <p className="text-sm text-muted-foreground">Loading...</p>;
 
   if (!initialized) {
     setHeroImageUrl(settings.heroImageUrl ?? "");
@@ -231,20 +233,20 @@ function HomepageTab() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-3xl space-y-6 pt-6">
       <div>
-        <Label className="mb-1">Hero Image URL</Label>
+        <Label className="mb-1.5">Hero Image URL</Label>
         <Input
           type="url"
           value={heroImageUrl}
           onChange={(e) => setHeroImageUrl(e.target.value)}
           placeholder="https://..."
-          className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+          className="w-full"
         />
       </div>
 
       <div>
-        <Label className="mb-1">Hero Headline</Label>
+        <Label className="mb-1.5">Hero Headline</Label>
         <Input
      type="text"
      value={heroHeadline}
@@ -255,7 +257,7 @@ function HomepageTab() {
       </div>
 
       <div>
-        <Label className="mb-1">
+        <Label className="mb-1.5">
           Hero Subheadline
         </Label>
         <Input
@@ -268,20 +270,20 @@ function HomepageTab() {
       </div>
 
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-t pt-6">
           <Label>Testimonials</Label>
           <Button variant="outline" size="sm" onClick={addTestimonial}>
             Add Testimonial
           </Button>
         </div>
         {testimonials.length === 0 && (
-          <p className="text-sm text-on-surface-variant">
+          <p className="text-sm text-muted-foreground">
             No testimonials yet. Add one to display on your homepage.
           </p>
         )}
         <div className="space-y-3">
           {testimonials.map((t, i) => (
-            <div key={i} className="rounded-xl border border-border p-4 space-y-2">
+            <div key={i} className="space-y-2.5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
               <Input
         type="text"
         value={t.name}
@@ -294,7 +296,7 @@ function HomepageTab() {
                 onChange={(e) => updateTestimonial(i, "text", e.target.value)}
                 placeholder="What they said..."
                 rows={2}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                className="w-full"
               />
               <Button
                 variant="ghost"
@@ -308,9 +310,11 @@ function HomepageTab() {
         </div>
       </div>
 
-      <Button onClick={handleSave} disabled={saving}>
-        {saving ? "Saving..." : "Save Homepage"}
-      </Button>
+      <div className="border-t pt-6">
+        <Button onClick={handleSave} disabled={saving}>
+          {saving ? "Saving..." : "Save Homepage"}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -321,7 +325,7 @@ function BlogTab() {
   const blogPosts = useAuthedQuery(api.blog.list);
   const [toggling, setToggling] = useState(false);
 
-  if (!settings) return <p className="text-on-surface-variant">Loading...</p>;
+  if (!settings) return <p className="text-sm text-muted-foreground">Loading...</p>;
 
   const handleToggle = async () => {
     setToggling(true);
@@ -335,11 +339,11 @@ function BlogTab() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded border p-4">
+    <div className="max-w-3xl space-y-6 pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
         <div>
-          <p className="font-medium">Blog</p>
-          <p className="text-sm text-on-surface-variant">
+          <p className="font-display text-lg">Blog</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
             Show a blog section on your agent website.
           </p>
         </div>
@@ -355,15 +359,15 @@ function BlogTab() {
       {settings.blogEnabled && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="font-medium">Blog Posts</h3>
+            <h3 className="text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Blog Posts</h3>
             {/* TODO: Link to blog post editor */}
           </div>
           {!blogPosts || blogPosts.length === 0 ? (
-            <p className="text-sm text-on-surface-variant">
+            <p className="text-sm text-muted-foreground">
               No blog posts yet. Create your first post to engage visitors.
             </p>
           ) : (
-            <div className="divide-y rounded border">
+            <div className="divide-y divide-border overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
               {blogPosts.map(
                 (post: {
                   _id: string;
@@ -374,20 +378,20 @@ function BlogTab() {
                 }) => (
                   <div
                     key={post._id}
-                    className="flex flex-wrap items-center justify-between gap-3 p-3"
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
                   >
                     <div>
                       <p className="font-medium text-sm">{post.title}</p>
-                      <p className="text-xs text-on-surface-variant">
+                      <p className="text-xs text-muted-foreground">
                         /{post.slug} &middot;{" "}
                         {new Date(post.createdAt).toLocaleDateString()}
                       </p>
                     </div>
                     <span
-                      className={`text-xs font-medium ${
+                      className={`inline-flex h-5 items-center rounded-md px-2 text-xs font-medium ${
                         post.isPublished
-                          ? "text-success"
-                          : "text-on-surface-variant"
+                          ? "bg-success-container text-success"
+                          : "bg-muted text-muted-foreground"
                       }`}
                     >
                       {post.isPublished ? "Published" : "Draft"}
@@ -405,9 +409,9 @@ function BlogTab() {
 
 export default function WebsiteSettingsPage() {
   return (
-    <div className="max-w-4xl space-y-6">
-      <h1 className="font-sans text-2xl font-semibold text-on-surface">Website Builder</h1>
-      <p className="text-sm text-on-surface-variant">
+    <div className="max-w-4xl">
+      <h1 className="text-xl">Website Builder</h1>
+      <p className="mb-6 mt-2 text-sm leading-6 text-muted-foreground">
         Customize your agent website branding, homepage, and blog.
       </p>
 

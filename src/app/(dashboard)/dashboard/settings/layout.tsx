@@ -7,13 +7,13 @@ export default function SettingsLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto w-full min-w-0 max-w-5xl">
       {/* Page header */}
-      <div className="mb-6">
-        <h2 className="font-sans text-2xl font-semibold  text-primary">
+      <div className="mb-8">
+        <h2 className="text-3xl tracking-tight">
           Settings
         </h2>
-        <p className="mt-1 text-on-surface-variant">
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
           {developmentFeaturesEnabled
             ? "Manage your account, integrations, and preferences."
             : "Your account and your contact tags."}

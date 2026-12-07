@@ -135,40 +135,54 @@ export function TestWorkspaceHome() {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <h1 className="text-2xl font-semibold tracking-tight">Today</h1>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        What needs you first, then the rest of your workspace.
-      </p>
+      <header className="border-b pb-8 sm:pb-10">
+        <p className="eyebrow">At a glance</p>
+        <h1 className="mt-3 text-display-lg">Today</h1>
+        <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
+          What needs you first, then the rest of your workspace.
+        </p>
+      </header>
 
       {setupLoaded && nextStep && (
-        <section className="mt-8" aria-labelledby="setup-heading">
+        <section className="mt-10 sm:mt-14" aria-labelledby="setup-heading">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 id="setup-heading" className="text-base font-semibold">
+            <h2 id="setup-heading" className="text-xl">
               Getting set up
             </h2>
             <p className="text-sm tabular-nums text-muted-foreground">
               {doneCount} of {steps.length} done
             </p>
           </div>
-          <ol className="mt-3 border-y">
+          <div
+            aria-hidden="true"
+            className="mt-4 h-0.5 w-full overflow-hidden rounded-full bg-border"
+          >
+            <div
+              className="h-full bg-gold transition-all duration-500"
+              style={{ width: `${(doneCount / steps.length) * 100}%` }}
+            />
+          </div>
+          <ol>
             {steps.map((step) => (
               <li
                 key={step.title}
-                className="flex items-start gap-4 border-b px-2 py-5 last:border-0"
+                className="flex flex-wrap items-start gap-x-4 gap-y-3 border-b py-6 sm:flex-nowrap sm:items-center"
               >
                 <span
                   aria-hidden="true"
-                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border sm:mt-0 ${
                     step.done
                       ? "border-primary bg-primary text-primary-foreground"
-                      : "border-muted-foreground/40"
+                      : step === nextStep
+                        ? "border-gold bg-gold-wash"
+                        : "border-input"
                   }`}
                 >
-                  {step.done && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                  {step.done && <Check className="h-3.5 w-3.5" strokeWidth={2} />}
                 </span>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-[calc(100%-2.5rem)] sm:basis-auto">
                   <h3
-                    className={`text-sm font-semibold ${step.done ? "text-muted-foreground line-through" : ""}`}
+                    className={`text-sm font-medium ${step.done ? "text-muted-foreground line-through decoration-muted-foreground/50" : ""}`}
                   >
                     {step.title}
                     <span className="sr-only">
@@ -176,7 +190,7 @@ export function TestWorkspaceHome() {
                     </span>
                   </h3>
                   {!step.done && (
-                    <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                    <p className="mt-1 max-w-prose text-sm leading-6 text-muted-foreground">
                       {step.detail}
                     </p>
                   )}
@@ -184,10 +198,10 @@ export function TestWorkspaceHome() {
                 {!step.done && (
                   <Link
                     href={step.href}
-                    className={`inline-flex h-9 shrink-0 items-center rounded-md px-3 text-sm font-medium ${
+                    className={`ml-10 inline-flex h-10 shrink-0 items-center rounded-lg px-4 text-sm font-medium transition-colors sm:ml-0 ${
                       step === nextStep
-                        ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                        : "border text-primary hover:bg-accent"
+                        ? "bg-primary text-primary-foreground shadow-sm hover:bg-forest-soft"
+                        : "border border-input bg-card text-foreground hover:border-gold/60 hover:bg-secondary-fixed"
                     }`}
                   >
                     {step.action}
@@ -199,52 +213,53 @@ export function TestWorkspaceHome() {
         </section>
       )}
 
-      <section aria-labelledby="due-heading" className="mt-8">
-        <div className="flex items-baseline justify-between gap-4">
-          <h2 id="due-heading" className="text-base font-semibold">
+      <section aria-labelledby="due-heading" className="mt-10 sm:mt-14">
+        <div className="flex items-baseline justify-between gap-4 border-b pb-4">
+          <h2 id="due-heading" className="text-xl">
             Due this week
           </h2>
           <Link
             href="/dashboard/tasks"
-            className="text-sm font-medium text-primary hover:underline"
+            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             All tasks
           </Link>
         </div>
         {tasks === undefined ? (
-          <p className="mt-3 border-y px-2 py-6 text-sm text-muted-foreground">
+          <p className="border-b py-8 text-sm text-muted-foreground">
             Loading your tasks…
           </p>
         ) : tasks.length === 0 ? (
-          <p className="mt-3 border-y px-2 py-6 text-sm text-muted-foreground">
+          <p className="border-b py-8 text-sm leading-6 text-muted-foreground">
             Nothing is due in the next seven days.{" "}
             <Link
               href="/dashboard/tasks"
-              className="font-medium text-primary hover:underline"
+              className="font-medium text-primary underline-offset-4 hover:underline"
             >
               Add a follow-up
             </Link>{" "}
             so it shows up here when it matters.
           </p>
         ) : (
-          <ul className="mt-3 border-y">
+          <ul>
             {tasks.map((task) => {
               const due = describeDue(task.dueDate as number, now);
               return (
                 <li
                   key={task._id}
-                  className="flex items-center gap-4 border-b px-2 py-4 last:border-0"
+                  className="flex items-center gap-4 border-b py-5"
                 >
                   <Checkbox
                     aria-label={`Mark done: ${task.title}`}
                     checked={false}
                     disabled={!canEdit || finishing === task._id}
                     onCheckedChange={() => void complete(task)}
+                    className="mx-1"
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{task.title}</p>
                     <p
-                      className={`mt-0.5 text-xs ${due.overdue ? "font-semibold text-error" : "text-muted-foreground"}`}
+                      className={`mt-1 text-xs ${due.overdue ? "font-medium text-destructive" : "text-muted-foreground"}`}
                     >
                       {due.label}
                       {task.priority === "high" ? " · High priority" : ""}
@@ -257,40 +272,40 @@ export function TestWorkspaceHome() {
         )}
       </section>
 
-      <section aria-labelledby="properties-heading" className="mt-10">
-        <div className="flex items-baseline justify-between gap-4">
-          <h2 id="properties-heading" className="text-base font-semibold">
+      <section aria-labelledby="properties-heading" className="mt-10 sm:mt-14">
+        <div className="flex items-baseline justify-between gap-4 border-b pb-4">
+          <h2 id="properties-heading" className="text-xl">
             Next on your properties
           </h2>
           <Link
             href="/dashboard/properties"
-            className="text-sm font-medium text-primary hover:underline"
+            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             All properties
           </Link>
         </div>
         {properties === undefined ? (
-          <p className="mt-3 border-y px-2 py-6 text-sm text-muted-foreground">
+          <p className="border-b py-8 text-sm text-muted-foreground">
             Loading your properties…
           </p>
         ) : properties.length === 0 ? (
-          <p className="mt-3 border-y px-2 py-6 text-sm text-muted-foreground">
+          <p className="border-b py-8 text-sm leading-6 text-muted-foreground">
             No properties yet.{" "}
             <Link
               href="/dashboard/properties"
-              className="font-medium text-primary hover:underline"
+              className="font-medium text-primary underline-offset-4 hover:underline"
             >
               Add the first one
             </Link>{" "}
             and its next step will show up here.
           </p>
         ) : (
-          <ul className="mt-3 border-y">
+          <ul>
             {properties.slice(0, MAX_PROPERTIES_ON_TODAY).map((property) => (
-              <li key={property._id} className="border-b last:border-0">
+              <li key={property._id} className="border-b">
                 <Link
                   href={`/dashboard/properties/${property._id}`}
-                  className="flex items-center justify-between gap-4 px-2 py-4 hover:bg-accent/50"
+                  className="group -mx-3 flex items-center justify-between gap-4 rounded-lg px-3 py-5 transition-colors hover:bg-accent/60"
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">
@@ -298,13 +313,14 @@ export function TestWorkspaceHome() {
                         ? property.nextStep.label
                         : `Ready to move on from ${STAGE_LABELS[property.stage]}`}
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                    <span className="mt-1 block truncate text-xs text-muted-foreground">
                       {property.address} · {STAGE_LABELS[property.stage]}
                     </span>
                   </span>
                   <ArrowRight
                     aria-hidden="true"
-                    className="h-4 w-4 shrink-0 text-primary"
+                    strokeWidth={1.5}
+                    className="h-4 w-4 shrink-0 text-gold-deep transition-transform group-hover:translate-x-0.5"
                   />
                 </Link>
               </li>
@@ -313,28 +329,30 @@ export function TestWorkspaceHome() {
         )}
       </section>
 
-      <section aria-labelledby="workspace-heading" className="mt-10">
-        <h2 id="workspace-heading" className="text-base font-semibold">
+      <section aria-labelledby="workspace-heading" className="mt-10 sm:mt-14">
+        <h2 id="workspace-heading" className="border-b pb-4 text-xl">
           Your workspace
         </h2>
-        <div className="mt-3 border-y">
+        <div className="grid sm:grid-cols-2 sm:gap-x-12">
           {SHORTCUTS.map((item) => (
+            <div key={item.href} className="border-b">
             <Link
-              key={item.href}
               href={item.href}
-              className="group flex items-center justify-between gap-5 border-b px-2 py-6 last:border-0 hover:bg-accent/50"
+              className="group -mx-3 flex h-full items-start justify-between gap-5 rounded-lg px-3 py-6 transition-colors hover:bg-accent/60"
             >
               <div>
-                <h3 className="text-base font-semibold">{item.title}</h3>
-                <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                <h3 className="text-lg">{item.title}</h3>
+                <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
                   {item.description}
                 </p>
               </div>
               <ArrowRight
                 aria-hidden="true"
-                className="h-5 w-5 shrink-0 text-primary"
+                strokeWidth={1.5}
+                className="mt-1.5 h-4 w-4 shrink-0 text-gold-deep transition-transform group-hover:translate-x-0.5"
               />
             </Link>
+            </div>
           ))}
         </div>
       </section>

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCanEdit } from "@/hooks/use-can-edit";
-import { ArrowDownUp, Plus, Upload } from "lucide-react";
+import { ArrowDownUp, ArrowLeft, Plus, Upload, Users } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
@@ -16,7 +16,7 @@ import { ContactDetails } from "./contact-details";
 import { TagBadge } from "@/components/shared/tag-badge";
 const ContactForm = dynamic(
   () => import("./contact-form").then((m) => m.ContactForm),
-  { loading: () => <p role="status">Loading contact form…</p> },
+  { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading contact form…</p> },
 );
 const PAGE_SIZE = 25;
 const SOURCES = [
@@ -97,17 +97,17 @@ export function ContactWorkspace({
   };
   return (
     <div className="w-full min-w-0">
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-baseline gap-3">
-            <h1 className="text-2xl font-semibold tracking-tight">Contacts</h1>
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-5 sm:mb-10">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <h1 className="text-2xl tracking-tight">Contacts</h1>
             {contacts !== undefined && (
-              <span className="text-sm text-muted-foreground">
+              <span className="text-sm tabular-nums text-muted-foreground">
                 {sorted.length} {sorted.length === 1 ? "contact" : "contacts"}
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
             Your people, households, and next steps.
           </p>
         </div>
@@ -115,9 +115,9 @@ export function ContactWorkspace({
           {writable ? (
             <Link
               href="/dashboard/contacts/import"
-              className="inline-flex min-h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-accent"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-input bg-paper px-4 text-sm font-medium tracking-[0.01em] transition-colors hover:border-gold/60 hover:bg-secondary-fixed"
             >
-              <Upload className="h-4 w-4" />
+              <Upload className="h-4 w-4" strokeWidth={1.5} />
               Import Contacts
             </Link>
           ) : (
@@ -126,17 +126,17 @@ export function ContactWorkspace({
             </Button>
           )}
           <Button disabled={!writable} onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" strokeWidth={1.5} />
             Add Contact
           </Button>
         </div>
       </div>
-      <div className="grid min-w-0 gap-6 border-t pt-6 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-8">
+      <div className="grid min-w-0 gap-8 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-10 xl:gap-12">
         <aside
           aria-label="Contact index"
-          className={`min-w-0 self-start overflow-hidden rounded-lg border bg-background ${selectedId || creating ? "hidden lg:block" : ""}`}
+          className={`min-w-0 self-start overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07] ${selectedId || creating ? "hidden lg:block" : ""}`}
         >
-          <div className="space-y-3 border-b p-4">
+          <div className="space-y-3 border-b p-4 sm:p-5">
             <Input
               value={search}
               onChange={(e) => {
@@ -210,21 +210,21 @@ export function ContactWorkspace({
                 )}
               </NativeSelect>
             </div>
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>All contacts</span>
+            <div className="flex items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
+              <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.16em]">All contacts</span>
               <button
                 aria-label="Reverse contact sort order"
-                className="inline-flex items-center gap-1 rounded p-1 hover:text-primary"
+                className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:text-primary"
                 onClick={() => setDescending((value) => !value)}
               >
-                <ArrowDownUp className="h-3 w-3" />
+                <ArrowDownUp className="h-3 w-3" strokeWidth={1.5} />
                 {descending ? "Descending" : "Ascending"}
               </button>
             </div>
           </div>
-          <div className="max-h-[60vh] overflow-y-auto lg:max-h-[calc(100dvh-24rem)] lg:min-h-64">
+          <div className="max-h-[60vh] overflow-y-auto lg:max-h-[calc(100dvh-26rem)] lg:min-h-64">
             {contacts === undefined ? (
-              <p role="status" className="p-5 text-sm text-muted-foreground">
+              <p role="status" className="px-5 py-6 text-sm text-muted-foreground">
                 Loading contacts…
               </p>
             ) : rows.length ? (
@@ -233,21 +233,21 @@ export function ContactWorkspace({
                   key={contact._id}
                   href={`/dashboard/contacts/${contact._id}${queryString}`}
                   aria-current={active === contact._id ? "page" : undefined}
-                  className="block border-b border-border/50 px-4 py-3 text-sm hover:bg-surface-container-low focus-visible:relative aria-[current=page]:bg-accent"
+                  className="relative block border-b border-border/70 px-5 py-3.5 text-sm transition-colors before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-gold before:opacity-0 last:border-b-0 hover:bg-secondary-fixed aria-[current=page]:bg-muted aria-[current=page]:before:opacity-100"
                 >
-                  <span className="block break-words font-semibold">
+                  <span className="block break-words font-medium text-foreground">
                     {contact.primaryName}
                   </span>
-                  <span className="mt-1 block truncate text-xs text-muted-foreground">
+                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                     {contact.spouseName ??
                       contact.primaryEmail ??
                       contact.primaryPhone ??
                       "Contact details"}
                   </span>
                   {contact.unsubscribed || contact.tags?.length ? (
-                    <span className="mt-1.5 flex flex-wrap gap-1">
+                    <span className="mt-2 flex flex-wrap gap-1">
                       {contact.unsubscribed && (
-                        <span className="rounded-full border border-red-200 bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
+                        <span className="inline-flex h-5 items-center rounded-md bg-error-container px-2 text-xs font-medium text-error">
                           Unsubscribed
                         </span>
                       )}
@@ -259,7 +259,7 @@ export function ContactWorkspace({
                 </Link>
               ))
             ) : (
-              <div className="space-y-3 p-5 text-sm text-muted-foreground">
+              <div className="space-y-3 px-5 py-8 text-sm leading-6 text-muted-foreground">
                 <p>
                   {filtered
                     ? "Nobody matches that search or filter."
@@ -268,7 +268,7 @@ export function ContactWorkspace({
                 {!filtered && writable && (
                   <Link
                     href="/dashboard/contacts/import"
-                    className="inline-flex font-medium text-primary underline lg:hidden"
+                    className="inline-flex font-medium text-primary underline decoration-gold/60 lg:hidden"
                   >
                     Import my contacts
                   </Link>
@@ -291,14 +291,14 @@ export function ContactWorkspace({
               </div>
             )}
           </div>
-          <div className="space-y-3 border-t p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-secondary-fixed/60 px-4 py-3 sm:px-5">
             {contacts?.length === 500 && (
-              <p role="status" className="text-xs text-amber-700">
+              <p role="status" className="w-full rounded-md bg-warning-container px-3 py-2 text-xs leading-5 text-warning">
                 Showing the first 500 matches by name. Search or filter to
                 find anyone not shown.
               </p>
             )}
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs tabular-nums text-muted-foreground">
               {sorted.length
                 ? `${safePage * PAGE_SIZE + 1}–${Math.min((safePage + 1) * PAGE_SIZE, sorted.length)} of ${sorted.length}`
                 : "0 contacts"}
@@ -329,14 +329,16 @@ export function ContactWorkspace({
           {selectedId && (
             <Link
               href={`/dashboard/contacts${queryString}`}
-              className="block border-b px-5 py-3 text-sm text-primary underline lg:hidden"
+              className="mb-6 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-primary hover:underline lg:hidden"
             >
+              <ArrowLeft aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
               Back to contacts
             </Link>
           )}
           {creating ? (
-            <div className="p-5 sm:p-8">
-              <h2 className="mb-6 text-xl font-semibold">New Contact</h2>
+            <div className="max-w-3xl rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
+              <h2 className="text-2xl">New Contact</h2>
+              <span aria-hidden="true" className="gold-rule mb-7 mt-4" />
               {writable ? (
                 <ContactForm onSave={closeForm} onCancel={() => closeForm()} />
               ) : (
@@ -348,8 +350,11 @@ export function ContactWorkspace({
           ) : active ? (
             <ContactDetails key={active} contactId={active} />
           ) : (
-            <div className="p-8">
-              <h2 className="text-xl font-semibold">
+            <div className="flex flex-col items-start px-2 py-10 sm:px-8 sm:py-16">
+              <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold/25">
+                <Users className="h-6 w-6" strokeWidth={1.25} />
+              </span>
+              <h2 className="mt-6 text-2xl">
                 Your relationships start here
               </h2>
               <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
@@ -358,16 +363,16 @@ export function ContactWorkspace({
                 notes, and follow-ups in one place.
               </p>
               {writable && (
-                <div className="mt-5 flex flex-wrap gap-3">
+                <div className="mt-7 flex flex-wrap gap-3">
                   <Link
                     href="/dashboard/contacts/import"
-                    className="inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium tracking-[0.01em] text-primary-foreground shadow-sm transition-all hover:bg-forest-soft hover:shadow-md"
                   >
-                    <Upload className="h-4 w-4" />
+                    <Upload className="h-4 w-4" strokeWidth={1.5} />
                     Import my contacts
                   </Link>
                   <Button variant="outline" onClick={() => setCreating(true)}>
-                    <Plus className="h-4 w-4" />
+                    <Plus className="h-4 w-4" strokeWidth={1.5} />
                     Add one person
                   </Button>
                 </div>

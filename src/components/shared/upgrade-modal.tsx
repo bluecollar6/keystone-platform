@@ -25,12 +25,13 @@ export function UpgradeModal({
           <DialogTitle>Upgrade Required</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-2">
-          <p className="text-lg font-medium">{feature.name}</p>
-          <p className="text-muted-foreground">{feature.description}</p>
-          <p className="text-sm text-muted-foreground">
+        <div className="space-y-3">
+          <span aria-hidden="true" className="gold-rule" />
+          <p className="font-display text-xl">{feature.name}</p>
+          <p className="text-sm leading-6 text-muted-foreground">{feature.description}</p>
+          <p className="border-t pt-3 text-sm text-muted-foreground">
             Available on{" "}
-            <span className="font-medium capitalize">{feature.minTier}</span>{" "}
+            <span className="font-medium capitalize text-gold-deep">{feature.minTier}</span>{" "}
             plan and above.
           </p>
         </div>

@@ -39,12 +39,12 @@ function DnsRecordRow({
   value: string;
 }) {
   return (
-    <div className="flex items-center gap-4 rounded-xl border border-border p-4 text-sm">
-      <span className="w-16 shrink-0 font-mono font-semibold">{type}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-on-surface-variant">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-paper px-4 py-3 text-sm">
+      <span className="w-16 shrink-0 font-mono text-xs font-semibold tracking-wide text-gold-deep">{type}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
         {name}
       </span>
-      <span className="min-w-0 flex-1 truncate font-mono text-on-surface-variant">
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
         {value}
       </span>
       <CopyButton text={value} />
@@ -61,11 +61,11 @@ function StatusBadge({
 }) {
   return (
     <Badge
-      className={
+      className={`rounded-md ${
         verified
           ? "bg-success-container text-success"
           : "bg-warning-container text-warning"
-      }
+      }`}
     >
       {label ?? (verified ? "Verified" : "Waiting")}
     </Badge>
@@ -88,7 +88,7 @@ export default function DomainSettingsPage() {
   const [emailVerifyLoading, setEmailVerifyLoading] = useState(false);
 
   if (!domainSettings) {
-    return <p className="text-on-surface-variant">Loading...</p>;
+    return <p className="text-sm text-muted-foreground">Loading...</p>;
   }
 
   const handleAddDomain = async () => {
@@ -180,21 +180,21 @@ export default function DomainSettingsPage() {
   const currentDomain = domainSettings.customDomain;
 
   return (
-    <div className="max-w-4xl space-y-8">
-      <h1 className="font-sans text-2xl font-semibold text-on-surface">Domain Settings</h1>
+    <div className="max-w-4xl space-y-6">
+      <h1 className="text-xl">Domain Settings</h1>
 
       {/* Custom Domain Section */}
-      <Card className="space-y-4 p-6">
+      <Card className="gap-4 p-6 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-sans text-lg font-semibold text-on-surface">Custom Domain</h2>
+          <h2 className="text-lg">Custom Domain</h2>
           {currentDomain && (
             <StatusBadge verified={domainSettings.customDomainVerified} />
           )}
         </div>
-        <p className="text-sm text-on-surface-variant">
+        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
           Connect your own domain to serve your agent website (e.g.
           www.yourdomain.com). Your site is always accessible at{" "}
-          <span className="font-mono">
+          <span className="font-mono text-[0.8125rem] text-foreground">
             {domainSettings.subdomain}.realplatform.com
           </span>
           .
@@ -202,32 +202,32 @@ export default function DomainSettingsPage() {
 
         {!currentDomain ? (
           <div className="space-y-2">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Input
                 type="text"
                 value={domainInput}
                 onChange={(e) => setDomainInput(e.target.value)}
                 placeholder="www.yourdomain.com"
-                className="flex-1"
+                className="min-w-52 flex-1"
               />
               <Button onClick={handleAddDomain} disabled={domainLoading}>
                 {domainLoading ? "Adding..." : "Add Domain"}
               </Button>
             </div>
             {domainError && (
-              <p className="text-sm text-error">{domainError}</p>
+              <p className="rounded-lg bg-error-container px-4 py-3 text-sm text-error">{domainError}</p>
             )}
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="rounded border bg-surface-container-low/30 p-4">
+            <div className="rounded-lg bg-muted/70 p-4 sm:p-5">
               <p className="mb-2 text-sm font-medium">
                 Current domain:{" "}
                 <span className="font-mono">{currentDomain}</span>
               </p>
               {!domainSettings.customDomainVerified && (
                 <>
-                  <p className="mb-3 text-sm text-on-surface-variant">
+                  <p className="mb-3 text-sm text-muted-foreground">
                     Add the following CNAME record to your DNS provider:
                   </p>
                   <DnsRecordRow
@@ -239,7 +239,7 @@ export default function DomainSettingsPage() {
               )}
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {!domainSettings.customDomainVerified && (
                 <Button
                   onClick={handleVerifyDomain}
@@ -253,37 +253,37 @@ export default function DomainSettingsPage() {
               </Button>
             </div>
             {domainError && (
-              <p className="text-sm text-error">{domainError}</p>
+              <p className="rounded-lg bg-error-container px-4 py-3 text-sm text-error">{domainError}</p>
             )}
           </div>
         )}
       </Card>
 
       {/* Email Domain Section (4E) */}
-      <Card className="space-y-4 p-6">
+      <Card className="gap-4 p-6 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-sans text-lg font-semibold text-on-surface">Email Domain (Resend)</h2>
+          <h2 className="text-lg">Email Domain (Resend)</h2>
           {domainSettings.resendDomainId && (
             <StatusBadge verified={domainSettings.resendDomainVerified} />
           )}
         </div>
-        <p className="text-sm text-on-surface-variant">
+        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
           Configure a custom email sending domain so emails come from your
           brand instead of realplatform.com. Requires a custom domain to be
           set first.
         </p>
 
         {!currentDomain ? (
-          <p className="text-sm text-warning">
+          <p className="rounded-lg bg-warning-container px-4 py-3 text-sm text-warning">
             Add a custom domain above before configuring email.
           </p>
         ) : !domainSettings.resendDomainId ? (
-          <Button onClick={handleAddEmailDomain} disabled={emailLoading}>
+          <Button className="self-start" onClick={handleAddEmailDomain} disabled={emailLoading}>
             {emailLoading ? "Setting up..." : "Configure Email Domain"}
           </Button>
         ) : (
           <div className="space-y-4">
-            <p className="text-sm text-on-surface-variant">
+            <p className="text-sm text-muted-foreground">
               Add these DNS records to verify your email domain:
             </p>
             <div className="space-y-2">

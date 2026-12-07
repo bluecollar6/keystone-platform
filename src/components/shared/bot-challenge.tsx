@@ -23,6 +23,6 @@ export function BotChallenge({ action, onToken, resetKey = 0 }: { action: string
     });
     return () => window.turnstile?.remove(id);
   }, [ready, sitekey, action, onToken, resetKey]);
-  if (!sitekey) return <p role="alert">This form is temporarily unavailable. Please contact the agent directly.</p>;
+  if (!sitekey) return <p role="alert" className="rounded-lg border border-warning/30 bg-warning-container p-3 text-sm text-warning">This form is temporarily unavailable. Please contact the agent directly.</p>;
   return <><Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" onReady={() => setReady(true)} /><div ref={element} /></>;
 }

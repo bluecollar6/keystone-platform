@@ -86,9 +86,9 @@ export default function PortalContactPage() {
 
   if (submitted) {
     return (
-      <div className="mx-auto max-w-xl px-6 py-16 text-center">
-        <div className="rounded-lg border p-8">
-          <h1 className="text-2xl font-bold">Thank You!</h1>
+      <div className="mx-auto max-w-xl px-6 py-20 text-center sm:py-28">
+        <div className="rounded-xl bg-card p-8 shadow-soft ring-1 ring-foreground/[0.07] sm:p-12">
+          <h1 className="text-2xl">Thank You!</h1>
           <p className="mt-3 text-muted-foreground">
             Your message has been sent. We will get back to you shortly.
           </p>
@@ -103,17 +103,18 @@ export default function PortalContactPage() {
   }
 
   return (
-    <div className="mx-auto max-w-xl px-6 py-12">
-      <h1 className="text-3xl font-bold">Contact Us</h1>
-      <p className="mt-2 text-muted-foreground">
+    <div className="mx-auto max-w-xl px-6 py-16 sm:py-24">
+      <span aria-hidden className="gold-rule mb-6" />
+      <h1 className="text-display-lg">Contact Us</h1>
+      <p className="mt-3 leading-relaxed text-muted-foreground">
         Have a question or want to schedule a showing? Fill out the form below
         and we will be in touch.
       </p>
 
-      <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+      <form onSubmit={handleSubmit} className="mt-10 space-y-5 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
         <div>
-          <Label className="mb-1">
-            Name <span className="text-red-500">*</span>
+          <Label className="mb-1.5">
+            Name <span className="text-destructive">*</span>
           </Label>
           <Input
       type="text"
@@ -125,8 +126,8 @@ export default function PortalContactPage() {
         </div>
 
         <div>
-          <Label className="mb-1">
-            Email <span className="text-red-500">*</span>
+          <Label className="mb-1.5">
+            Email <span className="text-destructive">*</span>
           </Label>
           <Input
       type="email"
@@ -138,7 +139,7 @@ export default function PortalContactPage() {
         </div>
 
         <div>
-          <Label className="mb-1">Phone</Label>
+          <Label className="mb-1.5">Phone</Label>
           <Input
       type="tel"
       value={phone}
@@ -152,13 +153,13 @@ export default function PortalContactPage() {
         )}
 
         <div>
-          <Label className="mb-1">Message</Label>
+          <Label className="mb-1.5">Message</Label>
           <Textarea
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             rows={4}
             placeholder="How can we help you?"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="w-full"
           />
         </div>
 
@@ -175,7 +176,7 @@ export default function PortalContactPage() {
           />
         </div>
 
-        {error && <p className="text-sm text-error">{error}</p>}
+        {error && <p className="rounded-md bg-error-container p-3 text-sm text-error">{error}</p>}
 
         <BotChallenge action="contact" onToken={setChallengeToken} resetKey={challengeAttempt} />
         <Button type="submit" disabled={submitting || !challengeToken || !DEMO_ORG_ID}>

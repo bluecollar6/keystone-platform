@@ -30,7 +30,7 @@ export default function PortalBlogPostPage() {
 
   if (shouldQuery && post === undefined) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-12">
+      <div className="mx-auto max-w-3xl px-6 py-16 sm:py-24">
         <p className="text-muted-foreground">Loading...</p>
       </div>
     );
@@ -38,8 +38,8 @@ export default function PortalBlogPostPage() {
 
   if (shouldQuery && post === null) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-12 text-center">
-        <h1 className="text-2xl font-bold">Post Not Found</h1>
+      <div className="mx-auto max-w-3xl px-6 py-16 sm:py-24 text-center">
+        <h1 className="text-2xl">Post Not Found</h1>
         <p className="mt-2 text-muted-foreground">
           This blog post does not exist or is not published.
         </p>
@@ -55,14 +55,14 @@ export default function PortalBlogPostPage() {
   // When no org is configured, show a placeholder
   if (!DEMO_ORG_ID) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-12">
+      <div className="mx-auto max-w-3xl px-6 py-16 sm:py-24">
         <Link
           href="/portal/blog"
-          className="text-sm text-muted-foreground hover:underline"
+          className="text-sm text-muted-foreground transition-colors hover:text-primary"
         >
           &larr; Back to Blog
         </Link>
-        <h1 className="mt-4 text-3xl font-bold">Blog Post: {slug}</h1>
+        <h1 className="mt-6 text-display-lg">Blog Post: {slug}</h1>
         <p className="mt-4 text-muted-foreground">
           Blog post content will appear here once the organization is
           configured and posts are published.
@@ -72,10 +72,10 @@ export default function PortalBlogPostPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-6 py-12">
+    <div className="mx-auto max-w-3xl px-6 py-16 sm:py-24">
       <Link
         href="/portal/blog"
-        className="text-sm text-muted-foreground hover:underline"
+        className="text-sm text-muted-foreground transition-colors hover:text-primary"
       >
         &larr; Back to Blog
       </Link>
@@ -86,21 +86,21 @@ export default function PortalBlogPostPage() {
           alt={post.title}
           width={800}
           height={400}
-          className="mt-6 w-full rounded-lg object-cover"
+          className="mt-8 w-full rounded-md object-cover shadow-soft"
           style={{ maxHeight: 400 }}
         />
       )}
 
-      <h1 className="mt-6 text-3xl font-bold">{post?.title}</h1>
+      <h1 className="mt-8 text-display-lg">{post?.title}</h1>
 
       {post?.publishedAt && (
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className="mt-3 text-sm tabular-nums text-muted-foreground">
           Published {new Date(post.publishedAt).toLocaleDateString()}
         </p>
       )}
 
       <div
-        className="prose prose-neutral mt-8 max-w-none dark:prose-invert"
+        className="prose prose-neutral mt-10 max-w-none border-t border-border pt-10"
         dangerouslySetInnerHTML={{ __html: safeHtml(post?.content ?? "") }}
       />
     </div>

@@ -26,20 +26,20 @@ export default async function PortalLayout({
     <ConvexClientProvider>
       <PortalTenantProvider organizationId={org?._id ?? null}>
     <div className="flex min-h-screen flex-col">
-      <header className="border-b bg-background px-5 py-5">
-        <nav className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5">
+      <header className="border-b border-border bg-background px-5 py-5 sm:px-8">
+        <nav className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-8 gap-y-4">
           <Brand href="/portal" label={org?.name ?? `${PLATFORM_NAME} Portal`} />
-          <div className="flex flex-wrap gap-5 text-sm text-muted-foreground">
-            <Link href="/portal/search" className="hover:underline">
+          <div className="flex flex-wrap gap-x-7 gap-y-2 text-sm text-muted-foreground">
+            <Link href="/portal/search" className="transition-colors hover:text-primary">
               Search
             </Link>
-            <Link href="/portal/account/favorites" className="hover:underline">
+            <Link href="/portal/account/favorites" className="transition-colors hover:text-primary">
               Favorites
             </Link>
-            <Link href="/portal/account" className="hover:underline">
+            <Link href="/portal/account" className="transition-colors hover:text-primary">
               Account
             </Link>
-            <Link href="/portal/register" className="hover:underline">
+            <Link href="/portal/register" className="transition-colors hover:text-primary">
               Sign Up
             </Link>
           </div>

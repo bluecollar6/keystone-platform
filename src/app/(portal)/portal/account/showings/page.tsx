@@ -10,10 +10,10 @@ import { Badge } from "@/components/ui/badge";
 const api = _api as any;
 
 const STATUS_COLORS: Record<string, string> = {
-  pending: "bg-yellow-100 text-yellow-800",
-  confirmed: "bg-green-100 text-green-800",
-  completed: "bg-blue-100 text-blue-800",
-  canceled: "bg-red-100 text-red-800",
+  pending: "bg-warning-container text-warning",
+  confirmed: "bg-success-container text-success",
+  completed: "bg-info-container text-info",
+  canceled: "bg-error-container text-error",
 };
 
 export default function ShowingsPage() {
@@ -34,30 +34,30 @@ export default function ShowingsPage() {
     });
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-6">
-      <h1 className="text-2xl font-bold">My Account</h1>
+    <div className="mx-auto max-w-4xl px-5 py-12 sm:py-16">
+      <h1 className="text-2xl">My Account</h1>
 
       {/* Navigation */}
-      <div className="mt-4 flex gap-4 border-b pb-2 text-sm">
-        <Link href="/portal/account" className="pb-2 text-muted-foreground hover:underline">
+      <div className="mt-6 flex gap-7 overflow-x-auto border-b border-border text-sm">
+        <Link href="/portal/account" className="shrink-0 pb-3 text-muted-foreground transition-colors hover:text-primary">
           Saved Searches
         </Link>
-        <Link href="/portal/account/favorites" className="pb-2 text-muted-foreground hover:underline">
+        <Link href="/portal/account/favorites" className="shrink-0 pb-3 text-muted-foreground transition-colors hover:text-primary">
           Favorites
         </Link>
-        <span className="border-b-2 border-black pb-2 font-medium">Showing Requests</span>
+        <span className="-mb-px shrink-0 border-b-2 border-gold pb-3 font-medium text-primary">Showing Requests</span>
       </div>
 
-      <div className="mt-6">
-        <h2 className="text-lg font-semibold">My Showing Requests</h2>
+      <div className="mt-10">
+        <h2 className="text-xl">My Showing Requests</h2>
 
         {showings === undefined && (
-          <p className="mt-4 text-muted-foreground">Loading...</p>
+          <p className="mt-4 text-sm text-muted-foreground">Loading...</p>
         )}
 
         {showings?.length === 0 && (
-          <div className="mt-4 rounded-lg border p-8 text-center">
-            <p className="text-muted-foreground">No showing requests yet.</p>
+          <div className="mt-6 rounded-xl bg-card p-10 text-center shadow-soft ring-1 ring-foreground/[0.07]">
+            <p className="font-display text-lg">No showing requests yet.</p>
             <p className="mt-1 text-sm text-muted-foreground">
               Request a showing from any listing detail page.
             </p>
@@ -69,18 +69,18 @@ export default function ShowingsPage() {
           </div>
         )}
 
-        <div className="mt-4 space-y-3">
+        <div className="mt-6 space-y-3">
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {showings?.map((showing: any) => (
-            <div key={showing._id} className="rounded-lg border p-4">
-              <div className="flex items-start justify-between">
+            <div key={showing._id} className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
+              <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-medium">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-lg">
                       {showing.listing?.address ?? "Listing unavailable"}
                     </h3>
                     <Badge
-                      className={`rounded capitalize ${STATUS_COLORS[showing.status] ?? ""}`}
+                      className={`rounded-sm capitalize ${STATUS_COLORS[showing.status] ?? ""}`}
                     >
                       {showing.status}
                     </Badge>
@@ -95,7 +95,7 @@ export default function ShowingsPage() {
                     </p>
                   )}
                   {showing.agentResponse && (
-                    <p className="mt-2 rounded bg-muted/40 p-2 text-sm">
+                    <p className="mt-3 rounded-md bg-muted/60 p-3 text-sm">
                       Agent response: {showing.agentResponse}
                     </p>
                   )}
@@ -103,7 +103,7 @@ export default function ShowingsPage() {
                 {showing.listing && (
                   <Link
                     href={`/portal/listings/${showing.listing._id}`}
-                    className="text-sm hover:underline"
+                    className="text-sm font-medium text-primary underline decoration-gold underline-offset-4"
                   >
                     View Listing
                   </Link>

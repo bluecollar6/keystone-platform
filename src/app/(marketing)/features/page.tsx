@@ -126,65 +126,69 @@ export default function FeaturesPage() {
   return (
     <div>
       {/* Header */}
-      <section className="mx-auto max-w-4xl px-6 py-16 text-center">
-        <h1 className="text-4xl font-bold">Features</h1>
-        <p className="mt-3 text-lg text-muted-foreground">
+      <section className="mx-auto flex max-w-3xl flex-col items-center px-6 pb-16 pt-20 text-center sm:px-8 sm:pb-20 sm:pt-28">
+        <p className="eyebrow">The platform</p>
+        <span className="gold-rule mt-4" aria-hidden="true" />
+        <h1 className="mt-7 text-display-xl text-foreground">Features</h1>
+        <p className="mt-6 text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
           Everything you need to run your real estate business — CRM, website, search, marketing,
           and transactions — in one platform.
         </p>
       </section>
 
       {/* Feature Sections */}
-      <section className="mx-auto max-w-5xl px-6 pb-24">
-        <div className="space-y-16">
-          {FEATURE_SECTIONS.map((section, idx) => (
-            <div
-              key={section.title}
-              className="grid grid-cols-1 gap-8 lg:grid-cols-2"
-            >
+      <section>
+        {FEATURE_SECTIONS.map((section, idx) => (
+          <div
+            key={section.title}
+            className={`border-t px-6 py-20 sm:px-8 sm:py-24 ${idx % 2 === 1 ? "bg-card" : "bg-background"}`}
+          >
+            <div className="mx-auto grid max-w-5xl grid-cols-1 items-center gap-12 lg:grid-cols-2 lg:gap-20">
               <div className={idx % 2 === 1 ? "lg:order-2" : ""}>
-                <h2 className="text-2xl font-bold">{section.title}</h2>
-                <p className="mt-2 text-muted-foreground">{section.description}</p>
-                <ul className="mt-6 space-y-2">
+                <span className="gold-rule" aria-hidden="true" />
+                <h2 className="mt-6 text-display-lg text-foreground">{section.title}</h2>
+                <p className="mt-4 text-base leading-7 text-muted-foreground">{section.description}</p>
+                <ul className="mt-8 space-y-3 border-t pt-8">
                   {section.details.map((detail) => (
-                    <li key={detail} className="flex items-start gap-2 text-sm">
-                      <span className="mt-0.5 text-success">&#10003;</span>
+                    <li key={detail} className="flex items-start gap-3 text-sm leading-6 text-foreground">
+                      <span className="text-gold-deep" aria-hidden="true">&#10003;</span>
                       {detail}
                     </li>
                   ))}
                 </ul>
               </div>
-              <div className={`flex items-center justify-center rounded-lg border bg-muted/30 p-8 ${idx % 2 === 1 ? "lg:order-1" : ""}`}>
+              <div className={`flex min-h-64 items-center justify-center rounded-xl bg-muted p-10 ring-1 ring-border lg:min-h-80 ${idx % 2 === 1 ? "lg:order-1" : ""}`}>
                 <div className="text-center text-muted-foreground">
-                  <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-lg bg-primary/10">
-                    <span className="text-2xl text-primary">{idx + 1}</span>
+                  <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-gold-wash">
+                    <span className="font-display text-2xl tabular-nums text-gold-deep">{idx + 1}</span>
                   </div>
                   <p className="text-sm">Feature preview</p>
-                  <p className="text-xs">Screenshots coming soon</p>
+                  <p className="mt-1 text-xs">Screenshots coming soon</p>
                 </div>
               </div>
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
       </section>
 
       {/* CTA */}
-      <section className="border-t bg-primary py-16 text-primary-foreground">
-        <div className="mx-auto max-w-3xl px-6 text-center">
-          <h2 className="text-3xl font-bold">See It in Action</h2>
-          <p className="mt-3 text-primary-foreground/80">
+      <section className="surface-forest px-6 py-24 sm:px-8 lg:py-32">
+        <div className="mx-auto max-w-3xl text-center">
+          <span className="gold-rule mx-auto" aria-hidden="true" />
+          <h2 className="mt-8 text-display-lg text-cream">See It in Action</h2>
+          <p className="mx-auto mt-5 max-w-xl text-base leading-7 text-cream/75 sm:text-lg sm:leading-8">
             Start your 14-day free trial and explore all features with no commitment.
           </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-4">
+          <div className="mt-10 flex flex-wrap justify-center gap-4">
             <Link
               href="/sign-up"
-              className="inline-flex h-9 items-center justify-center rounded-lg bg-secondary px-2.5 text-sm font-medium text-secondary-foreground hover:bg-secondary/80"
+              className="inline-flex h-12 items-center justify-center rounded-md bg-paper px-7 text-base font-medium text-forest shadow-soft transition-colors hover:bg-cream"
             >
               Start Free Trial
             </Link>
             <Link
               href="/pricing"
-              className="inline-flex h-9 items-center justify-center rounded-lg border border-primary-foreground/30 px-2.5 text-sm font-medium text-primary-foreground hover:bg-primary-foreground/10"
+              className="inline-flex h-12 items-center justify-center rounded-md border border-cream/35 px-7 text-base font-medium text-cream transition-colors hover:border-cream/60 hover:bg-cream/10"
             >
               View Pricing
             </Link>

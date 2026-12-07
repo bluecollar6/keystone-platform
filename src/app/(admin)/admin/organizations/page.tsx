@@ -40,13 +40,13 @@ export default function OrganizationsPage() {
 
   const statusBadge = (status: string) => {
     const colors: Record<string, string> = {
-      active: "bg-green-100 text-green-800",
-      trialing: "bg-blue-100 text-blue-800",
-      past_due: "bg-yellow-100 text-yellow-800",
-      canceled: "bg-red-100 text-red-800",
+      active: "bg-success-container text-success",
+      trialing: "bg-info-container text-info",
+      past_due: "bg-warning-container text-warning",
+      canceled: "bg-error-container text-error",
     };
     return (
-      <Badge className={`rounded ${colors[status] ?? "bg-gray-100 text-gray-800"}`}>
+      <Badge className={`rounded-sm ${colors[status] ?? "bg-muted text-muted-foreground"}`}>
         {status}
       </Badge>
     );
@@ -59,7 +59,7 @@ export default function OrganizationsPage() {
       brokerage: "bg-accent text-accent-foreground",
     };
     return (
-      <Badge className={`rounded capitalize ${colors[tier] ?? "bg-gray-100 text-gray-800"}`}>
+      <Badge className={`rounded-sm capitalize ${colors[tier] ?? "bg-muted text-muted-foreground"}`}>
         {tier}
       </Badge>
     );
@@ -67,13 +67,13 @@ export default function OrganizationsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold">Organizations</h1>
-      <p className="mt-1 text-muted-foreground">
+      <h1 className="text-2xl text-primary">Organizations</h1>
+      <p className="mt-1.5 text-sm text-muted-foreground">
         All tenant organizations on the platform
       </p>
 
       {/* Filters */}
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-8 flex flex-wrap gap-3">
         <Input
           type="text"
           value={search}
@@ -124,25 +124,25 @@ export default function OrganizationsPage() {
       </div>
 
       {/* Table */}
-      <div className="mt-4 overflow-x-auto">
-        <Table className="w-full text-sm">
+      <div className="mt-8 overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
+        <Table>
           <TableHeader>
-            <TableRow className="border-b text-left">
-              <TableHead className="px-3 py-2">Name</TableHead>
-              <TableHead className="px-3 py-2">Subdomain</TableHead>
-              <TableHead className="px-3 py-2">Tier</TableHead>
-              <TableHead className="px-3 py-2">Status</TableHead>
-              <TableHead className="px-3 py-2">Custom Domain</TableHead>
-              <TableHead className="px-3 py-2">MLS</TableHead>
-              <TableHead className="px-3 py-2">Created</TableHead>
-              <TableHead className="px-3 py-2">Actions</TableHead>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Name</TableHead>
+              <TableHead>Subdomain</TableHead>
+              <TableHead>Tier</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Custom Domain</TableHead>
+              <TableHead>MLS</TableHead>
+              <TableHead>Created</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {paginated.items.map((org: any) => (
-              <TableRow key={org._id} className="border-b hover:bg-muted/40">
-                <TableCell className="px-3 py-2 font-medium">
+              <TableRow key={org._id}>
+                <TableCell className="font-medium">
                   <a
                     href={`/admin/organizations/${org._id}`}
                     className="hover:underline"
@@ -150,17 +150,17 @@ export default function OrganizationsPage() {
                     {org.name}
                   </a>
                 </TableCell>
-                <TableCell className="px-3 py-2 text-muted-foreground">
+                <TableCell className="text-muted-foreground">
                   {org.subdomain}
                 </TableCell>
-                <TableCell className="px-3 py-2">{tierBadge(org.tier)}</TableCell>
-                <TableCell className="px-3 py-2">{statusBadge(org.status)}</TableCell>
-                <TableCell className="px-3 py-2 text-muted-foreground">
+                <TableCell>{tierBadge(org.tier)}</TableCell>
+                <TableCell>{statusBadge(org.status)}</TableCell>
+                <TableCell className="text-muted-foreground">
                   {org.customDomain ?? "—"}
                   {org.customDomain && org.customDomainVerified && (
                     <Tooltip>
                       <TooltipTrigger>
-                        <span className="ml-1 text-success">
+                        <span className="ml-1.5 text-xs text-success">
                           verified
                         </span>
                       </TooltipTrigger>
@@ -168,14 +168,14 @@ export default function OrganizationsPage() {
                     </Tooltip>
                   )}
                 </TableCell>
-                <TableCell className="px-3 py-2">
+                <TableCell>
                   {org.mlsConnections?.length ?? 0}
                 </TableCell>
-                <TableCell className="px-3 py-2">{formatDate(org.createdAt)}</TableCell>
-                <TableCell className="px-3 py-2">
+                <TableCell>{formatDate(org.createdAt)}</TableCell>
+                <TableCell>
                   <a
                     href={`/admin/organizations/${org._id}`}
-                    className="text-sm text-info hover:underline"
+                    className="text-sm font-medium text-primary hover:underline"
                   >
                     View
                   </a>
@@ -185,7 +185,7 @@ export default function OrganizationsPage() {
           </TableBody>
         </Table>
         {paginated.items.length === 0 && (
-          <p className="py-8 text-center text-muted-foreground">
+          <p className="py-12 text-center text-sm text-muted-foreground">
             {orgs === undefined ? "Loading..." : "No organizations found."}
           </p>
         )}
@@ -193,7 +193,7 @@ export default function OrganizationsPage() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm text-muted-foreground">
             {paginated.total} organization{paginated.total !== 1 ? "s" : ""}
           </span>
@@ -206,7 +206,7 @@ export default function OrganizationsPage() {
             >
               Previous
             </Button>
-            <span className="flex items-center text-sm">
+            <span className="flex items-center text-sm tabular-nums text-muted-foreground">
               Page {page + 1} of {totalPages}
             </span>
             <Button

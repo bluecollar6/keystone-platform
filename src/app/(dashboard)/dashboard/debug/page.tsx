@@ -44,10 +44,12 @@ export default function DebugPage() {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-2xl font-semibold">Auth Debug</h1>
-      <p className="text-sm text-on-surface-variant">
-        This page diagnoses Clerk → Convex authentication.
-      </p>
+      <div>
+        <h1 className="text-2xl text-primary">Auth Debug</h1>
+        <p className="mt-1.5 text-sm text-on-surface-variant">
+          This page diagnoses Clerk → Convex authentication.
+        </p>
+      </div>
 
       {/* Step 1: Clerk loaded? */}
       <Section title="1. Clerk SDK Loaded">
@@ -128,7 +130,7 @@ export default function DebugPage() {
               </>
             )}
             {!convexAuth.hasIdentity && (
-              <div className="mt-2 rounded bg-red-50 p-3 text-sm text-red-700">
+              <div className="mt-2 rounded-md bg-error-container p-3 text-sm text-on-error-container">
                 <p className="font-medium">Common causes:</p>
                 <ul className="mt-1 list-disc pl-5 space-y-1">
                   <li>
@@ -247,8 +249,8 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-lg border p-4">
-      <h2 className="text-sm font-semibold text-on-surface-variant ">
+    <div className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
+      <h2 className="text-sm font-medium text-on-surface-variant">
         {title}
       </h2>
       <div className="mt-2">{children}</div>
@@ -260,7 +262,7 @@ function Status({ ok, label }: { ok: boolean; label: string }) {
   return (
     <div className="flex items-center gap-2">
       <span
-        className={`inline-block h-3 w-3 rounded-md ${ok ? "bg-green-500" : "bg-red-500"}`}
+        className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${ok ? "bg-success" : "bg-error"}`}
       />
       <span className="text-sm">{label}</span>
     </div>

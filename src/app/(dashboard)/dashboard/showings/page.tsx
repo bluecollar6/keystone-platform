@@ -84,30 +84,30 @@ export default function ShowingsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-10">
+    <div className="mx-auto max-w-7xl space-y-8">
       {/* Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-sans text-2xl font-semibold  text-primary">
+          <h1 className="text-2xl text-primary">
             Showings
           </h1>
-          <p className="mt-1 text-on-surface-variant">
+          <p className="mt-1.5 text-sm text-on-surface-variant">
             Manage property showing requests and appointments.
           </p>
         </div>
       </div>
 
       {/* Filter pills */}
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-x-7 gap-y-1 border-b border-border">
         {STATUS_FILTERS.map((f) => (
           <button
             key={f.value}
             type="button"
             onClick={() => setStatusFilter(f.value)}
-            className={`rounded-md px-6 py-2 text-xs font-semibold  tracking-normal transition-colors ${
+            className={`-mb-px border-b-2 px-0.5 pb-3 pt-1 text-sm font-medium transition-colors ${
               statusFilter === f.value
-                ? "bg-primary text-on-primary shadow-md"
-                : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
+                ? "border-gold text-primary"
+                : "border-transparent text-on-surface-variant hover:text-primary"
             }`}
           >
             {f.label}
@@ -118,14 +118,14 @@ export default function ShowingsPage() {
       {/* Showings list */}
       <div className="space-y-4">
         {showings === undefined && (
-          <p className="py-12 text-center text-on-surface-variant">Loading...</p>
+          <p className="py-12 text-center text-sm text-on-surface-variant">Loading...</p>
         )}
 
         {showings?.length === 0 && (
-          <div className="flex flex-col items-center py-20 text-center">
-            <CalendarIcon className="h-12 w-12 text-on-surface-variant/30 mb-4" strokeWidth={1} />
-            <h3 className="font-sans text-2xl font-semibold text-primary">No Showings</h3>
-            <p className="mt-2 text-on-surface-variant">Showing requests from your portal will appear here.</p>
+          <div className="flex flex-col items-center px-4 py-16 text-center">
+            <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50"><CalendarIcon className="h-7 w-7 text-gold-deep" strokeWidth={1.25} /></div>
+            <h3 className="font-display text-xl font-normal text-on-surface">No Showings</h3>
+            <p className="mt-1.5 max-w-sm text-sm text-on-surface-variant">Showing requests from your portal will appear here.</p>
           </div>
         )}
 
@@ -133,20 +133,20 @@ export default function ShowingsPage() {
         {showings?.map((showing: any) => (
           <div
             key={showing._id}
-            className="overflow-hidden rounded-xl bg-surface-container-lowest shadow-none"
+            className="overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]"
           >
             <div className="flex items-stretch">
               {/* Property thumbnail area */}
-              <div className="flex w-20 shrink-0 items-center justify-center bg-surface-container-high">
-                <Building2 className="h-8 w-8 text-on-surface-variant" strokeWidth={1} />
+              <div className="hidden w-20 shrink-0 items-center justify-center bg-muted sm:flex">
+                <Building2 className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
               </div>
 
               {/* Main content */}
-              <div className="flex-1 p-6">
+              <div className="min-w-0 flex-1 p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     {/* Property */}
-                    <h3 className="font-sans text-xl font-semibold text-on-surface">
+                    <h3 className="font-display text-xl font-normal text-on-surface">
                       {showing.listing?.address ?? "Listing unavailable"}
                     </h3>
                     {showing.listing?.city && (
@@ -158,7 +158,7 @@ export default function ShowingsPage() {
 
                   <div className="flex items-center gap-3">
                     {/* Status badge */}
-                    <span className={`rounded-md px-3 py-1 text-[10px] font-semibold  tracking-normal ${STATUS_STYLES[showing.status] ?? ""}`}>
+                    <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium capitalize ${STATUS_STYLES[showing.status] ?? ""}`}>
                       {showing.status}
                     </span>
                   </div>
@@ -206,17 +206,17 @@ export default function ShowingsPage() {
 
                 {/* Notes */}
                 {showing.notes && (
-                  <p className="mt-3 text-sm text-on-surface-variant ">{showing.notes}</p>
+                  <p className="mt-3 text-sm text-on-surface-variant">{showing.notes}</p>
                 )}
                 {showing.agentResponse && (
-                  <p className="mt-2 text-sm text-primary ">Your response: {showing.agentResponse}</p>
+                  <p className="mt-2 text-sm text-primary">Your response: {showing.agentResponse}</p>
                 )}
               </div>
             </div>
 
             {/* Action bar */}
             {showing.status === "pending" && (
-              <div className="border-t border-border bg-surface-container-low/30 px-6 py-4">
+              <div className="border-t border-border bg-muted/40 px-5 py-4 sm:px-6">
                 {respondingId === showing._id ? (
                   <div className="space-y-3">
                     <Textarea
@@ -224,13 +224,13 @@ export default function ShowingsPage() {
                       onChange={(e) => setResponseText(e.target.value)}
                       placeholder="Add a response message (optional)..."
                       rows={2}
-                      className="rounded-lg border-outline-variant/30 bg-surface-container-lowest text-sm"
+                      className="text-sm"
                     />
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         size="sm"
                         onClick={() => handleStatusChange(showing._id, "confirmed", responseText)}
-                        className="rounded-md gap-2 bg-primary text-on-primary"
+                        className="gap-2"
                       >
                         <CheckCircle2 className="h-4 w-4" strokeWidth={1.5} /> Confirm
                       </Button>
@@ -256,7 +256,7 @@ export default function ShowingsPage() {
                   <Button
                     size="sm"
                     onClick={() => setRespondingId(showing._id)}
-                    className="rounded-md gap-2 text-sm font-semibold"
+                    className="gap-2"
                   >
                     <MessageSquare className="h-4 w-4" strokeWidth={1.5} /> Respond
                   </Button>
@@ -265,12 +265,12 @@ export default function ShowingsPage() {
             )}
 
             {showing.status === "confirmed" && (
-              <div className="border-t border-border bg-surface-container-low/30 px-6 py-4">
+              <div className="border-t border-border bg-muted/40 px-5 py-4 sm:px-6">
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => handleStatusChange(showing._id, "completed")}
-                  className="rounded-md gap-2 text-sm font-semibold text-primary"
+                  className="gap-2 text-primary"
                 >
                   <CheckCircle2 className="h-4 w-4" strokeWidth={1.5} /> Mark Completed
                 </Button>

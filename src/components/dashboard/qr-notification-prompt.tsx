@@ -63,9 +63,9 @@ export function QRNotificationPrompt() {
   if (!visible) return null;
 
   return (
-    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-none">
+    <div className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
       <div className="flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-secondary-container text-primary">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold-bright/50">
           <Bell className="h-4 w-4" strokeWidth={1.5} />
         </div>
         <div className="flex-1 min-w-0">
@@ -75,11 +75,10 @@ export function QRNotificationPrompt() {
           <p className="mt-0.5 text-xs text-on-surface-variant">
             Know instantly when a client scans one of your QR codes.
           </p>
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             <Button
               size="sm"
               onClick={handleEnable}
-              className="rounded-md bg-primary px-4 py-1.5 text-xs text-on-primary"
             >
               Enable Notifications
             </Button>
@@ -87,7 +86,6 @@ export function QRNotificationPrompt() {
               size="sm"
               variant="ghost"
               onClick={handleDismiss}
-              className="rounded-md px-3 py-1.5 text-xs"
             >
               Not now
             </Button>
@@ -96,9 +94,9 @@ export function QRNotificationPrompt() {
         <button
           aria-label="Dismiss notification prompt"
           onClick={handleDismiss}
-          className="shrink-0 text-on-surface-variant hover:text-on-surface-variant"
+          className="shrink-0 rounded-md p-1 text-on-surface-variant transition-colors hover:text-on-surface"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" strokeWidth={1.5} />
         </button>
       </div>
     </div>

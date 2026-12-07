@@ -91,11 +91,11 @@ export function VerificationBadges({
   if (fields.length === 0) return null;
 
   return (
-    <div>
-      <h3 className="text-sm font-semibold text-muted-foreground ">
+    <div className="border-t pt-8">
+      <h3 className="text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
         Verification Status
       </h3>
-      <div className="mt-2 space-y-2">
+      <div className="mt-3 divide-y divide-border/70">
         {fields.map(({ field, label, value }) => {
           const result = getResult(field);
           const color = result
@@ -106,17 +106,17 @@ export function VerificationBadges({
             : "Not verified";
 
           const colorClasses: Record<string, string> = {
-            green: "bg-green-100 text-green-700",
-            red: "bg-red-100 text-red-700",
-            yellow: "bg-yellow-100 text-yellow-700",
-            gray: "bg-gray-100 text-gray-500",
+            green: "bg-success-container text-success",
+            red: "bg-error-container text-error",
+            yellow: "bg-warning-container text-warning",
+            gray: "bg-muted text-muted-foreground",
           };
 
           const dotClasses: Record<string, string> = {
-            green: "bg-green-500",
-            red: "bg-red-500",
-            yellow: "bg-yellow-500",
-            gray: "bg-gray-400",
+            green: "bg-success",
+            red: "bg-error",
+            yellow: "bg-warning",
+            gray: "bg-outline",
           };
 
           const isPhone =
@@ -129,20 +129,20 @@ export function VerificationBadges({
           return (
             <div
               key={field}
-              className="flex min-w-0 flex-wrap items-center gap-2 text-sm"
+              className="flex min-w-0 flex-wrap items-center gap-2 py-2 text-sm"
             >
               <span className="w-28 text-xs text-muted-foreground">
                 {label}
               </span>
               <span className="min-w-0 break-all text-xs">{value}</span>
-              <Badge className={`flex items-center gap-1 ${colorClasses[color]}`}>
+              <Badge className={`flex items-center gap-1.5 rounded-md ${colorClasses[color]}`}>
                 <span
-                  className={`inline-block h-1.5 w-1.5 rounded-md ${dotClasses[color]}`}
+                  className={`inline-block h-1.5 w-1.5 rounded-full ${dotClasses[color]}`}
                 />
                 {statusLabel}
               </Badge>
               {result?.lineType && isPhone && (
-                <Badge className="rounded bg-gray-100 text-gray-600">
+                <Badge className="rounded-md bg-muted text-muted-foreground">
                   {getLineTypeLabel(result.lineType)}
                 </Badge>
               )}
@@ -152,7 +152,7 @@ export function VerificationBadges({
                 </span>
               )}
               {showSmsWarning && (
-                <Badge className="rounded bg-orange-100 text-orange-700">
+                <Badge className="rounded-md bg-warning-container text-warning">
                   SMS won&apos;t work
                 </Badge>
               )}
@@ -176,7 +176,7 @@ export function VerificationBadges({
         })}
       </div>
       {verifications === undefined && (
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           Loading verification status...
         </p>
       )}

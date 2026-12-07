@@ -34,7 +34,7 @@ export default function MlsConnectionsPage() {
   const syncStatusBadge = (lastSyncedAt: number | null) => {
     if (!lastSyncedAt) {
       return (
-        <span className="inline-block rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">
+        <span className="inline-flex h-5 items-center rounded-sm px-2 text-xs font-medium bg-muted text-muted-foreground">
           No data
         </span>
       );
@@ -42,20 +42,20 @@ export default function MlsConnectionsPage() {
     const hoursSince = (now - lastSyncedAt) / (1000 * 60 * 60);
     if (hoursSince < 4) {
       return (
-        <span className="inline-block rounded bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
+        <span className="inline-flex h-5 items-center rounded-sm px-2 text-xs font-medium bg-success-container text-success">
           Healthy
         </span>
       );
     }
     if (hoursSince < 24) {
       return (
-        <span className="inline-block rounded bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-800">
+        <span className="inline-flex h-5 items-center rounded-sm px-2 text-xs font-medium bg-warning-container text-warning">
           Stale
         </span>
       );
     }
     return (
-      <span className="inline-block rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">
+      <span className="inline-flex h-5 items-center rounded-sm px-2 text-xs font-medium bg-error-container text-error">
         Outdated
       </span>
     );
@@ -73,18 +73,18 @@ export default function MlsConnectionsPage() {
   if (connections === undefined) {
     return (
       <div>
-        <h1 className="text-2xl font-semibold">MLS Connections</h1>
-        <p className="mt-4 text-muted-foreground">Loading...</p>
+        <h1 className="text-2xl text-primary">MLS Connections</h1>
+        <p className="mt-4 text-sm text-muted-foreground">Loading...</p>
       </div>
     );
   }
 
   return (
     <div>
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">MLS Connections</h1>
-          <p className="mt-1 text-muted-foreground">
+          <h1 className="text-2xl text-primary">MLS Connections</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
             All MLS connections across organizations
           </p>
         </div>
@@ -99,23 +99,23 @@ export default function MlsConnectionsPage() {
       </div>
 
       {/* Summary */}
-      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-lg border p-4">
+      <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
           <p className="text-sm text-muted-foreground">Total Connections</p>
-          <p className="mt-1 text-2xl font-semibold">{connections.length}</p>
+          <p className="mt-2 font-display text-3xl tabular-nums text-primary">{connections.length}</p>
         </div>
-        <div className="rounded-lg border p-4">
+        <div className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
           <p className="text-sm text-muted-foreground">Total Listings</p>
-          <p className="mt-1 text-2xl font-semibold">
+          <p className="mt-2 font-display text-3xl tabular-nums text-primary">
             {connections
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               .reduce((sum: number, c: any) => sum + c.listingCount, 0)
               .toLocaleString()}
           </p>
         </div>
-        <div className="rounded-lg border p-4">
+        <div className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
           <p className="text-sm text-muted-foreground">Stale/Outdated</p>
-          <p className="mt-1 text-2xl font-semibold">
+          <p className="mt-2 font-display text-3xl tabular-nums text-primary">
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {connections.filter((c: any) => {
               if (!c.lastSyncedAt) return true;
@@ -126,25 +126,25 @@ export default function MlsConnectionsPage() {
       </div>
 
       {/* Connections Table */}
-      <div className="mt-4 overflow-x-auto">
-        <Table className="w-full text-sm">
+      <div className="mt-8 overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
+        <Table>
           <TableHeader>
-            <TableRow className="border-b text-left">
-              <TableHead className="px-3 py-2">Organization</TableHead>
-              <TableHead className="px-3 py-2">Tier</TableHead>
-              <TableHead className="px-3 py-2">MLS Board(s)</TableHead>
-              <TableHead className="px-3 py-2">Listings</TableHead>
-              <TableHead className="px-3 py-2">Last Sync</TableHead>
-              <TableHead className="px-3 py-2">Sync Status</TableHead>
-              <TableHead className="px-3 py-2">Org Status</TableHead>
-              <TableHead className="px-3 py-2">Actions</TableHead>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Organization</TableHead>
+              <TableHead>Tier</TableHead>
+              <TableHead>MLS Board(s)</TableHead>
+              <TableHead>Listings</TableHead>
+              <TableHead>Last Sync</TableHead>
+              <TableHead>Sync Status</TableHead>
+              <TableHead>Org Status</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {connections.map((conn: any) => (
-              <TableRow key={conn.orgId} className="border-b hover:bg-muted/40">
-                <TableCell className="px-3 py-2 font-medium">
+              <TableRow key={conn.orgId}>
+                <TableCell className="font-medium">
                   <a
                     href={`/admin/organizations/${conn.orgId}`}
                     className="hover:underline"
@@ -152,23 +152,23 @@ export default function MlsConnectionsPage() {
                     {conn.orgName}
                   </a>
                 </TableCell>
-                <TableCell className="px-3 py-2 capitalize">{conn.tier}</TableCell>
-                <TableCell className="px-3 py-2">
+                <TableCell className="capitalize">{conn.tier}</TableCell>
+                <TableCell>
                   {conn.mlsConnections.join(", ")}
                 </TableCell>
-                <TableCell className="px-3 py-2">
+                <TableCell>
                   {conn.listingCount.toLocaleString()}
                 </TableCell>
-                <TableCell className="px-3 py-2 text-muted-foreground">
+                <TableCell className="text-muted-foreground">
                   <span title={formatDate(conn.lastSyncedAt)}>
                     {timeSince(conn.lastSyncedAt)}
                   </span>
                 </TableCell>
-                <TableCell className="px-3 py-2">
+                <TableCell>
                   {syncStatusBadge(conn.lastSyncedAt)}
                 </TableCell>
-                <TableCell className="px-3 py-2 capitalize">{conn.status}</TableCell>
-                <TableCell className="px-3 py-2">
+                <TableCell className="capitalize">{conn.status}</TableCell>
+                <TableCell>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -187,7 +187,7 @@ export default function MlsConnectionsPage() {
           </TableBody>
         </Table>
         {connections.length === 0 && (
-          <p className="py-8 text-center text-muted-foreground">
+          <p className="py-12 text-center text-sm text-muted-foreground">
             No MLS connections found across organizations.
           </p>
         )}
