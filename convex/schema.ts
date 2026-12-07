@@ -890,14 +890,14 @@ export default defineSchema({
     // The flyer layout and pieces this agent's flyers start with.
     flyerLayout: v.optional(flyerLayout),
     flyerShowDefaults: v.optional(flyerShow),
-    // What the assistant said it saw in the agent's old posts, when the look was learned from them.
-    lookSummary: v.optional(v.string()),
-    lookLearnedAt: v.optional(v.number()),
     flyerTextSize: v.optional(flyerSize),
     flyerPhotoSize: v.optional(flyerSize),
     // The layout copied from the agent's own past flyer, and when.
     flyerCopy: v.optional(flyerCopy),
     flyerCopyAt: v.optional(v.number()),
+    // What the assistant said it saw in the agent's old posts, when the look was learned from them.
+    lookSummary: v.optional(v.string()),
+    lookLearnedAt: v.optional(v.number()),
     lookSpendUsd: v.optional(v.number()),
     updatedAt: v.number(),
   })

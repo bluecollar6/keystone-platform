@@ -7,6 +7,7 @@ import { Home, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PropertyAddForm } from "@/components/dashboard/property-add-form";
+import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { api } from "../../../convex/_generated/api";
@@ -38,6 +39,11 @@ export function PropertiesList() {
   const canEdit = useCanEdit();
   const [adding, setAdding] = useState(false);
   const showForm = adding;
+  // Closed sales have their own list, so the working list stays short.
+  const [list, setList] = useState<"active" | "closed">("active");
+  const closedCount = properties?.filter((property) => property.stage === "closed").length ?? 0;
+  const activeCount = (properties?.length ?? 0) - closedCount;
+  const shown = properties?.filter((property) => (property.stage === "closed") === (list === "closed"));
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -58,7 +64,25 @@ export function PropertiesList() {
 
       {showForm && <PropertyAddForm onCancel={() => setAdding(false)} />}
 
-      {properties === undefined ? (
+      {properties && properties.length > 0 ? (
+        <div role="group" aria-label="Which properties to show" className="mt-6 flex flex-wrap gap-2">
+          {([["active", `Active (${activeCount})`], ["closed", `Closed (${closedCount})`]] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={list === value}
+              onClick={() => setList(value)}
+              className={`rounded-full border px-3 py-1.5 text-sm font-medium ${
+                list === value ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-accent"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {properties === undefined || shown === undefined ? (
         <p role="status" className="mt-8 border-y px-2 py-6 text-sm text-muted-foreground">
           Loading your properties…
         </p>
@@ -67,16 +91,22 @@ export function PropertiesList() {
           No properties yet. Add the first one you are working on, even if the
           listing is not signed.
         </p>
+      ) : shown.length === 0 ? (
+        <p className="mt-4 border-y px-2 py-6 text-sm text-muted-foreground">
+          {list === "closed"
+            ? "No closed sales yet. A property moves here when you set its stage to Closed."
+            : "No active properties. Your closed sales are under Closed."}
+        </p>
       ) : (
-        <ul className="mt-8 border-y">
-          {properties.map((property) => {
+        <ul className="mt-4 border-y">
+          {shown.map((property) => {
             const facts = formatFacts(property);
             const price = formatPrice(property.listPrice);
             return (
-              <li key={property._id} className="border-b last:border-0">
+              <li key={property._id} className="flex items-center border-b last:border-0">
                 <Link
                   href={`/dashboard/properties/${property._id}`}
-                  className="flex items-center gap-4 px-2 py-4 hover:bg-accent/50"
+                  className="flex min-w-0 flex-1 items-center gap-4 px-2 py-4 hover:bg-accent/50"
                 >
                   {property.coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -112,6 +142,7 @@ export function PropertiesList() {
                     </span>
                   </span>
                 </Link>
+                {canEdit ? <PropertyDeleteButton compact id={property._id} address={property.address} /> : null}
               </li>
             );
           })}

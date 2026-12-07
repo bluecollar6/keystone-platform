@@ -75,6 +75,7 @@ import type * as propertyAssistantActions from "../propertyAssistantActions.js";
 import type * as propertyFlyer from "../propertyFlyer.js";
 import type * as propertyRecords from "../propertyRecords.js";
 import type * as propertyReelActions from "../propertyReelActions.js";
+import type * as propertyRemove from "../propertyRemove.js";
 import type * as propertySocial from "../propertySocial.js";
 import type * as propertyVideo from "../propertyVideo.js";
 import type * as propertyVideoActions from "../propertyVideoActions.js";
@@ -152,8 +153,8 @@ declare const fullApi: ApiFromModules<{
   "lib/billingCatalog": typeof lib_billingCatalog;
   "lib/flyer": typeof lib_flyer;
   "lib/flyerCopy": typeof lib_flyerCopy;
-  "lib/logger": typeof lib_logger;
   "lib/listingPage": typeof lib_listingPage;
+  "lib/logger": typeof lib_logger;
   "lib/look": typeof lib_look;
   "lib/onboarding": typeof lib_onboarding;
   "lib/permissions": typeof lib_permissions;
@@ -166,8 +167,8 @@ declare const fullApi: ApiFromModules<{
   "lib/videoWorker": typeof lib_videoWorker;
   "lib/webhookReceipt": typeof lib_webhookReceipt;
   "lib/withRetry": typeof lib_withRetry;
-  listings: typeof listings;
   listingLinkActions: typeof listingLinkActions;
+  listings: typeof listings;
   mockListings: typeof mockListings;
   newsletterActions: typeof newsletterActions;
   newsletters: typeof newsletters;
@@ -181,6 +182,7 @@ declare const fullApi: ApiFromModules<{
   propertyFlyer: typeof propertyFlyer;
   propertyRecords: typeof propertyRecords;
   propertyReelActions: typeof propertyReelActions;
+  propertyRemove: typeof propertyRemove;
   propertySocial: typeof propertySocial;
   propertyVideo: typeof propertyVideo;
   propertyVideoActions: typeof propertyVideoActions;

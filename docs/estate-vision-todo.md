@@ -165,6 +165,10 @@ Done that day
 - [x] The six stage buttons stay as they were (a dropdown was tried and Colin preferred the buttons)
 - [x] A Property info button holds the details and Archive; the facts show as one line under the address
 - [x] A stage with several tools shows them as a row of buttons, one tool on screen at a time (Colin, 2026-12-06): Photos and Description in Prep; Promo video, Social posts and Flyer in Marketing. The checklist's "Go to" links press the right button
+- [x] Properties has two lists, Active and Closed, so finished sales are out of the way (Colin, 2026-12-06)
+- [x] Delete a property for good, from the list (bin) or from Property info. It asks first and says what goes with it: photos, description, posts, flyer, video. Refused while a video is being made. Archive is still there for hiding without deleting
+- [x] Social posts no longer show on the Live, Under contract and Closed stages (Colin, 2026-12-06). The posts for those stages (open house, price change, under contract, sold) are opened from the Content page
+- [ ] Deleting a property does not remove the house from the video maker app itself, only the copies kept here
 - [x] Content page in the menu, after Contacts: every property with where its promo video, social posts and flyer stand, each one click from the tool
 - [ ] Content page: show the finished video, pictures and flyer themselves (watch, download) and not only where they stand
 - [x] Personalize is split into a row of buttons the same way: Contact line, Design, Writing style. One Save keeps all three (Colin, 2026-12-06)

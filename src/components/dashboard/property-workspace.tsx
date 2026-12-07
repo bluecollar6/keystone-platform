@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -17,6 +18,7 @@ import { useCanEdit } from "@/hooks/use-can-edit";
 import { usePhotoUpload } from "@/hooks/use-photo-upload";
 import { VideoSection } from "@/components/dashboard/property-video";
 import { FlyerEditor } from "@/components/dashboard/property-flyer-editor";
+import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
 import { SocialSection } from "@/components/dashboard/property-social-posts";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
@@ -52,9 +54,10 @@ const STAGE_TOOLS: Record<Property["stage"], PropertyTool[]> = {
   prospect: [],
   prep: ["photos", "description"],
   marketing: ["video", "social", "flyer"],
-  live: ["social"],
-  under_contract: ["social"],
-  closed: ["social"],
+  // The posts written for these stages (open house, price change, under contract, sold) are opened from the Content page.
+  live: [],
+  under_contract: [],
+  closed: [],
 };
 
 const SECTION_FOR_TOOL: Record<Exclude<NonNullable<PropertyStep["tool"]>, "details">, { tool: PropertyTool; label: string }> = {
@@ -1017,6 +1020,7 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
 
 function ArchiveSection({ property, canEdit }: { property: Property; canEdit: boolean }) {
   const setArchived = useMutation(api.properties.setArchived);
+  const router = useRouter();
   if (!canEdit) return null;
   const archived = Boolean(property.archivedAt);
 
@@ -1031,9 +1035,12 @@ function ArchiveSection({ property, canEdit }: { property: Property; canEdit: bo
 
   return (
     <section className="mt-4">
-      <Button type="button" variant="outline" onClick={() => void toggle()}>
-        {archived ? "Restore this property" : "Archive this property"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={() => void toggle()}>
+          {archived ? "Restore this property" : "Archive this property"}
+        </Button>
+        <PropertyDeleteButton id={property._id} address={property.address} onDeleted={() => router.push("/dashboard/properties")} />
+      </div>
       {!archived ? (
         <p className="mt-2 text-sm text-muted-foreground">
           Archiving hides it from your list. Nothing is deleted, and you can restore it.

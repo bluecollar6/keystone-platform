@@ -391,6 +391,35 @@ describe("Properties list", () => {
     expect(state.calls.map((call) => call.name)).toEqual(["properties:create"]);
   });
 
+  it("keeps closed sales on their own list, and deletes a property only after asking", async () => {
+    const { toast } = await import("sonner");
+    const row = (over: Record<string, unknown>) => ({
+      _id: "p1", address: "12 Palm Way", city: "Cape Coral", stage: "prep", photoCount: 0, coverUrl: null,
+      progress: { done: 0, total: 3 }, nextStep: null, ...over,
+    });
+    state.list = [row({}), row({ _id: "p2", address: "9 Sold St", stage: "closed" })];
+    state.results["propertyRemove:remove"] = { ok: true };
+    render(<PropertiesList />);
+    const which = within(screen.getByRole("group", { name: "Which properties to show" }));
+    expect(which.getByRole("button", { name: "Active (1)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("12 Palm Way")).toBeInTheDocument();
+    expect(screen.queryByText("9 Sold St")).not.toBeInTheDocument();
+    fireEvent.click(which.getByRole("button", { name: "Closed (1)" }));
+    expect(screen.getByText("9 Sold St")).toBeInTheDocument();
+    expect(screen.queryByText("12 Palm Way")).not.toBeInTheDocument();
+
+    // The bin asks first, says what goes with the property, and "Keep it" changes nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Delete 9 Sold St" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.getByText(/photos, description, social posts, flyer and promo video are deleted/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Keep it" }));
+    expect(state.calls).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Delete 9 Sold St" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete for good" }));
+    await waitFor(() => expect(state.calls).toEqual([{ name: "propertyRemove:remove", args: { id: "p2" } }]));
+    expect(toast.success).toHaveBeenCalledWith("9 Sold St was deleted.");
+  });
+
   it("hides the add button from read-only members", () => {
     state.list = [];
     state.role = "viewer";
@@ -401,12 +430,13 @@ describe("Properties list", () => {
 
 // Each stage shows only its own tools, and the details sit behind the Property info button.
 // The page follows the property's stage, so a test looks at a stage by putting the property in it.
-const STAGE_NUMBER: Record<string, string> = { prep: "2. Prep", marketing: "3. Marketing", live: "4. Live" };
-function look(stage: string) {
+const STAGE_NUMBER: Record<string, string> = { prep: "2. Prep", marketing: "3. Marketing", live: "4. Live", under_contract: "5. Under contract", closed: "6. Closed" };
+// `show` opens a tool the way the Content page does, which is how the posts of a later stage are reached.
+function look(stage: string, show?: string) {
   const current = state.workspace as { property: Record<string, unknown> };
   state.workspace = { ...current, property: { ...current.property, stage } };
   cleanup();
-  render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+  render(<PropertyWorkspace id={"p1" as Id<"properties">} show={show} />);
   expect(screen.getByRole("button", { name: STAGE_NUMBER[stage] })).toHaveAttribute("aria-current", "step");
 }
 /** A stage with several tools shows one at a time; this presses a tool's button in the row. */
@@ -455,9 +485,14 @@ describe("Property page", () => {
     tool("Flyer");
     expect(regions()).toEqual(["Flyer"]);
     expect(screen.getByRole("button", { name: "Flyer" })).toHaveAttribute("aria-pressed", "true");
-    // A stage with one tool needs no row.
-    look("live");
-    expect(screen.queryByRole("group", { name: "Tools for this stage" })).toBeNull();
+    // After Marketing the page is the checklist alone: no posts, video or flyer.
+    for (const stage of ["live", "under_contract", "closed"]) {
+      look(stage);
+      expect(screen.queryByRole("group", { name: "Tools for this stage" })).toBeNull();
+      expect(regions()).toEqual([]);
+    }
+    // The posts written for those stages are opened from the Content page.
+    look("live", "social");
     expect(regions()).toEqual(["Social posts"]);
     fireEvent.click(screen.getByRole("button", { name: "6. Closed" }));
     await waitFor(() => expect(state.calls).toEqual([{ name: "properties:setStage", args: { id: "p1", stage: "closed" } }]));
@@ -474,12 +509,11 @@ describe("Property page", () => {
     state.workspace = { ...base, property: { ...base.property, stage: "live" } };
     render(<PropertyWorkspace id={"p1" as Id<"properties">} show="flyer" />);
     expect(screen.getByRole("region", { name: "Flyer" })).toBeInTheDocument();
-    tool("Social posts");
-    expect(screen.getByRole("region", { name: "Social posts" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Social posts" })).toBeNull();
     // A name that is not a tool is ignored.
     cleanup();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} show="nonsense" />);
-    expect(screen.getByRole("region", { name: "Social posts" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Social posts" })).toBeNull();
   });
 
   it("ticks a manual step and moves to the next stage", async () => {
@@ -608,7 +642,7 @@ describe("Property page", () => {
     expect(launch.getByLabelText("Price")).toHaveValue("show");
     // The choices are tucked away, with what they are set to on the line that opens them.
     expect(launch.getByText(/plain, medium, price shown, no emoji/)).toBeInTheDocument();
-    look("live");
+    look("live", "social");
     const social = within(screen.getByRole("region", { name: "Social posts" }));
     expect(within(social.getByLabelText("What is the post about?")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Open house", "Price change"]);
     fireEvent.click(social.getByRole("button", { name: "Write the posts for about $0.04" }));
