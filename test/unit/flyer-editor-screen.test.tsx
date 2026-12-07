@@ -29,6 +29,8 @@ vi.mock("@/lib/pdf-picture", () => ({ pdfPageToPicture: async () => "blob:page-p
 vi.mock("@/lib/design-image", () => ({
   pictureForPdf: async (url: string) => `data:${url}`,
   preparePastPost: async () => ({ picture: new Blob(["jpeg"], { type: "image/jpeg" }), colors: new Map() }),
+  cropPicture: async () => new Blob(["cut"], { type: "image/png" }),
+  prepareHeadshot: async () => new Blob(["face"], { type: "image/jpeg" }),
 }));
 vi.mock("@/lib/look-palette", () => ({ sharedColors: () => ["#5b2333"] }));
 
@@ -229,7 +231,7 @@ describe("the flyer editor", () => {
     state.results["propertyFlyer:saveCopy"] = { ok: true };
     render(<FlyerEditor data={workspace()} canEdit />);
     expect(screen.queryByRole("radio", { name: "My flyer" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Have a flyer you already like? Copy its layout" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use my own flyer: upload one and copy its layout" }));
     const panel = within(screen.getByRole("region", { name: "Copy the layout of a flyer you already use" }));
     // Nothing is priced or sent until a flyer is chosen.
     expect(panel.queryByRole("button", { name: /Copy this layout/ })).toBeNull();
@@ -253,7 +255,7 @@ describe("the flyer editor", () => {
   it("drops a copied layout the agent does not like, and says why when a flyer cannot be read", async () => {
     state.results["flyerCopyActions:read"] = { ok: true, costUsd: 0.07, copy: COPY };
     render(<FlyerEditor data={workspace()} canEdit />);
-    fireEvent.click(screen.getByRole("button", { name: "Have a flyer you already like? Copy its layout" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use my own flyer: upload one and copy its layout" }));
     const panel = within(screen.getByRole("region", { name: "Copy the layout of a flyer you already use" }));
     const upload = () => fireEvent.change(panel.getByLabelText("A flyer you already use"), { target: { files: [new File(["x"], "old.png", { type: "image/png" })] } });
     upload();
@@ -267,6 +269,73 @@ describe("the flyer editor", () => {
     upload();
     fireEvent.click(await panel.findByRole("button", { name: /Copy this layout/ }));
     expect((await panel.findByRole("alert")).textContent).toContain("does not look like a one-page property flyer");
+  });
+
+  it("asks in a pop-up whether to fill Personalize from the flyer, only for what is missing, and saves on yes", async () => {
+    const withFaces = { ...COPY, blocks: [...COPY.blocks, piece("headshot", 0.05, 0.6, 0.12, 0.1), piece("logo", 0.2, 0.9, 0.12, 0.06)] };
+    state.results["flyerCopyActions:read"] = {
+      ok: true, costUsd: 0.07, copy: withFaces,
+      // This agent already has a name, phone, brokerage and logo. Only the website, email and headshot are missing.
+      details: { name: "Derek Williamson", phone: "(206) 555-4455", brokerageName: "Pacific Real Estate Solutions", website: "www.pacrealsolutions.com", email: "derek@example.com" },
+    };
+    state.results["personalize:fillDetails"] = { saved: ["website"] };
+    state.results["personalize:generateDesignUploadUrl"] = "https://upload.test/put";
+    state.results["personalize:setDesignImage"] = { ok: true };
+    const fetched = vi.fn(async () => ({ ok: true, json: async () => ({ storageId: "stored-1" }) }));
+    vi.stubGlobal("fetch", fetched);
+    render(<FlyerEditor data={workspace()} canEdit />);
+    fireEvent.click(screen.getByRole("button", { name: "Use my own flyer: upload one and copy its layout" }));
+    const panel = within(screen.getByRole("region", { name: "Copy the layout of a flyer you already use" }));
+    fireEvent.change(panel.getByLabelText("A flyer you already use"), { target: { files: [new File(["x"], "old.png", { type: "image/png" })] } });
+    fireEvent.click(await panel.findByRole("button", { name: /Copy this layout/ }));
+    const popup = within(await screen.findByRole("alertdialog", { name: "Use the details on this flyer to fill in Personalize?" }));
+    // What the agent already filled in is never offered, so it cannot be replaced.
+    expect(popup.queryByRole("checkbox", { name: /Name/ })).toBeNull();
+    expect(popup.queryByRole("checkbox", { name: /Phone/ })).toBeNull();
+    expect(popup.queryByRole("checkbox", { name: /Brokerage/ })).toBeNull();
+    expect(popup.queryByRole("checkbox", { name: /Your logo/ })).toBeNull();
+    // It says what it left alone, so nothing looks missed.
+    expect(popup.getByText(/yours\s+stay: name, phone, brokerage, logo\./)).toBeTruthy();
+    expect((popup.getByRole("checkbox", { name: /Website:\s*www\.pacrealsolutions\.com/ }) as HTMLInputElement).checked).toBe(true);
+    expect((popup.getByRole("checkbox", { name: /Your headshot/ }) as HTMLInputElement).checked).toBe(true);
+    // A wrong one can be unticked. Nothing is saved by looking.
+    fireEvent.click(popup.getByRole("checkbox", { name: /Email/ }));
+    expect(called("personalize:fillDetails")).toHaveLength(0);
+    expect(fetched).not.toHaveBeenCalled();
+
+    await act(async () => { fireEvent.click(popup.getByRole("button", { name: "Yes, fill them in" })); });
+    expect(called("personalize:fillDetails")).toEqual([{ website: "www.pacrealsolutions.com" }]);
+    expect(called("personalize:setDesignImage")).toEqual([{ kind: "headshot", storageId: "stored-1" }]);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    // The layout is a separate choice, still waiting.
+    expect(called("propertyFlyer:saveCopy")).toHaveLength(0);
+    expect(panel.getByRole("button", { name: "Use this for my flyers" })).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
+  it("saves nothing when the agent says no, and does not ask at all when Personalize is already filled in", async () => {
+    state.results["flyerCopyActions:read"] = { ok: true, costUsd: 0.07, copy: COPY, details: { name: "Derek Williamson", email: "derek@example.com" } };
+    const { unmount } = render(<FlyerEditor data={workspace()} canEdit />);
+    const start = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Use my own flyer: upload one and copy its layout" }));
+      const panel = within(screen.getByRole("region", { name: "Copy the layout of a flyer you already use" }));
+      fireEvent.change(panel.getByLabelText("A flyer you already use"), { target: { files: [new File(["x"], "old.png", { type: "image/png" })] } });
+      fireEvent.click(await panel.findByRole("button", { name: /Copy this layout/ }));
+      return panel;
+    };
+    await start();
+    const no = await screen.findByRole("button", { name: "No thanks" });
+    await act(async () => { fireEvent.click(no); });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(called("personalize:fillDetails")).toHaveLength(0);
+    unmount();
+
+    // Everything the flyer shows is already in Personalize: no question, and their own details stay.
+    render(<FlyerEditor data={workspace({}, { email: "sam@example.com" })} canEdit />);
+    const panel = await start();
+    await panel.findByRole("button", { name: "Use this for my flyers" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(called("personalize:fillDetails")).toHaveLength(0);
   });
 
   it("offers My flyer beside the ready-made designs once the agent has one, without the photo size control, and can remove it", async () => {

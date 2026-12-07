@@ -31,7 +31,9 @@ vi.mock("@/lib/design-image", () => ({
   prepareHeadshot: async () => new Blob(["face"], { type: "image/jpeg" }),
   preparePastPost: async () => ({ picture: { arrayBuffer: async () => new ArrayBuffer(4) }, colors: new Map() }),
   pictureForPdf: async () => null,
+  cropPicture: async () => new Blob(["cut"], { type: "image/png" }),
 }));
+vi.mock("@/lib/pdf-picture", () => ({ pdfPageToPicture: async () => null }));
 
 function saved(overrides: Record<string, unknown> = {}) {
   return {
@@ -108,6 +110,38 @@ describe("the Design section of Personalize", () => {
     expect(upload).toHaveBeenCalledWith("https://upload.test/1", expect.objectContaining({ method: "POST" }));
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Logo saved"));
     vi.unstubAllGlobals();
+  });
+
+  it("takes the agent's own flyer in Personalize too, fills the missing contact details on a yes, and keeps them on the next Save", async () => {
+    state.saved = saved();
+    const copy = {
+      accentColor: "#5b2333", fontStyle: "elegant", summary: "Your flyer has one large photo.",
+      blocks: ["photo", "address", "agent"].map((kind, index) => ({ kind, x: 0, y: index * 0.3, w: 1, h: 0.25, color: "dark", align: "left", size: kind === "photo" ? 0 : 12 })),
+    };
+    state.results = {
+      "flyerCopyActions:read": { ok: true, costUsd: 0.07, copy, details: { name: "Derek Williamson", website: "www.pacrealsolutions.com" } },
+      "personalize:fillDetails": { saved: ["website"] },
+      "propertyFlyer:saveCopy": { ok: true },
+    };
+    render(<PersonalizeForm />);
+    // The Contact part links straight to it.
+    fireEvent.click(screen.getByRole("button", { name: "Have a flyer with these on it? Fill them in from the flyer" }));
+    const panel = within(screen.getByRole("region", { name: "Copy the layout of a flyer you already use" }));
+    fireEvent.change(panel.getByLabelText("A flyer you already use"), { target: { files: files(1) } });
+    fireEvent.click(await panel.findByRole("button", { name: /Copy this layout/ }));
+    const popup = within(await screen.findByRole("alertdialog", { name: "Use the details on this flyer to fill in Personalize?" }));
+    // The name is already typed in, so only the website is offered.
+    expect(popup.queryByRole("checkbox", { name: /Name/ })).toBeNull();
+    fireEvent.click(popup.getByRole("button", { name: "Yes, fill them in" }));
+    await waitFor(() => expect(called("personalize:fillDetails")).toEqual([{ website: "www.pacrealsolutions.com" }]));
+    // There is no flyer page here, so the panel says where the layout can be seen.
+    expect(panel.getByText(/You can see it on any property/)).toBeTruthy();
+    // The form now holds the website, so pressing Save does not wipe it.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Contact line" }));
+    expect((screen.getByLabelText("Website") as HTMLInputElement).value).toBe("www.pacrealsolutions.com");
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(called("personalize:save")[0]).toMatchObject({ name: "Sam Agent", website: "www.pacrealsolutions.com" }));
   });
 
   it("says in plain words when the server refuses a picture", async () => {

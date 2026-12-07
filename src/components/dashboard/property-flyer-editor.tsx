@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Upload } from "lucide-react";
 import { pictureForPdf } from "@/lib/design-image";
 import { pdfPageToPicture } from "@/lib/pdf-picture";
 import { flyerContent, flyerGaps, flyerShows, flyerSizesOf, flyerSpecOf } from "@/lib/flyer-content";
@@ -397,17 +397,37 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
                   <CopyPicture copy={ownCopy} color={layout === "custom" ? content.accentColor : ownCopy.accentColor} />
                   <span className="text-sm font-medium">My flyer</span>
                 </label>
-              ) : null}
+              ) : (
+                // The way in to copying a flyer the agent already uses: a card of its own beside the ready-made designs, so it is not missed.
+                <button
+                  type="button"
+                  aria-label="Use my own flyer: upload one and copy its layout"
+                  aria-expanded={copying}
+                  onClick={() => setCopying(true)}
+                  className="col-span-2 flex items-center gap-3 rounded-lg border border-dashed bg-card p-2.5 text-left transition-colors hover:border-gold/60"
+                >
+                  <span aria-hidden="true" className="flex h-[66px] w-[51px] shrink-0 items-center justify-center rounded-sm border border-dashed">
+                    <Upload className="h-5 w-5 text-muted-foreground" />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-medium">Use my own flyer</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      Upload a flyer you already use and every new one is laid out the same way.
+                    </span>
+                  </span>
+                </button>
+              )}
             </div>
-            {!copying ? (
+            {ownCopy && !copying ? (
               <button type="button" className="mt-2 text-xs font-medium text-primary hover:underline" onClick={() => setCopying(true)}>
-                {ownCopy ? "Copy a different flyer of yours, or remove My flyer" : "Have a flyer you already like? Copy its layout"}
+                Copy a different flyer of yours, or remove My flyer
               </button>
             ) : null}
           </fieldset>
 
           {copying ? (
             <FlyerCopyPanel
+              agent={agent}
               hasCopy={Boolean(ownCopy)}
               trial={trial}
               onTry={setTrial}

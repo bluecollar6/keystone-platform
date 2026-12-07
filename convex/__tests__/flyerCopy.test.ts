@@ -127,6 +127,52 @@ describe("reading an agent's own flyer", () => {
   });
 });
 
+describe("the agent's own details on the flyer", () => {
+  const PRINTED = {
+    name: "  Derek   Williamson ",
+    phone: "(206) 555-4455",
+    email: "not an email",
+    brokerageName: "Pacific Real Estate Solutions",
+    licenseNumber: "",
+    website: "www.pacrealsolutions.com",
+  };
+
+  it("are read in the same look, tidied, and not saved by the reading", async () => {
+    const { asA } = await setup();
+    sdk.create.mockResolvedValueOnce(reply({ ...READ, agentDetails: PRINTED }));
+    const result = await asA.action(api.flyerCopyActions.read, { picture: picture() });
+    if (!result.ok) throw new Error("expected a layout");
+    // The blank line and the value that is not an email are left out.
+    expect(result.details).toEqual({
+      name: "Derek Williamson",
+      phone: "(206) 555-4455",
+      brokerageName: "Pacific Real Estate Solutions",
+      website: "www.pacrealsolutions.com",
+    });
+    expect((await agentOf(asA)).name ?? "").not.toBe("Derek Williamson");
+    // An older answer with no details still works.
+    sdk.create.mockResolvedValueOnce(reply(READ));
+    expect(await asA.action(api.flyerCopyActions.read, { picture: picture() })).toMatchObject({ ok: true, details: {} });
+  });
+
+  it("fill only the lines the agent chose, for that person only, and leave the rest of Personalize alone", async () => {
+    const { t, asA, asA2, asB } = await setup();
+    await asA.mutation(api.personalize.save, { name: "Old Name", email: "kept@example.com", closingLine: "Call me today" });
+    expect(await asA.mutation(api.personalize.fillDetails, { name: " Derek Williamson ", phone: "(206) 555-4455", email: "nonsense", website: "" })).toEqual({
+      saved: ["name", "phone"],
+    });
+    const mine = await asA.query(api.personalize.get, {});
+    expect(mine).toMatchObject({ name: "Derek Williamson", phone: "(206) 555-4455", email: "kept@example.com", closingLine: "Call me today" });
+    // A colleague and another workspace are untouched.
+    expect((await asA2.query(api.personalize.get, {})).name).not.toBe("Derek Williamson");
+    expect((await asB.query(api.personalize.get, {})).name).not.toBe("Derek Williamson");
+    // It also works for someone who has never opened Personalize, and not for a signed-out visitor.
+    expect(await asB.mutation(api.personalize.fillDetails, { brokerageName: "Pacific Real Estate Solutions" })).toEqual({ saved: ["brokerageName"] });
+    expect((await asB.query(api.personalize.get, {})).brokerageName).toBe("Pacific Real Estate Solutions");
+    await expect(t.mutation(api.personalize.fillDetails, { name: "Nobody" })).rejects.toThrow();
+  });
+});
+
 describe("keeping a copied layout", () => {
   it("becomes that person's usual flyer, tidied, and nobody else's", async () => {
     const { t, asA, asA2, asB } = await setup();

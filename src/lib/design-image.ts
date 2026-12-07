@@ -167,3 +167,52 @@ export async function pictureForPdf(
     bitmap.close();
   }
 }
+
+/**
+ * A piece cut out of a picture, as a PNG. `box` is in fractions of the picture
+ * (0 to 1). With `clearPaleBackground`, a flat pale background is made
+ * see-through, so a logo cut from a flyer does not carry a grey box with it;
+ * a dark background is kept, because a white logo would vanish without it.
+ */
+export async function cropPicture(
+  file: Blob,
+  box: { x: number; y: number; w: number; h: number },
+  options: { clearPaleBackground?: boolean } = {},
+): Promise<Blob | null> {
+  const image = await decode(file);
+  if (!image) return null;
+  try {
+    const left = Math.max(0, Math.round(box.x * image.width));
+    const top = Math.max(0, Math.round(box.y * image.height));
+    const width = Math.min(image.width - left, Math.round(box.w * image.width));
+    const height = Math.min(image.height - top, Math.round(box.h * image.height));
+    if (width < 24 || height < 24) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(image.source, left, top, width, height, 0, 0, width, height);
+    if (options.clearPaleBackground) {
+      const pixels = context.getImageData(0, 0, width, height);
+      const data = pixels.data;
+      // The background is taken from the four corners; it must be pale and the corners must agree.
+      const corners = [0, width - 1, (height - 1) * width, height * width - 1].map((index) => [data[index * 4], data[index * 4 + 1], data[index * 4 + 2]]);
+      const back = [0, 1, 2].map((channel) => corners.reduce((sum, corner) => sum + corner[channel], 0) / corners.length);
+      const near = (r: number, g: number, b: number, reach: number) =>
+        Math.abs(r - back[0]) <= reach && Math.abs(g - back[1]) <= reach && Math.abs(b - back[2]) <= reach;
+      const pale = Math.min(...back) >= 200;
+      if (pale && corners.every((corner) => near(corner[0], corner[1], corner[2], 14))) {
+        for (let index = 0; index < data.length; index += 4) {
+          if (near(data[index], data[index + 1], data[index + 2], 26)) data[index + 3] = 0;
+        }
+        context.putImageData(pixels, 0, 0);
+      }
+    }
+    return await toBlob(canvas, "image/png");
+  } catch {
+    return null;
+  } finally {
+    image.close();
+  }
+}

@@ -15,6 +15,7 @@ import {
   isHex,
   lookOf,
 } from "./lib/look";
+import { cleanFlyerDetails } from "./lib/flyerCopy";
 
 /**
  * Personalize: the choices an agent makes once so that everything Estate
@@ -193,6 +194,35 @@ export const save = mutation({
     if (existing) await ctx.db.patch(existing._id, values);
     else await ctx.db.insert("agentStyles", { organizationId: org._id, clerkUserId: identity.subject, ...values });
     return null;
+  },
+});
+
+/**
+ * Fill some of the caller's contact details, for example the ones read off
+ * their own flyer. Only the lines given are changed; everything else in
+ * Personalize is left as it is. A value that is not the right kind of thing
+ * (an email with no @) is ignored.
+ */
+export const fillDetails = mutation({
+  args: {
+    name: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    email: v.optional(v.string()),
+    brokerageName: v.optional(v.string()),
+    licenseNumber: v.optional(v.string()),
+    website: v.optional(v.string()),
+  },
+  returns: v.object({ saved: v.array(v.string()) }),
+  handler: async (ctx, args) => {
+    // A person's own preferences: any member of the workspace may save theirs.
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const values = cleanFlyerDetails(args);
+    const saved = Object.keys(values);
+    if (!saved.length) return { saved };
+    const existing = await styleOf(ctx, org._id, identity.subject);
+    if (existing) await ctx.db.patch(existing._id, { ...values, updatedAt: Date.now() });
+    else await ctx.db.insert("agentStyles", { organizationId: org._id, clerkUserId: identity.subject, ...values, updatedAt: Date.now() });
+    return { saved };
   },
 });
 

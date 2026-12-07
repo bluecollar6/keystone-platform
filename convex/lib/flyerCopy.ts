@@ -145,3 +145,47 @@ export function copyPointsRoom(copy: FlyerCopy, textScale = 1): number {
   if (!block) return 0;
   return Math.max(0, Math.min(8, Math.floor((block.h * PAGE_HEIGHT) / (block.size * textScale * 1.5))));
 }
+
+// ─── The agent's own details, read off the same flyer ──────────────
+
+/** What a flyer usually prints about its agent. Each can fill the matching line in Personalize. */
+export const FLYER_DETAIL_FIELDS = ["name", "phone", "email", "brokerageName", "licenseNumber", "website"] as const;
+export type FlyerDetailField = (typeof FLYER_DETAIL_FIELDS)[number];
+export type FlyerDetails = Partial<Record<FlyerDetailField, string>>;
+
+export const FLYER_DETAIL_LABELS: Record<FlyerDetailField, string> = {
+  name: "Name",
+  phone: "Phone",
+  email: "Email",
+  brokerageName: "Brokerage",
+  licenseNumber: "Licence number",
+  website: "Website",
+};
+
+const DETAIL_MAX: Record<FlyerDetailField, number> = { name: 120, phone: 40, email: 200, brokerageName: 120, licenseNumber: 60, website: 200 };
+
+/** True when a value is the right kind of thing for its line (an email has an @, a phone has digits). */
+function detailLooksRight(field: FlyerDetailField, value: string): boolean {
+  if (field === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  if (field === "phone") return value.replace(/\D/g, "").length >= 7;
+  if (field === "website") return /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(value);
+  return true;
+}
+
+/**
+ * The agent's details as the assistant read them off a flyer, tidied: one line
+ * each, within the length Personalize allows, and anything that is not the
+ * right kind of value left out. Never throws; an empty object when nothing was found.
+ */
+export function cleanFlyerDetails(raw: unknown): FlyerDetails {
+  if (!raw || typeof raw !== "object") return {};
+  const input = raw as Record<string, unknown>;
+  const details: FlyerDetails = {};
+  for (const field of FLYER_DETAIL_FIELDS) {
+    const value = input[field];
+    if (typeof value !== "string") continue;
+    const clean = value.replace(/\s+/g, " ").trim().slice(0, DETAIL_MAX[field]);
+    if (clean && detailLooksRight(field, clean)) details[field] = clean;
+  }
+  return details;
+}

@@ -10,7 +10,10 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { Upload } from "lucide-react";
 import { DesignImages, LearnLook, LookPreview } from "@/components/dashboard/personalize-design";
+import { FlyerCopyPanel } from "@/components/dashboard/property-flyer-copy";
+import type { FlyerCopy } from "../../../convex/lib/flyerCopy";
 import { LOOK_FONTS, cssFont, loadLookFonts } from "@/lib/look-fonts";
 import { api } from "../../../convex/_generated/api";
 import {
@@ -69,6 +72,9 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
     closingLine: saved.closingLine, avoidWords: saved.avoidWords.join(", "), hashtags: saved.hashtags,
   });
   const [saving, setSaving] = useState(false);
+  // Copying the agent's own flyer: the panel is open, and a layout that was read but not yet kept.
+  const [copying, setCopying] = useState(false);
+  const [trial, setTrial] = useState<FlyerCopy | null>(null);
   // The font cards show each style in its own lettering, so all of them are fetched once.
   const [, setFontsReady] = useState(false);
   useEffect(() => {
@@ -143,6 +149,16 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
           {field("licenseNumber", "Licence number")}
           {field("website", "Website", "yourname.com")}
         </div>
+        <button
+          type="button"
+          className="mt-4 text-sm font-medium text-primary hover:underline"
+          onClick={() => {
+            setPart("design");
+            setCopying(true);
+          }}
+        >
+          Have a flyer with these on it? Fill them in from the flyer
+        </button>
       </section>
 
       <section hidden={part !== "design"} id="design" aria-labelledby="look-heading" className="mt-10">
@@ -158,6 +174,48 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
           summary={saved.lookSummary}
           onUse={(look) => setForm((f) => ({ ...f, ...look }))}
         />
+        {/* The same "copy my flyer" as on a property's flyer, here because this is where an agent looks to set their style. */}
+        <div className="mt-6">
+          {copying ? (
+            <FlyerCopyPanel
+              place="personalize"
+              agent={{
+                name: form.name, phone: form.phone, email: form.email, brokerageName: form.brokerageName,
+                licenseNumber: form.licenseNumber, website: form.website, logoUrl: saved.logoUrl, headshotUrl: saved.headshotUrl,
+              }}
+              hasCopy={false}
+              trial={trial}
+              onTry={setTrial}
+              onFilled={(details) => setForm((f) => ({ ...f, ...details }))}
+              onKept={() => {
+                setTrial(null);
+                setCopying(false);
+              }}
+              onClose={() => {
+                setTrial(null);
+                setCopying(false);
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              aria-label="Use my own flyer: upload one to copy its layout and fill in my details"
+              onClick={() => setCopying(true)}
+              className="flex w-full max-w-xl items-center gap-3 rounded-lg border border-dashed bg-card p-3 text-left transition-colors hover:border-gold/60"
+            >
+              <span aria-hidden="true" className="flex h-[66px] w-[51px] shrink-0 items-center justify-center rounded-sm border border-dashed">
+                <Upload className="h-5 w-5 text-muted-foreground" />
+              </span>
+              <span>
+                <span className="block text-sm font-medium">Use my own flyer</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  Upload a flyer you already use. Every new flyer is laid out the same way, and your name, phone, brokerage,
+                  headshot and logo are filled in from it if they are missing here.
+                </span>
+              </span>
+            </button>
+          )}
+        </div>
 
         <div className="mt-10 grid gap-10 border-t pt-10 md:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-14">
           <div className="min-w-0 space-y-9">
