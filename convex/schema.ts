@@ -94,6 +94,7 @@ export const socialOccasion = v.union(
 );
 /** Facebook and Instagram are written, changed and kept apart: each has its own format. */
 export const socialPlatform = v.union(v.literal("facebook"), v.literal("instagram"), v.literal("short"));
+export const socialPurpose = v.union(v.literal("engage"), v.literal("prompt"), v.literal("inform"));
 export const socialTone = v.union(v.literal("plain"), v.literal("warm"), v.literal("upbeat"), v.literal("polished"));
 /** What the agent picks before posts are written. Remembered for the next house. */
 export const socialChoices = v.object({
@@ -854,6 +855,8 @@ export default defineSchema({
     previousText: v.optional(v.string()),
     // The details typed for this occasion: an open house time, a new price.
     note: v.optional(v.string()),
+    // Why the agent was posting when it was written: to engage, to prompt or to inform.
+    purpose: v.optional(socialPurpose),
     generatedAt: v.number(),
     updatedAt: v.number(),
   }).index("by_propertyId_and_occasion_and_platform", ["propertyId", "occasion", "platform"]),

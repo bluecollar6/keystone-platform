@@ -355,10 +355,42 @@ export function defaultSocialChoices(writingStyle?: "plain" | "warm" | "luxury" 
   return { tone, length: "medium", showPrice: true, emoji: false };
 }
 
+/**
+ * Why the agent is posting. Each reason is a different post: how it opens, how
+ * it ends, and how long its reel runs. `about` is for the agent, `line`
+ * for the assistant.
+ */
+export const SOCIAL_PURPOSES = {
+  engage: {
+    name: "Engage",
+    about: "Get people to stop, reply and send it on. Opens on the most striking thing about the home and ends with a question.",
+    line: "Purpose: to engage. Open on the single most striking thing about the home. End with one short question people can answer in a word or two, about the home itself (for example, which room they would pick). No hard sell, and no ask to call.",
+    reelSeconds: 20,
+  },
+  prompt: {
+    name: "Prompt",
+    about: "Get one thing done: a message, a visit, a showing. One clear ask, made once, at the end.",
+    line: "Purpose: to prompt one action. Say what the home is in a line or two, then end with one clear ask, made once: the action in the agent's details when there is one (an open house time), otherwise to message the agent to see it. No other asks, and no question.",
+    reelSeconds: 15,
+  },
+  inform: {
+    name: "Inform",
+    about: "Give the facts plainly: price, beds, baths, what is new. Ends with how to reach you.",
+    line: "Purpose: to inform. Lead with the facts a buyer checks first: the price when it is shown, bedrooms, bathrooms, size, and what is new. End with how to reach the agent. No question, and no hype.",
+    reelSeconds: 30,
+  },
+} as const;
+export type SocialPurpose = keyof typeof SOCIAL_PURPOSES;
+/** The reason most posts of each occasion have. The agent can pick another. */
+export function defaultSocialPurpose(occasion: SocialOccasion): SocialPurpose {
+  return occasion === "open_house" ? "prompt" : occasion === "price_change" || occasion === "under_contract" ? "inform" : "engage";
+}
+
 /** The agent's choices as lines for the assistant. A price change is about the price, so it is always shown. */
-export function socialChoiceLines(choices: SocialChoices, occasion: SocialOccasion): string[] {
+export function socialChoiceLines(choices: SocialChoices, occasion: SocialOccasion, purpose?: SocialPurpose): string[] {
   const words = SOCIAL_WORDS[choices.length];
   return [
+    purpose ? SOCIAL_PURPOSES[purpose].line : "",
     `Tone: ${SOCIAL_TONES[choices.tone].line}`,
     `Length: the Facebook post ${words.facebook}; the Instagram caption ${words.instagram} before its hashtags.`,
     choices.showPrice || occasion === "price_change"

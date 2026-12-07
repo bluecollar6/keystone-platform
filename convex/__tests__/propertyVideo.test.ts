@@ -17,7 +17,7 @@ function fakeWorker() {
     statuses: [] as WorkerStatus[],
     pack: { reels: [] as { file: string; label: string; seconds: number }[], making: false },
     // The film's shots and each reel's chosen shots. Null: a video maker from before reels took a choice.
-    reelShots: null as null | { shots: { id: string; photo: string | null }[]; reels: { n: number; label: string; pick: string[] }[] },
+    reelShots: null as null | Record<string, unknown>,
     refuse: null as null | { path: string; status: number; error: string },
     down: false,
     // Names of photos the video maker turns away (too small, unreadable).
@@ -469,8 +469,14 @@ describe("a reel from the shots the agent chooses", () => {
     await made.t.finishAllScheduledFunctions(vi.runAllTimers);
     worker.state.statuses = [{ ...WITH_FILM, job: { action: "make", running: false, code: 0 } }];
     worker.state.reelShots = {
-      shots: [{ id: "s01", photo: "listing-02.jpg" }, { id: "s02", photo: "listing-01.jpg" }, { id: "s04", photo: "listing-05.jpg" }],
-      reels: [{ n: 1, label: "The tour", pick: [] }, { n: 2, label: "Inside", pick: ["s01", "s02"] }, { n: 3, label: "Outside", pick: [] }],
+      ranked: true,
+      shots: [
+        { id: "s01", photo: "listing-02.jpg", room: "Front of house", side: "outside", weak: false, suggested: true, why: "opens the reel" },
+        { id: "s02", photo: "listing-01.jpg", room: "Kitchen", side: "inside", weak: false, suggested: true, why: "best kitchen shot (must-see room)" },
+        { id: "s04", photo: "listing-05.jpg", room: "Guest bath 3", side: "inside", weak: true, suggested: false, why: "left out: never on its own" },
+      ],
+      reels: [{ n: 1, label: "The tour", pick: [], music: "deep-house" }, { n: 2, label: "Inside", pick: ["s01", "s02"], music: "piano-pop", seconds: 20 }, { n: 3, label: "Outside", pick: [], music: "tropical-house" }],
+      tracks: [{ name: "deep-house", words: "Luxury deep house" }, { name: "piano-pop", words: "Bright piano pop" }, { name: "../bad", words: "x" }],
     };
     worker.asked.length = 0;
     return made;
@@ -478,16 +484,28 @@ describe("a reel from the shots the agent chooses", () => {
 
   it("shows the film's shots with this property's pictures, what each costs to film again, and each reel's choice", async () => {
     const { asA, propertyId } = await filmed();
-    const view = await asA.action(api.propertyReelActions.view, { propertyId });
+    const view = await asA.action(api.propertyReelActions.view, { propertyId, count: 5 });
     if (!view.ok) throw new Error(view.message);
-    expect(view).toMatchObject({ busy: false, making: false });
+    expect(view).toMatchObject({ busy: false, making: false, ranked: true });
+    // The video maker is asked to suggest a reel of the size the page wants.
+    expect(worker.asked.find((call) => call.path.endsWith("/reelshots"))).toBeDefined();
+    expect(worker.fetchMock.mock.calls.map((call) => String(call[0])).find((url) => url.includes("reelshots"))).toContain("suggest=5");
+    // Each shot's room, whether the video maker would choose it, and why.
+    expect(view.shots.map((shot) => [shot.room, shot.inside, shot.weak, shot.suggested, shot.why])).toEqual([
+      ["Front of house", false, false, true, "opens the reel"],
+      ["Kitchen", true, false, true, "best kitchen shot (must-see room)"],
+      ["Guest bath 3", true, true, false, "left out: never on its own"],
+    ]);
+    expect(view.tracks).toEqual([{ name: "deep-house", words: "Luxury deep house" }, { name: "piano-pop", words: "Bright piano pop" }]);
     // The last shot has no clip of its own, so it cannot be filmed again.
     expect(view.shots.map((shot) => [shot.id, shot.number, shot.photo, shot.againUsd])).toEqual([
       ["s01", 1, "listing-02.jpg", 1.12], ["s02", 2, "listing-01.jpg", 1.38], ["s04", 3, "listing-05.jpg", 0],
     ]);
     expect(view.shots.every((shot) => typeof shot.photoUrl === "string")).toBe(true);
     expect(view.reels).toEqual([
-      { number: 1, label: "The tour", chosen: [] }, { number: 2, label: "Inside", chosen: ["s01", "s02"] }, { number: 3, label: "Outside", chosen: [] },
+      { number: 1, label: "The tour", chosen: [], music: "deep-house", seconds: 0 },
+      { number: 2, label: "Inside", chosen: ["s01", "s02"], music: "piano-pop", seconds: 20 },
+      { number: 3, label: "Outside", chosen: [], music: "tropical-house", seconds: 0 },
     ]);
     expect(posts()).toEqual([]);
   });
@@ -505,10 +523,22 @@ describe("a reel from the shots the agent chooses", () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect((await video()).video.reels).toMatchObject([{ label: "The tour", seconds: 12, url: expect.any(String) }]);
 
-    // An empty list gives the reel back to the video maker's own choice.
+    // An empty list gives the reel back to the video maker's own choice. A track asked for goes with it.
     worker.asked.length = 0;
-    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: [] })).toEqual({ ok: true });
-    expect(posts()).toEqual([["POST", "walkthrough", { action: "reels", only: 1, pick: [] }]]);
+    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: [], music: "../../etc" })).toMatchObject({ ok: false });
+    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: [], seconds: 8 })).toMatchObject({ ok: false });
+    expect(await asA.action(api.propertyReelActions.make, { propertyId, reel: 1, shots: [], music: "piano-pop", seconds: 30 })).toEqual({ ok: true });
+    expect(posts()).toEqual([["POST", "walkthrough", { action: "reels", only: 1, pick: [], music: "piano-pop", seconds: 30 }]]);
+    // Graphics: text is trimmed, and a picture is only taken from this site's own file store.
+    worker.asked.length = 0;
+    expect(await asA.action(api.propertyReelActions.make, {
+      propertyId, reel: 1, shots: [],
+      graphics: { banner: "  Just   listed ", hook: "", rooms: true, bar: false, photoUrl: "https://example.com/me.jpg", logoUrl: "https://adept-zebra-565.convex.cloud/api/storage/abc" },
+    })).toEqual({ ok: true });
+    expect(posts()).toEqual([["POST", "walkthrough", {
+      action: "reels", only: 1, pick: [],
+      graphics: { rooms: true, bar: false, banner: "Just listed", logoUrl: "https://adept-zebra-565.convex.cloud/api/storage/abc" },
+    }]]);
   });
 
   it("says why when the video maker refuses, is not restarted yet, or the film is not made", async () => {

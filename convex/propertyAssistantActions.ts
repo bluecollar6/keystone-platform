@@ -15,7 +15,7 @@ import {
   cleanExtraFacts,
   type SocialLength,
 } from "./lib/propertyStages";
-import { socialChoices, socialPlatform } from "./schema";
+import { socialChoices, socialPlatform, socialPurpose } from "./schema";
 
 /**
  * The property assistant: reads listing photos and drafts the description.
@@ -312,6 +312,8 @@ export const draftSocialPosts = action({
     note: v.optional(v.string()),
     // Tone, length, price and emoji. Left out, the agent's last choices are used.
     choices: v.optional(socialChoices),
+    // Why the agent is posting: to engage, to prompt or to inform. Left out, the usual reason for the occasion.
+    purpose: v.optional(socialPurpose),
   },
   returns: result,
   handler: async (ctx, args): Promise<Result> => {
@@ -337,6 +339,7 @@ export const draftSocialPosts = action({
       occasion: args.occasion,
       note: args.note,
       choices: context.choices,
+      purpose: context.purpose,
       facebook: posts.facebook,
       instagram: posts.instagram,
       short: posts.short,

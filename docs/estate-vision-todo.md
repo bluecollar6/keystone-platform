@@ -130,8 +130,10 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] A spoken voice on a reel is not built. It needs a paid voice service in the video maker, so it needs Colin's yes
 - [ ] Suggested shots and the music picker were tried on a real house only at the video maker (2537 SE 10th Ct); on the property page they are covered by tests, because no property has a promo video yet
 - [x] Reel length: a "How long?" drop-down in the reel maker (about 15, 20 or 30 seconds). Rooms hold longer; nothing is slowed down. One 18-second test reel was cut from 3609 Valle Santa Cir into a scratch folder
-- [ ] The three reels the video maker cuts by itself after a film are still about 8 to 13 seconds. Making them 15 to 30 changes every house's reels, so it needs Colin's yes
-- [ ] Reel graphics (room names, a Just Listed or Open House banner, a price tag, an end card with the agent's photo and logo): proposed, not built
+- [x] Every reel the video maker cuts now runs 15 to 30 seconds at a calmer pace (the tour about 25, inside and outside about 20, the whole-house stand-in 30): rooms hold 2 to 3 seconds, the camera glides, the music is unchanged. Reels made before 2026-12-06 stay as they are until they are made again
+- [x] Reel graphics, all free: room names, a banner for the occasion, a price tag, an opening line, a progress bar, and a closing card with the agent's photo, logo and one ask. Filled in from the kind of post and the reason for it; changed under "On-screen graphics" in the reel maker. Tested on one scratch reel of 3609 Valle Santa Cir with a stand-in photo and logo
+- [ ] Watch one finished reel with the new graphics on a phone, and make one from a property page with a real headshot and logo
+- [ ] Reels are cut from the middle of the wide film, so they lose the sides and some sharpness. Options, not built: follow the subject when cropping (free), or film the reel's shots again tall as a paid extra
 - [ ] The reel maker cannot change the order of a reel's shots (they play in the film's order)
 - [ ] Put the picture beside the words on each tab (today the picture is its own section just below), and add a 9:16 story shape
 - [ ] Try the social posts on a real listing, with a real open house and a price change

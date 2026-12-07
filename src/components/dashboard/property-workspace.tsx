@@ -17,7 +17,6 @@ import { useCanEdit } from "@/hooks/use-can-edit";
 import { usePhotoUpload } from "@/hooks/use-photo-upload";
 import { VideoSection } from "@/components/dashboard/property-video";
 import { FlyerEditor } from "@/components/dashboard/property-flyer-editor";
-import { PicturePostSection } from "@/components/dashboard/property-picture-posts";
 import { SocialSection } from "@/components/dashboard/property-social-posts";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
@@ -224,7 +223,6 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
         {mounted("social") && posts ? (
           <div hidden={showing !== "social"}>
             <SocialSection key={`social-${viewing}`} data={data} canEdit={canEdit} stage={viewing} />
-            <PicturePostSection key={`pictures-${viewing}`} data={data} stage={viewing} />
           </div>
         ) : null}
         {mounted("flyer") ? (

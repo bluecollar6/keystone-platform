@@ -3,7 +3,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { socialChoices, socialOccasion, socialPlatform } from "./schema";
+import { socialChoices, socialOccasion, socialPlatform, socialPurpose } from "./schema";
 import { agentCard, styleOf, writingLines } from "./personalize";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
@@ -14,10 +14,12 @@ import {
   SOCIAL_POSTS_ESTIMATE_USD,
   SOCIAL_REVISION_ESTIMATE_USD,
   defaultSocialChoices,
+  defaultSocialPurpose,
   socialChoiceLines,
   type SocialChoices,
   type SocialOccasion,
   type SocialPlatform,
+  type SocialPurpose,
 } from "./lib/propertyStages";
 
 /**
@@ -122,6 +124,7 @@ export const forProperty = query({
           platform: socialPlatform,
           text: v.string(),
           note: v.union(v.string(), v.null()),
+          purpose: socialPurpose,
           canUndo: v.boolean(),
           updatedAt: v.number(),
         }),
@@ -138,6 +141,7 @@ export const forProperty = query({
       platform: row.platform,
       text: row.text,
       note: row.note ?? null,
+      purpose: row.purpose ?? defaultSocialPurpose(row.occasion),
       canUndo: row.previousText !== undefined,
       updatedAt: row.updatedAt,
     }));
@@ -149,6 +153,7 @@ export const forProperty = query({
           platform,
           text: old[platform],
           note: old.note ?? null,
+          purpose: defaultSocialPurpose(old.occasion),
           canUndo: false,
           updatedAt: old.generatedAt,
         });
@@ -214,6 +219,7 @@ async function brief(
   occasion: SocialOccasion,
   note: string | undefined,
   choices: SocialChoices,
+  purpose: SocialPurpose,
 ): Promise<string[]> {
   const { org, identity } = await getWritableOrg(ctx);
   const style = await styleOf(ctx, org._id, identity.subject);
@@ -234,7 +240,7 @@ async function brief(
     note?.trim() ? `DETAILS FROM THE AGENT FOR THIS POST: ${note.trim().slice(0, 300)}` : "",
     "",
     "THE AGENT'S CHOICES FOR THESE POSTS",
-    ...socialChoiceLines(choices, occasion),
+    ...socialChoiceLines(choices, occasion, purpose),
     "",
     "FACTS",
     ...facts.map(([label, value]) => `${label}: ${value}`),
@@ -259,8 +265,12 @@ export const writeContext = internalQuery({
     occasion: socialOccasion,
     note: v.optional(v.string()),
     choices: v.optional(socialChoices),
+    purpose: v.optional(socialPurpose),
   },
-  returns: v.union(refusal, v.object({ ok: v.literal(true), brief: v.string(), choices: socialChoices })),
+  returns: v.union(
+    refusal,
+    v.object({ ok: v.literal(true), brief: v.string(), choices: socialChoices, purpose: socialPurpose }),
+  ),
   handler: async (ctx, args) => {
     const { org, identity } = await getWritableOrg(ctx);
     const property = await ctx.db.get(args.propertyId);
@@ -276,8 +286,9 @@ export const writeContext = internalQuery({
       };
     }
     const choices = args.choices ?? choicesOf(await styleOf(ctx, org._id, identity.subject));
-    const lines = await brief(ctx, property, args.occasion, args.note, choices);
-    return { ok: true as const, brief: lines.join("\n"), choices };
+    const purpose = args.purpose ?? defaultSocialPurpose(args.occasion);
+    const lines = await brief(ctx, property, args.occasion, args.note, choices, purpose);
+    return { ok: true as const, brief: lines.join("\n"), choices, purpose };
   },
 });
 
@@ -288,6 +299,7 @@ export const saveWritten = internalMutation({
     occasion: socialOccasion,
     note: v.optional(v.string()),
     choices: socialChoices,
+    purpose: socialPurpose,
     facebook: v.string(),
     instagram: v.string(),
     short: v.string(),
@@ -322,7 +334,7 @@ export const saveWritten = internalMutation({
     for (const platform of SOCIAL_PLATFORM_KEYS) {
       const row = rows.find((candidate) => candidate.platform === platform);
       if (row) {
-        await ctx.db.patch(row._id, { text: texts[platform], previousText: row.text, note, generatedAt: now, updatedAt: now });
+        await ctx.db.patch(row._id, { text: texts[platform], previousText: row.text, note, purpose: args.purpose, generatedAt: now, updatedAt: now });
       } else {
         await ctx.db.insert("propertySocialPosts", {
           organizationId: property.organizationId,
@@ -332,6 +344,7 @@ export const saveWritten = internalMutation({
           text: texts[platform],
           previousText: old?.[platform],
           note,
+          purpose: args.purpose,
           generatedAt: now,
           updatedAt: now,
         });
@@ -376,7 +389,7 @@ export const revisionContext = internalQuery({
       text,
       "",
       "WHAT THE POST WAS WRITTEN FROM",
-      ...(await brief(ctx, property, args.occasion, row?.note ?? old?.note, choices)),
+      ...(await brief(ctx, property, args.occasion, row?.note ?? old?.note, choices, row?.purpose ?? defaultSocialPurpose(args.occasion))),
     ];
     return { ok: true as const, brief: lines.join("\n") };
   },

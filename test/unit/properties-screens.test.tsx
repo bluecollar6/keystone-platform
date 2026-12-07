@@ -525,8 +525,10 @@ describe("Property page", () => {
     expect(launch.getByText("Just listed posts")).toBeInTheDocument();
     expect(launch.queryByLabelText("What is the post about?")).not.toBeInTheDocument();
     // Emoji start off, the price starts shown.
-    expect(launch.getByLabelText("Use emoji")).not.toBeChecked();
-    expect(launch.getByLabelText("Show the price")).toBeChecked();
+    expect(launch.getByLabelText("Emoji")).toHaveValue("no");
+    expect(launch.getByLabelText("Price")).toHaveValue("show");
+    // The choices are tucked away, with what they are set to on the line that opens them.
+    expect(launch.getByText(/plain, medium, price shown, no emoji/)).toBeInTheDocument();
     look("live");
     const social = within(screen.getByRole("region", { name: "Social posts" }));
     expect(within(social.getByLabelText("What is the post about?")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Open house", "Price change"]);
@@ -536,7 +538,10 @@ describe("Property page", () => {
     fireEvent.change(social.getByLabelText("Details"), { target: { value: "Saturday 1 to 4 pm" } });
     fireEvent.change(social.getByLabelText("Tone"), { target: { value: "upbeat" } });
     fireEvent.change(social.getByLabelText("Length"), { target: { value: "short" } });
-    fireEvent.click(social.getByLabelText("Show the price"));
+    fireEvent.change(social.getByLabelText("Price"), { target: { value: "hide" } });
+    // An open house post is there to prompt a visit, unless the agent says otherwise.
+    expect(social.getByLabelText("Why are you posting?")).toHaveValue("prompt");
+    fireEvent.change(social.getByLabelText("Why are you posting?"), { target: { value: "engage" } });
     fireEvent.click(social.getByRole("button", { name: "Write the posts for about $0.04" }));
     await waitFor(() => expect(state.calls).toEqual([
       {
@@ -544,13 +549,14 @@ describe("Property page", () => {
         args: {
           propertyId: "p1", occasion: "open_house", note: "Saturday 1 to 4 pm",
           choices: { tone: "upbeat", length: "short", showPrice: false, emoji: false },
+          purpose: "engage",
         },
       },
     ]));
     // A price change post is about the price: the switch is on and cannot be turned off.
     fireEvent.change(social.getByLabelText("What is the post about?"), { target: { value: "price_change" } });
-    expect(social.getByLabelText("Show the price")).toBeChecked();
-    expect(social.getByLabelText("Show the price")).toBeDisabled();
+    expect(social.getByLabelText("Price")).toHaveValue("show");
+    expect(social.getByLabelText("Price")).toBeDisabled();
   });
 
   it("keeps Facebook and Instagram apart: each has its own tab, format, edit, change box and undo", async () => {
@@ -562,7 +568,7 @@ describe("Property page", () => {
       assistant: { ...base.assistant, configured: true, socialEstimateUsd: 0.04 },
       video: { ...base.video, reels: [{ label: "Inside", seconds: 15, url: "https://files.example/reel.mp4" }] },
     };
-    const post = (occasion: string, platform: string, text: string, canUndo = false) => ({ occasion, platform, text, note: "Saturday 1 to 4 pm", canUndo, updatedAt: 1 });
+    const post = (occasion: string, platform: string, text: string, canUndo = false) => ({ occasion, platform, text, note: "Saturday 1 to 4 pm", purpose: "prompt", canUndo, updatedAt: 1 });
     state.social = {
       choices: { tone: "plain", length: "medium", showPrice: true, emoji: false },
       reviseEstimateUsd: 0.02,
@@ -578,19 +584,44 @@ describe("Property page", () => {
     state.results["propertyAssistantActions:reviseSocialPost"] = { ok: true, costUsd: 0.01 };
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    render(<PropertyWorkspace id={"p1" as never} />);
+    render(<PropertyWorkspace id={"p1" as never} show="social" />);
     const social = within(screen.getByRole("region", { name: "Social posts" }));
 
     // The open house posts, with the details they were written from. The launch posts stay in Marketing.
     expect(social.getByLabelText("Details")).toHaveValue("Saturday 1 to 4 pm");
     expect(social.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Facebook", "Instagram", "Short post or text"]);
     expect(social.getByRole("tab", { name: "Facebook" })).toHaveAttribute("aria-selected", "true");
+    // A post starts as two lines with Copy and a note of what to look at; the rest opens when asked for.
+    expect(social.queryByLabelText("Facebook post")).not.toBeInTheDocument();
+    expect(social.getByText("Facebook text")).toBeInTheDocument();
+    expect(social.getByText("2 to look at before you post")).toBeInTheDocument();
+    expect(social.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    fireEvent.click(social.getByRole("button", { name: "Read or change it" }));
     expect(social.getByLabelText("Facebook post")).toHaveValue("Facebook text");
     expect(social.queryByDisplayValue("Instagram text")).not.toBeInTheDocument();
     expect(social.queryByDisplayValue("Launch Facebook text")).not.toBeInTheDocument();
     expect(social.getByText(/No hashtags\. Web links can be clicked on Facebook/)).toBeInTheDocument();
     fireEvent.click(social.getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("Facebook text"));
+    // The check follows the reason the post was written for, and changes as the agent types.
+    const check = () => within(social.getByText("Check before you post: a post to prompt").parentElement as HTMLElement);
+    expect(check().getAllByText("To fix:", { selector: ".sr-only" }).map((mark) => mark.nextElementSibling?.textContent)).toEqual(["Asks for one thing", "Broken into short paragraphs"]);
+    // The assistant can put right what the check found, at the price on the button.
+    state.results["propertyAssistantActions:reviseSocialPost"] = { ok: true, costUsd: 0.01 };
+    const before = state.calls.length;
+    fireEvent.click(social.getByRole("button", { name: "Fix these for me for about $0.02" }));
+    await waitFor(() => expect(state.calls.slice(before)).toEqual([{
+      name: "propertyAssistantActions:reviseSocialPost",
+      args: {
+        propertyId: "p1", occasion: "open_house", platform: "facebook",
+        instruction: "Change as little as you can. Say the one thing to do: message you, come on Saturday, book a showing. Split it into two short paragraphs.",
+      },
+    }]));
+    state.calls.length = before;
+    await waitFor(() => expect(social.getByRole("button", { name: "Fix these for me for about $0.02" })).toBeEnabled());
+    fireEvent.change(social.getByLabelText("Facebook post"), { target: { value: "Open house on Saturday.\n\nCome by from 1 to 4 pm." } });
+    expect(check().getByText("Everything on this list is in place.")).toBeInTheDocument();
+    fireEvent.change(social.getByLabelText("Facebook post"), { target: { value: "Facebook text" } });
 
     // Instagram: its own format, its own words, and the reels already made for the house.
     fireEvent.click(social.getByRole("tab", { name: "Instagram" }));
@@ -598,8 +629,11 @@ describe("Property page", () => {
     expect(caption).toHaveValue("Instagram text");
     expect(social.getByText(/hashtags on the last line/)).toBeInTheDocument();
     expect(social.getByText("14 of 2,200 characters")).toBeInTheDocument();
-    expect(social.getByRole("link", { name: "Download reel 1" })).toHaveAttribute("href", "https://files.example/reel.mp4");
-    expect(social.getByRole("link", { name: /Make the picture/ })).toHaveAttribute("href", "#pictures");
+    // A reel that has been made can be watched and downloaded, in one place.
+    expect(social.getByLabelText("Reel 1")).toHaveAttribute("src", "https://files.example/reel.mp4");
+    expect(within(social.getByRole("heading", { name: "Your reels" }).parentElement as HTMLElement).getByText("Inside")).toBeInTheDocument();
+    expect(social.getByRole("link", { name: "Download" })).toHaveAttribute("href", "https://files.example/reel.mp4");
+    expect(social.getByRole("button", { name: "Make the picture" })).toBeInTheDocument();
 
     // Undo is offered until the agent starts typing; then their own words are saved first.
     fireEvent.click(social.getByRole("button", { name: "Undo the last change" }));
@@ -624,7 +658,7 @@ describe("Property page", () => {
     expect(social.queryByText("What to post with it")).not.toBeInTheDocument();
     fireEvent.click(social.getByRole("button", { name: "Change it for about $0.02" }));
     expect(toast.error).toHaveBeenCalledWith("Type the change you want first.");
-    fireEvent.click(social.getByRole("button", { name: "Make it shorter" }));
+    fireEvent.change(social.getByLabelText("Or pick a common change"), { target: { value: "Make it shorter" } });
     expect(social.getByLabelText("Tell the assistant what to change in the short post")).toHaveValue("Make it shorter");
     fireEvent.click(social.getByRole("button", { name: "Change it for about $0.02" }));
     await waitFor(() => expect(state.calls[2]).toEqual({
@@ -633,7 +667,7 @@ describe("Property page", () => {
     }));
   });
 
-  it("has a Make a picture post button and a reel maker: tick the shots, make the reel for free, film one shot again at its price", async () => {
+  it("has a Make a picture post button and a reel maker: suggested shots, a check, music, a free reel, and one shot filmed again at its price", async () => {
     const { toast } = await import("sonner");
     const base = workspace({ stage: "marketing" }) as unknown as { property: Record<string, unknown>; assistant: Record<string, unknown>; video: Record<string, unknown> };
     const show = (video: Record<string, unknown>) => {
@@ -647,55 +681,96 @@ describe("Property page", () => {
 
     // No film yet: the button is there and says what comes first. Nothing is asked of the video maker.
     let social = show({ connected: true });
-    expect(social.getByRole("link", { name: "Make a picture post" })).toHaveAttribute("href", "#pictures");
+    // The picture maker is in one place, and stays shut until it is asked for.
+    expect(screen.queryByRole("heading", { name: "Picture posts" })).not.toBeInTheDocument();
+    fireEvent.click(social.getByRole("button", { name: "Make a picture post" }));
+    expect(social.getByRole("heading", { name: "Picture posts" })).toBeInTheDocument();
+    fireEvent.click(social.getByRole("button", { name: "Close the picture maker" }));
+    expect(screen.queryByRole("heading", { name: "Picture posts" })).not.toBeInTheDocument();
     fireEvent.click(social.getByRole("button", { name: "Make a reel" }));
     expect(social.getByText(/the video comes first/)).toBeInTheDocument();
     expect(state.calls).toEqual([]);
 
+    const shot = (id: string, number: number, room: string, more: Record<string, unknown>) => ({
+      id, number, photo: `listing-0${number}.jpg`, photoUrl: null, againUsd: 0, room, inside: true, weak: false, suggested: false, why: "", ...more,
+    });
     state.results["propertyReelActions:view"] = {
-      ok: true, busy: false, making: false, doing: "", why: "",
+      ok: true, busy: false, making: false, doing: "", why: "", ranked: true,
       shots: [
-        { id: "s01", number: 1, photo: "listing-02.jpg", photoUrl: "https://files.example/2.jpg", againUsd: 1.12 },
-        { id: "s02", number: 2, photo: "listing-01.jpg", photoUrl: null, againUsd: 0.69 },
-        { id: "s04", number: 3, photo: "listing-05.jpg", photoUrl: null, againUsd: 0 },
+        shot("s01", 1, "Front of house", { inside: false, suggested: true, why: "opens the reel", againUsd: 1.12, photoUrl: "https://files.example/1.jpg" }),
+        shot("s02", 2, "Kitchen", { suggested: true, why: "best kitchen shot (must-see room)", againUsd: 0.69 }),
+        shot("s04", 3, "Guest bath 3", { weak: true, why: "left out: never on its own" }),
+        shot("s05", 4, "Living room", { suggested: true, why: "best living room shot (must-see room)" }),
       ],
-      reels: [{ number: 1, label: "The tour", chosen: [] }, { number: 2, label: "Inside", chosen: ["s01", "s02"] }, { number: 3, label: "Outside", chosen: [] }],
+      reels: [{ number: 1, label: "The tour", chosen: [], music: "deep-house" }, { number: 2, label: "Inside", chosen: ["s02", "s04"], music: "piano-pop" }, { number: 3, label: "Outside", chosen: [], music: "tropical-house" }],
+      tracks: [{ name: "deep-house", words: "Luxury deep house" }, { name: "piano-pop", words: "Bright piano pop" }],
     };
     state.results["propertyReelActions:make"] = { ok: true };
     state.results["propertyVideoStudioActions:remakeScenes"] = { ok: true };
     social = show({ connected: true, filmUrl: "https://files.example/film.mp4", reels: [{ label: "The tour", seconds: 14, url: "https://files.example/reel-1.mp4" }] });
+    state.calls = [];
     fireEvent.click(social.getByRole("button", { name: "Make a reel" }));
     await waitFor(() => expect(social.getByLabelText("Shot 1")).toBeInTheDocument());
+    // A launch post is there to engage: a reel of about 20 seconds, which wants seven shots.
+    expect(state.calls[0]).toEqual({ name: "propertyReelActions:view", args: { propertyId: "p1", count: 7 } });
+    expect(social.getByLabelText("How long?")).toHaveValue("20");
     expect(social.getByLabelText("Reel 1 as it is now")).toHaveAttribute("src", "https://files.example/reel-1.mp4");
-    expect(social.getByText("Tick at least two shots.")).toBeInTheDocument();
-    const makeIt = social.getByRole("button", { name: "Make reel 1 from these shots (free)" });
-    expect(makeIt).toBeDisabled();
-    fireEvent.click(social.getByLabelText("Shot 3"));
-    fireEvent.click(social.getByLabelText("Shot 1"));
-    expect(social.getByText("2 shots, about 6 seconds.")).toBeInTheDocument();
-    state.calls = [];
-    fireEvent.click(makeIt);
-    await waitFor(() => expect(state.calls[0]).toEqual({ name: "propertyReelActions:make", args: { propertyId: "p1", reel: 1, shots: ["s04", "s01"] } }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Making reel 1 from your 2 shots. It takes a few minutes and costs nothing."));
 
-    // Reel 2 already has the agent's choice, and can be handed back to the video maker.
-    fireEvent.click(social.getByLabelText(/Reel 2/));
+    // The suggested shots start ticked, each with its room and the reason.
+    expect(social.getByText(/Suggested for a post to engage:/).parentElement).toHaveTextContent("3 shots");
     expect(social.getByLabelText("Shot 1")).toBeChecked();
     expect(social.getByLabelText("Shot 3")).not.toBeChecked();
+    expect(social.getByText("Suggested: best kitchen shot (must-see room)")).toBeInTheDocument();
+    expect(social.getByText("Not suggested: never on its own")).toBeInTheDocument();
+    expect(social.queryByRole("button", { name: "Use the suggested shots" })).not.toBeInTheDocument();
+
+    // The check says what to fix as the ticks change.
+    const check = () => within(social.getByText("Check before you make it: a reel to engage").parentElement as HTMLElement);
+    const fixes = () => check().getAllByText("To fix:", { selector: ".sr-only" }).map((mark) => mark.nextElementSibling?.textContent);
+    expect(fixes()).toEqual(["About 7 shots"]);
+    fireEvent.click(social.getByLabelText("Shot 3"));
+    fireEvent.click(social.getByLabelText("Shot 1"));
+    expect(fixes()).toEqual(["Opens on the film’s first shot", "About 7 shots", "No room that rarely helps"]);
+    expect(check().getByText(/Shot 3 is guest bath 3/)).toBeInTheDocument();
+    fireEvent.click(social.getByRole("button", { name: "Use the suggested shots" }));
+    expect(fixes()).toEqual(["About 7 shots"]);
+
+    // Music: the reel's own track, or another from the library. The reel is made in the film's order.
+    expect(social.getByLabelText("Music for reel 1")).toHaveValue("deep-house");
+    fireEvent.change(social.getByLabelText("Music for reel 1"), { target: { value: "piano-pop" } });
+    fireEvent.click(social.getByLabelText("Shot 4"));
+    fireEvent.click(social.getByLabelText("Shot 4"));
+    state.calls = [];
+    fireEvent.click(social.getByRole("button", { name: "Make reel 1 from these shots (free)" }));
+    await waitFor(() => expect(state.calls[0]).toEqual({
+      name: "propertyReelActions:make", // The graphics are filled in from the kind of post and the reason for it: a launch post to engage.
+      args: {
+        propertyId: "p1", reel: 1, shots: ["s01", "s02", "s05"], music: "piano-pop", seconds: 20,
+        graphics: expect.objectContaining({ banner: "Just listed", hook: "Which room would you pick?", rooms: true, bar: true }),
+      },
+    }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Making reel 1 from your 3 shots. It takes a few minutes and costs nothing."));
+
+    // Reel 2 already has the agent's choice, and can be handed back to the video maker.
+    fireEvent.change(social.getByLabelText("Which reel?"), { target: { value: "2" } });
+    expect(social.getByLabelText("Shot 2")).toBeChecked();
+    expect(social.getByLabelText("Shot 3")).toBeChecked();
+    expect(social.getByLabelText("Shot 1")).not.toBeChecked();
+    expect(social.getByLabelText("Music for reel 2")).toHaveValue("piano-pop");
+    await waitFor(() => expect(social.getByRole("button", { name: "Let the video maker choose again" })).toBeEnabled());
     state.calls = [];
     fireEvent.click(social.getByRole("button", { name: "Let the video maker choose again" }));
-    await waitFor(() => expect(state.calls[0]).toEqual({ name: "propertyReelActions:make", args: { propertyId: "p1", reel: 2, shots: [] } }));
+    await waitFor(() => expect(state.calls[0]).toEqual({ name: "propertyReelActions:make", args: expect.objectContaining({ propertyId: "p1", reel: 2, shots: [], seconds: 20 }) }));
 
     // Filming a shot again costs money: the price is on the button, and it asks once more before spending.
     expect(social.queryByRole("button", { name: /Film shot 3 again/ })).not.toBeInTheDocument();
     await waitFor(() => expect(social.getByRole("button", { name: "Film shot 1 again for about $1.12" })).toBeEnabled());
-    state.calls = [];
     const filmed = () => state.calls.filter((call) => call.name === "propertyVideoStudioActions:remakeScenes");
     fireEvent.click(social.getByRole("button", { name: "Film shot 1 again for about $1.12" }));
     expect(filmed()).toEqual([]);
     fireEvent.click(social.getByRole("button", { name: "Yes, film it again for about $1.12" }));
     await waitFor(() => expect(filmed()).toEqual([{
-      name: "propertyVideoStudioActions:remakeScenes", args: { propertyId: "p1", photos: ["listing-02.jpg"], shownUsd: 1.12 },
+      name: "propertyVideoStudioActions:remakeScenes", args: { propertyId: "p1", photos: ["listing-01.jpg"], shownUsd: 1.12 },
     }]));
   });
 

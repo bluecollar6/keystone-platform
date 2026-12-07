@@ -102,10 +102,18 @@ describe("a property's social posts", () => {
     expect(format.instagram.description).toContain("hashtags on one last line");
     expect((await asA.query(api.propertySocial.forProperty, { propertyId }))?.choices).toEqual(choices);
 
+    // The usual reason for a launch post is to engage; the agent can pick another, and it reaches the assistant.
+    expect(briefOf()).toContain("Purpose: to engage.");
+    await asA.action(api.propertyAssistantActions.draftSocialPosts, { propertyId, occasion: "just_listed", purpose: "inform" });
+    expect(briefOf(2)).toContain("Purpose: to inform.");
+    expect((await postsOf(asA, propertyId))["just_listed/facebook"].purpose).toBe("inform");
+    sdk.create.mockClear();
+
     // A price change is about the price: it is given even when the price is switched off.
     await asA.action(api.propertyAssistantActions.draftSocialPosts, { propertyId, occasion: "price_change", note: "now $379,000" });
-    expect(briefOf(2)).toContain("Asking price: $389,000");
-    expect(briefOf(2)).not.toContain("Leave the asking price out");
+    expect(briefOf(0)).toContain("Asking price: $389,000");
+    expect(briefOf(0)).not.toContain("Leave the asking price out");
+    expect(briefOf(0)).toContain("Purpose: to inform.");
   });
 
   it("saves a change made by hand to one post, refuses one that is too long, and undoes it", async () => {
@@ -147,7 +155,7 @@ describe("a property's social posts", () => {
     sdk.create.mockResolvedValueOnce(reply({ text: "The pool comes first." }));
     const result = await asA.action(api.propertyAssistantActions.reviseSocialPost, { ...one, instruction: "Lead with the pool" });
     expect(result).toMatchObject({ ok: true, costUsd: expect.any(Number) });
-    for (const part of ["THE CHANGE THE AGENT ASKS FOR: Lead with the pool", "A Facebook post.", "THE FORMAT: A Facebook post", "A canal-front home.", "Emoji: none."]) {
+    for (const part of ["THE CHANGE THE AGENT ASKS FOR: Lead with the pool", "A Facebook post.", "THE FORMAT: A Facebook post", "A canal-front home.", "Emoji: none.", "Purpose: to engage."]) {
       expect(briefOf(1)).toContain(part);
     }
     expect(sent(1).system).toContain("fair housing");
