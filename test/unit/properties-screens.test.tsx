@@ -193,6 +193,10 @@ describe("Properties list", () => {
     expect(screen.getByLabelText("City")).toHaveValue("Cape Coral");
     expect(screen.getByLabelText("State")).toHaveValue("FL");
     expect(screen.getByLabelText("ZIP")).toHaveValue("33909");
+    // A Zillow link can be opened for the agent, so that is offered first; the by-hand steps are one click away.
+    expect(screen.getByText(/The address is filled in from your Zillow link\. Is this your own listing\?/)).toBeInTheDocument();
+    expect(screen.queryByText(/Three quick steps/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Or copy the page in yourself" }));
     expect(screen.getByText(/The address is filled in from your Zillow link\. Three quick steps/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the listing" })).toHaveAttribute("href", ZILLOW);
     expect(state.calls).toEqual([]);
@@ -293,6 +297,81 @@ describe("Properties list", () => {
       "properties:create", "properties:generatePhotoUploadUrl", "properties:generatePhotoUploadUrl", "properties:addPhotos",
     ]);
     vi.unstubAllGlobals();
+  });
+
+  it("brings a listing in from its link once the agent ticks that it is their own", async () => {
+    const { toast } = await import("sonner");
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    state.results["listingLinkActions:read"] = {
+      ok: true, wholeGallery: true,
+      facts: { address: "3609 Valle Santa Cir", city: "Cape Coral", state: "FL", zip: "33909", listPrice: "389900", beds: "4", description: "A lakeview pool home." },
+      photoUrls: ["https://photos.example.com/fp/a.jpg", "https://photos.example.com/fp/b.jpg"],
+    };
+    const photo = new Blob([new Uint8Array(20_000)], { type: "image/jpeg" });
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, blob: async () => photo })));
+    render(<PropertyAddForm onCancel={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: ZILLOW } });
+
+    // Nothing is opened until the box is ticked.
+    const button = screen.getByRole("button", { name: "Bring in the details and photos" });
+    expect(button).toBeDisabled();
+    expect(state.calls).toEqual([]);
+    fireEvent.click(screen.getByLabelText("This is my own listing and I have the right to use its photos."));
+    fireEvent.click(button);
+    expect(await screen.findByText("2 photos copied from the listing page")).toBeInTheDocument();
+    expect(state.calls).toEqual([{ name: "listingLinkActions:read", args: { url: ZILLOW, ownListing: true } }]);
+    expect(screen.getByLabelText("Asking price ($)")).toHaveValue("389900");
+    expect(screen.getByLabelText("Beds")).toHaveValue("4");
+    expect(screen.getByLabelText("Listing description")).toHaveValue("A lakeview pool home.");
+    expect(screen.getByLabelText("This is my own listing and I have the right to use these photos.")).toBeChecked();
+    expect(screen.queryByText(/Is this your own listing/)).not.toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith("The details are filled in and 2 photos brought in, free. Check each field.");
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the by-hand steps when the link could not be opened, and never opens a site it does not know", async () => {
+    const { toast } = await import("sonner");
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    state.results["listingLinkActions:read"] = { ok: false, message: "Zillow would not let its page be opened just now." };
+    render(<PropertyAddForm onCancel={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: ZILLOW } });
+    fireEvent.click(screen.getByLabelText("This is my own listing and I have the right to use its photos."));
+    fireEvent.click(screen.getByRole("button", { name: "Bring in the details and photos" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Zillow would not let its page be opened just now."));
+    expect(screen.getByText(/Three quick steps/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the listing" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: "https://www.homes.com/property/abc/" } });
+    expect(screen.queryByRole("button", { name: "Bring in the details and photos" })).not.toBeInTheDocument();
+    expect(screen.getByText("Three quick steps bring this listing in.")).toBeInTheDocument();
+  });
+
+  it("reads a saved listing page: every photo of the home and the details, without the assistant", async () => {
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    state.calls.length = 0;
+    const home = {
+      zpid: 1, price: 389900, bedrooms: 4, bathrooms: 3, livingArea: 2032, streetAddress: "3609 Valle Santa Cir",
+      city: "Cape Coral", state: "FL", zipcode: "33909",
+      originalPhotos: ["a", "b"].map((n) => ({ url: `https://photos.example.com/fp/${n}.jpg` })),
+    };
+    const page = `<html><body><img src="https://photos.example.com/fp/nearby-home.jpg">
+      <script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { property: home } })}</script></body></html>`;
+    render(<PropertyAddForm onCancel={() => {}} />);
+    const saved = new File([page], "3609 Valle Santa Cir.html", { type: "text/html" });
+    // jsdom's File has no text(); the browser's does.
+    Object.defineProperty(saved, "text", { value: async () => page });
+    fireEvent.change(screen.getByLabelText("Or the saved listing page, a PDF or screenshots"), { target: { files: [saved] } });
+    await waitFor(() => expect(screen.getByLabelText("Asking price ($)")).toHaveValue("389900"));
+    expect(screen.getByLabelText("Street address")).toHaveValue("3609 Valle Santa Cir");
+    expect(screen.getByLabelText("Beds")).toHaveValue("4");
+    expect(screen.getByLabelText(/Also bring in all 2 photos of this home\. It is my own listing/)).toBeInTheDocument();
+    expect(screen.queryByText(/some may be of other homes/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Not found in what you gave it: year built, description/)).toBeInTheDocument();
+    // Nothing was sent to the assistant, so nothing was spent.
+    expect(state.calls).toEqual([]);
   });
 
   it("lets the agent drop the copied photos and use their own instead", async () => {

@@ -104,7 +104,7 @@ Social calendar, showing feedback form, storm mode, per-deal net income, communi
 | Insurance quotes or comparisons; referral pay from insurers, lenders or title companies | Needs an insurance licence; federal referral-fee law. |
 | Lender- or title-paid subscriptions; sponsor banners on listing pages | Matches a 2023 federal enforcement case; the local MLS bans ads on listing pages. |
 | Showing, sorting or filtering buyer-agent pay across brokers | Means losing all MLS data. |
-| Importing listings or photos from Zillow or other portals; rewriting other brokers' listings | Copyright suits; MLS rules. |
+| Importing other brokers' listings or photos from Zillow or other portals; rewriting other brokers' listings | Copyright suits; MLS rules. Changed by Colin on 2026-12-07: an agent may bring in their **own** listing from a pasted Zillow, Redfin or Realtor.com link after ticking "this is my own listing and I have the right to use its photos". One link, one page, pasted by a person; never a search page, never on a schedule. Zillow's terms still forbid automated page requests, so have a lawyer confirm before real customers, and replace it with the MLS feed when that arrives. |
 | Training AI on MLS data or keeping an AI index of other brokers' listings | Banned without written approval. |
 | Photo edits that change the property (removing power lines, changing views, fixing damage, adding pools) | The angriest reaction from agents and buyers; MLS fines. |
 | A buyer-facing chatbot that gives opinions on neighbourhoods, schools, safety or value | Highest fair housing risk. |

@@ -23,6 +23,14 @@ bottom of the section they belong to. Last updated 2026-12-06 (Design section an
 ## Getting started without typing (seamless ways in)
 
 - [ ] **Try the photo tick box on real listing pages** (Zillow, Realtor.com, the MLS). Tested with stand-in pages only. A site can refuse to hand its photos to another site; then the form says so and the agent adds them from their computer. Note which sites work.
+- [x] Colin tried the photo tick box on a real listing (2026-12-06): it brought in random pictures. Cause: a copied page only holds the pictures showing on screen, which on Zillow is a few of the home plus the nearby-homes strips. Fix built the same day: the agent saves the listing page (Cmd+S) and chooses the saved file. That file holds Zillow's own photo list, read the way the old video maker read it, so every photo of the home comes in and nothing else, and the address, price, beds, baths, size, year built and description fill in for free. Our servers still never open Zillow. Checked against the real page for 3609 Valle Santa Cir (47 of 47 photos)
+- [x] Paste the link, tick "this is my own listing", press one button (built 2026-12-07, Colin's idea; he took it off the do-not-build list for an agent's own listing). The address, price, beds, baths, size, year built, description and every photo of the home come in, free. Run for real against Colin's backend on 3609 Valle Santa Cir: 47 of 47 photos. Not yet clicked through in the browser
+- [ ] The link import only works while Colin's Mac is on. Zillow refuses the request from the cloud server, so it goes through the video maker on the Mac (a small new page-reading step was added there, not committed). When the Mac is off the form says so and shows the copy-the-page steps. Before customers this needs the MLS feed or another answer
+- [ ] Ask the lawyer: may an agent's own listing be read from Zillow by link on their say-so? Zillow's terms forbid automated page requests
+- [ ] Try the link import on a Redfin and a Realtor.com link. Only Zillow lays its photos and facts out as a list; the other two are untested and may give only some photos and no details
+- [ ] Keep a record on the property that the agent confirmed the listing and its photos are theirs (today the tick is checked but not stored)
+- [ ] Try the saved page in the browser, signed in: save a real listing page, choose the file, tick the box, and see the photos arrive. Not yet clicked through. Safari's own save format (.webarchive) and saved pages from Realtor.com and Redfin are untested
+- [ ] Show small pictures of the photos about to be brought in, so a wrong one can be unticked before it is saved
 - [ ] Replace imported photos in one step when better ones arrive later ("use these instead").
 - [ ] If the agent is signed out when the button opens Estate Vision, the listing is lost after sign-in. Keep it across sign-in.
 - [ ] **Try a real PDF and a real long screenshot** through the import; so far only pasted text has been run against the real assistant.
@@ -37,7 +45,7 @@ bottom of the section they belong to. Last updated 2026-12-06 (Design section an
 - [ ] **Forward an email** (MLS listing email, signed listing agreement) to a private address to create or update a property.
 - [ ] **Done-for-you setup** for the first customers: they send their files, we set the account up by hand. No build needed, just a process.
 
-Decided against: importing by fetching a Zillow page. Zillow's terms forbid automated copying and it blocks tools that try. Pasting the page's text covers the same need. (Have a lawyer confirm before saying anything public about this.)
+Changed on 2026-12-07: importing by fetching a Zillow page was decided against (Zillow's terms forbid automated copying and it blocks tools that try). Colin reversed that for an agent's own listing, confirmed with a tick box. (Have a lawyer confirm before saying anything public about this.)
 
 ## Standing rule
 

@@ -10,10 +10,18 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { usePhotoUpload } from "@/hooks/use-photo-upload";
-import { fetchPhotos, photoUrlsFromHtml } from "@/lib/listing-photos";
+import {
+  factsFromSavedPage,
+  fetchPhotos,
+  isSavedPage,
+  photosFromSavedPage,
+  photoUrlsFromHtml,
+  textFromSavedPage,
+} from "@/lib/listing-photos";
 import { isLink, parseListingLink } from "@/lib/listing-link";
 import { sliceForReading } from "@/lib/image-resize";
 import { api } from "../../../convex/_generated/api";
+import { readableListingLink } from "../../../convex/lib/listingPage";
 import {
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_FILES,
@@ -45,6 +53,7 @@ export type IncomingListing = { text: string; url?: string; photos: File[]; skip
 const ON_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 const COPY_KEYS = ON_MAC ? "⌘A then ⌘C" : "Ctrl+A then Ctrl+C";
 const PASTE_KEYS = ON_MAC ? "⌘V" : "Ctrl+V";
+const SAVE_KEYS = ON_MAC ? "⌘S" : "Ctrl+S";
 
 /** The fields worth telling the agent about when a listing did not state them. */
 const EXPECTED: [keyof Form, string][] = [
@@ -75,6 +84,7 @@ export function PropertyAddForm({
   const createProperty = useMutation(api.properties.create);
   const saveDescription = useMutation(api.properties.saveDescription);
   const extractListing = useAction(api.propertyAssistantActions.extractListing);
+  const readLink = useAction(api.listingLinkActions.read);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadPhotos = usePhotoUpload();
   const fromLink = incoming?.url ? parseListingLink(incoming.url) : null;
@@ -92,6 +102,8 @@ export function PropertyAddForm({
 
   // Pictures named in the page the agent pasted, waiting for them to tick the box.
   const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  // True when they came from a saved page's own gallery list: every photo of this home and no other.
+  const [photosWhole, setPhotosWhole] = useState(false);
   const [copying, setCopying] = useState(false);
 
   /** The one tick box: bring the pasted page's photos in, and confirm the right to use them. */
@@ -121,6 +133,10 @@ export function PropertyAddForm({
 
   // A pasted link gives only the address. This holds the link so the form can walk the agent through the rest.
   const [linkHelp, setLinkHelp] = useState<{ url: string; site: string; gotAddress: boolean } | null>(null);
+  // A link to a site we can open for the agent: their tick that the listing is theirs, and how the reading went.
+  const [linkMine, setLinkMine] = useState(false);
+  const [linkReading, setLinkReading] = useState(false);
+  const [linkByHand, setLinkByHand] = useState(false);
 
   /** A pasted link cannot be opened, but its address can be read for free. Returns true if it was a link. */
   function fillFromLink(text: string): boolean {
@@ -132,7 +148,50 @@ export function PropertyAddForm({
       }));
     }
     setLinkHelp({ url: text.trim(), site: link.site, gotAddress: Boolean(link.address) });
+    setLinkMine(false);
+    setLinkByHand(false);
     return true;
+  }
+
+  /** The pasted link, opened for the agent: the page's details fill the form and this home's photos come in. Free. */
+  async function bringInFromLink() {
+    if (!linkHelp || !linkMine) return;
+    setLinkReading(true);
+    try {
+      const result = await readLink({ url: linkHelp.url, ownListing: true });
+      if (!result.ok) {
+        toast.error(result.message);
+        setLinkByHand(true);
+        return;
+      }
+      const facts = result.facts;
+      if (facts) {
+        setForm((f) => ({ ...f, ...facts }));
+        setMissing(EXPECTED.filter(([key]) => !facts[key as keyof typeof facts] && !form[key]).map(([, label]) => label));
+        setFilled(true);
+      }
+      setPhotoUrls(result.photoUrls);
+      setPhotosWhole(result.wholeGallery);
+      const { photos, skipped } = await fetchPhotos(result.photoUrls, MAX_PHOTO_BYTES);
+      setCopiedPhotos(photos);
+      setRights(photos.length > 0);
+      const count = `${photos.length} ${photos.length === 1 ? "photo" : "photos"}`;
+      if (!facts) {
+        // The photos came but the page did not lay its details out; the by-hand steps read those.
+        toast.message(`${photos.length > 0 ? `${count} brought in. ` : ""}The details could not be read from the link. Use the steps below for those.`);
+        setLinkByHand(true);
+        return;
+      }
+      setLinkHelp(null);
+      if (photos.length === 0) toast.message("The details are filled in. The photos could not be copied; add them from your computer below.");
+      else if (skipped > 0) toast.message(`The details are filled in and ${count} brought in. ${skipped} could not be copied.`);
+      else toast.success(`The details are filled in and ${count} brought in, free. Check each field.`);
+    } catch {
+      toast.error("The link could not be read. Use the steps below instead.");
+      setLinkByHand(true);
+    } finally {
+      setLinkReading(false);
+    }
   }
 
   /** One click instead of "click in the box and paste": read what the agent copied, then fill in. */
@@ -160,7 +219,10 @@ export function PropertyAddForm({
       return;
     }
     const found = photoUrlsFromHtml(html);
-    if (found.length > 0) setPhotoUrls(found);
+    if (found.length > 0) {
+      setPhotoUrls(found);
+      setPhotosWhole(false);
+    }
     const clipped = text.slice(0, MAX_IMPORT_TEXT_CHARS);
     setPasted(clipped);
     setLinkHelp(null);
@@ -172,6 +234,46 @@ export function PropertyAddForm({
   const [filled, setFilled] = useState(false);
   const [saving, setSaving] = useState(false);
   const set = (key: keyof Form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+
+  /**
+   * A listing page the agent saved from their browser. Unlike a copied page it holds the page's own data, so it
+   * can give every photo of the home, and on Zillow the facts too, with nothing for the assistant to read.
+   */
+  async function readSavedPage(file: File) {
+    const html = await file.text();
+    const { urls, whole } = photosFromSavedPage(html);
+    const facts = factsFromSavedPage(html);
+    const text = facts ? "" : textFromSavedPage(html, MAX_IMPORT_TEXT_CHARS);
+    if (urls.length === 0 && !facts && text.length < 200) {
+      toast.error(
+        `No listing was found in ${file.name}. Open the listing, press ${SAVE_KEYS} to save the page, and choose that file. In Safari, save it as "Page Source".`,
+      );
+      return;
+    }
+    setPhotoUrls(urls);
+    setPhotosWhole(whole);
+    setCopiedPhotos([]);
+    setRights(false);
+    setLinkHelp(null);
+    const photos = `${urls.length} ${urls.length === 1 ? "photo" : "photos"}`;
+    if (facts) {
+      setForm((f) => ({ ...f, ...facts }));
+      setMissing(EXPECTED.filter(([key]) => !facts[key as keyof typeof facts]).map(([, label]) => label));
+      setFilled(true);
+      toast.success(
+        urls.length > 0
+          ? `Filled in from the saved page for free, and found ${photos}. Tick the box to bring them in.`
+          : "Filled in from the saved page for free. No photos were found on it.",
+      );
+    } else {
+      setPasted(text);
+      toast.message(
+        urls.length > 0
+          ? `Found ${photos} on the saved page. Click "Fill in the form" to read its details.`
+          : `Click "Fill in the form" to read the saved page's details. No photos were found on it.`,
+      );
+    }
+  }
 
   async function fill(text?: string) {
     const pasted = text ?? pastedText;
@@ -335,20 +437,52 @@ export function PropertyAddForm({
           <p className="mt-1 text-sm text-muted-foreground">
             Open the listing (MLS, Zillow, an email), select everything on the page,
             copy it and paste it here. If the page has photos, a tick box appears to
-            bring them in too. A PDF of the MLS sheet or screenshots work
+            bring them in too. For every photo, save the listing page
+            ({SAVE_KEYS} on that page) and choose the saved file below. A PDF of the MLS sheet or screenshots work
             too, and you can paste a screenshot straight in. The assistant fills in
             the form below with everything it finds. Nothing is saved until you add it.
           </p>
           {linkHelp ? (
             <div role="status" className="mt-3 rounded-md border-2 border-primary p-3 text-sm">
+              {readableListingLink(linkHelp.url) ? (
+                <div className={linkByHand ? "mb-3 border-b pb-3" : ""}>
+                  <p className="font-semibold">
+                    {linkHelp.gotAddress ? `The address is filled in from your ${linkHelp.site} link. ` : ""}
+                    Is this your own listing? Then the details and every photo can come in from the link, free.
+                  </p>
+                  <label className="mt-2 flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={linkMine}
+                      disabled={linkReading}
+                      onChange={(e) => setLinkMine(e.target.checked)}
+                    />
+                    This is my own listing and I have the right to use its photos.
+                  </label>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <Button type="button" size="sm" disabled={!linkMine || linkReading} onClick={() => void bringInFromLink()}>
+                      {linkReading ? "Bringing the listing in…" : "Bring in the details and photos"}
+                    </Button>
+                    {!linkByHand ? (
+                      <button type="button" className="font-medium text-primary hover:underline" onClick={() => setLinkByHand(true)}>
+                        Or copy the page in yourself
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {linkByHand || !readableListingLink(linkHelp.url) ? (
+              <>
               <p className="font-semibold">
                 {linkHelp.gotAddress
                   ? `The address is filled in from your ${linkHelp.site} link. Three quick steps get the price, details and photos.`
                   : "Three quick steps bring this listing in."}
               </p>
               <p className="mt-1 text-muted-foreground">
-                A link on its own only gives the address: {linkHelp.site} does not let other services open its pages,
-                so the listing has to come from your own screen.
+                {readableListingLink(linkHelp.url)
+                  ? "This way the listing comes from your own screen."
+                  : `A link on its own only gives the address: ${linkHelp.site} does not let other services open its pages, so the listing has to come from your own screen.`}
               </p>
               <ol className="mt-2 list-decimal space-y-2 pl-5">
                 <li>
@@ -373,6 +507,14 @@ export function PropertyAddForm({
                   </Button>
                 </li>
               </ol>
+              <p className="mt-2">
+                <span className="font-semibold">Want every photo?</span> Copying only brings the pictures showing on
+                screen. Instead, on the listing page press <kbd className="rounded border px-1">{SAVE_KEYS}</kbd> to
+                save the page, then choose that file under &ldquo;Or the saved listing page&rdquo; below. On Zillow
+                that also fills in the details for free.
+              </p>
+              </>
+              ) : null}
             </div>
           ) : null}
           <Label htmlFor="import-text" className="mt-3 block">
@@ -393,7 +535,10 @@ export function PropertyAddForm({
               const images = Array.from(e.clipboardData?.files ?? []).filter((item) => item.type.startsWith("image/"));
               // A copied web page also names its pictures; remember them for the tick box below.
               const found = photoUrlsFromHtml(e.clipboardData?.getData("text/html") ?? "");
-              if (found.length > 0) setPhotoUrls(found);
+              if (found.length > 0) {
+                setPhotoUrls(found);
+                setPhotosWhole(false);
+              }
               if (images.length === 0) return;
               e.preventDefault();
               setFiles((current) => [...current, ...images].slice(0, MAX_IMPORT_FILES));
@@ -411,21 +556,36 @@ export function PropertyAddForm({
               <span>
                 {copying
                   ? "Copying the photos…"
-                  : `Also bring in the ${photoUrls.length} ${photoUrls.length === 1 ? "photo" : "photos"} from this listing. It is my own listing and I have the right to use them.`}
+                  : photosWhole
+                    ? `Also bring in all ${photoUrls.length} ${photoUrls.length === 1 ? "photo" : "photos"} of this home. It is my own listing and I have the right to use them.`
+                    : `Also bring in the ${photoUrls.length} ${photoUrls.length === 1 ? "photo" : "photos"} from this listing. It is my own listing and I have the right to use them.`}
               </span>
             </label>
           ) : null}
+          {photoUrls.length > 0 && !photosWhole ? (
+            <p className="mt-1 pl-6 text-sm text-muted-foreground">
+              These are the pictures that were showing on the page, so some may be of other homes and some of this
+              home may be missing. For every photo of this home and nothing else, open the listing, press{" "}
+              <kbd className="rounded border px-1">{SAVE_KEYS}</kbd> to save the page, and choose the saved file below.
+            </p>
+          ) : null}
           <Label htmlFor="import-file" className="mt-3 block">
-            Or a PDF or screenshots
+            Or the saved listing page, a PDF or screenshots
           </Label>
           <input
             ref={fileInput}
             id="import-file"
             type="file"
             multiple
-            accept="application/pdf,image/jpeg,image/png,image/webp"
+            accept="application/pdf,image/jpeg,image/png,image/webp,text/html,.html,.htm,.webarchive"
             className="mt-1.5 block w-full text-sm file:mr-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm"
-            onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, MAX_IMPORT_FILES))}
+            onChange={(e) => {
+              // A saved listing page is read here in the browser; PDFs and screenshots wait for the assistant.
+              const chosen = Array.from(e.target.files ?? []);
+              const page = chosen.find(isSavedPage);
+              setFiles(chosen.filter((file) => !isSavedPage(file)).slice(0, MAX_IMPORT_FILES));
+              if (page) void readSavedPage(page);
+            }}
           />
           {files.length > 0 ? (
             <p className="mt-1.5 text-sm text-muted-foreground">
@@ -452,7 +612,7 @@ export function PropertyAddForm({
         {filled ? (
           <div role="status" className="mb-4 rounded-md border px-3 py-2 text-sm">
             <p>
-              The assistant filled this in from what you gave it. Check each field,
+              This was filled in from what you gave it. Check each field,
               and fix or clear anything that is wrong.
             </p>
             {missing.length > 0 ? (
