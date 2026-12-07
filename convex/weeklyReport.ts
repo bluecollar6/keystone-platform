@@ -1,5 +1,6 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
+import { wentThrough } from "./lib/lastContacted";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_CONTACTS_FOR_REPORT = 10;
@@ -99,7 +100,7 @@ export const getWeeklyStats = internalQuery({
         closingDate: t.closingDate,
       }));
 
-    // Emails sent this week
+    // Emails sent this week (only ones that went out, not failed or queued)
     const communications = await ctx.db
       .query("communications")
       .withIndex("by_organizationId", (q) =>
@@ -110,12 +111,14 @@ export const getWeeklyStats = internalQuery({
       (c) =>
         c.channel === "email" &&
         c.direction === "outbound" &&
+        wentThrough(c.status) &&
         c.createdAt >= weekAgo
     ).length;
     const smsSent = communications.filter(
       (c) =>
         c.channel === "sms" &&
         c.direction === "outbound" &&
+        wentThrough(c.status) &&
         c.createdAt >= weekAgo
     ).length;
 

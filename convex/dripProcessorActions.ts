@@ -8,7 +8,7 @@ import { internal as _internal } from "./_generated/api";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
 import { substituteVariables } from "./templates";
-import { withRetry } from "./lib/withRetry";
+import { sendFailureKind, sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
 
 /**
@@ -25,6 +25,7 @@ export const processDueEnrollments = internalAction({
 
     let processed = 0;
     let skipped = 0;
+    let failed = 0;
     let errors = 0;
 
     for (const enrollment of enrollments) {
@@ -75,13 +76,19 @@ export const processDueEnrollments = internalAction({
               from = `${data.org.name} <noreply@${data.org.customDomain}>`;
             }
 
-            const result = await withRetry(() =>
-              resend.emails.send({
-                from,
-                to: [recipientEmail],
-                subject,
-                html: body,
-              })
+            // One key per enrollment, step and counted try: a retry after a
+            // dropped connection (now or on the next run) is not a second email.
+            const idempotencyKey = `drip-${enrollment._id}-step-${data.enrollment.currentStep}-try-${data.enrollment.failedSends ?? 0}`;
+            const result = await sendWithRetry(idempotencyKey, (requestOptions) =>
+              resend.emails.send(
+                {
+                  from,
+                  to: [recipientEmail],
+                  subject,
+                  html: body,
+                },
+                requestOptions
+              )
             );
 
             const externalId =
@@ -89,16 +96,33 @@ export const processDueEnrollments = internalAction({
                 ? result.data.id
                 : undefined;
 
-            // Log communication
+            // Log communication. Resend reports a refused email in
+            // `result.error` instead of throwing, so it is recorded as failed.
             await ctx.runMutation(internal.communications.createRecord, {
               contactId: data.contact._id,
               channel: "email",
               direction: "outbound",
               subject,
               body,
-              status: "sent",
+              status: result.error ? "failed" : "sent",
               externalId,
             });
+
+            // Not sent: stay on this step so the next run tries it again.
+            // recordFailedSend decides what the failure means for this
+            // contact (only a refusal counts toward pausing their drip).
+            if (result.error) {
+              const { outcome } = await ctx.runMutation(
+                internal.dripProcessor.recordFailedSend,
+                { enrollmentId: enrollment._id, kind: sendFailureKind(result.error) }
+              );
+              logger.error(
+                `Drip email for enrollment ${enrollment._id} was not sent (${outcome})`,
+                { error: result.error.message }
+              );
+              failed++;
+              continue;
+            }
           }
         } else if (
           data.step.channel === "sms" &&
@@ -126,7 +150,7 @@ export const processDueEnrollments = internalAction({
     }
 
     logger.info(
-      `Drip processor: ${processed} processed, ${skipped} skipped, ${errors} errors`
+      `Drip processor: ${processed} processed, ${skipped} skipped, ${failed} not sent, ${errors} errors`
     );
   },
 });

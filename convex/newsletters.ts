@@ -254,11 +254,13 @@ export const markSent = internalMutation({
   args: {
     id: v.id("newsletters"),
     sentCount: v.number(),
+    recipientCount: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await ctx.db.patch(args.id, {
       status: "sent" as const,
       sentAt: Date.now(),
+      ...(args.recipientCount !== undefined ? { recipientCount: args.recipientCount } : {}),
       stats: {
         sent: args.sentCount,
         opens: 0,

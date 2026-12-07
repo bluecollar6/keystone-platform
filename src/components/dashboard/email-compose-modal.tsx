@@ -45,13 +45,18 @@ export function EmailComposeModal({
     setError(null);
 
     try {
-      await sendEmail({
+      const result = (await sendEmail({
         contactId,
         to: contactEmail,
         cc: ccSpouse && spouseEmail ? spouseEmail : undefined,
         subject,
         body,
-      });
+      })) as { ok: boolean; message?: string } | null;
+      // Not sent: stay open with the subject and body as typed, and say why.
+      if (result && !result.ok) {
+        setError(result.message ?? "The email was not sent. Try again.");
+        return;
+      }
       onClose();
     } catch (err) {
       setError(
@@ -63,7 +68,9 @@ export function EmailComposeModal({
   };
 
   return (
-    <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
+    // Escape, a click outside and the X are ignored while sending, so a refusal
+    // can still be shown with the message as typed.
+    <Dialog open={true} onOpenChange={(open) => !open && !sending && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Send Email</DialogTitle>

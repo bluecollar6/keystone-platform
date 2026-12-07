@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { logger } from "./lib/logger";
 import type { Doc } from "./_generated/dataModel";
 import { revokeSmsConsent } from "./lib/smsConsent";
+import { markContacted } from "./lib/lastContacted";
 import { isStopMessage, normalizeUsPhone } from "../src/lib/sms-consent";
 
 /**
@@ -108,6 +109,7 @@ export const handleInboundSMS = internalMutation({
     }
 
     // Create communication record
+    const receivedAt = Date.now();
     await ctx.db.insert("communications", {
       organizationId: contact.organizationId,
       contactId: contact._id,
@@ -116,8 +118,9 @@ export const handleInboundSMS = internalMutation({
       body: args.body,
       status: "delivered",
       externalId: args.twilioSid,
-      createdAt: Date.now(),
+      createdAt: receivedAt,
     });
+    await markContacted(ctx, org._id, contact._id, receivedAt);
 
     // Create alert for the agent
     const preview =

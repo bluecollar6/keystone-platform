@@ -2,11 +2,13 @@
 
 import { internalAction } from "./_generated/server";
 import { internal as _internal } from "./_generated/api";
-import { withRetry } from "./lib/withRetry";
+import { sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Weekly intelligence report — sends a summary email to each active org.
@@ -21,6 +23,7 @@ export const sendWeeklyReports = internalAction({
     const orgs = await ctx.runQuery(internal.weeklyReport.getEligibleOrgs, {});
 
     let sent = 0;
+    let notSent = 0;
     let skipped = 0;
 
     for (const org of orgs) {
@@ -63,30 +66,47 @@ export const sendWeeklyReports = internalAction({
         const apiKey = process.env.RESEND_API_KEY;
         if (!apiKey) {
           logger.error("RESEND_API_KEY not set, skipping weekly reports");
-          return;
+          return { sent, notSent, skipped };
         }
         const resend = new Resend(apiKey);
 
-        await withRetry(async () => {
-          await resend.emails.send({
-            from,
-            to: [ownerEmail],
-            subject: `Your Weekly Intelligence Report — ${org.name}`,
-            html,
-          });
-        });
+        // Resend reports a refused email in `result.error` instead of
+        // throwing; a refused report is not counted as sent.
+        // One key per org and week, so a retry after a dropped connection
+        // does not send the report twice.
+        const week = Math.floor(Date.now() / WEEK_MS);
+        const result = await sendWithRetry(`weekly-report-${org._id}-week-${week}`, (requestOptions) =>
+          resend.emails.send(
+            {
+              from,
+              to: [ownerEmail],
+              subject: `Your Weekly Intelligence Report — ${org.name}`,
+              html,
+            },
+            requestOptions
+          )
+        );
+        if (result.error) {
+          logger.error(
+            `Weekly report for org ${org._id} was not sent: ${result.error.message}`
+          );
+          notSent++;
+          continue;
+        }
 
         sent++;
       } catch (error) {
         logger.error(
           `Failed to send weekly report for org ${org._id}: ${error instanceof Error ? error.message : String(error)}`
         );
+        notSent++;
       }
     }
 
     logger.info(
-      `Weekly reports: ${sent} sent, ${skipped} skipped out of ${orgs.length} eligible orgs`
+      `Weekly reports: ${sent} sent, ${notSent} not sent, ${skipped} skipped out of ${orgs.length} eligible orgs`
     );
+    return { sent, notSent, skipped };
   },
 });
 

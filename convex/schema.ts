@@ -638,6 +638,8 @@ export default defineSchema({
     ),
     currentStep: v.number(),
     nextActionAt: v.optional(v.number()),
+    // Times in a row the current step's email was refused; cleared when a step goes out.
+    failedSends: v.optional(v.number()),
     enrolledAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])

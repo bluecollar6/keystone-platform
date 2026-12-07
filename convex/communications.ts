@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg, getClerkClaims } from "./auth";
 import { type Id } from "./_generated/dataModel";
 import { logger } from "./lib/logger";
+import { countsAsContact, markContacted, wentThrough } from "./lib/lastContacted";
 
 /**
  * Internal query to get an org by Clerk org ID.
@@ -52,6 +53,7 @@ export const createRecord = internalMutation({
     const contact = await ctx.db.get(args.contactId);
     if (!contact) throw new Error("Contact not found");
 
+    const createdAt = Date.now();
     const commId = await ctx.db.insert("communications", {
       organizationId: contact.organizationId,
       contactId: args.contactId,
@@ -61,11 +63,16 @@ export const createRecord = internalMutation({
       body: args.body,
       status: args.status,
       externalId: args.externalId,
-      createdAt: Date.now(),
+      createdAt,
     });
 
-    // Increment usage ledger for outbound email/sms
-    if (args.direction === "outbound") {
+    if (countsAsContact(args)) {
+      await markContacted(ctx, contact.organizationId, args.contactId, createdAt);
+    }
+
+    // Increment usage ledger for outbound email/sms that actually went out.
+    // A refused or still-queued message does not count toward the plan.
+    if (args.direction === "outbound" && wentThrough(args.status)) {
       await incrementUsage(ctx.db, contact.organizationId, args.channel);
     }
 
@@ -102,6 +109,19 @@ export const updateStatus = internalMutation({
     }
 
     await ctx.db.patch(comm._id, { status: args.status });
+
+    // A message that was waiting and is now confirmed counts from when it went out.
+    if (countsAsContact({ ...comm, status: args.status })) {
+      await markContacted(ctx, comm.organizationId, comm.contactId, comm.createdAt);
+    }
+    // ...and is counted toward the plan now, since it was not counted when
+    // recorded. Only from queued or no status: a message recorded as sent was
+    // counted then, and a late webhook moving bounced or complained back to
+    // delivered or opened must not count it again.
+    const notYetCounted = comm.status === undefined || comm.status === "queued";
+    if (comm.direction === "outbound" && notYetCounted && wentThrough(args.status)) {
+      await incrementUsage(ctx.db, comm.organizationId, comm.channel);
+    }
 
     // Create contact activity for engagement events
     if (args.status === "opened" || args.status === "clicked") {

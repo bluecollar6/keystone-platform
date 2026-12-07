@@ -5,7 +5,7 @@ import { verifiedEmail } from "./lib/verifiedDomains";
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { withRetry } from "./lib/withRetry";
+import { sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
 
 /**
@@ -88,8 +88,22 @@ export const sendNewsletter = internalAction({
         );
 
         try {
-          await withRetry(() => resend.batch.send(emails));
-          sentCount += batch.length;
+          // Resend reports a refused batch in `result.error` instead of
+          // throwing; only batches it took are counted as sent. One key per
+          // newsletter and batch, so a retry after a dropped connection does
+          // not send the batch twice.
+          const idempotencyKey = `newsletter-${args.newsletterId}-batch-${i / BATCH_SIZE}`;
+          const result = await sendWithRetry(idempotencyKey, (requestOptions) =>
+            resend.batch.send(emails, requestOptions)
+          );
+          if (result.error) {
+            logger.error(
+              `Newsletter batch starting at ${i} was not sent`,
+              { error: result.error.message }
+            );
+          } else {
+            sentCount += batch.length;
+          }
         } catch (error) {
           logger.error(
             `Failed to send newsletter batch starting at ${i}`,
@@ -98,10 +112,21 @@ export const sendNewsletter = internalAction({
         }
       }
 
+      // Nothing went out: the newsletter failed, it was not sent.
+      if (sentCount === 0) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await ctx.runMutation((internal as any).newsletters.markFailed, {
+          id: args.newsletterId,
+        });
+        return;
+      }
+
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await ctx.runMutation((internal as any).newsletters.markSent, {
         id: args.newsletterId,
         sentCount,
+        // Who it was actually sent to now, which can differ from the count taken when it was scheduled.
+        recipientCount: recipients.length,
       });
     } catch (error) {
       logger.error(`Failed to send newsletter ${args.newsletterId}`, { error: String(error) });

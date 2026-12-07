@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
+import { newsletterRecipientsLabel } from "@/lib/newsletter-recipients";
 import {
   Plus,
   ArrowLeft,
@@ -248,7 +249,7 @@ export default function NewslettersPage() {
                 <p className="mt-1 text-sm text-on-surface-variant truncate">Subject: {nl.subject}</p>
                 <div className="mt-2 flex flex-wrap gap-4 text-xs text-on-surface-variant">
                   {nl.recipientCount !== undefined && (
-                    <span className="flex items-center gap-1"><Users className="h-3 w-3" strokeWidth={1.5} /> {nl.recipientCount} recipients</span>
+                    <span className="flex items-center gap-1"><Users className="h-3 w-3" strokeWidth={1.5} /> {newsletterRecipientsLabel(nl)}</span>
                   )}
                   {nl.sentAt && <span>Sent {formatDate(nl.sentAt)}</span>}
                   {nl.scheduledAt && nl.status === "scheduled" && (

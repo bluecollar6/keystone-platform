@@ -5,7 +5,7 @@ import { action } from "./_generated/server";
 import { internal, api } from "./_generated/api";
 import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
-import { withRetry } from "./lib/withRetry";
+import { emailNotSentMessage, sendWithRetry } from "./lib/resendSend";
 
 /**
  * Send an email via Resend and log it as a communication.
@@ -52,8 +52,9 @@ export const sendEmail = action({
     if (!apiKey) throw new Error("RESEND_API_KEY is not set");
     const resend = new Resend(apiKey);
 
-    // Send via Resend with retry
-    const result = await withRetry(async () => {
+    // Send via Resend, retrying only when the service is busy or down. One
+    // key per press, so a retry after a dropped connection is not a second email.
+    const result = await sendWithRetry(`email-${crypto.randomUUID()}`, async (requestOptions) => {
       const emailOptions: {
         from: string;
         to: string[];
@@ -69,23 +70,28 @@ export const sendEmail = action({
       if (args.cc) {
         emailOptions.cc = [args.cc];
       }
-      return resend.emails.send(emailOptions);
+      return resend.emails.send(emailOptions, requestOptions);
     });
 
     const externalId =
       result.data && "id" in result.data ? result.data.id : undefined;
 
-    // Create communication record
+    // Create communication record. Resend reports a refused email in
+    // `result.error` instead of throwing, so it is recorded as failed.
     await ctx.runMutation(internal.communications.createRecord, {
       contactId: args.contactId,
       channel: "email",
       direction: "outbound",
       subject: args.subject,
       body: args.body,
-      status: "sent",
+      status: result.error ? "failed" : "sent",
       externalId: externalId ?? undefined,
     });
 
-    return { success: true, messageId: externalId };
+    // The screen keeps the message open and shows why, so nothing typed is lost.
+    if (result.error) {
+      return { ok: false as const, message: emailNotSentMessage(result.error) };
+    }
+    return { ok: true as const, messageId: externalId };
   },
 });

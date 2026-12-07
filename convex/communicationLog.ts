@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { markContacted } from "./lib/lastContacted";
 
 /**
  * Log a phone call manually.
@@ -20,15 +21,18 @@ export const logCall = mutation({
       throw new Error("Contact not found");
     }
 
-    return await ctx.db.insert("communications", {
+    const createdAt = args.callDate ?? Date.now();
+    const id = await ctx.db.insert("communications", {
       organizationId: org._id,
       contactId: args.contactId,
       channel: "call",
       direction: args.direction,
       body: args.body,
       status: "delivered",
-      createdAt: args.callDate ?? Date.now(),
+      createdAt,
     });
+    await markContacted(ctx, org._id, args.contactId, createdAt);
+    return id;
   },
 });
 

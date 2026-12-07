@@ -65,6 +65,8 @@ const eslintConfig = defineConfig([
   },
 
   globalIgnores([
+    // The pdf.js worker is a minified third-party file, served as is.
+    "public/pdf.worker.min.mjs",
     ".next/**",
     "out/**",
     "build/**",
