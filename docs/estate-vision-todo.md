@@ -92,6 +92,10 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Try the flyer on a real property with real photos (so far only a sample render has been looked at)
 - [x] Flyer follows the Design section: the agent's fonts, both colours, logo and round headshot
 - [x] Flyer editor on the property (Marketing stage): the real page shown beside the controls, four layouts (Classic, Photo gallery, Big photo, More words), pick and order the photos, edit the headline, description and bullet points for this flyer only, switch the price, bullet points, headshot and logo on or off, an open house banner, and a QR code from a pasted web address. Changes save themselves on the property and never change the approved listing words
+- [x] Flyer editor made simpler (Colin, 2026-12-06: "too much editability"): four ready-made designs shown as small pictures (Big photo, Photo story, Photo gallery, More words); one colour, text size and photo size (small, medium, large); a label on the photo (Just listed, Open house, New price, Just sold); choose the main photo; price on or off. The words sit behind one small "Edit the words" button. Headshot, logo and bullet points follow Personalize
+- [ ] Copy a realtor's own flyer for future houses, level 1 (Colin wants this; not started): the agent uploads a past flyer, the assistant records where the photos, address, price, details and agent block sit plus the colours and sizes, and every new flyer is drawn in that arrangement. Fonts are our closest match; decorative artwork is not carried over. A few cents per upload. Needs the flyer drawing rebuilt so a design is a list of placed blocks
+- [ ] Copy a realtor's own flyer, level 2 (later, after level 1): keep their actual page as the background with the old photos and lettering blanked out, and place the new ones in the same spots. Good on plain backgrounds and from an original PDF; poor where words sit over a photo or pattern unless an image-editing service is connected. Needs a "nudge this box" step
+- [ ] More ready-made flyer designs once real flyers have been looked at with Colin (side photo strip, two-photo split, text over the photo)
 - [x] "Use this layout for every new flyer": the layout and on/off choices become the agent's usual flyer
 - [x] Wording check on every flyer before download: brokerage name present (download is blocked without it, Florida rule 61J2-10.025), words about who the home suits or who lives nearby (fair housing), and numbers that disagree with the property's record. The agent reads what it found and ticks a box to go ahead; that decision is recorded on the property
 - [ ] Have someone qualified read the wording check's phrase list (`convex/lib/adCheck.ts`). It is a list of known phrases, not a legal review, and it only reads English
@@ -116,7 +120,14 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [x] "Make a picture post" and "Make a reel" buttons in Social posts. The reel maker shows the film's shots by their photos: tick the ones to use and the video maker cuts that reel from them, free. Each shot has a "Film again" button with its price, which asks once more before spending
 - [x] Video maker: a reel can be cut from a chosen list of shots, and the choice stays with the house (the one addition Colin approved on 2026-12-06; nothing else in the video maker changed)
 - [ ] Make one reel from chosen shots on a real house (only tested against a stand-in for the video maker; it needs a house whose promo video was made from its property page, about $3 to plan and $13 to make)
-- [ ] The reel maker cannot change a reel's length or music, or the order of its shots (they play in the film's order)
+- [x] "Why are you posting?" in Social posts: Engage, Prompt or Inform. Each is written differently (a question at the end, one ask at the end, or the facts first), and the choice is kept with the posts
+- [x] Suggested shots in the reel maker: the video maker's own ranking (front, kitchen, living room, primary suite, pool and water first; one shot a room), ticked to start with, each with its room and the reason. The number suggested follows the reason for posting (Engage 7, Prompt 5, Inform 9)
+- [x] A check before you post, on every post and on a reel's shots. Advice only, nothing is blocked
+- [x] Music for each reel can be picked from the video maker's four tracks (reels already had music and sound effects)
+- [x] Social posts made simpler: the reason, the price, emoji, common changes and the reel are drop-downs; the options are tucked away with their settings shown on one line; the check shows only what needs fixing, with a "Fix these for me" button (about $0.02)
+- [ ] A spoken voice on a reel is not built. It needs a paid voice service in the video maker, so it needs Colin's yes
+- [ ] Suggested shots and the music picker were tried on a real house only at the video maker (2537 SE 10th Ct); on the property page they are covered by tests, because no property has a promo video yet
+- [ ] The reel maker cannot change a reel's length or the order of its shots (they play in the film's order)
 - [ ] Put the picture beside the words on each tab (today the picture is its own section just below), and add a 9:16 story shape
 - [ ] Try the social posts on a real listing, with a real open house and a price change
 - [ ] Direct posting to Facebook and Instagram. Needs approval from Meta first; today the agent copies and downloads
@@ -141,7 +152,7 @@ Done that day
 - [x] A stage with several tools shows them as a row of buttons, one tool on screen at a time (Colin, 2026-12-06): Photos and Description in Prep; Promo video, Social posts and Flyer in Marketing. The checklist's "Go to" links press the right button
 - [x] Content page in the menu, after Contacts: every property with where its promo video, social posts and flyer stand, each one click from the tool
 - [ ] Content page: show the finished video, pictures and flyer themselves (watch, download) and not only where they stand
-- [ ] Personalize is one long page too: split it into a row of buttons the same way (contact line, design, writing style) if Colin wants it
+- [x] Personalize is split into a row of buttons the same way: Contact line, Design, Writing style. One Save keeps all three (Colin, 2026-12-06)
 - [x] Each stage shows only its own tools: photos and description in Prep; flyer, launch posts and video in Marketing; open house and price posts in Live; under-contract posts in Under contract; sold posts in Closed
 - [x] The video, flyer and post steps no longer say "Tool coming soon"
 - [x] The editor chat says it is AI, tells the agent to name scenes by number, and the page uses the same scene numbers as the AI

@@ -31,6 +31,9 @@ describe("what goes on a property flyer", () => {
       openHouseLine: "",
       qrLink: "",
       descriptionCut: false,
+      textScale: 1,
+      photoScale: 1,
+      ribbon: "",
       fileName: "3609-Valle-Santa-Cir-flyer.pdf",
     });
   });

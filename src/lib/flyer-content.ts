@@ -3,12 +3,19 @@ import {
   DEFAULT_FLYER_LAYOUT,
   FLYER_HEADLINE_CHARS,
   FLYER_LAYOUT_SPECS,
+  FLYER_PHOTO_SCALE,
   FLYER_POINT_CHARS,
+  FLYER_RIBBON_LABELS,
+  FLYER_TEXT_SCALE,
   type FlyerEdits,
   type FlyerLayout,
   type FlyerShow,
+  type FlyerSize,
   cleanLink,
+  flyerDescriptionRoom,
   isFlyerLayout,
+  isFlyerRibbon,
+  isFlyerSize,
 } from "../../convex/lib/flyer";
 
 /**
@@ -52,6 +59,8 @@ export type FlyerAgent = {
   /** The layout and pieces this agent's flyers start with, from "Use this as my usual flyer". */
   flyerLayout?: string;
   flyerShowDefaults?: FlyerShow;
+  flyerTextSize?: string;
+  flyerPhotoSize?: string;
 };
 
 export type FlyerContent = {
@@ -79,6 +88,12 @@ export type FlyerContent = {
   openHouseLine: string;
   /** The web address printed as a QR code. Empty for none. */
   qrLink: string;
+  /** How much larger or smaller than usual the words print: 1 is usual. */
+  textScale: number;
+  /** How much taller or shorter than usual the large photo is: 1 is usual. */
+  photoScale: number;
+  /** "JUST LISTED" and the like, printed over the corner of the large photo. Empty for none. */
+  ribbon: string;
   /** True when the description was too long for this layout and was cut at a sentence. */
   descriptionCut: boolean;
   fileName: string;
@@ -106,6 +121,12 @@ export function flyerLayoutOf(agent: FlyerAgent | null, edits?: FlyerEdits | nul
   return isFlyerLayout(agent?.flyerLayout) ? agent.flyerLayout : DEFAULT_FLYER_LAYOUT;
 }
 
+/** The text and photo sizes: this flyer's own, then the agent's usual, then medium. */
+export function flyerSizesOf(agent: FlyerAgent | null, edits?: FlyerEdits | null): { textSize: FlyerSize; photoSize: FlyerSize } {
+  const pick = (own: unknown, usual: unknown): FlyerSize => (isFlyerSize(own) ? own : isFlyerSize(usual) ? usual : "medium");
+  return { textSize: pick(edits?.textSize, agent?.flyerTextSize), photoSize: pick(edits?.photoSize, agent?.flyerPhotoSize) };
+}
+
 /** Cut at the end of a sentence where there is one, so the text never stops mid-word. */
 function shorten(text: string, max: number): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -121,9 +142,13 @@ function shorten(text: string, max: number): string {
  * Whatever they left alone comes from the listing and from Personalize.
  */
 export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null, edits?: FlyerEdits | null): FlyerContent {
-  const look = lookOf(agent);
+  // This flyer's own colour, when the agent picked one, in place of the Personalize colour.
+  const ownColor = edits?.color && /^#[0-9a-f]{6}$/i.test(edits.color) ? edits.color : null;
+  const look = lookOf(ownColor ? { ...agent, accentColor: ownColor } : agent);
   const layout = flyerLayoutOf(agent, edits);
   const spec = FLYER_LAYOUT_SPECS[layout];
+  const sizes = flyerSizesOf(agent, edits);
+  const room = flyerDescriptionRoom(layout, sizes.textSize, sizes.photoSize);
   const shows = flyerShows(agent, edits);
   const fullDescription = (edits?.description ?? property.description ?? "").replace(/\s+/g, " ").trim();
   const stateZip = [property.state, property.zip].filter(Boolean).join(" ");
@@ -143,7 +168,7 @@ export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null, 
     cityLine: [property.city, stateZip].filter(Boolean).join(", "),
     facts,
     headline: shorten(edits?.headline ?? property.headline ?? "", FLYER_HEADLINE_CHARS),
-    description: shorten(fullDescription, spec.descriptionChars),
+    description: shorten(fullDescription, room),
     points: shows.points
       ? (edits?.points ?? property.sellingPoints ?? []).map((point) => shorten(point, FLYER_POINT_CHARS)).filter(Boolean).slice(0, spec.points)
       : [],
@@ -163,7 +188,10 @@ export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null, 
     showLogo: shows.logo,
     openHouseLine: edits?.openHouseLine?.replace(/\s+/g, " ").trim() ?? "",
     qrLink: cleanLink(edits?.qrLink) ?? "",
-    descriptionCut: fullDescription.length > spec.descriptionChars,
+    textScale: FLYER_TEXT_SCALE[sizes.textSize],
+    photoScale: FLYER_PHOTO_SCALE[sizes.photoSize],
+    ribbon: isFlyerRibbon(edits?.ribbon) ? FLYER_RIBBON_LABELS[edits.ribbon].toUpperCase() : "",
+    descriptionCut: fullDescription.length > room,
     fileName: `${property.address.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "property"}-flyer.pdf`,
   };
 }

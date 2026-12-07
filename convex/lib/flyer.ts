@@ -6,7 +6,8 @@
  * (the flyer editor and the PDF).
  */
 
-export const FLYER_LAYOUTS = ["classic", "gallery", "showcase", "story"] as const;
+/** The ready-made designs, in the order the editor offers them. */
+export const FLYER_LAYOUTS = ["showcase", "classic", "gallery", "story"] as const;
 export type FlyerLayout = (typeof FLYER_LAYOUTS)[number];
 export const DEFAULT_FLYER_LAYOUT: FlyerLayout = "classic";
 
@@ -14,7 +15,7 @@ export const FLYER_LAYOUT_SPECS: Record<
   FlyerLayout,
   { name: string; blurb: string; photos: number; descriptionChars: number; points: number }
 > = {
-  classic: { name: "Classic", blurb: "One large photo, the words, three photos down the side", photos: 4, descriptionChars: 800, points: 6 },
+  classic: { name: "Photo story", blurb: "One large photo, the words, three photos down the side", photos: 4, descriptionChars: 800, points: 6 },
   gallery: { name: "Photo gallery", blurb: "One large photo and six smaller ones, with a short description", photos: 7, descriptionChars: 320, points: 4 },
   showcase: { name: "Big photo", blurb: "One photo fills half the page, with a few lines under it", photos: 1, descriptionChars: 420, points: 4 },
   story: { name: "More words", blurb: "One photo and room for the whole description", photos: 1, descriptionChars: 1500, points: 8 },
@@ -27,6 +28,41 @@ export const FLYER_TEXT_MAX = 2000;
 export const FLYER_LINE_CHARS = 70;
 export const FLYER_LINK_CHARS = 300;
 export const FLYER_MAX_PHOTOS = 7;
+
+/** The three sizes the words and the large photo come in. */
+export const FLYER_SIZES = ["small", "medium", "large"] as const;
+export type FlyerSize = (typeof FLYER_SIZES)[number];
+export const FLYER_SIZE_LABELS: Record<FlyerSize, string> = { small: "Small", medium: "Medium", large: "Large" };
+/** How much larger or smaller the words print. */
+export const FLYER_TEXT_SCALE: Record<FlyerSize, number> = { small: 0.9, medium: 1, large: 1.14 };
+/** How much taller or shorter the large photo is. */
+export const FLYER_PHOTO_SCALE: Record<FlyerSize, number> = { small: 0.84, medium: 1, large: 1.14 };
+export function isFlyerSize(value: unknown): value is FlyerSize {
+  return (FLYER_SIZES as readonly unknown[]).includes(value);
+}
+
+/** A label printed over the corner of the large photo. */
+export const FLYER_RIBBONS = ["just_listed", "open_house", "price_change", "sold"] as const;
+export type FlyerRibbon = (typeof FLYER_RIBBONS)[number];
+export const FLYER_RIBBON_LABELS: Record<FlyerRibbon, string> = {
+  just_listed: "Just listed",
+  open_house: "Open house",
+  price_change: "New price",
+  sold: "Just sold",
+};
+export function isFlyerRibbon(value: unknown): value is FlyerRibbon {
+  return (FLYER_RIBBONS as readonly unknown[]).includes(value);
+}
+
+/**
+ * About how much description a design holds at a text and photo size. Larger
+ * words or a taller photo leave room for less.
+ */
+export function flyerDescriptionRoom(layout: FlyerLayout, textSize: FlyerSize = "medium", photoSize: FlyerSize = "medium"): number {
+  const text = FLYER_TEXT_SCALE[textSize];
+  const photo = { small: 1.15, medium: 1, large: 0.72 }[photoSize];
+  return Math.round((FLYER_LAYOUT_SPECS[layout].descriptionChars * photo) / (text * text) / 10) * 10;
+}
 
 /** The pieces of a flyer that can be switched on or off. Unset means "as usual". */
 export type FlyerShow = { price?: boolean; points?: boolean; headshot?: boolean; logo?: boolean };
@@ -45,6 +81,11 @@ export type FlyerEdits = {
   openHouseLine?: string;
   /** The listing's web address, printed as a QR code when present. */
   qrLink?: string;
+  /** This flyer's own main colour, as "#rrggbb". Unset means the agent's colour from Personalize. */
+  color?: string;
+  textSize?: FlyerSize;
+  photoSize?: FlyerSize;
+  ribbon?: FlyerRibbon;
 };
 
 export function isFlyerLayout(value: unknown): value is FlyerLayout {
@@ -83,5 +124,9 @@ export function cleanFlyerEdits<T extends FlyerEdits>(edits: T): T {
     show: Object.keys(show).length ? show : undefined,
     openHouseLine: oneLine(edits.openHouseLine, FLYER_LINE_CHARS),
     qrLink: cleanLink(edits.qrLink) ?? undefined,
+    color: typeof edits.color === "string" && /^#[0-9a-f]{6}$/i.test(edits.color.trim()) ? edits.color.trim().toLowerCase() : undefined,
+    textSize: isFlyerSize(edits.textSize) ? edits.textSize : undefined,
+    photoSize: isFlyerSize(edits.photoSize) ? edits.photoSize : undefined,
+    ribbon: isFlyerRibbon(edits.ribbon) ? edits.ribbon : undefined,
   };
 }

@@ -60,6 +60,8 @@ export async function agentCard(
     postLayout: look.postLayout,
     flyerLayout: style?.flyerLayout ?? ("classic" as const),
     flyerShowDefaults: style?.flyerShowDefaults ?? {},
+    flyerTextSize: style?.flyerTextSize ?? ("medium" as const),
+    flyerPhotoSize: style?.flyerPhotoSize ?? ("medium" as const),
     logoUrl: style?.logoStorageId ? await ctx.storage.getUrl(style.logoStorageId) : null,
     headshotUrl: style?.headshotStorageId ? await ctx.storage.getUrl(style.headshotStorageId) : null,
     flyerShowPrice: style?.flyerShowPrice ?? true,

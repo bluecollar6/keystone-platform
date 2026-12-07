@@ -3,7 +3,7 @@ import { mutation } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { flyerEdits, flyerLayout, flyerShow } from "./schema";
+import { flyerEdits, flyerLayout, flyerShow, flyerSize } from "./schema";
 import { styleOf } from "./personalize";
 import { FLYER_SHOW_KEYS, cleanFlyerEdits } from "./lib/flyer";
 
@@ -75,9 +75,9 @@ export const acceptCheck = mutation({
   },
 });
 
-/** Make a layout and its on/off choices the caller's usual flyer, so every new listing starts that way. */
+/** Make a design, its sizes and its on/off choices the caller's usual flyer, so every new listing starts that way. */
 export const setUsual = mutation({
-  args: { layout: flyerLayout, show: v.optional(flyerShow) },
+  args: { layout: flyerLayout, show: v.optional(flyerShow), textSize: v.optional(flyerSize), photoSize: v.optional(flyerSize) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { org, identity } = await getAuthenticatedOrg(ctx);
@@ -87,6 +87,8 @@ export const setUsual = mutation({
     const values = {
       flyerLayout: args.layout,
       flyerShowDefaults: Object.keys(show).length ? show : undefined,
+      flyerTextSize: args.textSize,
+      flyerPhotoSize: args.photoSize,
       updatedAt: Date.now(),
     };
     const existing = await styleOf(ctx, org._id, identity.subject);

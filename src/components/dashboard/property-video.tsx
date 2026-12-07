@@ -269,24 +269,9 @@ export function VideoSection({ data, canEdit }: { data: Workspace; canEdit: bool
             >
               Download the video
             </a>
-            {info.reels.map((reel, index) =>
-              reel.url ? (
-                <a
-                  key={reel.url}
-                  href={reel.url}
-                  download={`${property.address} reel ${index + 1}.mp4`}
-                  className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted"
-                >
-                  Phone reel {index + 1}
-                  {reel.seconds ? ` (${reel.seconds}s)` : ""}
-                </a>
-              ) : null,
-            )}
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            {info.reels.length
-              ? "The wide film is for your website and YouTube. The tall phone reels are for Instagram, TikTok and Stories."
-              : "The wide film is for your website and YouTube. Tall phone reels are cut after the film and appear here when they are done."}
+            The wide film is for your website and YouTube. Tall reels for Instagram, TikTok and Stories are made under Social posts.
           </p>
         </div>
       ) : null}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { toast } from "sonner";
@@ -62,9 +62,27 @@ afterEach(() => {
 });
 
 describe("the Design section of Personalize", () => {
-  it("offers the logo, headshot, colours, fonts and layouts, and saves what is picked with the rest of the form", async () => {
+  it("shows one part at a time behind a row of buttons, and one Save keeps all of them", async () => {
     state.saved = saved();
     render(<PersonalizeForm />);
+    const row = within(screen.getByRole("group", { name: "Parts of Personalize" }));
+    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["Contact line", "Design", "Writing style"]);
+    const headings = () => screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(headings()).toEqual(["Your contact line"]);
+    fireEvent.change(screen.getByLabelText("Brokerage"), { target: { value: "Changed Realty" } });
+    fireEvent.click(row.getByRole("button", { name: "Design" }));
+    expect(headings()).toEqual(["Design: one look for everything"]);
+    fireEvent.click(row.getByRole("button", { name: "Writing style" }));
+    expect(headings()).toEqual(["How the assistant writes for you"]);
+    expect(row.getByRole("button", { name: "Writing style" })).toHaveAttribute("aria-pressed", "true");
+    // What was typed on a part no longer on screen is still saved.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(JSON.stringify(state.calls)).toContain("Changed Realty"));
+  });
+
+  it("offers the logo, headshot, colours, fonts and layouts, and saves what is picked with the rest of the form", async () => {
+    state.saved = saved();
+    render(<PersonalizeForm show="design" />);
     expect(screen.getByRole("heading", { name: "Design: one look for everything" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add your logo" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add your headshot" })).toBeTruthy();
@@ -84,7 +102,7 @@ describe("the Design section of Personalize", () => {
     state.results = { "personalize:generateDesignUploadUrl": "https://upload.test/1", "personalize:setDesignImage": { ok: true } };
     const upload = vi.fn(async () => ({ ok: true, json: async () => ({ storageId: "file1" }) }));
     vi.stubGlobal("fetch", upload);
-    render(<PersonalizeForm />);
+    render(<PersonalizeForm show="design" />);
     fireEvent.change(screen.getByLabelText("Add your logo"), { target: { files: files(1) } });
     await waitFor(() => expect(called("personalize:setDesignImage")).toEqual([{ kind: "logo", storageId: "file1" }]));
     expect(upload).toHaveBeenCalledWith("https://upload.test/1", expect.objectContaining({ method: "POST" }));
@@ -96,7 +114,7 @@ describe("the Design section of Personalize", () => {
     state.saved = saved({ logoUrl: "https://files.test/logo.png" });
     state.results = { "personalize:generateDesignUploadUrl": "https://upload.test/1", "personalize:setDesignImage": { ok: false, message: "Use a PNG or JPG picture." } };
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ storageId: "file1" }) })));
-    render(<PersonalizeForm />);
+    render(<PersonalizeForm show="design" />);
     // With a logo already there, the box offers to replace or remove it.
     expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Replace your logo"), { target: { files: files(1) } });
@@ -112,7 +130,7 @@ describe("the Design section of Personalize", () => {
         proposal: { consistent: false, accentColor: "#1f3a5f", secondColor: "#c9a24b", fontStyle: "elegant", postLayout: "frame", summary: "Your posts use a navy band with gold lettering." },
       },
     };
-    render(<PersonalizeForm />);
+    render(<PersonalizeForm show="design" />);
     const choose = screen.getByLabelText("Choose your old posts");
     fireEvent.change(choose, { target: { files: files(2) } });
     await screen.findByText("Add 1 more, so there is a pattern to see.");
@@ -139,7 +157,7 @@ describe("the Design section of Personalize", () => {
 
   it("explains itself, with no priced button, when the assistant is not connected", () => {
     state.saved = saved({ look: { configured: false, estimateUsd: 0.15, minPosts: 3, maxPosts: 10 } });
-    render(<PersonalizeForm />);
+    render(<PersonalizeForm show="design" />);
     expect(screen.getByText(/cannot be used until the assistant is connected/)).toBeTruthy();
     expect(screen.queryByLabelText("Choose your old posts")).toBeNull();
   });

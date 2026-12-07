@@ -766,7 +766,8 @@ describe("Property page", () => {
     ));
     expect(section.getByLabelText("Promo video of 12 Palm Way")).toHaveAttribute("src", "https://files.example/film.mp4");
     expect(section.getByRole("link", { name: "Download the video" })).toHaveAttribute("href", "https://files.example/film.mp4");
-    expect(section.getByRole("link", { name: "Phone reel 1 (21s)" })).toHaveAttribute("href", "https://files.example/r1.mp4");
+    // The phone reels live under Social posts, not under the film.
+    expect(section.queryByRole("link", { name: /Phone reel/ })).toBeNull();
   });
 
   it("lets the agent correct what the assistant saw", async () => {

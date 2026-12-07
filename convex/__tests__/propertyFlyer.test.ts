@@ -38,12 +38,14 @@ describe("a property's own flyer", () => {
       flyer: {
         layout: "gallery", photoIds: [photos[2], photos[0], photos[2]], headline: "  Flyer   headline ", description: " Flyer words. ",
         points: [" Lanai ", "", "Dock"], show: { price: false, logo: true }, openHouseLine: " Saturday  1 to 4 pm ", qrLink: "samagent.com/1-a-st",
+        color: "#7A1F2B", textSize: "large", photoSize: "small", ribbon: "open_house",
       },
     });
     const saved = (await asA.query(api.properties.get, { id }))!.property;
     expect(saved.flyer).toMatchObject({
       layout: "gallery", photoIds: [photos[2], photos[0]], headline: "Flyer headline", description: "Flyer words.",
       points: ["Lanai", "Dock"], show: { price: false, logo: true }, openHouseLine: "Saturday 1 to 4 pm", qrLink: "https://samagent.com/1-a-st",
+      color: "#7a1f2b", textSize: "large", photoSize: "small", ribbon: "open_house",
     });
     expect(saved).toMatchObject({ headline: "Listing headline", description: "Listing words.", sellingPoints: ["Pool"] });
   });
@@ -95,10 +97,10 @@ describe("the agent's usual flyer", () => {
     const { asA, asA2, asB } = await setup();
     const id = await asA.mutation(api.properties.create, { address: "1 A St" });
     expect((await asA.query(api.properties.get, { id }))!.agent).toMatchObject({ flyerLayout: "classic", flyerShowDefaults: {} });
-    await asA.mutation(api.propertyFlyer.setUsual, { layout: "showcase", show: { headshot: false, price: true } });
+    await asA.mutation(api.propertyFlyer.setUsual, { layout: "showcase", show: { headshot: false, price: true }, textSize: "large", photoSize: "small" });
     await asA.mutation(api.personalize.save, { name: "Sam Agent" });
     expect((await asA.query(api.properties.get, { id }))!.agent).toMatchObject({
-      flyerLayout: "showcase", flyerShowDefaults: { headshot: false, price: true },
+      flyerLayout: "showcase", flyerShowDefaults: { headshot: false, price: true }, flyerTextSize: "large", flyerPhotoSize: "small",
     });
     expect((await asA2.query(api.properties.get, { id }))!.agent).toMatchObject({ flyerLayout: "classic", flyerShowDefaults: {} });
     const theirs = await asB.mutation(api.properties.create, { address: "9 Z St" });

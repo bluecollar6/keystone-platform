@@ -34,7 +34,12 @@ const COLOURS = [
  * Personalize: set once, used on every new listing. The agent's contact line,
  * the look of their flyers and how the assistant writes for them.
  */
-export function PersonalizeForm() {
+/** The parts of Personalize. Each is one button in the row, and one is on screen at a time. */
+const PARTS = { contact: "Contact line", design: "Design", writing: "Writing style" } as const;
+type Part = keyof typeof PARTS;
+
+/** `show` names the part to open first ("design"), which is how other screens link to one. */
+export function PersonalizeForm({ show }: { show?: string } = {}) {
   const saved = useAuthedQuery(api.personalize.get, {}) as Saved | undefined;
   if (saved === undefined) {
     return (
@@ -43,11 +48,12 @@ export function PersonalizeForm() {
       </p>
     );
   }
-  return <Loaded saved={saved} />;
+  return <Loaded saved={saved} first={show && show in PARTS ? (show as Part) : "contact"} />;
 }
 
-function Loaded({ saved }: { saved: Saved }) {
+function Loaded({ saved, first }: { saved: Saved; first: Part }) {
   const save = useMutation(api.personalize.save);
+  const [part, setPart] = useState<Part>(first);
   const [form, setForm] = useState({
     name: saved.name, phone: saved.phone, email: saved.email, brokerageName: saved.brokerageName,
     licenseNumber: saved.licenseNumber, website: saved.website, accentColor: saved.accentColor,
@@ -103,7 +109,24 @@ function Loaded({ saved }: { saved: Saved }) {
         Set these once. Every flyer, picture, description and social post made for you follows them, on every listing.
       </p>
 
-      <section aria-labelledby="who-heading" className="mt-8 border-t pt-6">
+      <div role="group" aria-label="Parts of Personalize" className="mt-6 flex flex-wrap gap-2">
+        {(Object.keys(PARTS) as Part[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={key === part}
+            onClick={() => setPart(key)}
+            className={`rounded-full border px-3 py-1.5 text-sm font-medium ${
+              key === part ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-accent"
+            }`}
+          >
+            {PARTS[key]}
+          </button>
+        ))}
+      </div>
+
+      {/* Every part stays in the form while hidden, so one Save keeps them all. */}
+      <section hidden={part !== "contact"} aria-labelledby="who-heading" className="mt-6 border-t pt-6">
         <h2 id="who-heading" className="text-lg font-semibold">Your contact line</h2>
         <p className="mt-1 text-sm text-muted-foreground">Printed at the bottom of your flyers and pictures, and used in your posts.</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -116,7 +139,7 @@ function Loaded({ saved }: { saved: Saved }) {
         </div>
       </section>
 
-      <section id="design" aria-labelledby="look-heading" className="mt-8 scroll-mt-6 border-t pt-6">
+      <section hidden={part !== "design"} id="design" aria-labelledby="look-heading" className="mt-6 border-t pt-6">
         <h2 id="look-heading" className="text-lg font-semibold">Design: one look for everything</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Your logo, headshot, colours and fonts, picked once. Flyers and picture posts are made in this look.
@@ -267,7 +290,7 @@ function Loaded({ saved }: { saved: Saved }) {
         </div>
       </section>
 
-      <section aria-labelledby="write-heading" className="mt-8 border-t pt-6">
+      <section hidden={part !== "writing"} aria-labelledby="write-heading" className="mt-6 border-t pt-6">
         <h2 id="write-heading" className="text-lg font-semibold">How the assistant writes for you</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
@@ -332,6 +355,7 @@ function Loaded({ saved }: { saved: Saved }) {
         <Button type="submit" disabled={saving}>
           {saving ? "Saving…" : "Save"}
         </Button>
+        <span className="ml-3 text-sm text-muted-foreground">Saves all three parts at once.</span>
       </div>
     </form>
   );

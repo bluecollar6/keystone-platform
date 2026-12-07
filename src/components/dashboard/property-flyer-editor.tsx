@@ -9,8 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { NativeSelect } from "@/components/ui/native-select";
+import { ChevronDown } from "lucide-react";
 import { pictureForPdf } from "@/lib/design-image";
-import { flyerContent, flyerGaps, flyerLayoutOf, flyerShows } from "@/lib/flyer-content";
+import { pdfPageToPicture } from "@/lib/pdf-picture";
+import { flyerContent, flyerGaps, flyerLayoutOf, flyerShows, flyerSizesOf } from "@/lib/flyer-content";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { checkAd } from "../../../convex/lib/adCheck";
@@ -20,22 +23,75 @@ import {
   FLYER_LAYOUT_SPECS,
   FLYER_LINE_CHARS,
   FLYER_LINK_CHARS,
-  FLYER_SHOW_KEYS,
+  FLYER_RIBBONS,
+  FLYER_RIBBON_LABELS,
+  FLYER_SIZES,
+  FLYER_SIZE_LABELS,
   FLYER_TEXT_MAX,
   type FlyerEdits,
-  type FlyerShow,
+  type FlyerLayout,
+  type FlyerRibbon,
+  type FlyerSize,
   cleanLink,
+  flyerDescriptionRoom,
 } from "../../../convex/lib/flyer";
 
 type Workspace = NonNullable<FunctionReturnType<typeof api.properties.get>>;
 type Edits = Omit<FlyerEdits, "photoIds"> & { photoIds?: Id<"propertyPhotos">[] };
 
-const SHOW_LABELS: Record<keyof FlyerShow, string> = {
-  price: "The asking price",
-  points: "The bullet points",
-  headshot: "My headshot",
-  logo: "My logo",
-};
+/** A small drawing of a design: where the photos, the colour band and the words sit on the page. */
+function DesignPicture({ layout, color }: { layout: FlyerLayout; color: string }) {
+  const photo = "rounded-[1px] bg-foreground/25";
+  const line = "h-[2px] rounded bg-foreground/30";
+  const hero = { showcase: "h-[50%]", classic: "h-[34%]", gallery: "h-[28%]", story: "h-[26%]" }[layout];
+  return (
+    <span aria-hidden="true" className="flex h-[66px] w-[51px] shrink-0 flex-col gap-[2px] overflow-hidden rounded-sm border bg-white p-[2px]">
+      <span className={`${photo} ${hero} w-full`} />
+      <span className="h-[7px] w-full rounded-[1px]" style={{ backgroundColor: color }} />
+      {layout === "gallery" ? (
+        <span className="grid grid-cols-3 gap-[2px]">
+          {[0, 1, 2, 3, 4, 5].map((n) => <span key={n} className={`${photo} h-[7px]`} />)}
+        </span>
+      ) : null}
+      <span className="flex min-h-0 flex-1 gap-[2px]">
+        <span className="flex flex-1 flex-col gap-[2px] pt-[1px]">
+          {Array.from({ length: layout === "story" ? 7 : layout === "gallery" ? 2 : layout === "showcase" ? 3 : 5 }, (_, n) => (
+            <span key={n} className={`${line} ${n % 3 === 2 ? "w-2/3" : "w-full"}`} />
+          ))}
+        </span>
+        {layout === "classic" ? (
+          <span className="flex w-[14px] flex-col gap-[2px]">
+            {[0, 1, 2].map((n) => <span key={n} className={`${photo} h-[7px]`} />)}
+          </span>
+        ) : null}
+      </span>
+      <span className="h-[1px] w-full" style={{ backgroundColor: color }} />
+      <span className={`${line} w-1/2`} />
+    </span>
+  );
+}
+
+/** Three joined buttons for small, medium and large. */
+function SizePicker({ label, value, onChange }: { label: string; value: FlyerSize; onChange: (size: FlyerSize) => void }) {
+  return (
+    <div role="group" aria-label={label}>
+      <p className="text-sm font-medium">{label}</p>
+      <div className="mt-1.5 inline-flex overflow-hidden rounded-md border">
+        {FLYER_SIZES.map((size) => (
+          <button
+            key={size}
+            type="button"
+            aria-pressed={size === value}
+            onClick={() => onChange(size)}
+            className={`border-r px-2.5 py-1 text-sm last:border-r-0 ${size === value ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
+          >
+            {FLYER_SIZE_LABELS[size]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const FLAG_TITLES = { brokerage: "Brokerage name", fair_housing: "Fair housing", fact: "Check this fact" } as const;
 
@@ -60,12 +116,16 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
     return saved;
   });
   const [saveState, setSaveState] = useState<"" | "saving" | "saved" | "failed">("");
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  // The page as a picture, or as the PDF itself where the browser could not turn it into one.
+  const [preview, setPreview] = useState<{ url: string; picture: boolean } | null>(null);
+  const [choosingPhoto, setChoosingPhoto] = useState(false);
   // What the preview last showed. While it differs from what is on the page now, the page is being redrawn.
   const [drawnKey, setDrawnKey] = useState("");
   const [missingPhotos, setMissingPhotos] = useState(0);
   const [agreed, setAgreed] = useState(false);
   const [making, setMaking] = useState(false);
+  // The words are tucked away behind one small button until asked for.
+  const [wordsOpen, setWordsOpen] = useState(false);
   const dirty = useRef(false);
   const latest = useRef<Blob | null>(null);
   // Turning a photo into something a PDF can hold is slow, so each is done once.
@@ -80,15 +140,18 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
   const layout = flyerLayoutOf(agent, edits);
   const spec = FLYER_LAYOUT_SPECS[layout];
   const shows = flyerShows(agent, edits);
+  const sizes = flyerSizesOf(agent, edits);
+  const room = flyerDescriptionRoom(layout, sizes.textSize, sizes.photoSize);
   const content = useMemo(() => flyerContent(property, agent, edits), [property, agent, edits]);
   const contentKey = JSON.stringify(content);
 
   // The photos on the flyer: the agent's own pick, or the first ones on the property.
   const chosen = useMemo(() => {
     const byId = new Map(photos.map((photo) => [photo._id, photo]));
+    // The agent's main photo first, then the rest in the property's own order.
     const picked = (edits.photoIds ?? []).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
-    return picked.length ? picked : photos.slice(0, spec.photos);
-  }, [photos, edits.photoIds, spec.photos]);
+    return [...picked, ...photos.filter((photo) => !picked.includes(photo))];
+  }, [photos, edits.photoIds]);
   const usedUrls = chosen.slice(0, spec.photos).flatMap((photo) => (photo.url ? [photo.url] : []));
   const usedKey = usedUrls.join("|");
   const pageKey = [contentKey, usedKey, agent.logoUrl, agent.headshotUrl].join("|");
@@ -155,13 +218,17 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
     let current = true;
     const timer = window.setTimeout(() => {
       draw()
-        .then(({ blob, missing }) => {
-          if (!current) return;
+        .then(async ({ blob, missing }) => {
+          const picture = await pdfPageToPicture(blob);
+          if (!current) {
+            if (picture) URL.revokeObjectURL(picture);
+            return;
+          }
           latest.current = blob;
           setMissingPhotos(missing);
-          setPreviewUrl((old) => {
-            if (old) URL.revokeObjectURL(old);
-            return URL.createObjectURL(blob);
+          setPreview((old) => {
+            if (old) URL.revokeObjectURL(old.url);
+            return picture ? { url: picture, picture: true } : { url: URL.createObjectURL(blob), picture: false };
           });
         })
         .catch(() => {
@@ -211,7 +278,7 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
       setEdits({});
       setAgreed(false);
       setSaveState("");
-      toast.success("The flyer is back to the listing's words and your usual layout.");
+      toast.success("The flyer is back to the listing's words and your usual design.");
     } catch {
       toast.error("That could not be undone. Try again.");
     }
@@ -219,34 +286,17 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
 
   async function makeUsual() {
     try {
-      await setUsual({ layout, show: shows });
-      toast.success(`Saved. Every new flyer will start with the ${spec.name} layout and these pieces.`);
+      await setUsual({ layout, show: shows, textSize: sizes.textSize, photoSize: sizes.photoSize });
+      toast.success(`Saved. Every new flyer will start as ${spec.name}, with these sizes.`);
     } catch {
       toast.error("That could not be saved. Try again.");
     }
   }
 
-  function togglePhoto(id: Id<"propertyPhotos">) {
-    // Only the photos this layout has room for count as "on the flyer".
-    const ids = chosen.slice(0, spec.photos).map((photo) => photo._id);
-    if (ids.includes(id)) {
-      // Taking away the last photo would leave the flyer with none of the agent's choosing, so the first ones come back.
-      const rest = ids.filter((other) => other !== id);
-      change({ photoIds: rest.length ? rest : undefined });
-    } else if (spec.photos === 1) {
-      change({ photoIds: [id] });
-    } else if (ids.length >= spec.photos) {
-      toast.error(`This layout holds ${spec.photos} photos. Take one off first, or choose Photo gallery for more.`);
-    } else {
-      change({ photoIds: [...ids, id] });
-    }
-  }
-
-  const makeLarge = (id: Id<"propertyPhotos">) =>
-    change({ photoIds: [id, ...chosen.map((photo) => photo._id).filter((other) => other !== id)] });
+  const makeMain = (id: Id<"propertyPhotos">) => change({ photoIds: id === photos[0]?._id ? undefined : [id] });
 
   const blocked = stops.length > 0 || (looks.length > 0 && !agreed) || linkProblem;
-  const descriptionLeft = spec.descriptionChars - description.replace(/\s+/g, " ").trim().length;
+  const descriptionLeft = room - description.replace(/\s+/g, " ").trim().length;
 
   return (
     <section id="flyer" aria-labelledby="flyer-heading" className="mt-10 scroll-mt-6 border-t pt-6">
@@ -254,9 +304,9 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
         Flyer
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        A one-page flyer to print or send, in your colours and fonts. Change the layout, photos and words here; the
-        page shown here is exactly what will print. Free, and your changes are kept on this property.{" "}
-        <Link href="/dashboard/personalize#design" className="font-medium text-primary hover:underline">
+        A one-page flyer to print or send, made from this listing in your colours and fonts. Pick a design; the page
+        shown here is exactly what will print. Free, and your choices are kept on this property.{" "}
+        <Link href="/dashboard/personalize?show=design" className="font-medium text-primary hover:underline">
           {agent.logoUrl && agent.headshotUrl ? "Change your look or contact line" : "Add your logo and headshot, or change your look"}
         </Link>
         .
@@ -270,167 +320,145 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
       <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
         {/* ── The page ── */}
         <div className="lg:sticky lg:top-4 lg:self-start">
-          <div className="relative overflow-hidden rounded-md border bg-muted" style={{ aspectRatio: "612 / 792" }}>
-            {previewUrl ? (
+          <div className="relative overflow-hidden rounded-sm bg-white shadow-lg ring-1 ring-black/10" style={{ aspectRatio: "612 / 792" }}>
+            {preview?.picture ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a picture made in the browser, not a static asset
+              <img src={preview.url} alt={`Flyer for ${property.address}`} className={`absolute inset-0 h-full w-full transition-opacity ${drawing ? "opacity-60" : ""}`} />
+            ) : preview ? (
               <iframe
-                key={previewUrl}
+                key={preview.url}
                 title={`Flyer for ${property.address}`}
-                src={`${previewUrl}#toolbar=0&navpanes=0&view=Fit`}
+                src={`${preview.url}#toolbar=0&navpanes=0&view=Fit`}
                 className="absolute inset-0 h-full w-full bg-white"
               />
             ) : null}
             {drawing ? (
               <p role="status" className="absolute left-2 top-2 rounded bg-background/90 px-2 py-1 text-xs shadow">
-                {previewUrl ? "Updating the page…" : "Drawing the page…"}
+                {preview ? "Updating…" : "Drawing the page…"}
               </p>
             ) : null}
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            This is the real page. If it stays blank on a phone, download the flyer to see it.
+            Exactly what will print.
             {missingPhotos > 0 ? ` ${missingPhotos === 1 ? "One photo" : `${missingPhotos} photos`} could not be placed on it.` : ""}
           </p>
         </div>
 
         {/* ── The controls ── */}
-        <fieldset disabled={!canEdit} className="min-w-0 space-y-6">
+        <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
           <legend className="sr-only">Change this flyer</legend>
 
           <fieldset>
-            <legend className="text-sm font-semibold">Layout</legend>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <legend className="text-sm font-semibold">Design</legend>
+            <div className="mt-2 grid grid-cols-2 gap-2">
               {FLYER_LAYOUTS.map((value) => (
                 <label
                   key={value}
-                  className="cursor-pointer rounded-md border px-3 py-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary"
+                  title={FLYER_LAYOUT_SPECS[value].blurb}
+                  className="flex cursor-pointer items-center gap-2 rounded-md border p-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary"
                 >
                   <input type="radio" name="flyer-layout" className="sr-only" checked={layout === value} onChange={() => change({ layout: value })} />
-                  <span className="block text-sm font-medium">{FLYER_LAYOUT_SPECS[value].name}</span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">{FLYER_LAYOUT_SPECS[value].blurb}</span>
+                  <DesignPicture layout={value} color={content.accentColor} />
+                  <span className="text-sm font-medium">{FLYER_LAYOUT_SPECS[value].name}</span>
                 </label>
               ))}
             </div>
           </fieldset>
 
+          <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
+            <div>
+              <Label htmlFor="flyer-color">Colour</Label>
+              <div className="mt-1.5 flex items-center gap-2">
+                <input
+                  id="flyer-color"
+                  type="color"
+                  className="h-8 w-10 cursor-pointer rounded border bg-background p-0.5"
+                  value={content.accentColor}
+                  onChange={(e) => change({ color: e.target.value })}
+                />
+                {edits.color ? (
+                  <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => change({ color: undefined })}>
+                    Back to my colour
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <SizePicker label="Text size" value={sizes.textSize} onChange={(textSize) => change({ textSize })} />
+            <SizePicker label="Photo size" value={sizes.photoSize} onChange={(photoSize) => change({ photoSize })} />
+          </div>
+
           {photos.length > 0 ? (
             <fieldset>
-              <legend className="text-sm font-semibold">Photos</legend>
-              <p className="text-xs text-muted-foreground">
-                This layout uses {spec.photos === 1 ? "one photo. Click the one you want" : `${spec.photos} photos. Click a photo to put it on or take it off`}.
-                {spec.photos > 1 ? " Number 1 is the large one." : ""}
-                {photos.length < spec.photos ? ` This property has ${photos.length === 1 ? "one photo" : `${photos.length} photos`} so far, so the page will have empty space. Add more photos, or choose Big photo.` : ""}
-              </p>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {photos.map((photo, index) => {
-                  const place = chosen.findIndex((other) => other._id === photo._id);
-                  const used = place !== -1 && place < spec.photos;
-                  const name = `Photo ${index + 1}${photo.reading?.roomType ? `, ${photo.reading.roomType}` : ""}`;
-                  return (
-                    <li key={photo._id} className="w-20">
-                      <button
-                        type="button"
-                        aria-pressed={used}
-                        aria-label={used ? `${name}: number ${place + 1} on the flyer. Take it off` : `${name}: put it on the flyer`}
-                        className={`relative block overflow-hidden rounded-md border ${used ? "border-primary ring-2 ring-primary" : "opacity-70"}`}
-                        onClick={() => togglePhoto(photo._id)}
-                      >
-                        {photo.url ? (
-                          // eslint-disable-next-line @next/next/no-img-element -- a signed storage address, not a static asset
-                          <img src={photo.url} alt="" className="h-14 w-20 object-cover" loading="lazy" />
-                        ) : (
-                          <span className="flex h-14 w-20 items-center justify-center text-xs">{index + 1}</span>
-                        )}
-                        {used ? (
-                          <span className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
-                            {place + 1}
-                          </span>
-                        ) : null}
-                      </button>
-                      {used && place > 0 ? (
-                        <button type="button" className="mt-0.5 w-full text-xs font-medium text-primary hover:underline" onClick={() => makeLarge(photo._id)}>
-                          Make it large
+              <legend className="text-sm font-semibold">Main photo</legend>
+              <div className="mt-2 flex items-center gap-3">
+                {chosen[0]?.url ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a signed storage address, not a static asset
+                  <img src={chosen[0].url} alt="The main photo on the flyer" className="h-16 w-24 rounded-md object-cover ring-1 ring-black/10" />
+                ) : null}
+                {photos.length > 1 ? (
+                  <Button type="button" variant="outline" size="sm" aria-expanded={choosingPhoto} onClick={() => setChoosingPhoto((open) => !open)}>
+                    {choosingPhoto ? "Keep this picture" : "Choose a different picture"}
+                  </Button>
+                ) : null}
+              </div>
+              {photos.length < spec.photos ? (
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  This design has room for {spec.photos} photos; this property has {photos.length} so far.
+                </p>
+              ) : null}
+              {choosingPhoto ? (
+                <ul className="mt-3 flex flex-wrap gap-1.5 rounded-md border p-2">
+                  {photos.map((photo, index) => {
+                    const main = chosen[0]?._id === photo._id;
+                    const name = `Photo ${index + 1}${photo.reading?.roomType ? `, ${photo.reading.roomType}` : ""}`;
+                    return (
+                      <li key={photo._id}>
+                        <button
+                          type="button"
+                          aria-pressed={main}
+                          aria-label={main ? `${name}: the main photo` : `${name}: make it the main photo`}
+                          className={`block overflow-hidden rounded-md border ${main ? "border-primary ring-2 ring-primary" : "hover:opacity-80"}`}
+                          onClick={() => {
+                            makeMain(photo._id);
+                            setChoosingPhoto(false);
+                          }}
+                        >
+                          {photo.url ? (
+                            // eslint-disable-next-line @next/next/no-img-element -- a signed storage address, not a static asset
+                            <img src={photo.url} alt="" className="h-12 w-[4.5rem] object-cover" loading="lazy" />
+                          ) : (
+                            <span className="flex h-12 w-[4.5rem] items-center justify-center text-xs">{index + 1}</span>
+                          )}
                         </button>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
             </fieldset>
           ) : null}
 
-          <fieldset>
-            <legend className="text-sm font-semibold">Words on this flyer</legend>
-            <p className="text-xs text-muted-foreground">
-              These start as your approved listing words. Changing them here changes this flyer only.
-            </p>
-            <div className="mt-2">
-              <Label htmlFor="flyer-headline">Headline</Label>
-              <Input
-                id="flyer-headline"
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="flyer-ribbon">Label on the photo</Label>
+              <NativeSelect
+                id="flyer-ribbon"
                 className="mt-1.5"
-                maxLength={FLYER_HEADLINE_CHARS}
-                value={headline}
-                onChange={(e) => change({ headline: e.target.value })}
-              />
-            </div>
-            <div className="mt-3">
-              <Label htmlFor="flyer-description">Description</Label>
-              <Textarea
-                id="flyer-description"
-                className="mt-1.5 min-h-32"
-                maxLength={FLYER_TEXT_MAX}
-                value={description}
-                onChange={(e) => change({ description: e.target.value })}
-              />
-              <p role="status" className={`mt-1 text-xs ${descriptionLeft < 0 ? "font-medium" : "text-muted-foreground"}`}>
-                {descriptionLeft >= 0
-                  ? `Room for about ${descriptionLeft.toLocaleString("en-US")} more characters in this layout.`
-                  : `About ${Math.abs(descriptionLeft).toLocaleString("en-US")} characters too long for this layout, so the page stops at the last sentence that fits. Shorten it, or choose "More words".`}
-              </p>
-            </div>
-            <div className="mt-3">
-              <Label htmlFor="flyer-points">Bullet points, one on each line</Label>
-              <Textarea
-                id="flyer-points"
-                className="mt-1.5 min-h-24"
-                value={points.join("\n")}
-                onChange={(e) => change({ points: e.target.value.split("\n") })}
-              />
-              <p className="mt-1 text-xs text-muted-foreground">This layout shows the first {spec.points}.</p>
-            </div>
-            {wordsChanged ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-2"
-                onClick={() => change({ headline: undefined, description: undefined, points: undefined })}
+                value={edits.ribbon ?? ""}
+                onChange={(e) => change({ ribbon: (e.target.value || undefined) as FlyerRibbon | undefined })}
               >
-                Put back the listing&apos;s words
-              </Button>
-            ) : null}
-          </fieldset>
-
-          <fieldset>
-            <legend className="text-sm font-semibold">What is on it</legend>
-            <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-              {FLYER_SHOW_KEYS.map((key) => {
-                const unavailable = (key === "logo" && !agent.logoUrl) || (key === "headshot" && !agent.headshotUrl);
-                return (
-                  <label key={key} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={shows[key] && !unavailable}
-                      disabled={unavailable}
-                      onChange={(e) => change({ show: { ...edits.show, [key]: e.target.checked } })}
-                    />
-                    {SHOW_LABELS[key]}
-                    {unavailable ? <span className="text-xs text-muted-foreground">(not added yet)</span> : null}
-                  </label>
-                );
-              })}
+                <option value="">None</option>
+                {FLYER_RIBBONS.map((ribbon) => (
+                  <option key={ribbon} value={ribbon}>{FLYER_RIBBON_LABELS[ribbon]}</option>
+                ))}
+              </NativeSelect>
             </div>
-            <div className="mt-3">
-              <Label htmlFor="flyer-open-house">Open house day and time (optional)</Label>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm">
+              <input type="checkbox" checked={shows.price} onChange={(e) => change({ show: { ...edits.show, price: e.target.checked } })} />
+              Show the asking price
+            </label>
+            <div>
+              <Label htmlFor="flyer-open-house">Open house day and time</Label>
               <Input
                 id="flyer-open-house"
                 className="mt-1.5"
@@ -439,10 +467,9 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
                 value={edits.openHouseLine ?? ""}
                 onChange={(e) => change({ openHouseLine: e.target.value })}
               />
-              <p className="mt-1 text-xs text-muted-foreground">Adds an open house banner under the address. Leave it empty for none.</p>
             </div>
-            <div className="mt-3">
-              <Label htmlFor="flyer-link">Web address for a QR code (optional)</Label>
+            <div>
+              <Label htmlFor="flyer-link">Web address for a QR code</Label>
               <Input
                 id="flyer-link"
                 className="mt-1.5"
@@ -453,13 +480,79 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
                 value={edits.qrLink ?? ""}
                 onChange={(e) => change({ qrLink: e.target.value })}
               />
-              <p role={linkProblem ? "alert" : undefined} className={`mt-1 text-xs ${linkProblem ? "font-medium" : "text-muted-foreground"}`}>
-                {linkProblem
-                  ? "That does not look like a web address. Paste the listing's address from your browser, or clear the box."
-                  : "Paste the listing's page. People scan the code on the flyer with their phone to open it."}
-              </p>
             </div>
-          </fieldset>
+          </div>
+          <p role={linkProblem ? "alert" : undefined} className={`!mt-1.5 text-xs ${linkProblem ? "font-medium" : "text-muted-foreground"}`}>
+            {linkProblem
+              ? "That does not look like a web address. Paste the listing's address from your browser, or clear the box."
+              : "Both are optional. Leave them empty and the flyer has no open house banner and no QR code."}
+          </p>
+
+          <div>
+            <Button type="button" variant="outline" size="sm" aria-expanded={wordsOpen} aria-controls="flyer-words" onClick={() => setWordsOpen((open) => !open)}>
+              <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${wordsOpen ? "rotate-180" : ""}`} />
+              {wordsOpen ? "Close the words" : "Edit the words"}
+            </Button>
+            {!wordsOpen ? (
+              <span role="status" className="ml-2 text-xs text-muted-foreground">
+                {wordsChanged ? "Changed for this flyer." : "From your listing."}
+                {descriptionLeft < 0 ? " Shortened to fit." : ""}
+              </span>
+            ) : null}
+            {wordsOpen ? (
+              <div id="flyer-words" className="mt-3 rounded-md border p-3">
+                <p className="text-xs text-muted-foreground">
+                  These start as your approved listing words. Changing them here changes this flyer only.
+                </p>
+                <div className="mt-2">
+                  <Label htmlFor="flyer-headline">Headline</Label>
+                  <Input
+                    id="flyer-headline"
+                    className="mt-1.5"
+                    maxLength={FLYER_HEADLINE_CHARS}
+                    value={headline}
+                    onChange={(e) => change({ headline: e.target.value })}
+                  />
+                </div>
+                <div className="mt-3">
+                  <Label htmlFor="flyer-description">Description</Label>
+                  <Textarea
+                    id="flyer-description"
+                    className="mt-1.5 min-h-28"
+                    maxLength={FLYER_TEXT_MAX}
+                    value={description}
+                    onChange={(e) => change({ description: e.target.value })}
+                  />
+                  <p role="status" className={`mt-1 text-xs ${descriptionLeft < 0 ? "font-medium" : "text-muted-foreground"}`}>
+                    {descriptionLeft >= 0
+                      ? `Room for about ${descriptionLeft.toLocaleString("en-US")} more characters in this design.`
+                      : `About ${Math.abs(descriptionLeft).toLocaleString("en-US")} characters too long for this design, so the page stops at the last sentence that fits. Shorten it, make the text or photo smaller, or choose "More words".`}
+                  </p>
+                </div>
+                <div className="mt-3">
+                  <Label htmlFor="flyer-points">Bullet points, one on each line</Label>
+                  <Textarea
+                    id="flyer-points"
+                    className="mt-1.5 min-h-20"
+                    value={points.join("\n")}
+                    onChange={(e) => change({ points: e.target.value.split("\n") })}
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">This design shows the first {spec.points}.</p>
+                </div>
+                {wordsChanged ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => change({ headline: undefined, description: undefined, points: undefined })}
+                  >
+                    Put back the listing&apos;s words
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
 
           <section aria-labelledby="flyer-check-heading" className="rounded-md border p-3">
             <h3 id="flyer-check-heading" className="text-sm font-semibold">Wording check</h3>
@@ -507,7 +600,7 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
         {canEdit ? (
           <>
             <Button type="button" variant="outline" onClick={() => void makeUsual()}>
-              Use this layout and these ticks for every new flyer
+              Use this design for every new flyer
             </Button>
             {property.flyer || Object.keys(edits).length > 0 ? (
               <Button type="button" variant="ghost" onClick={() => void startAgain()}>

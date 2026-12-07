@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flyerContent, flyerGaps } from "@/lib/flyer-content";
 import { checkAd } from "../../convex/lib/adCheck";
-import { FLYER_LAYOUTS, FLYER_LAYOUT_SPECS, FLYER_MAX_PHOTOS, cleanFlyerEdits, cleanLink } from "../../convex/lib/flyer";
+import { FLYER_LAYOUTS, FLYER_LAYOUT_SPECS, FLYER_MAX_PHOTOS, cleanFlyerEdits, cleanLink, flyerDescriptionRoom } from "../../convex/lib/flyer";
 
 const HOME = {
   address: "3609 Valle Santa Cir", city: "Cape Coral", state: "FL", listPrice: 389000, beds: 3, baths: 2.5, sqft: 1712, yearBuilt: 2006,
@@ -44,6 +44,22 @@ describe("a flyer the agent has edited", () => {
     expect(flyerContent(HOME, { ...AGENT, flyerLayout: "poster" }).layout).toBe("classic");
   });
 
+  it("takes this flyer's own colour, sizes and photo label, and larger sizes leave room for less description", () => {
+    expect(flyerContent(HOME, AGENT)).toMatchObject({ textScale: 1, photoScale: 1, ribbon: "" });
+    const own = flyerContent(HOME, { ...AGENT, accentColor: "#17403a" }, { color: "#7a1f2b", textSize: "large", photoSize: "small", ribbon: "price_change" });
+    expect(own).toMatchObject({ accentColor: "#7a1f2b", textScale: 1.14, photoScale: 0.84, ribbon: "NEW PRICE" });
+    expect(flyerContent(HOME, AGENT, { color: "red" }).accentColor).toBe(flyerContent(HOME, AGENT).accentColor);
+    // The agent's usual sizes are the start; this flyer's own choice wins.
+    const usual = { ...AGENT, flyerTextSize: "small", flyerPhotoSize: "large" };
+    expect(flyerContent(HOME, usual)).toMatchObject({ textScale: 0.9, photoScale: 1.14 });
+    expect(flyerContent(HOME, usual, { photoSize: "medium" })).toMatchObject({ textScale: 0.9, photoScale: 1 });
+    for (const layout of FLYER_LAYOUTS) {
+      expect(flyerDescriptionRoom(layout, "large", "large")).toBeLessThan(flyerDescriptionRoom(layout));
+      expect(flyerDescriptionRoom(layout, "small", "small")).toBeGreaterThan(flyerDescriptionRoom(layout));
+      expect(flyerContent(HOME, AGENT, { layout, textSize: "large", photoSize: "large" }).description.length).toBeLessThanOrEqual(flyerDescriptionRoom(layout, "large", "large"));
+    }
+  });
+
   it("an emptied headline stays empty, and a description typed on the flyer counts as having one", () => {
     expect(flyerContent(HOME, AGENT, { headline: "" }).headline).toBe("");
     expect(flyerGaps({ address: "9 Bay St", beds: 1, baths: 1, listPrice: 1 }, 2, AGENT, { description: "Typed here." })).toEqual([]);
@@ -56,6 +72,10 @@ describe("a flyer the agent has edited", () => {
     for (const bad of ["", "not a link", "localhost", "ftp//x", undefined]) expect(cleanLink(bad)).toBeNull();
     expect(cleanFlyerEdits({ layout: "poster" as never, points: [" a ", ""], show: {}, headline: undefined })).toEqual({
       layout: undefined, photoIds: undefined, headline: undefined, description: undefined, points: ["a"], show: undefined, openHouseLine: undefined, qrLink: undefined,
+      color: undefined, textSize: undefined, photoSize: undefined, ribbon: undefined,
+    });
+    expect(cleanFlyerEdits({ color: " #7A1F2B ", textSize: "huge" as never, photoSize: "small", ribbon: "sold" })).toMatchObject({
+      color: "#7a1f2b", textSize: undefined, photoSize: "small", ribbon: "sold",
     });
   });
 });

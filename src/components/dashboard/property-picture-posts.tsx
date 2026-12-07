@@ -147,7 +147,7 @@ export function PicturePostSection({ data, stage }: { data: Workspace; stage: Pr
       <p className="mt-1 text-sm text-muted-foreground">
         A picture for Facebook and Instagram in your colours and fonts
         {agent.logoUrl ? ", with your logo" : ""}. Free, and it updates as you type.{" "}
-        <Link href="/dashboard/personalize#design" className="font-medium text-primary hover:underline">
+        <Link href="/dashboard/personalize?show=design" className="font-medium text-primary hover:underline">
           {agent.logoUrl && agent.headshotUrl ? "Change your look" : "Add your logo and headshot, or change your look"}
         </Link>
         .

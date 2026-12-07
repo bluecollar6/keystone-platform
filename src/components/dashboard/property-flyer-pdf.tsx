@@ -37,6 +37,7 @@ const styles = StyleSheet.create({
   // A full Letter page whatever is on it: an unbroken page otherwise shrinks to fit a short flyer.
   sheet: { height: 792, paddingBottom: 104 },
   hero: { width: "100%", objectFit: "cover" },
+  ribbon: { position: "absolute", top: 22, left: 0, paddingVertical: 7, paddingLeft: 36, paddingRight: 18, fontSize: 13, letterSpacing: 1.5 },
   band: { paddingVertical: 14, paddingHorizontal: 36, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   address: { fontSize: 19 },
   cityLine: { fontSize: 11, marginTop: 3 },
@@ -95,18 +96,22 @@ function Flyer({ content, pictures }: { content: FlyerContent; pictures: FlyerPi
   // The open house banner uses the second colour where there is one, so it stands apart from the address band.
   const bannerColor = content.secondColor !== accent ? content.secondColor : DARK;
   const big = layout === "showcase";
+  const scale = content.textScale;
+  const size = (points: number) => ({ fontSize: Math.round(points * scale * 10) / 10 });
+  // The label over the photo uses the second colour where there is one, so it stands out from the address band.
+  const ribbonColor = content.secondColor !== accent ? content.secondColor : accent;
   const twoColumns = layout !== "classic";
 
   const words = (
     <View style={{ flex: 1 }}>
-      {content.headline ? <Text style={[styles.headline, heading, big ? { fontSize: 17 } : {}]}>{content.headline}</Text> : null}
-      {content.description ? <Text style={[styles.description, big ? { fontSize: 11.5 } : {}]}>{content.description}</Text> : null}
+      {content.headline ? <Text style={[styles.headline, heading, size(big ? 17 : 14)]}>{content.headline}</Text> : null}
+      {content.description ? <Text style={[styles.description, size(big ? 11.5 : 10.5)]}>{content.description}</Text> : null}
       {content.points.length > 0 ? (
         <View style={[styles.points, twoColumns ? { flexDirection: "row", flexWrap: "wrap" } : {}]}>
           {content.points.map((point) => (
             <View key={point} style={[styles.point, twoColumns ? { width: "50%", paddingRight: 10 } : {}]}>
               <Text style={[styles.bullet, bold, { color: content.textColor }]}>•</Text>
-              <Text style={{ flex: 1 }}>{point}</Text>
+              <Text style={[{ flex: 1 }, size(10.5)]}>{point}</Text>
             </View>
           ))}
         </View>
@@ -119,7 +124,12 @@ function Flyer({ content, pictures }: { content: FlyerContent; pictures: FlyerPi
       <Page size="LETTER" style={[styles.page, body]} wrap={false}>
         <View style={styles.sheet}>
           {hero ? (
-            <PdfImage src={hero} style={[styles.hero, { height: HERO_HEIGHT[layout] }]} />
+            <View>
+              <PdfImage src={hero} style={[styles.hero, { height: Math.round(HERO_HEIGHT[layout] * content.photoScale) }]} />
+              {content.ribbon ? (
+                <Text style={[styles.ribbon, bold, { backgroundColor: ribbonColor, color: inkOn(ribbonColor) }]}>{content.ribbon}</Text>
+              ) : null}
+            </View>
           ) : (
             <View style={{ width: "100%", height: 90, backgroundColor: accent }} />
           )}
@@ -136,7 +146,7 @@ function Flyer({ content, pictures }: { content: FlyerContent; pictures: FlyerPi
             </Text>
           ) : null}
           {content.facts.length > 0 ? (
-            <Text style={[styles.facts, bold, { color: content.textColor }]}>{content.facts.join("   |   ")}</Text>
+            <Text style={[styles.facts, bold, size(11.5), { color: content.textColor }]}>{content.facts.join("   |   ")}</Text>
           ) : null}
           <View style={styles.body}>
             {layout === "gallery" && rest.length > 0 ? (

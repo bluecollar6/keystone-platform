@@ -38,6 +38,8 @@ export const fontStyle = v.union(
 );
 export const postLayout = v.union(v.literal("band"), v.literal("overlay"), v.literal("frame"));
 export const flyerLayout = v.union(v.literal("classic"), v.literal("gallery"), v.literal("showcase"), v.literal("story"));
+export const flyerSize = v.union(v.literal("small"), v.literal("medium"), v.literal("large"));
+export const flyerRibbon = v.union(v.literal("just_listed"), v.literal("open_house"), v.literal("price_change"), v.literal("sold"));
 /** The pieces of a flyer that can be switched on or off. Unset means "as usual". */
 export const flyerShow = v.object({
   price: v.optional(v.boolean()),
@@ -55,6 +57,10 @@ export const flyerEdits = v.object({
   show: v.optional(flyerShow),
   openHouseLine: v.optional(v.string()),
   qrLink: v.optional(v.string()),
+  color: v.optional(v.string()),
+  textSize: v.optional(flyerSize),
+  photoSize: v.optional(flyerSize),
+  ribbon: v.optional(flyerRibbon),
 });
 export const socialOccasion = v.union(
   v.literal("just_listed"),
@@ -861,6 +867,8 @@ export default defineSchema({
     // What the assistant said it saw in the agent's old posts, when the look was learned from them.
     lookSummary: v.optional(v.string()),
     lookLearnedAt: v.optional(v.number()),
+    flyerTextSize: v.optional(flyerSize),
+    flyerPhotoSize: v.optional(flyerSize),
     lookSpendUsd: v.optional(v.number()),
     updatedAt: v.number(),
   })
