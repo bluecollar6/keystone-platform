@@ -17,6 +17,7 @@ import {
   isFlyerRibbon,
   isFlyerSize,
 } from "../../convex/lib/flyer";
+import { type FlyerCopy, cleanFlyerCopy, copyDescriptionRoom, copyPhotoCount, copyPointsRoom } from "../../convex/lib/flyerCopy";
 
 /**
  * What goes on a property flyer, worked out from what is saved on the property.
@@ -61,6 +62,8 @@ export type FlyerAgent = {
   flyerShowDefaults?: FlyerShow;
   flyerTextSize?: string;
   flyerPhotoSize?: string;
+  /** The layout copied from the agent's own past flyer, when they have one. */
+  flyerCopy?: unknown;
 };
 
 export type FlyerContent = {
@@ -94,6 +97,8 @@ export type FlyerContent = {
   photoScale: number;
   /** "JUST LISTED" and the like, printed over the corner of the large photo. Empty for none. */
   ribbon: string;
+  /** The agent's own copied layout, when this flyer is drawn in it. Null for a ready-made design. */
+  copy: FlyerCopy | null;
   /** True when the description was too long for this layout and was cut at a sentence. */
   descriptionCut: boolean;
   fileName: string;
@@ -117,8 +122,22 @@ export function flyerShows(agent: FlyerAgent | null, edits?: FlyerEdits | null):
 }
 
 export function flyerLayoutOf(agent: FlyerAgent | null, edits?: FlyerEdits | null): FlyerLayout {
-  if (isFlyerLayout(edits?.layout)) return edits.layout;
-  return isFlyerLayout(agent?.flyerLayout) ? agent.flyerLayout : DEFAULT_FLYER_LAYOUT;
+  const layout = isFlyerLayout(edits?.layout) ? edits.layout : isFlyerLayout(agent?.flyerLayout) ? agent.flyerLayout : DEFAULT_FLYER_LAYOUT;
+  // "My flyer" only exists while the agent has a copied layout.
+  return layout === "custom" && !cleanFlyerCopy(agent?.flyerCopy) ? DEFAULT_FLYER_LAYOUT : layout;
+}
+
+/** What the chosen design holds: its name, how many photos, and how much description and how many bullet points fit. */
+export function flyerSpecOf(agent: FlyerAgent | null, edits?: FlyerEdits | null) {
+  const layout = flyerLayoutOf(agent, edits);
+  const sizes = flyerSizesOf(agent, edits);
+  if (layout === "custom") {
+    const copy = cleanFlyerCopy(agent?.flyerCopy)!;
+    const scale = FLYER_TEXT_SCALE[sizes.textSize];
+    return { layout, copy, name: "My flyer", photos: copyPhotoCount(copy), room: copyDescriptionRoom(copy, scale), points: copyPointsRoom(copy, scale) };
+  }
+  const spec = FLYER_LAYOUT_SPECS[layout];
+  return { layout, copy: null, name: spec.name, photos: spec.photos, room: flyerDescriptionRoom(layout, sizes.textSize, sizes.photoSize), points: spec.points };
 }
 
 /** The text and photo sizes: this flyer's own, then the agent's usual, then medium. */
@@ -144,11 +163,15 @@ function shorten(text: string, max: number): string {
 export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null, edits?: FlyerEdits | null): FlyerContent {
   // This flyer's own colour, when the agent picked one, in place of the Personalize colour.
   const ownColor = edits?.color && /^#[0-9a-f]{6}$/i.test(edits.color) ? edits.color : null;
-  const look = lookOf(ownColor ? { ...agent, accentColor: ownColor } : agent);
-  const layout = flyerLayoutOf(agent, edits);
-  const spec = FLYER_LAYOUT_SPECS[layout];
+  const spec = flyerSpecOf(agent, edits);
+  const { layout, room, copy } = spec;
+  // A copied layout brings the colours and lettering of the flyer it came from.
+  const look = lookOf({
+    ...agent,
+    ...(copy ? { accentColor: copy.accentColor, secondColor: copy.secondColor, fontStyle: copy.fontStyle } : {}),
+    ...(ownColor ? { accentColor: ownColor } : {}),
+  });
   const sizes = flyerSizesOf(agent, edits);
-  const room = flyerDescriptionRoom(layout, sizes.textSize, sizes.photoSize);
   const shows = flyerShows(agent, edits);
   const fullDescription = (edits?.description ?? property.description ?? "").replace(/\s+/g, " ").trim();
   const stateZip = [property.state, property.zip].filter(Boolean).join(" ");
@@ -168,7 +191,7 @@ export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null, 
     cityLine: [property.city, stateZip].filter(Boolean).join(", "),
     facts,
     headline: shorten(edits?.headline ?? property.headline ?? "", FLYER_HEADLINE_CHARS),
-    description: shorten(fullDescription, room),
+    description: room > 0 ? shorten(fullDescription, room) : "",
     points: shows.points
       ? (edits?.points ?? property.sellingPoints ?? []).map((point) => shorten(point, FLYER_POINT_CHARS)).filter(Boolean).slice(0, spec.points)
       : [],
@@ -191,7 +214,9 @@ export function flyerContent(property: FlyerProperty, agent: FlyerAgent | null, 
     textScale: FLYER_TEXT_SCALE[sizes.textSize],
     photoScale: FLYER_PHOTO_SCALE[sizes.photoSize],
     ribbon: isFlyerRibbon(edits?.ribbon) ? FLYER_RIBBON_LABELS[edits.ribbon].toUpperCase() : "",
-    descriptionCut: fullDescription.length > room,
+    copy,
+    // A copied layout with no place for a description simply leaves it out; that is not a cut.
+    descriptionCut: room > 0 && fullDescription.length > room,
     fileName: `${property.address.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "property"}-flyer.pdf`,
   };
 }

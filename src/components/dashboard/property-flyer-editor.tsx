@@ -13,7 +13,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { ChevronDown } from "lucide-react";
 import { pictureForPdf } from "@/lib/design-image";
 import { pdfPageToPicture } from "@/lib/pdf-picture";
-import { flyerContent, flyerGaps, flyerLayoutOf, flyerShows, flyerSizesOf } from "@/lib/flyer-content";
+import { flyerContent, flyerGaps, flyerShows, flyerSizesOf, flyerSpecOf } from "@/lib/flyer-content";
+import { FlyerCopyPanel } from "@/components/dashboard/property-flyer-copy";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { checkAd } from "../../../convex/lib/adCheck";
@@ -29,18 +30,18 @@ import {
   FLYER_SIZE_LABELS,
   FLYER_TEXT_MAX,
   type FlyerEdits,
-  type FlyerLayout,
+  type ReadyLayout,
   type FlyerRibbon,
   type FlyerSize,
   cleanLink,
-  flyerDescriptionRoom,
 } from "../../../convex/lib/flyer";
+import { type FlyerCopy, cleanFlyerCopy } from "../../../convex/lib/flyerCopy";
 
 type Workspace = NonNullable<FunctionReturnType<typeof api.properties.get>>;
 type Edits = Omit<FlyerEdits, "photoIds"> & { photoIds?: Id<"propertyPhotos">[] };
 
 /** A small drawing of a design: where the photos, the colour band and the words sit on the page. */
-function DesignPicture({ layout, color }: { layout: FlyerLayout; color: string }) {
+function DesignPicture({ layout, color }: { layout: ReadyLayout; color: string }) {
   const photo = "rounded-[1px] bg-foreground/25";
   const line = "h-[2px] rounded bg-foreground/30";
   const hero = { showcase: "h-[50%]", classic: "h-[34%]", gallery: "h-[28%]", story: "h-[26%]" }[layout];
@@ -67,6 +68,29 @@ function DesignPicture({ layout, color }: { layout: FlyerLayout; color: string }
       </span>
       <span className="h-[1px] w-full" style={{ backgroundColor: color }} />
       <span className={`${line} w-1/2`} />
+    </span>
+  );
+}
+
+/** A small drawing of the agent's own copied layout: its panels and photos where they sit, and lines for the words. */
+function CopyPicture({ copy, color }: { copy: FlyerCopy; color: string }) {
+  const fill = { dark: "#1c2b28", white: "#ffffff", accent: color, second: copy.secondColor ?? color, light: "#f1f3f2" };
+  return (
+    <span aria-hidden="true" className="relative block h-[66px] w-[51px] shrink-0 overflow-hidden rounded-sm border bg-white">
+      {copy.blocks.map((block, index) => (
+        <span
+          key={index}
+          className="absolute"
+          style={{
+            left: `${block.x * 100}%`,
+            top: `${block.y * 100}%`,
+            width: `${block.w * 100}%`,
+            height: block.kind === "panel" || block.kind === "photo" ? `${block.h * 100}%` : "2px",
+            backgroundColor: block.kind === "panel" ? fill[block.color] : block.kind === "photo" ? "#b9c0be" : "#8a9391",
+            opacity: block.kind === "panel" || block.kind === "photo" ? 1 : 0.7,
+          }}
+        />
+      ))}
     </span>
   );
 }
@@ -137,12 +161,17 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
     setEdits((old) => ({ ...old, ...patch }));
   };
 
-  const layout = flyerLayoutOf(agent, edits);
-  const spec = FLYER_LAYOUT_SPECS[layout];
+  // A layout just copied from the agent's own flyer, shown on the page so they can keep it or not. Nothing is saved while it is tried.
+  const [trial, setTrial] = useState<FlyerCopy | null>(null);
+  const [copying, setCopying] = useState(false);
+  const ownCopy = useMemo(() => cleanFlyerCopy(agent.flyerCopy), [agent.flyerCopy]);
+  const agentNow = useMemo(() => (trial ? { ...agent, flyerCopy: trial } : agent), [agent, trial]);
+  const editsNow = useMemo(() => (trial ? { ...edits, layout: "custom" as const } : edits), [edits, trial]);
+  const spec = flyerSpecOf(agentNow, editsNow);
+  const { layout, room } = spec;
   const shows = flyerShows(agent, edits);
   const sizes = flyerSizesOf(agent, edits);
-  const room = flyerDescriptionRoom(layout, sizes.textSize, sizes.photoSize);
-  const content = useMemo(() => flyerContent(property, agent, edits), [property, agent, edits]);
+  const content = useMemo(() => flyerContent(property, agentNow, editsNow), [property, agentNow, editsNow]);
   const contentKey = JSON.stringify(content);
 
   // The photos on the flyer: the agent's own pick, or the first ones on the property.
@@ -357,13 +386,44 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
                   title={FLYER_LAYOUT_SPECS[value].blurb}
                   className="flex cursor-pointer items-center gap-2 rounded-md border p-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary"
                 >
-                  <input type="radio" name="flyer-layout" className="sr-only" checked={layout === value} onChange={() => change({ layout: value })} />
+                  <input type="radio" name="flyer-layout" className="sr-only" checked={layout === value} disabled={Boolean(trial)} onChange={() => change({ layout: value })} />
                   <DesignPicture layout={value} color={content.accentColor} />
                   <span className="text-sm font-medium">{FLYER_LAYOUT_SPECS[value].name}</span>
                 </label>
               ))}
+              {ownCopy ? (
+                <label className="flex cursor-pointer items-center gap-2 rounded-md border p-2 has-[:checked]:border-primary has-[:checked]:ring-2 has-[:checked]:ring-primary">
+                  <input type="radio" name="flyer-layout" className="sr-only" checked={layout === "custom" && !trial} onChange={() => change({ layout: "custom" })} />
+                  <CopyPicture copy={ownCopy} color={layout === "custom" ? content.accentColor : ownCopy.accentColor} />
+                  <span className="text-sm font-medium">My flyer</span>
+                </label>
+              ) : null}
             </div>
+            {!copying ? (
+              <button type="button" className="mt-2 text-xs font-medium text-primary hover:underline" onClick={() => setCopying(true)}>
+                {ownCopy ? "Copy a different flyer of yours, or remove My flyer" : "Have a flyer you already like? Copy its layout"}
+              </button>
+            ) : null}
           </fieldset>
+
+          {copying ? (
+            <FlyerCopyPanel
+              hasCopy={Boolean(ownCopy)}
+              trial={trial}
+              onTry={setTrial}
+              onKept={() => {
+                // The kept layout is now the agent's usual one, so this flyer follows it unless it has its own choice.
+                if (trial) change({ layout: "custom" });
+                else if (edits.layout === "custom") change({ layout: undefined });
+                setTrial(null);
+                setCopying(false);
+              }}
+              onClose={() => {
+                setTrial(null);
+                setCopying(false);
+              }}
+            />
+          ) : null}
 
           <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
             <div>
@@ -384,7 +444,9 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
               </div>
             </div>
             <SizePicker label="Text size" value={sizes.textSize} onChange={(textSize) => change({ textSize })} />
-            <SizePicker label="Photo size" value={sizes.photoSize} onChange={(photoSize) => change({ photoSize })} />
+            {layout === "custom" ? null : (
+              <SizePicker label="Photo size" value={sizes.photoSize} onChange={(photoSize) => change({ photoSize })} />
+            )}
           </div>
 
           {photos.length > 0 ? (

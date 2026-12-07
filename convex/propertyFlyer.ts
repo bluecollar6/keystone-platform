@@ -3,9 +3,10 @@ import { mutation } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { flyerEdits, flyerLayout, flyerShow, flyerSize } from "./schema";
+import { flyerCopy, flyerEdits, flyerLayout, flyerShow, flyerSize } from "./schema";
 import { styleOf } from "./personalize";
 import { FLYER_SHOW_KEYS, cleanFlyerEdits } from "./lib/flyer";
+import { cleanFlyerCopy } from "./lib/flyerCopy";
 
 /**
  * The flyer editor's saves. A property keeps its own flyer (layout, photos,
@@ -95,5 +96,38 @@ export const setUsual = mutation({
     if (existing) await ctx.db.patch(existing._id, values);
     else await ctx.db.insert("agentStyles", { organizationId: org._id, clerkUserId: identity.subject, ...values });
     return null;
+  },
+});
+
+/**
+ * Keep a layout the assistant copied from the caller's own past flyer, and make
+ * it their usual flyer. It is checked again here, so nothing out of range is
+ * ever stored. `copy: null` forgets it and goes back to the ready-made designs.
+ */
+export const saveCopy = mutation({
+  args: { copy: v.union(flyerCopy, v.null()) },
+  returns: v.union(v.object({ ok: v.literal(true) }), v.object({ ok: v.literal(false), message: v.string() })),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const existing = await styleOf(ctx, org._id, identity.subject);
+    if (args.copy === null) {
+      if (existing) {
+        await ctx.db.patch(existing._id, {
+          flyerCopy: undefined,
+          flyerCopyAt: undefined,
+          flyerLayout: existing.flyerLayout === "custom" ? undefined : existing.flyerLayout,
+          updatedAt: Date.now(),
+        });
+      }
+      return { ok: true as const };
+    }
+    const copy = cleanFlyerCopy(args.copy);
+    if (!copy) {
+      return { ok: false as const, message: "That layout has no place for a photo, the address or your contact details, so it cannot be used." };
+    }
+    const values = { flyerCopy: copy, flyerCopyAt: Date.now(), flyerLayout: "custom" as const, updatedAt: Date.now() };
+    if (existing) await ctx.db.patch(existing._id, values);
+    else await ctx.db.insert("agentStyles", { organizationId: org._id, clerkUserId: identity.subject, ...values });
+    return { ok: true as const };
   },
 });

@@ -37,7 +37,30 @@ export const fontStyle = v.union(
   v.literal("clean"), v.literal("classic"), v.literal("elegant"), v.literal("modern"), v.literal("bold"),
 );
 export const postLayout = v.union(v.literal("band"), v.literal("overlay"), v.literal("frame"));
-export const flyerLayout = v.union(v.literal("classic"), v.literal("gallery"), v.literal("showcase"), v.literal("story"));
+// "custom" is the agent's own layout, copied from one of their past flyers.
+export const flyerLayout = v.union(v.literal("classic"), v.literal("gallery"), v.literal("showcase"), v.literal("story"), v.literal("custom"));
+/** A flyer layout copied from an agent's own past flyer: where each piece sits, as fractions of the page. See lib/flyerCopy. */
+export const flyerCopy = v.object({
+  blocks: v.array(
+    v.object({
+      kind: v.union(
+        v.literal("photo"), v.literal("panel"), v.literal("address"), v.literal("price"), v.literal("facts"), v.literal("headline"),
+        v.literal("description"), v.literal("points"), v.literal("agent"), v.literal("logo"), v.literal("headshot"), v.literal("qr"), v.literal("label"),
+      ),
+      x: v.number(),
+      y: v.number(),
+      w: v.number(),
+      h: v.number(),
+      color: v.union(v.literal("dark"), v.literal("white"), v.literal("accent"), v.literal("second"), v.literal("light")),
+      align: v.union(v.literal("left"), v.literal("center"), v.literal("right")),
+      size: v.number(),
+    }),
+  ),
+  accentColor: v.string(),
+  secondColor: v.optional(v.string()),
+  fontStyle,
+  summary: v.string(),
+});
 export const flyerSize = v.union(v.literal("small"), v.literal("medium"), v.literal("large"));
 export const flyerRibbon = v.union(v.literal("just_listed"), v.literal("open_house"), v.literal("price_change"), v.literal("sold"));
 /** The pieces of a flyer that can be switched on or off. Unset means "as usual". */
@@ -869,6 +892,9 @@ export default defineSchema({
     lookLearnedAt: v.optional(v.number()),
     flyerTextSize: v.optional(flyerSize),
     flyerPhotoSize: v.optional(flyerSize),
+    // The layout copied from the agent's own past flyer, and when.
+    flyerCopy: v.optional(flyerCopy),
+    flyerCopyAt: v.optional(v.number()),
     lookSpendUsd: v.optional(v.number()),
     updatedAt: v.number(),
   })

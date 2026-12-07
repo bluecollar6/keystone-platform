@@ -6,15 +6,18 @@ import { FlyerEditor } from "@/components/dashboard/property-flyer-editor";
 const state = vi.hoisted(() => ({
   calls: [] as { name: string; args: unknown }[],
   drawn: [] as { content: Record<string, unknown>; pictures: { photos: string[] } }[],
+  results: {} as Record<string, unknown>,
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
-vi.mock("convex/react", () => ({
-  useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
-    state.calls.push({ name: getFunctionName(ref), args });
-    return null;
-  },
-}));
+vi.mock("convex/react", () => {
+  const call = (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+    const name = getFunctionName(ref);
+    state.calls.push({ name, args });
+    return state.results[name] ?? null;
+  };
+  return { useMutation: call, useAction: call };
+});
 // The PDF library and the browser's picture handling are stood in for.
 vi.mock("@/components/dashboard/property-flyer-pdf", () => ({
   renderFlyer: async (content: Record<string, unknown>, pictures: { photos: string[] }) => {
@@ -23,7 +26,25 @@ vi.mock("@/components/dashboard/property-flyer-pdf", () => ({
   },
 }));
 vi.mock("@/lib/pdf-picture", () => ({ pdfPageToPicture: async () => "blob:page-picture" }));
-vi.mock("@/lib/design-image", () => ({ pictureForPdf: async (url: string) => `data:${url}` }));
+vi.mock("@/lib/design-image", () => ({
+  pictureForPdf: async (url: string) => `data:${url}`,
+  preparePastPost: async () => ({ picture: new Blob(["jpeg"], { type: "image/jpeg" }), colors: new Map() }),
+}));
+vi.mock("@/lib/look-palette", () => ({ sharedColors: () => ["#5b2333"] }));
+
+const piece = (kind: string, x: number, y: number, w: number, h: number, more: Record<string, unknown> = {}) => ({
+  kind, x, y, w, h, color: "dark", align: "left", size: 0, ...more,
+});
+const COPY = {
+  accentColor: "#5b2333", secondColor: "#d9b26f", fontStyle: "elegant", summary: "Your flyer has a wine-coloured column down the left.",
+  blocks: [
+    piece("panel", 0, 0, 0.36, 1, { color: "accent" }),
+    piece("photo", 0.36, 0, 0.64, 0.42),
+    piece("address", 0.04, 0.1, 0.28, 0.14, { color: "white", size: 22 }),
+    piece("description", 0.4, 0.6, 0.56, 0.2, { size: 10.5 }),
+    piece("agent", 0.04, 0.8, 0.29, 0.1, { color: "white", size: 11 }),
+  ],
+};
 
 function workspace(property: Record<string, unknown> = {}, agent: Record<string, unknown> = {}) {
   return {
@@ -57,6 +78,7 @@ afterEach(() => {
   vi.clearAllMocks();
   state.calls = [];
   state.drawn = [];
+  state.results = {};
 });
 
 describe("the flyer editor", () => {
@@ -200,6 +222,67 @@ describe("the flyer editor", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start again from the listing" })); });
     expect(called("propertyFlyer:save")).toEqual([{ id: "p1", flyer: null }]);
     expect((screen.getByRole("radio", { name: /Photo story/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("copies the layout of a flyer the agent uploads: shows the price, tries it on the page, and keeps it only when they say so", async () => {
+    state.results["flyerCopyActions:read"] = { ok: true, costUsd: 0.07, copy: COPY };
+    state.results["propertyFlyer:saveCopy"] = { ok: true };
+    render(<FlyerEditor data={workspace()} canEdit />);
+    expect(screen.queryByRole("radio", { name: "My flyer" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Have a flyer you already like? Copy its layout" }));
+    const panel = within(screen.getByRole("region", { name: "Copy the layout of a flyer you already use" }));
+    // Nothing is priced or sent until a flyer is chosen.
+    expect(panel.queryByRole("button", { name: /Copy this layout/ })).toBeNull();
+    fireEvent.change(panel.getByLabelText("A flyer you already use"), { target: { files: [new File(["x"], "old-flyer.png", { type: "image/png" })] } });
+    fireEvent.click(await panel.findByRole("button", { name: "Copy this layout for about $0.08" }));
+    await panel.findByText(/Your flyer has a wine-coloured column down the left/);
+    expect(called("flyerCopyActions:read")[0]).toMatchObject({ measuredColors: ["#5b2333"], picture: { contentType: "image/jpeg" } });
+    // The page now shows this listing in the copied layout, and nothing has been saved yet.
+    await wait(700);
+    await waitFor(() => expect(state.drawn.at(-1)?.content).toMatchObject({ layout: "custom", accentColor: "#5b2333", fontStyle: "elegant" }));
+    expect(called("propertyFlyer:saveCopy")).toHaveLength(0);
+    expect(called("propertyFlyer:save")).toHaveLength(0);
+
+    await act(async () => { fireEvent.click(panel.getByRole("button", { name: "Use this for my flyers" })); });
+    expect(called("propertyFlyer:saveCopy")).toEqual([{ copy: COPY }]);
+    expect(screen.queryByRole("region", { name: "Copy the layout of a flyer you already use" })).toBeNull();
+    await wait(1000);
+    await waitFor(() => expect(called("propertyFlyer:save")[0]).toMatchObject({ flyer: { layout: "custom" } }));
+  });
+
+  it("drops a copied layout the agent does not like, and says why when a flyer cannot be read", async () => {
+    state.results["flyerCopyActions:read"] = { ok: true, costUsd: 0.07, copy: COPY };
+    render(<FlyerEditor data={workspace()} canEdit />);
+    fireEvent.click(screen.getByRole("button", { name: "Have a flyer you already like? Copy its layout" }));
+    const panel = within(screen.getByRole("region", { name: "Copy the layout of a flyer you already use" }));
+    const upload = () => fireEvent.change(panel.getByLabelText("A flyer you already use"), { target: { files: [new File(["x"], "old.png", { type: "image/png" })] } });
+    upload();
+    fireEvent.click(await panel.findByRole("button", { name: /Copy this layout/ }));
+    fireEvent.click(await panel.findByRole("button", { name: "Not right, discard it" }));
+    await wait(700);
+    await waitFor(() => expect(state.drawn.at(-1)?.content).toMatchObject({ layout: "classic" }));
+    expect(called("propertyFlyer:saveCopy")).toHaveLength(0);
+
+    state.results["flyerCopyActions:read"] = { ok: false, message: "That does not look like a one-page property flyer." };
+    upload();
+    fireEvent.click(await panel.findByRole("button", { name: /Copy this layout/ }));
+    expect((await panel.findByRole("alert")).textContent).toContain("does not look like a one-page property flyer");
+  });
+
+  it("offers My flyer beside the ready-made designs once the agent has one, without the photo size control, and can remove it", async () => {
+    state.results["propertyFlyer:saveCopy"] = { ok: true };
+    render(<FlyerEditor data={workspace({}, { flyerCopy: COPY, flyerLayout: "custom" })} canEdit />);
+    expect((screen.getByRole("radio", { name: "My flyer" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole("group", { name: "Photo size" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Text size" })).toBeTruthy();
+    await wait(700);
+    await waitFor(() => expect(state.drawn.at(-1)?.content).toMatchObject({ layout: "custom", accentColor: "#5b2333" }));
+    // A ready-made design can still be used for one flyer.
+    fireEvent.click(screen.getByRole("radio", { name: /Big photo/ }));
+    expect(screen.getByRole("group", { name: "Photo size" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy a different flyer of yours, or remove My flyer" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove my copied layout" })); });
+    expect(called("propertyFlyer:saveCopy")).toEqual([{ copy: null }]);
   });
 
   it("lets someone who can only view see and download the flyer, but not change it", async () => {

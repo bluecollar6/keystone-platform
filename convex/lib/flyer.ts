@@ -8,11 +8,13 @@
 
 /** The ready-made designs, in the order the editor offers them. */
 export const FLYER_LAYOUTS = ["showcase", "classic", "gallery", "story"] as const;
-export type FlyerLayout = (typeof FLYER_LAYOUTS)[number];
-export const DEFAULT_FLYER_LAYOUT: FlyerLayout = "classic";
+export type ReadyLayout = (typeof FLYER_LAYOUTS)[number];
+/** "custom" is the agent's own layout, copied from one of their past flyers (see lib/flyerCopy). */
+export type FlyerLayout = ReadyLayout | "custom";
+export const DEFAULT_FLYER_LAYOUT: ReadyLayout = "classic";
 
 export const FLYER_LAYOUT_SPECS: Record<
-  FlyerLayout,
+  ReadyLayout,
   { name: string; blurb: string; photos: number; descriptionChars: number; points: number }
 > = {
   classic: { name: "Photo story", blurb: "One large photo, the words, three photos down the side", photos: 4, descriptionChars: 800, points: 6 },
@@ -58,7 +60,7 @@ export function isFlyerRibbon(value: unknown): value is FlyerRibbon {
  * About how much description a design holds at a text and photo size. Larger
  * words or a taller photo leave room for less.
  */
-export function flyerDescriptionRoom(layout: FlyerLayout, textSize: FlyerSize = "medium", photoSize: FlyerSize = "medium"): number {
+export function flyerDescriptionRoom(layout: ReadyLayout, textSize: FlyerSize = "medium", photoSize: FlyerSize = "medium"): number {
   const text = FLYER_TEXT_SCALE[textSize];
   const photo = { small: 1.15, medium: 1, large: 0.72 }[photoSize];
   return Math.round((FLYER_LAYOUT_SPECS[layout].descriptionChars * photo) / (text * text) / 10) * 10;
@@ -89,7 +91,7 @@ export type FlyerEdits = {
 };
 
 export function isFlyerLayout(value: unknown): value is FlyerLayout {
-  return (FLYER_LAYOUTS as readonly unknown[]).includes(value);
+  return value === "custom" || (FLYER_LAYOUTS as readonly unknown[]).includes(value);
 }
 
 /** A web address a phone can open, or null. "samagent.com/12-palm" is given its https://. */

@@ -2,6 +2,8 @@ import { Document, Font, Image as PdfImage, Page, StyleSheet, Text, View, pdf } 
 import type { FlyerContent } from "@/lib/flyer-content";
 import { LOOK_FONTS, type Face } from "@/lib/look-fonts";
 import { inkOn } from "../../../convex/lib/look";
+import type { ReadyLayout } from "../../../convex/lib/flyer";
+import { type CopyBlock, type CopyColor, COPY_TEXT_KINDS, PAGE_HEIGHT, PAGE_WIDTH } from "../../../convex/lib/flyerCopy";
 
 /**
  * The one-page property flyer, US Letter, in the agent's look (colours, font
@@ -82,7 +84,7 @@ export type FlyerPictures = {
 
 function Flyer({ content, pictures }: { content: FlyerContent; pictures: FlyerPictures }) {
   const [hero, ...rest] = pictures.photos.slice(0, content.photoCount);
-  const { layout } = content;
+  const layout = content.layout as ReadyLayout;
   const fonts = LOOK_FONTS[content.fontStyle];
   const heading = pdfFont(fonts.heading);
   const body = pdfFont(fonts.body);
@@ -204,7 +206,159 @@ function Flyer({ content, pictures }: { content: FlyerContent; pictures: FlyerPi
   );
 }
 
+/**
+ * A flyer in the agent's own layout, copied from one of their past flyers:
+ * each piece is placed where it sat on that flyer, and filled from this listing.
+ */
+function CopiedFlyer({ content, pictures }: { content: FlyerContent; pictures: FlyerPictures }) {
+  const copy = content.copy!;
+  const fonts = LOOK_FONTS[content.fontStyle];
+  const heading = pdfFont(fonts.heading);
+  const body = pdfFont(fonts.body);
+  const bold = pdfFont(fonts.bodyBold);
+  const scale = content.textScale;
+  const colors: Record<CopyColor, string> = {
+    dark: INK,
+    white: "#ffffff",
+    accent: content.accentColor,
+    second: content.secondColor,
+    light: "#f1f3f2",
+  };
+  const box = (block: CopyBlock) => ({
+    position: "absolute" as const,
+    left: block.x * PAGE_WIDTH,
+    top: block.y * PAGE_HEIGHT,
+    width: block.w * PAGE_WIDTH,
+    height: block.h * PAGE_HEIGHT,
+    overflow: "hidden" as const,
+  });
+  // How many lines of a size fit a box, so words never run out of it.
+  const lines = (block: CopyBlock, size: number, spacing = 1.25) => Math.max(1, Math.floor((block.h * PAGE_HEIGHT) / (size * spacing)));
+  const address = fonts.upperHeadings ? content.address.toUpperCase() : content.address;
+  const hasLabel = copy.blocks.some((block) => block.kind === "label");
+  // The layout's own tag carries the short label. An open house time is too long for it, so it gets a strip across the top.
+  const label = content.ribbon;
+  const strip = content.openHouseLine ? `OPEN HOUSE   ·   ${content.openHouseLine}` : hasLabel ? "" : content.ribbon;
+  let photo = 0;
+
+  const piece = (block: CopyBlock, index: number) => {
+    const key = `${block.kind}-${index}`;
+    const size = Math.round(block.size * scale * 10) / 10;
+    const words = { fontSize: size, color: colors[block.color], textAlign: block.align };
+    switch (block.kind) {
+      case "panel":
+        return <View key={key} style={[box(block), { backgroundColor: colors[block.color] }]} />;
+      case "photo": {
+        const source = pictures.photos[photo++];
+        // A space with no photo for it yet is left as a pale block, so the page keeps its shape.
+        return source ? (
+          <PdfImage key={key} src={source} style={[box(block), { objectFit: "cover" }]} />
+        ) : (
+          <View key={key} style={[box(block), { backgroundColor: "#e7eae9" }]} />
+        );
+      }
+      case "logo":
+        return content.showLogo && pictures.logo ? (
+          <PdfImage key={key} src={pictures.logo} style={[box(block), { objectFit: "contain" }]} />
+        ) : null;
+      case "headshot":
+        return content.showHeadshot && pictures.headshot ? (
+          <PdfImage key={key} src={pictures.headshot} style={[box(block), { objectFit: "contain" }]} />
+        ) : null;
+      case "qr":
+        return content.qrLink && pictures.qr ? <PdfImage key={key} src={pictures.qr} style={[box(block), { objectFit: "contain" }]} /> : null;
+      case "address":
+        return (
+          <View key={key} style={box(block)}>
+            <Text style={[words, heading, { maxLines: content.cityLine ? Math.max(1, lines(block, size) - 1) : lines(block, size) }]}>{address}</Text>
+            {content.cityLine ? <Text style={[words, { fontSize: Math.max(8, size * 0.55), marginTop: 2 }, { maxLines: 1 }]}>{content.cityLine}</Text> : null}
+          </View>
+        );
+      case "price":
+        return content.price ? (
+          <View key={key} style={box(block)}>
+            <Text style={[words, heading, { maxLines: 1 }]}>{content.price}</Text>
+          </View>
+        ) : null;
+      case "facts":
+        return content.facts.length ? (
+          <View key={key} style={box(block)}>
+            <Text style={[words, bold, { maxLines: lines(block, size) }]}>{content.facts.join("   |   ")}</Text>
+          </View>
+        ) : null;
+      case "headline":
+        return content.headline ? (
+          <View key={key} style={box(block)}>
+            <Text style={[words, heading, { maxLines: lines(block, size) }]}>{content.headline}</Text>
+          </View>
+        ) : null;
+      case "description":
+        return content.description ? (
+          <View key={key} style={box(block)}>
+            <Text style={[words, { lineHeight: 1.35 }, { maxLines: lines(block, size, 1.35) }]}>{content.description}</Text>
+          </View>
+        ) : null;
+      case "points":
+        return content.points.length ? (
+          <View key={key} style={box(block)}>
+            {content.points.map((point) => (
+              <View key={point} style={{ flexDirection: "row", marginBottom: size * 0.3 }}>
+                <Text style={[words, bold, { width: size }]}>•</Text>
+                <Text style={[words, { flex: 1, textAlign: "left" }, { maxLines: 1 }]}>{point}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null;
+      case "agent":
+        return (
+          <View key={key} style={box(block)}>
+            {content.agentLines.map((line, at) => (
+              <Text
+                key={line}
+                style={[words, at === 0 ? bold : { fontSize: Math.max(7, size * 0.88), marginTop: 2 }, { maxLines: at === 0 ? 2 : 1 }]}
+              >
+                {line}
+              </Text>
+            ))}
+          </View>
+        );
+      case "label":
+        return label ? (
+          <View key={key} style={box(block)}>
+            <Text style={[words, bold, { letterSpacing: 1 }, { maxLines: lines(block, size) }]}>{label}</Text>
+          </View>
+        ) : null;
+    }
+  };
+
+  // Panels and photos first, then everything that holds words, so words are never covered.
+  const isWords = (block: CopyBlock) => COPY_TEXT_KINDS.includes(block.kind);
+  const stripColor = content.secondColor !== content.accentColor ? content.secondColor : content.accentColor;
+  return (
+    <Document title={`${content.address} flyer`}>
+      <Page size="LETTER" style={[styles.page, body]} wrap={false}>
+        <View style={{ width: PAGE_WIDTH, height: PAGE_HEIGHT }}>
+          {copy.blocks.map((block, index) => (isWords(block) ? null : piece(block, index)))}
+          {copy.blocks.map((block, index) => (isWords(block) ? piece(block, index) : null))}
+          {strip ? (
+            <Text
+              style={[bold, { position: "absolute", top: 0, left: 0, right: 0, paddingVertical: 6, textAlign: "center", fontSize: 11, letterSpacing: 1, backgroundColor: stripColor, color: inkOn(stripColor) }]}
+            >
+              {strip}
+            </Text>
+          ) : null}
+          {content.smallPrint ? (
+            <Text style={{ position: "absolute", left: 24, right: 24, bottom: 8, fontSize: 6.5, color: MUTED, textAlign: "center", maxLines: 1 }}>
+              {content.smallPrint}
+            </Text>
+          ) : null}
+        </View>
+      </Page>
+    </Document>
+  );
+}
+
 /** Draw the flyer as a PDF. */
 export async function renderFlyer(content: FlyerContent, pictures: FlyerPictures): Promise<Blob> {
-  return await pdf(<Flyer content={content} pictures={pictures} />).toBlob();
+  return await pdf(content.copy ? <CopiedFlyer content={content} pictures={pictures} /> : <Flyer content={content} pictures={pictures} />).toBlob();
 }

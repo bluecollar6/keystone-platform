@@ -34,6 +34,7 @@ describe("what goes on a property flyer", () => {
       textScale: 1,
       photoScale: 1,
       ribbon: "",
+      copy: null,
       fileName: "3609-Valle-Santa-Cir-flyer.pdf",
     });
   });

@@ -60,6 +60,8 @@ export async function agentCard(
     postLayout: look.postLayout,
     flyerLayout: style?.flyerLayout ?? ("classic" as const),
     flyerShowDefaults: style?.flyerShowDefaults ?? {},
+    // The layout copied from their own past flyer, when they have one.
+    flyerCopy: style?.flyerCopy ?? null,
     flyerTextSize: style?.flyerTextSize ?? ("medium" as const),
     flyerPhotoSize: style?.flyerPhotoSize ?? ("medium" as const),
     logoUrl: style?.logoStorageId ? await ctx.storage.getUrl(style.logoStorageId) : null,
@@ -282,6 +284,23 @@ export const startLook = internalMutation({
       return {
         ok: false as const,
         message: `Your posts have been looked at ${LOOKS_PER_HOUR} times this hour. Try again later, or pick the look by hand. Nothing was charged.`,
+      };
+    }
+    return { ok: true as const };
+  },
+});
+
+/** Check the caller may have a past flyer read, and count it. Its own limit, apart from the posts. */
+export const startFlyerCopy = internalMutation({
+  args: {},
+  returns: v.union(refusal, v.object({ ok: v.literal(true) })),
+  handler: async (ctx) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const allowed = await lookLimits.limit(ctx, "learnLook", { key: `${org._id}:${identity.subject}:flyer` });
+    if (!allowed.ok) {
+      return {
+        ok: false as const,
+        message: `A flyer has been read ${LOOKS_PER_HOUR} times this hour. Try again later, or use one of the ready-made designs. Nothing was charged.`,
       };
     }
     return { ok: true as const };
