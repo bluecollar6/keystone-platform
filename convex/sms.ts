@@ -61,6 +61,10 @@ const SCAN_PAGE_ROWS = 1000;
 const SCAN_PAGE_BYTES = 4 * 1024 * 1024;
 /** A scan whose row has not moved for this long is taken to have stalled, and is resumed. */
 export const TEXT_SCAN_STUCK_MS = 5 * 60 * 1000;
+/** Times a stalled scan is resumed (every 10 minutes, so about an hour) before the agent is told it failed. */
+export const TEXT_SCAN_MAX_RESUMES = 6;
+/** How long a failed scan's row, with the number and the message, is kept. */
+export const FAILED_TEXT_SCAN_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 type InboundText = { from: string; body: string; twilioSid: string; receivedAt: number };
 
@@ -71,13 +75,25 @@ function isSameNumber(sender: string, phone?: string): boolean {
 
 /**
  * The phone on file is the number that texted with more after it, such as an
- * extension ("239-555-0101 x12"), with or without a leading 1. Only for a US
- * number (10 digits), and only ever used to stop texts, never to file a message.
+ * extension ("239-555-0101 x12", "1-239-555-0101 ext 4", "239.555.0101#12"),
+ * with or without a leading 1. Only for a US number (10 digits), and only ever
+ * used to stop texts, never to file a message. Extra digits count when a marker
+ * follows the ten digits (x, ext, extension, #, or a dialling pause "," or ";"),
+ * or when the number is written as a US one; a number written with "+" and
+ * another country code ("+44 7700 900123") is someone else, whatever its digits.
  */
 function isExtensionOf(sender: string, phone?: string): boolean {
   if (!phone || sender.length !== 10) return false;
   const digits = normalizeUsPhone(phone);
-  return (digits.length > 10 && digits.startsWith(sender)) || (digits.length > 11 && digits.startsWith(`1${sender}`));
+  const leading = digits.length > 10 && digits.startsWith(sender) ? 0 : digits.length > 11 && digits.startsWith(`1${sender}`) ? 1 : -1;
+  if (leading < 0) return false;
+  // Where the ten digits (and a leading 1) end in the text as typed.
+  let end = 0;
+  for (let counted = 0; end < phone.length && counted < leading + 10; end++) {
+    if (phone[end] >= "0" && phone[end] <= "9") counted++;
+  }
+  if (/^\s*(?:x|ext|extension|#|,|;)/i.test(phone.slice(end))) return true;
+  return !/^\s*\+\s*[02-9]/.test(phone);
 }
 
 const oldestFirst = (contacts: Doc<"contacts">[]) =>
@@ -178,9 +194,17 @@ async function startScan(
  *
  * A STOP turns texting off for every living contact in the workspace with that
  * number (main or spouse phone, or that number with an extension), each with its
- * own consent record. The message and the agent's alert go once, on the oldest
- * contact with exactly that number. A background scan then looks through every
- * contact as well, so one whose match keys are missing or stale is still reached.
+ * own consent record. Contacts are found at once by their stored match keys; a
+ * background scan then looks through every contact as well, so one whose keys are
+ * missing or stale (saved before contacts:backfillNameKeys finished) is stopped
+ * too, within a few minutes. The message and the agent's alert go once, on the
+ * oldest contact found at once with exactly that number (until the keys are filled,
+ * that can be a newer contact than an older one without keys), or, if none, on the
+ * oldest the scan finds.
+ *
+ * An ordinary reply goes on the oldest contact with exactly that number found by
+ * key; when none has it as a key, the background scan files it on the oldest
+ * contact with that number, a moment later.
  */
 export const handleInboundSMS = internalMutation({
   args: {
@@ -275,8 +299,11 @@ export const continueTextScan = internalMutation({
         return null;
       }
       const extension = !exact && (isExtensionOf(scan.sender, contact.primaryPhone) || isExtensionOf(scan.sender, contact.spousePhone));
-      if ((exact || extension) && contact.smsConsent !== "revoked") {
-        await revokeSmsConsent(ctx, { contact, source: "stop_reply", phone: scan.from, detail: scan.body });
+      // Someone who agreed to texts after the STOP arrived has said yes since: their newer answer stands.
+      const agreedSince = contact.smsConsent === "granted" && (contact.smsConsentAt ?? 0) > scan.receivedAt;
+      if ((exact || extension) && contact.smsConsent !== "revoked" && !agreedSince) {
+        // Recorded at the time the STOP arrived, not when the scan reached this contact.
+        await revokeSmsConsent(ctx, { contact, source: "stop_reply", phone: scan.from, detail: scan.body, at: scan.receivedAt });
         revokedByScan++;
       }
       if (exact && !messageRecorded) {
@@ -301,10 +328,20 @@ export const continueTextScan = internalMutation({
   },
 });
 
+/** What the agent is told when a scan has failed for good. */
+export function failedTextScanMessage(scan: Pick<Doc<"textScans">, "kind" | "from" | "body">): string {
+  if (scan.kind === "stop") return `A STOP from ${scan.from} could not be fully applied. Do not text that number.`;
+  const characters = Array.from(scan.body);
+  const shown = characters.length > 80 ? `${characters.slice(0, 80).join("")}…` : scan.body;
+  return `A text from ${scan.from} could not be filed: “${shown}”`;
+}
+
 /**
  * Cron: resume any text scan that has stalled (a page that failed, or a
  * deployment that stopped it), from the page it had reached. Logged as an
- * error, since a STOP may be waiting on it.
+ * error, since a STOP may be waiting on it. After TEXT_SCAN_MAX_RESUMES tries
+ * it is given up: the agent gets an alert, it is logged once, and the row is
+ * marked failed so it is not tried again (and is deleted after 30 days).
  */
 export const resumeStuckTextScans = internalMutation({
   args: {},
@@ -313,9 +350,26 @@ export const resumeStuckTextScans = internalMutation({
     const now = Date.now();
     const stuck = await ctx.db
       .query("textScans")
-      .withIndex("by_updatedAt", (q) => q.lt("updatedAt", now - TEXT_SCAN_STUCK_MS))
+      .withIndex("by_status_and_updatedAt", (q) => q.eq("status", undefined).lt("updatedAt", now - TEXT_SCAN_STUCK_MS))
       .take(50);
     for (const scan of stuck) {
+      if (scan.attempts >= TEXT_SCAN_MAX_RESUMES) {
+        logger.error("A text scan kept failing and was given up; the agent has been alerted", {
+          scanId: scan._id,
+          organizationId: scan.organizationId,
+          kind: scan.kind,
+          attempts: scan.attempts,
+        });
+        await ctx.db.insert("alerts", {
+          organizationId: scan.organizationId,
+          type: "system",
+          message: failedTextScanMessage(scan),
+          isRead: false,
+          createdAt: now,
+        });
+        await ctx.db.patch(scan._id, { status: "failed", updatedAt: now });
+        continue;
+      }
       logger.error("A text scan stalled and is being resumed", {
         scanId: scan._id,
         organizationId: scan.organizationId,
@@ -325,6 +379,21 @@ export const resumeStuckTextScans = internalMutation({
       await ctx.db.patch(scan._id, { updatedAt: now, attempts: scan.attempts + 1 });
       await ctx.scheduler.runAfter(0, internal.sms.continueTextScan, { scanId: scan._id, cursor: scan.cursor });
     }
+    return null;
+  },
+});
+
+/** Cron: delete failed text scans older than 30 days, so the number and the message are not kept for good. */
+export const pruneFailedTextScans = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const old = await ctx.db
+      .query("textScans")
+      .withIndex("by_status_and_updatedAt", (q) => q.eq("status", "failed").lt("updatedAt", Date.now() - FAILED_TEXT_SCAN_KEEP_MS))
+      .take(100);
+    for (const scan of old) await ctx.db.delete(scan._id);
+    if (old.length === 100) await ctx.scheduler.runAfter(0, internal.sms.pruneFailedTextScans, {});
     return null;
   },
 });

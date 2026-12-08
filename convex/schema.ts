@@ -408,7 +408,10 @@ export default defineSchema({
     cursor: v.union(v.null(), v.string()), // the next page; null for the first
     updatedAt: v.number(),
     attempts: v.number(), // times picked up again after stalling
-  }).index("by_updatedAt", ["updatedAt"]),
+    // Set after it stalled too often: the agent was alerted, it is not tried again, and the row (with the number
+    // and the message) is deleted 30 days later.
+    status: v.optional(v.literal("failed")),
+  }).index("by_status_and_updatedAt", ["status", "updatedAt"]),
 
   // A contact asking not to get marketing emails, and any switch back on: one row
   // per change, never edited (lib/emailOptOut). Kept apart from texting's
@@ -1087,6 +1090,12 @@ export default defineSchema({
     ),
     scheduledAt: v.optional(v.number()),
     sentAt: v.optional(v.number()),
+    // When sending began; a send still "sending" 30 minutes later has stopped (newsletters.closeStalledSends).
+    sendStartedAt: v.optional(v.number()),
+    // Closed after it stopped part-way: stats.sent of recipientCount went out, the rest did not.
+    stoppedEarly: v.optional(v.boolean()),
+    // Why nothing was sent: no one chosen could get it, or the sending did not go through.
+    failedReason: v.optional(v.union(v.literal("no_recipients"), v.literal("not_sent"))),
     stats: v.optional(
       v.object({
         sent: v.number(),

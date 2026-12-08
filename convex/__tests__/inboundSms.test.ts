@@ -3,7 +3,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestConvex, createTestOrg } from "./helpers.test";
 import { contactMatchKeys } from "../lib/contactMatchKeys";
-import { TEXT_SCAN_STUCK_MS } from "../sms";
+import { FAILED_TEXT_SCAN_KEEP_MS, TEXT_SCAN_MAX_RESUMES, TEXT_SCAN_STUCK_MS, failedTextScanMessage } from "../sms";
 
 type T = ReturnType<typeof createTestConvex>;
 type Person = { primaryName: string; primaryPhone?: string; spousePhone?: string; deletedAt?: number; smsConsent?: "granted" | "revoked"; phoneKey?: string };
@@ -103,6 +103,35 @@ describe("a STOP reply stops every contact on that number", () => {
     // A STOP that matched only by extension is a consent record, not a message on someone.
     expect(await messages(t)).toHaveLength(0);
     for (const id of [plain, withOne, oldOffice]) expect(await revocations(t, id)).toHaveLength(1);
+  });
+
+  it("never takes a foreign number for an extension, but does take a # extension", async () => {
+    const { t, keyed, unkeyed, text, settle } = await workspaces();
+    const london = await keyed({ primaryName: "London", primaryPhone: "+44 7700 900123" });
+    const londonOld = await unkeyed({ primaryName: "London Old", spousePhone: "+44 7700 900123" });
+    const hash = await keyed({ primaryName: "Hash", primaryPhone: "447.700.9001#12" });
+    await text("+14477009001", "STOP", "SM1");
+    await settle();
+    expect((await get(t, london))?.smsConsent).toBe("granted");
+    expect((await get(t, londonOld))?.smsConsent).toBe("granted");
+    expect((await get(t, hash))?.smsConsent).toBe("revoked");
+  });
+
+  it("the scan leaves alone someone who agreed to texts after the STOP, and dates its records when the STOP came", async () => {
+    const { t, unkeyed, text, settle } = await workspaces();
+    const stopped = await unkeyed({ primaryName: "Old Stop", primaryPhone: "239-555-1111" });
+    const agreedAgain = await unkeyed({ primaryName: "Said Yes", primaryPhone: "239-555-1111" });
+    const arrived = Date.now();
+    await text("+12395551111", "STOP", "SM1");
+    // The scan is late; meanwhile one of them ticks the texting box on a form.
+    vi.setSystemTime(arrived + 60_000);
+    await t.run((ctx) => ctx.db.patch(agreedAgain, { smsConsent: "granted", smsConsentAt: Date.now() }));
+    await settle();
+    expect((await get(t, agreedAgain))?.smsConsent).toBe("granted");
+    expect(await revocations(t, agreedAgain)).toHaveLength(0);
+    const [record] = await revocations(t, stopped);
+    expect(record.createdAt).toBe(arrived);
+    expect((await get(t, stopped))?.smsConsentAt).toBe(arrived);
   });
 
   it("leaves a deleted contact and another workspace's contact as they were", async () => {
@@ -266,5 +295,48 @@ describe("the background scan", () => {
     expect(await alerts(t)).toHaveLength(1);
     expect(await scans(t)).toHaveLength(0);
   });
-});
 
+  it("one that keeps failing is given up after about an hour: the agent is alerted once, and the row goes after 30 days", async () => {
+    const { t, target, text } = await bigWorkspace();
+    await text("+12395550909", "STOP", "SM1");
+    const cancelPending = () =>
+      t.run(async (ctx) => {
+        for (const job of await ctx.db.system.query("_scheduled_functions").collect()) {
+          if (job.state.kind === "pending") await ctx.scheduler.cancel(job._id);
+        }
+      });
+    const stall = async () => {
+      await cancelPending();
+      vi.setSystemTime(Date.now() + TEXT_SCAN_STUCK_MS + 1000);
+      await t.mutation(internal.sms.resumeStuckTextScans, {});
+    };
+    for (let i = 0; i < TEXT_SCAN_MAX_RESUMES; i++) await stall();
+    const [stillTrying] = await scans(t);
+    expect(stillTrying.attempts).toBe(TEXT_SCAN_MAX_RESUMES);
+    expect(stillTrying.status).toBeUndefined();
+    expect((await alerts(t)).filter((a) => a.type === "system")).toHaveLength(0);
+
+    await stall();
+    const [failed] = await scans(t);
+    expect(failed.status).toBe("failed");
+    const system = (await alerts(t)).filter((a) => a.type === "system");
+    expect(system.map((a) => a.message)).toEqual(["A STOP from +12395550909 could not be fully applied. Do not text that number."]);
+    // Not tried again, and no second alert.
+    await stall();
+    expect((await alerts(t)).filter((a) => a.type === "system")).toHaveLength(1);
+    expect((await scans(t))[0].attempts).toBe(TEXT_SCAN_MAX_RESUMES);
+    expect((await get(t, target))?.smsConsent).toBe("granted");
+
+    await t.mutation(internal.sms.pruneFailedTextScans, {});
+    expect(await scans(t)).toHaveLength(1);
+    vi.setSystemTime(Date.now() + FAILED_TEXT_SCAN_KEEP_MS + 1000);
+    await t.mutation(internal.sms.pruneFailedTextScans, {});
+    expect(await scans(t)).toHaveLength(0);
+  });
+
+  it("words the alert for a reply that could not be filed, cutting a long message at 80 characters", () => {
+    expect(failedTextScanMessage({ kind: "reply", from: "+12395550101", body: "Short one" })).toBe("A text from +12395550101 could not be filed: “Short one”");
+    const long = "a".repeat(79) + "😀" + "tail";
+    expect(failedTextScanMessage({ kind: "reply", from: "+12395550101", body: long })).toBe(`A text from +12395550101 could not be filed: “${"a".repeat(79)}😀…”`);
+  });
+});

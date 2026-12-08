@@ -74,9 +74,11 @@ export async function revokeSmsConsent(
     source: Extract<ConsentSource, "stop_reply" | "agent_removed">;
     phone?: string;
     detail?: string;
+    /** When the request to stop arrived, if it is applied later (the background scan of a STOP). Default: now. */
+    at?: number;
   },
 ) {
-  const now = Date.now();
+  const now = args.at ?? Date.now();
   await ctx.db.insert("consentRecords", {
     organizationId: args.contact.organizationId,
     contactId: args.contact._id,

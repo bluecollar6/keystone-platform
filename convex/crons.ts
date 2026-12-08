@@ -98,4 +98,12 @@ crons.interval(
   {}
 );
 
+// Daily: delete text scans that failed more than 30 days ago (they hold a phone number and a message)
+crons.interval(
+  "prune-failed-text-scans",
+  { hours: 24 },
+  internal.sms.pruneFailedTextScans,
+  {}
+);
+
 export default crons;
