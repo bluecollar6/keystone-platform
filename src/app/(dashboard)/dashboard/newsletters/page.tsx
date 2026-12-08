@@ -178,8 +178,28 @@ export default function NewslettersPage() {
     if (!scheduleDate || !scheduleTime) { toast.error("Please select a date and time."); return; }
     const scheduledAt = new Date(`${scheduleDate}T${scheduleTime}`).getTime();
     if (scheduledAt <= Date.now()) { toast.error("Scheduled time must be in the future."); return; }
-    await scheduleNewsletter({ id, scheduledAt });
-    setScheduleDate(""); setScheduleTime("");
+    // Like Send now: what is on the screen is saved first, so the scheduled newsletter is the one shown.
+    if (sendingNow.current) return;
+    sendingNow.current = true;
+    setSendBusy(true);
+    try {
+      try {
+        await saveForm(id);
+      } catch (error) {
+        toast.error(`Your changes could not be saved, so it was not scheduled. ${error instanceof Error ? error.message : "Please try again."}`);
+        return;
+      }
+      try {
+        await scheduleNewsletter({ id, scheduledAt });
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "The newsletter could not be scheduled. Please try again.");
+        return;
+      }
+      setScheduleDate(""); setScheduleTime("");
+    } finally {
+      sendingNow.current = false;
+      setSendBusy(false);
+    }
   };
 
   const startEdit = (nl: Newsletter) => {
@@ -277,7 +297,7 @@ export default function NewslettersPage() {
                       </span>
                     )}
                     {scheduleDate && scheduleTime && (
-                      <Button variant="ghost" onClick={() => handleSchedule(editId)} className="gap-1 text-primary">
+                      <Button variant="ghost" onClick={() => void handleSchedule(editId)} disabled={sendBusy} className="gap-1 text-primary">
                         <Clock className="h-4 w-4" strokeWidth={1.5} /> Schedule
                       </Button>
                     )}

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { toast } from "sonner";
 import NewslettersPage from "@/app/(dashboard)/dashboard/newsletters/page";
@@ -180,4 +180,42 @@ it("counts only while the form is open, and shows 4,000+ past what the count rea
   expect(state.countSubscriptions.every((args) => args === "skip")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
   expect(screen.getByText("eligible recipients").parentElement).toHaveTextContent("4,000+ eligible recipients");
+});
+
+describe("Schedule", () => {
+  // The newsletter's date boxes have no labels tied to them; found by their type.
+  const pickTomorrow = (container: HTMLElement) => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const day = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+    fireEvent.change(container.querySelector('input[type="date"]') as HTMLInputElement, { target: { value: day } });
+    fireEvent.change(container.querySelector('input[type="time"]') as HTMLInputElement, { target: { value: "09:30" } });
+    return new Date(`${day}T09:30`).getTime();
+  };
+
+  it("saves what is on the screen first, then schedules it", async () => {
+    state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+    const { container } = render(<NewslettersPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.change(screen.getByDisplayValue("March update"), { target: { value: "April update" } });
+    const scheduledAt = pickTomorrow(container);
+    fireEvent.click(screen.getByRole("button", { name: /Schedule/ }));
+    await waitFor(() => expect(state.calls.map((call) => call.name)).toEqual(["newsletters:update", "newsletters:schedule"]));
+    expect(state.calls[0].args).toMatchObject({ id: "d1", subject: "April update" });
+    expect(state.calls[1].args).toEqual({ id: "d1", scheduledAt });
+  });
+
+  it("schedules nothing and says so when the save fails", async () => {
+    state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+    state.failures["newsletters:update"] = "Cannot edit a newsletter that is not in draft status";
+    const { container } = render(<NewslettersPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    pickTomorrow(container);
+    fireEvent.click(screen.getByRole("button", { name: /Schedule/ }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Your changes could not be saved, so it was not scheduled. Cannot edit a newsletter that is not in draft status",
+      ),
+    );
+    expect(state.calls.map((call) => call.name)).toEqual(["newsletters:update"]);
+  });
 });
