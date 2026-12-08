@@ -72,6 +72,12 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Contacts page, from the 600-contact walk:** the big count shows the number of matches, so a search that finds nobody reads "0 contacts"; there is no "last page" button; and "Date added" starts oldest first under the word "Ascending". Recommendation: show "N of your 601 contacts", add First/Last, and offer "Newest first / Oldest first".
 - **The import preview does not show tags,** so you cannot see they came along until afterwards. Recommendation: add the column.
 
+- **Texting, before it is ever switched on (found by a reviewer on 2026-12-08).** Today "may we text this person" is kept per contact, not per phone number. So: (1) if Bob texts STOP and someone later types Bob's number onto another contact, that contact can still be texted at it; (2) when one person in a household agrees to texts, the other person's number on the same contact becomes textable too, though they never agreed. Recommendation: let the bot change it so agreement and STOP are kept per phone number, which closes both. It changes how the texting consent you approved on 2026-12-04 works, so it waits for your yes. Worth raising with the attorney in the same conversation as texting law.
+- **Which replies count as STOP.** Today "STOP", "Stop!!" and "opt out" count; "Stop please", "STOP?", "Stop texting me", a stop with an emoji, and Spanish "ALTO" or "PARA" do not: the agent gets the message but texting stays on. Recommendation: let the bot widen it (a message that starts with a stop word counts).
+- **The bot's choice, say if you disagree:** a STOP now stops texting for every contact in your workspace with that phone number, not only the oldest one.
+- **The bot's choice, say if you disagree:** when newsletters are switched on, each newsletter email will count toward the plan's monthly email number (today they are not counted at all).
+- **Contact page wording.** The banner says "Unsubscribed from marketing" while the new card says "Asked not to get marketing emails", and the delete question is small grey text at the very bottom with its button half off a laptop screen. Recommendation: one wording, and a proper confirmation box for delete.
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.

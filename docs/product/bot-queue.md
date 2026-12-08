@@ -22,11 +22,8 @@ bottom, then the build list.
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
 | 41 | Adding a property: attach photos as they upload, so closing the tab does not leave a house with none; note an interrupted upload next time | Getting started | medium | yes | ready (changes the shared upload hook: plan carefully) |
-| 47 | Contacts past 10,000 (slice 3): import duplicate checks and inbound text matching by index, tag rename in batches | Contacts | medium-large | yes | ready; must be done before texting is switched on |
+| 47 | Contacts past 10,000 (slice 3; steps 1, 2 and 4 saved: 12ee0a3, 31f5da9, 54df6e9; step 3 inbound texts building; 5 tags and 6 reports to do): import duplicate checks and inbound text matching by index, tag rename in batches | Contacts | medium-large | yes | ready; must be done before texting is switched on |
 | 48 | Newsletters: keep a record per recipient with the email service's id, so a complaint or bounce on a newsletter finds the person | Email, before any send | medium | yes | ready (hidden screen) |
-| 49 | A hard bounce marks the address as not reachable and marketing email stops going to it | Email, before any send | small-medium | yes | ready |
-| 50 | Webhook: ignore a repeated event (same id), so opens and clicks are not counted twice | Email | small | yes | ready |
-| 51 | An agent's stop also stops other existing contacts at the same address, named in the confirmation | Contacts | small | yes | ready |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
 | 15 | "Check more deeply" beside the flyer's wording check (a button that only adds; a few cents, stand-in for the test) | Launch kit | medium | yes | ready (stand-in) |
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
@@ -55,9 +52,11 @@ bottom, then the build list.
 ## Done
 | What | Saved as | Date | New-person grade |
 |------|----------|------|------------------|
+| Stop marketing emails: walk fixes, original request shown, same-address contacts stop together | 75aef7d, f63c306 | 2026-12-08 | B (second walk) |
+| Email: permanently bounced addresses marked, skipped, clearable; repeated webhook events applied once | 9d68f28, 7623c41 | 2026-12-08 | not walked: needs a real email service; reviewed |
 | Contacts: Back returns to the same page, search and order; First and Last; the list never claims to be empty while loading | ee9ef8e, 69dff99, c49e47a | 2026-12-08 | B (real-browser walk) |
 | Contacts past 500: pickers can reach everyone; Today counts everyone | 4a209b0, 7ff80a7 | 2026-12-08 | walked as part of the Contacts walks |
-| Contacts: record that a person asked to stop marketing emails; the stop follows the address | a576de3, 5f75aba | 2026-12-08 | walk under way |
+| Contacts: record that a person asked to stop marketing emails; the stop follows the address | a576de3, 5f75aba | 2026-12-08 | D then B (see the row above) |
 | Email: a spam complaint stops marketing email to that address for good | see git log 2026-12-08 | 2026-12-08 | not walked: needs a real email service; reviewed |
 | Newsletters: recipients must be the workspace's own contacts | 8baaf33 | 2026-12-08 | not walked: hidden screen; tested |
 | Settings cost card: one figure for everything the assistant has cost, with a breakdown that adds up | see git log 2026-12-08 | 2026-12-08 | walk owed |
