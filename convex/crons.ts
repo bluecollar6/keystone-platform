@@ -83,4 +83,11 @@ crons.weekly(
   (internal as any).weeklyReportActions.sendWeeklyReports
 );
 
+// Daily: delete webhook receipts (Stripe, Resend) older than any provider retries an event
+crons.daily(
+  "prune-webhook-receipts",
+  { hourUTC: 3, minuteUTC: 30 },
+  internal.webhookReceipts.prune
+);
+
 export default crons;

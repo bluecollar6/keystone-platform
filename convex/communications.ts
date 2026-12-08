@@ -5,6 +5,7 @@ import { type Id } from "./_generated/dataModel";
 import { logger } from "./lib/logger";
 import { countsAsContact, markContacted, wentThrough } from "./lib/lastContacted";
 import { recordSpamComplaint } from "./lib/emailOptOut";
+import { acceptWebhook } from "./lib/webhookReceipt";
 
 /**
  * Internal query to get an org by Clerk org ID.
@@ -95,8 +96,12 @@ export const updateStatus = internalMutation({
       v.literal("complained"),
       v.literal("failed")
     ),
+    // The webhook event's id (svix-id). A retried event with an id already applied changes nothing;
+    // the receipt is written in this same transaction as the change it guards.
+    eventId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    if (!(await acceptWebhook(ctx, "resend", args.eventId))) return null;
     const comm = await ctx.db
       .query("communications")
       .withIndex("by_externalId", (q) => q.eq("externalId", args.externalId))

@@ -122,6 +122,7 @@ import type * as usage from "../usage.js";
 import type * as users from "../users.js";
 import type * as verification from "../verification.js";
 import type * as verificationActions from "../verificationActions.js";
+import type * as webhookReceipts from "../webhookReceipts.js";
 import type * as websiteSettings from "../websiteSettings.js";
 import type * as weeklyReport from "../weeklyReport.js";
 import type * as weeklyReportActions from "../weeklyReportActions.js";
@@ -247,6 +248,7 @@ declare const fullApi: ApiFromModules<{
   users: typeof users;
   verification: typeof verification;
   verificationActions: typeof verificationActions;
+  webhookReceipts: typeof webhookReceipts;
   websiteSettings: typeof websiteSettings;
   weeklyReport: typeof weeklyReport;
   weeklyReportActions: typeof weeklyReportActions;

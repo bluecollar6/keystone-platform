@@ -12,14 +12,17 @@ afterEach(() => vi.unstubAllEnvs());
 type T = ReturnType<typeof createTestConvex>;
 const REFUSAL = "This person marked your email as spam, so marketing emails to them stay off.";
 
+let delivered = 0;
+/** Each delivery is a new event with its own id, as Resend sends them (retries of one event are in resendWebhookReplay). */
 function post(t: T, event: unknown, options: { tamper?: boolean; raw?: string } = {}) {
   const body = options.raw ?? JSON.stringify(event);
   const time = new Date();
-  const signature = new Webhook(secret).sign("msg_1", time, body);
+  const id = `msg_${++delivered}`;
+  const signature = new Webhook(secret).sign(id, time, body);
   return t.fetch("/resend-webhook", {
     method: "POST",
     body: options.tamper ? body.replace("email_", "email-") : body,
-    headers: { "svix-id": "msg_1", "svix-timestamp": String(Math.floor(time.getTime() / 1000)), "svix-signature": signature },
+    headers: { "svix-id": id, "svix-timestamp": String(Math.floor(time.getTime() / 1000)), "svix-signature": signature },
   });
 }
 const complaint = (emailId: string, to = "dana@example.com") => ({ type: "email.complained", data: { email_id: emailId, to: [to] } });

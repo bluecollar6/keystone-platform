@@ -145,8 +145,11 @@ export default defineSchema({
   membershipEvents: defineTable({
     clerkOrgId: v.string(), clerkUserId: v.string(), timestamp: v.number(), accessRank: v.number(),
   }).index("by_membership", ["clerkOrgId", "clerkUserId"]),
+  // One row per processed webhook event (Stripe, Resend), so a retried event is applied once.
+  // Rows older than WEBHOOK_RECEIPT_KEEP_MS are deleted daily (webhookReceipts.prune).
   webhookReceipts: defineTable({ provider: v.string(), eventId: v.string(), createdAt: v.number() })
-    .index("by_provider_and_eventId", ["provider", "eventId"]),
+    .index("by_provider_and_eventId", ["provider", "eventId"])
+    .index("by_createdAt", ["createdAt"]),
   // ─── Organizations (tenants) ───────────────────────────────────────
   organizations: defineTable({
     clerkOrgId: v.string(),

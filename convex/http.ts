@@ -147,6 +147,8 @@ http.route({
     if (status && event.data?.email_id) {
       await ctx.runMutation(internal.communications.updateStatus, {
         externalId: event.data.email_id,
+        // Verified above: a retry of the same event carries the same id and is applied once.
+        eventId: svixId,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         status: status as any,
       });

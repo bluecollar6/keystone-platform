@@ -1,5 +1,11 @@
 import type { MutationCtx } from "../_generated/server";
 
+/**
+ * How long a receipt is kept. Longer than any provider retries an event:
+ * Stripe for up to 3 days, Svix (Resend, Clerk) for about a day and a half.
+ */
+export const WEBHOOK_RECEIPT_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+
 /** Record the receipt in the same transaction as the event's database changes. */
 export async function acceptWebhook(ctx: MutationCtx, provider: string, eventId?: string): Promise<boolean> {
   if (!eventId) return true;
