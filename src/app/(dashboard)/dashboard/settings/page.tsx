@@ -8,6 +8,7 @@ import { useClerk } from "@clerk/nextjs";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { AssistantSpendCard } from "@/components/dashboard/assistant-spend-card";
 import { toast } from "sonner";
 import {
   CreditCard,
@@ -136,6 +137,8 @@ function FullSettingsPage() {
       })}
       </div>
 
+      <AssistantSpendCard />
+
       {/* Demo Data Card */}
       <div>
         <Card className="border border-dashed border-input bg-transparent p-5 shadow-none ring-0 sm:p-6">
@@ -252,6 +255,7 @@ export default function SettingsPage() {
   return developmentFeaturesEnabled ? (
     <FullSettingsPage />
   ) : (
+    <div className="max-w-3xl space-y-10">
     <section className="max-w-3xl divide-y divide-border overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
       <AccountRow />
       <Link
@@ -270,5 +274,7 @@ export default function SettingsPage() {
         <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground transition-all group-hover:translate-x-0.5 group-hover:text-gold-deep" strokeWidth={1.5} />
       </Link>
     </section>
+    <AssistantSpendCard />
+    </div>
   );
 }

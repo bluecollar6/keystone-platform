@@ -934,6 +934,19 @@ export default defineSchema({
     // reads instead of the multi-megabyte original.
     smallStorageId: v.optional(v.id("_storage")),
     position: v.number(),
+
+  // What the assistant cost for work done before a property exists (reading a
+  // listing on Add property). One row per workspace, kind and month (UTC).
+  // Work on a property stays on properties.aiSpendUsd. `kind` lets a later
+  // pre-property charge be added without a backfill.
+  assistantSpend: defineTable({
+    organizationId: v.id("organizations"),
+    kind: v.literal("listing_import"),
+    month: v.string(),
+    usd: v.number(),
+    count: v.number(),
+    updatedAt: v.number(),
+  }).index("by_organizationId_and_kind_and_month", ["organizationId", "kind", "month"]),
     caption: v.optional(v.string()),
     // What the assistant saw in the photo. Editable by the agent; the same
     // structure estate-vision uses to keep a video model from inventing things.

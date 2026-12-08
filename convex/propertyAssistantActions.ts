@@ -572,6 +572,8 @@ export const extractListing = action({
       content,
     });
     if (!answer.ok) return answer;
+    // Paid for from here on, whether or not the answer turns out usable.
+    await recordImportSpend(ctx, answer.costUsd);
     const fields = cleanListing(answer.json);
     if (!fields) return { ok: false, message: "The assistant's answer could not be read. Try again." };
     if (Object.values(fields).every((field) => field === undefined)) {
@@ -666,5 +668,14 @@ async function alert(ctx: ActionCtx, message: string) {
     await ctx.runMutation(internal.propertyAssistant.recordAssistantFailure, { message });
   } catch (error) {
     logger.error("Could not record the assistant failure", { error: String(error) });
+  }
+}
+
+/** Add a listing import's cost to the workspace's total. Never changes what the import does or says. */
+async function recordImportSpend(ctx: ActionCtx, costUsd: number) {
+  try {
+    await ctx.runMutation(internal.assistantSpend.recordListingImport, { costUsd });
+  } catch (error) {
+    logger.error("Could not record what the listing import cost", { error: String(error) });
   }
 }

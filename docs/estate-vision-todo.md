@@ -234,7 +234,7 @@ Finishing the stages (the tools still marked "coming soon")
 
 - [ ] Run the assistant on a real listing with 8 to 15 photos and tune the description's tone (the first test read accurate but dry)
 - [ ] Check the cost estimates against real listings (measured so far: about $0.03 per photo, $0.03 per draft)
-- [ ] Record what the assistant spends on listing imports per workspace (today only per-property spend is totalled)
+- [x] Record what the assistant spends on listing imports per workspace (today only per-property spend is totalled)
 - [ ] Group photos into a walkthrough order (estate-vision already does this)
 
 ## Product polish

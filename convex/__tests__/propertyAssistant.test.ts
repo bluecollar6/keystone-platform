@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { api } from "../_generated/api";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { spendMonth } from "../lib/assistantSpend";
 
 const sdk = vi.hoisted(() => {
   class APIError extends Error { status = 500; }
@@ -262,5 +263,86 @@ describe("property assistant: importing a listing", () => {
       ok: false, message: expect.stringContaining("20 imports this hour"),
     });
     expect(sdk.create).toHaveBeenCalledTimes(20);
+  });
+});
+
+describe("property assistant: what imports cost", () => {
+  const FOUND = { address: "12 Palm Way", city: "Cape Coral", state: "FL", zip: "33904", listPrice: 425000, beds: 3, baths: 2,
+    sqft: 1850, yearBuilt: null, propertyType: null, headline: null, description: null, sellingPoints: [], extraFacts: [] };
+  const NOTHING = { ...FOUND, address: null, city: null, state: null, zip: null, listPrice: null, beds: null, baths: null, sqft: null };
+  const month = spendMonth(Date.now());
+  const spend = async (as: { query: (fn: typeof api.assistantSpend.summary, args: { month: string }) => Promise<{ imports: unknown }> }) =>
+    (await as.query(api.assistantSpend.summary, { month })).imports;
+
+  it("adds a successful import to this month and all time, and returns exactly what it did before", async () => {
+    const { t, asA } = await setup();
+    sdk.create.mockResolvedValue(reply(FOUND));
+    expect(await asA.action(api.propertyAssistantActions.extractListing, { text: "listing" })).toEqual({
+      ok: true, costUsd: 0.03,
+      fields: { address: "12 Palm Way", city: "Cape Coral", state: "FL", zip: "33904", listPrice: 425000, beds: 3, baths: 2, sqft: 1850 },
+    });
+    expect(await spend(asA)).toEqual({ monthUsd: 0.03, monthCount: 1, allUsd: 0.03, allCount: 1 });
+    await asA.action(api.propertyAssistantActions.extractListing, { text: "listing" });
+    expect(await spend(asA)).toEqual({ monthUsd: 0.06, monthCount: 2, allUsd: 0.06, allCount: 2 });
+    expect(await t.run(async (ctx) => ctx.db.query("assistantSpend").collect())).toHaveLength(1);
+  });
+
+  it("counts a paid answer that found nothing or could not be read", async () => {
+    const { asA } = await setup();
+    sdk.create.mockResolvedValueOnce(reply(NOTHING)).mockResolvedValueOnce(reply("null"));
+    expect(await asA.action(api.propertyAssistantActions.extractListing, { text: "a recipe" })).toMatchObject({
+      ok: false, message: "No property details were found in that. Check it is a listing and try again.",
+    });
+    expect(await asA.action(api.propertyAssistantActions.extractListing, { text: "x" })).toMatchObject({
+      ok: false, message: "The assistant's answer could not be read. Try again.",
+    });
+    expect(await spend(asA)).toMatchObject({ monthUsd: 0.06, monthCount: 2 });
+  });
+
+  it("counts nothing when nothing was sent, the hour's limit was reached, or the model gave no answer", async () => {
+    const { asA } = await setup();
+    await asA.action(api.propertyAssistantActions.extractListing, { text: "   " });
+    await asA.action(api.propertyAssistantActions.extractListing, { text: "https://www.zillow.com/homedetails/1-A-St/123_zpid/" });
+    await asA.action(api.propertyAssistantActions.extractListing, { files: [{ data: new ArrayBuffer(5 * 1024 * 1024 + 1), contentType: "application/pdf" }] });
+    sdk.create.mockResolvedValueOnce(reply(FOUND, { stop_reason: "refusal" }));
+    expect((await asA.action(api.propertyAssistantActions.extractListing, { text: "x" })).ok).toBe(false);
+    sdk.create.mockRejectedValueOnce(new sdk.errors.APIError("down"));
+    expect((await asA.action(api.propertyAssistantActions.extractListing, { text: "x" })).ok).toBe(false);
+    expect(await spend(asA)).toEqual({ monthUsd: 0, monthCount: 0, allUsd: 0, allCount: 0 });
+
+    sdk.create.mockResolvedValue(reply(FOUND));
+    for (let i = 0; i < 18; i++) await asA.action(api.propertyAssistantActions.extractListing, { text: "x" });
+    expect(await asA.action(api.propertyAssistantActions.extractListing, { text: "x" })).toMatchObject({
+      ok: false, message: expect.stringContaining("20 imports this hour"),
+    });
+    expect(await spend(asA)).toMatchObject({ monthCount: 18 });
+  });
+
+  it("returns exactly its normal result when the cost cannot be recorded", async () => {
+    const { t, asA } = await setup();
+    // The workspace disappears while the model is answering, so recording the cost fails on the server.
+    sdk.create.mockImplementationOnce(async () => {
+      await t.run(async (ctx) => {
+        const org = await ctx.db.query("organizations").withIndex("by_clerkOrgId", (q) => q.eq("clerkOrgId", "org_a")).unique();
+        await ctx.db.delete(org!._id);
+      });
+      return reply(FOUND);
+    });
+    expect(await asA.action(api.propertyAssistantActions.extractListing, { text: "listing" })).toEqual({
+      ok: true, costUsd: 0.03,
+      fields: { address: "12 Palm Way", city: "Cape Coral", state: "FL", zip: "33904", listPrice: 425000, beds: 3, baths: 2, sqft: 1850 },
+    });
+    expect(await t.run(async (ctx) => ctx.db.query("assistantSpend").collect())).toEqual([]);
+  });
+
+  it("keeps each workspace's imports to itself", async () => {
+    const { asA, asB } = await setup();
+    sdk.create.mockResolvedValue(reply(FOUND));
+    await asA.action(api.propertyAssistantActions.extractListing, { text: "x" });
+    expect(await spend(asB)).toEqual({ monthUsd: 0, monthCount: 0, allUsd: 0, allCount: 0 });
+    await asB.action(api.propertyAssistantActions.extractListing, { text: "x" });
+    await asB.action(api.propertyAssistantActions.extractListing, { text: "x" });
+    expect(await spend(asA)).toMatchObject({ monthCount: 1 });
+    expect(await spend(asB)).toMatchObject({ monthCount: 2, allUsd: 0.06 });
   });
 });

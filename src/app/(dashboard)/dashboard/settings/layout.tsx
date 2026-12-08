@@ -16,7 +16,7 @@ export default function SettingsLayout({
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           {developmentFeaturesEnabled
             ? "Manage your account, integrations, and preferences."
-            : "Your account and your contact tags."}
+            : "Your account, your contact tags and what the assistant has cost."}
         </p>
       </div>
 
