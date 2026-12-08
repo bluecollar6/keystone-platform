@@ -90,4 +90,12 @@ crons.daily(
   internal.webhookReceipts.prune
 );
 
+// Every 10 minutes: resume a background text scan (a STOP or a reply being matched) that has stalled
+crons.interval(
+  "resume-stuck-text-scans",
+  { minutes: 10 },
+  internal.sms.resumeStuckTextScans,
+  {}
+);
+
 export default crons;
