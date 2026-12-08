@@ -129,6 +129,8 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Showings booked for later.** The log only takes showings that have happened. A tester wanted a place for one booked for Thursday. Recommendation: not yet; see if you miss it.
 - **Per-visitor limits are counted per agent's site.** One visitor gets the full allowance (3 contact messages, 60 searches a minute) on each agent's site separately, so traffic on one site can never block another's. Recommendation: keep.
 
+- **A shared link to a house that is no longer active.** A visitor who is not signed in can now open only active listings; a link to a house that has gone pending or sold shows "Listing Not Found". Signed-in clients still see their favourites in any status. The pages are still hidden. Recommendation: keep; say if you would rather a sold house still showed with a "Sold" label.
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
