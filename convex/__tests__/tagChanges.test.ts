@@ -1,0 +1,220 @@
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { api, internal } from "../_generated/api";
+import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { TAG_CHANGE_BUSY, TAG_CHANGE_FIRST_ROWS, TAG_CHANGE_MAX_RESUMES, TAG_CHANGE_STUCK_MS, stoppedTagChangeMessage } from "../tags";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function workspace(people: number, tagged: (i: number) => string[] | undefined, deleted: (i: number) => boolean = (i) => i % 97 === 5) {
+  vi.useFakeTimers();
+  const t = createTestConvex();
+  const org = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const other = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+  await t.run(async (ctx) => {
+    for (let i = 0; i < people; i++) {
+      await ctx.db.insert("contacts", { organizationId: org, primaryName: `P ${i}`, tags: tagged(i), createdAt: i, ...(deleted(i) ? { deletedAt: 1 } : {}) });
+    }
+  });
+  const elsewhere = await t.run((ctx) => ctx.db.insert("contacts", { organizationId: other, primaryName: "Theirs", tags: ["Lead"], createdAt: 1 }));
+  const asA = t.withIdentity(makeIdentity("org_a"));
+  const tagsOf = async () => (await t.run((ctx) => ctx.db.query("contacts").collect())).filter((c) => c.organizationId === org).map((c) => c.tags ?? []);
+  // The contacts in the order the change goes through them (oldest first).
+  const ids = await t.run(async (ctx) => (await ctx.db.query("contacts").withIndex("by_organizationId", (q) => q.eq("organizationId", org)).collect()).map((c) => c._id));
+  const settle = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  return { t, org, asA, tagsOf, settle, elsewhere, ids };
+}
+
+const changes = (t: ReturnType<typeof createTestConvex>) => t.run((ctx) => ctx.db.query("tagChanges").collect());
+
+describe("tag rename and removal", () => {
+  it("with up to 500 living contacts, and some deleted ones, finishes in the call itself, as before", async () => {
+    const { t, asA, tagsOf } = await workspace(501, (i) => (i % 2 ? ["Lead", "Buyer"] : ["Buyer"]), (i) => i < 6);
+    expect(await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" })).toEqual({ updated: 250, done: true });
+    expect(await changes(t)).toHaveLength(0);
+    expect((await tagsOf()).some((tags) => tags.includes("Lead"))).toBe(false);
+    expect(await asA.query(api.tags.changeInProgress, {})).toBeNull();
+  });
+
+  it("past 1,000, carries on in the background, says so while it runs, and reaches every contact, deleted ones too", async () => {
+    const { t, asA, tagsOf, settle, elsewhere } = await workspace(1300, (i) => (i % 3 ? ["Lead"] : ["Lead", "Prospect"]));
+    const first = await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    expect(first).toEqual({ updated: TAG_CHANGE_FIRST_ROWS, done: false });
+    expect(await asA.query(api.tags.changeInProgress, {})).toEqual({ kind: "rename", from: "Lead", to: "Prospect" });
+
+    // A second change waits for this one.
+    await expect(asA.mutation(api.tags.remove, { tagName: "Buyer" })).rejects.toThrow(TAG_CHANGE_BUSY);
+
+    await settle();
+    expect(await asA.query(api.tags.changeInProgress, {})).toBeNull();
+    const all = await tagsOf();
+    expect(all).toHaveLength(1300);
+    // Renamed everywhere, with no duplicate where both were there.
+    expect(all.every((tags) => tags.length === 1 && tags[0] === "Prospect")).toBe(true);
+    expect((await t.run((ctx) => ctx.db.get(elsewhere)))?.tags).toEqual(["Lead"]);
+    expect(await changes(t)).toHaveLength(0);
+  });
+
+  it("a removal that moves people to another tag, past 1,000", async () => {
+    const { asA, tagsOf, settle } = await workspace(1600, (i) => (i % 2 ? ["Old", "Buyer"] : ["Buyer"]));
+    expect(await asA.mutation(api.tags.remove, { tagName: "Old", reassignTo: "Past Client" })).toMatchObject({ done: false });
+    expect(await asA.query(api.tags.changeInProgress, {})).toEqual({ kind: "remove", from: "Old", to: "Past Client" });
+    await settle();
+    const all = await tagsOf();
+    expect(all.filter((tags) => tags.includes("Old"))).toHaveLength(0);
+    expect(all.filter((tags) => tags.includes("Past Client"))).toHaveLength(800);
+    expect(all.every((tags) => tags.includes("Buyer"))).toBe(true);
+  });
+
+  it("a change that stalls is resumed from where it stopped, and each page runs once", async () => {
+    const { t, asA, tagsOf, settle } = await workspace(1300, () => ["Lead"]);
+    await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    // The next page never runs.
+    await t.run(async (ctx) => {
+      for (const job of await ctx.db.system.query("_scheduled_functions").collect()) {
+        if (job.state.kind === "pending") await ctx.scheduler.cancel(job._id);
+      }
+    });
+    const [stalled] = await changes(t);
+    await t.mutation(internal.tags.resumeStalledTagChanges, {});
+    expect((await changes(t))[0].updatedAt).toBe(stalled.updatedAt);
+
+    vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
+    await t.mutation(internal.tags.resumeStalledTagChanges, {});
+    // Resumed a second time while the first resume is still waiting: still one run per page.
+    vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
+    await t.mutation(internal.tags.resumeStalledTagChanges, {});
+    await settle();
+    expect((await tagsOf()).every((tags) => tags.length === 1 && tags[0] === "Prospect")).toBe(true);
+    expect(await changes(t)).toHaveLength(0);
+  });
+
+  it("never shows or changes another workspace's change", async () => {
+    const { t, asA } = await workspace(1100, () => ["Lead"]);
+    await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    const asB = t.withIdentity(makeIdentity("org_b", "user_b"));
+    expect(await asB.query(api.tags.changeInProgress, {})).toBeNull();
+    // Workspace B can change its own tags meanwhile.
+    expect(await asB.mutation(api.tags.rename, { oldName: "Lead", newName: "Hot" })).toEqual({ updated: 1, done: true });
+  });
+
+  it("a change that keeps failing is given up after 3 resumes at the same page, with one alert, and can be run again", async () => {
+    const { t, org, asA, tagsOf, settle } = await workspace(1300, () => ["Lead"]);
+    await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    // Every page from here fails: a cursor no page can be read from.
+    const [running] = await changes(t);
+    await t.run(async (ctx) => {
+      for (const job of await ctx.db.system.query("_scheduled_functions").collect()) {
+        if (job.state.kind === "pending") await ctx.scheduler.cancel(job._id);
+      }
+      await ctx.db.patch(running._id, { cursor: "not a cursor" });
+    });
+    await expect(t.mutation(internal.tags.continueTagChange, { changeId: running._id, cursor: "not a cursor" })).rejects.toThrow();
+
+    const alerts = () => t.run((ctx) => ctx.db.query("alerts").withIndex("by_organizationId", (q) => q.eq("organizationId", org)).collect());
+    const tick = async () => {
+      vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
+      await t.mutation(internal.tags.resumeStalledTagChanges, {});
+      // The resumed page fails again (convex-test logs the failed job), so the row stays where it was.
+      await settle();
+      expect((await changes(t))[0].cursor).toBe("not a cursor");
+    };
+    for (let i = 1; i <= TAG_CHANGE_MAX_RESUMES; i++) {
+      await tick();
+      expect((await changes(t))[0].resumes).toBe(i);
+      expect(await alerts()).toHaveLength(0);
+    }
+    vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
+    await t.mutation(internal.tags.resumeStalledTagChanges, {});
+    expect(await changes(t)).toHaveLength(0);
+    expect(await asA.query(api.tags.changeInProgress, {})).toBeNull();
+    const given = await alerts();
+    expect(given).toHaveLength(1);
+    expect(given[0]).toMatchObject({ type: "system", message: "Renaming Lead to Prospect stopped part way. Run it again: contacts already changed are left as they are." });
+    await t.mutation(internal.tags.resumeStalledTagChanges, {});
+    expect(await alerts()).toHaveLength(1);
+
+    // Running it again finishes it.
+    await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    await settle();
+    expect((await tagsOf()).every((tags) => tags.length === 1 && tags[0] === "Prospect")).toBe(true);
+  });
+
+  it("the alert wording for a removal", () => {
+    expect(stoppedTagChangeMessage({ kind: "remove", from: "Hot" })).toBe("Removing Hot stopped part way. Run it again: contacts already changed are left as they are.");
+    expect(stoppedTagChangeMessage({ kind: "remove", from: "Hot", to: "Warm" })).toBe(
+      "Removing Hot and moving its contacts to Warm stopped part way. Run it again: contacts already changed are left as they are.",
+    );
+  });
+});
+
+describe("tags written while a change is still going through the contacts come out already changed", () => {
+  it("rename: a contact the run has passed is given the old tag by hand, and a new contact is added with it", async () => {
+    const { t, asA, ids, settle } = await workspace(1300, () => ["Lead"]);
+    await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    // Contact #10 is behind the run: given Lead again by hand.
+    await asA.mutation(api.contacts.updateTags, { id: ids[10], tags: ["Lead", "Buyer"] });
+    expect((await t.run((ctx) => ctx.db.get(ids[10])))?.tags).toEqual(["Prospect", "Buyer"]);
+    await asA.mutation(api.contacts.update, { id: ids[11], tags: ["Lead"] });
+    expect((await t.run((ctx) => ctx.db.get(ids[11])))?.tags).toEqual(["Prospect"]);
+    const added = await asA.mutation(api.contacts.create, { primaryName: "Newcomer", tags: ["Lead"] });
+    expect((await t.run((ctx) => ctx.db.get(added)))?.tags).toEqual(["Prospect"]);
+    await settle();
+    const list = await asA.query(api.tags.list, {});
+    // "Lead" is one of the tags always listed; no contact has it.
+    expect(list.tags.find((tag) => tag.name === "Lead")).toEqual({ name: "Lead", count: 0 });
+  });
+
+  it("remove: a tag given after the call returned is not kept on some contacts and stripped from others", async () => {
+    const { t, asA, ids, settle } = await workspace(1300, () => ["Hot"]);
+    await asA.mutation(api.tags.remove, { tagName: "Hot", reassignTo: "Warm" });
+    // Ahead of the run and behind it: both come out as the change makes them, at once.
+    await asA.mutation(api.contacts.updateTags, { id: ids[1200], tags: ["Hot", "Buyer"] });
+    await asA.mutation(api.contacts.updateTags, { id: ids[5], tags: ["Hot"] });
+    expect((await t.run((ctx) => ctx.db.get(ids[1200])))?.tags).toEqual(["Buyer", "Warm"]);
+    expect((await t.run((ctx) => ctx.db.get(ids[5])))?.tags).toEqual(["Warm"]);
+    await settle();
+    expect((await t.run((ctx) => ctx.db.get(ids[1200])))?.tags).toEqual(["Buyer", "Warm"]);
+    // Once it has finished, the tag can be given again and stays.
+    await asA.mutation(api.contacts.updateTags, { id: ids[5], tags: ["Hot"] });
+    expect((await t.run((ctx) => ctx.db.get(ids[5])))?.tags).toEqual(["Hot"]);
+  });
+
+  it("an import during a rename: new and merged contacts get the new name", async () => {
+    const { t, asA, settle } = await workspace(1300, () => ["Lead"]);
+    const existing = await asA.mutation(api.contacts.create, { primaryName: "Known Person", primaryEmail: "known@example.com" });
+    await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    await asA.mutation(api.contactImport.importBatch, {
+      duplicateAction: "merge",
+      contacts: [
+        { primaryName: "Known Person", primaryEmail: "known@example.com", tags: ["Lead"] },
+        { primaryName: "Fresh Person", primaryEmail: "fresh@example.com", tags: ["Lead", "Seller"] },
+      ],
+    });
+    expect((await t.run((ctx) => ctx.db.get(existing)))?.tags).toEqual(["Prospect"]);
+    const fresh = await t.run((ctx) => ctx.db.query("contacts").collect());
+    expect(fresh.find((c) => c.primaryEmail === "fresh@example.com")?.tags).toEqual(["Prospect", "Seller"]);
+    await settle();
+  });
+
+  it("an open-house sign-in during a rename of its tag: new and returning visitors get the new name", async () => {
+    const { t, org, asA, settle } = await workspace(1300, (i) => (i % 2 ? ["Open House"] : undefined));
+    const returning = await asA.mutation(api.contacts.create, { primaryName: "Back Again", primaryEmail: "back@example.com" });
+    await asA.mutation(api.tags.rename, { oldName: "Open House", newName: "Open House Guests" });
+    const visit = { organizationId: org, phone: "239-555-0101" };
+    await t.mutation(internal.openHouse.storeRegistration, { ...visit, name: "Back Again", email: "back@example.com" });
+    await t.mutation(internal.openHouse.storeRegistration, { ...visit, name: "First Visit", email: "first@example.com", phone: "239-555-0102" });
+    expect((await t.run((ctx) => ctx.db.get(returning)))?.tags).toEqual(["Open House Guests"]);
+    const all = await t.run((ctx) => ctx.db.query("contacts").collect());
+    expect(all.find((c) => c.primaryEmail === "first@example.com")?.tags).toEqual(["Open House Guests"]);
+    await settle();
+    expect((await t.run((ctx) => ctx.db.query("contacts").collect())).some((c) => c.tags?.includes("Open House"))).toBe(false);
+  });
+
+  it("with no change running, tags are stored exactly as given", async () => {
+    const { t, asA, ids } = await workspace(3, () => ["Lead"]);
+    await asA.mutation(api.contacts.updateTags, { id: ids[0], tags: ["Lead", "Lead2"] });
+    expect((await t.run((ctx) => ctx.db.get(ids[0])))?.tags).toEqual(["Lead", "Lead2"]);
+  });
+});

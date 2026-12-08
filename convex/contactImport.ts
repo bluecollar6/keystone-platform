@@ -6,6 +6,7 @@ import { contactNameFields } from "./lib/contactPaging";
 import { contactMailingIdentity, contactMailingKey, contactMatchKeys, contactPhoneKey } from "./lib/contactMatchKeys";
 import { carryEmailStop } from "./lib/emailOptOut";
 import { dropStaleBounces } from "./lib/emailBounce";
+import { tagsAsChanged } from "./lib/tagChanges";
 
 const addressValidator = v.object({ street: v.string(), city: v.string(), state: v.string(), zip: v.string() });
 const emailKey = (email?: string) => email?.trim().toLowerCase();
@@ -173,7 +174,7 @@ export const importBatch = mutation({
             // Merge tags
             if (contact.tags && contact.tags.length > 0) {
               const existingTags = dupe.tags ?? [];
-              patch.tags = [...new Set([...existingTags, ...contact.tags])];
+              patch.tags = await tagsAsChanged(ctx, org._id, [...new Set([...existingTags, ...contact.tags])]);
             }
 
             if (Object.keys(patch).length > 0) {
@@ -214,7 +215,7 @@ export const importBatch = mutation({
           source: sourceValue && validSources.includes(sourceValue)
             ? sourceValue as Doc<"contacts">["source"]
             : undefined,
-          tags: contact.tags,
+          tags: await tagsAsChanged(ctx, org._id, contact.tags),
           notes: contact.notes?.trim() || undefined,
           createdAt: now,
         });

@@ -5,6 +5,7 @@ import { v } from "convex/values";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { contactNameFields } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
+import { tagsAsChanged } from "./lib/tagChanges";
 import { carryEmailStop } from "./lib/emailOptOut";
 
 /**
@@ -105,7 +106,7 @@ export const storeRegistration = internalMutation({
         tags.push(openHouseTag);
       }
       await ctx.db.patch(contact._id, {
-        tags,
+        tags: await tagsAsChanged(ctx, args.organizationId, tags),
         lastContactedAt: Date.now(),
       });
     } else {
@@ -118,7 +119,7 @@ export const storeRegistration = internalMutation({
         primaryEmail: email,
         primaryPhone: phone,
         source: "openHouse",
-        tags: [openHouseTag],
+        tags: await tagsAsChanged(ctx, args.organizationId, [openHouseTag]),
         notes: args.buyingTimeline
           ? `Buying timeline: ${sanitize(args.buyingTimeline)}${args.preApproved ? " (Pre-approved)" : ""}`
           : undefined,

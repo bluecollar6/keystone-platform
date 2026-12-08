@@ -1,7 +1,7 @@
 "use client";
 
 import { useCanEdit } from "@/hooks/use-can-edit";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -30,6 +30,28 @@ export default function TagManagerPage() {
   const counted = tagList?.complete !== false;
   const renameMutation = useMutation(api.tags.rename);
   const removeMutation = useMutation(api.tags.remove);
+  // A rename or removal still going through the contacts (past 500 of them it carries on in the background).
+  const running = useAuthedQuery(api.tags.changeInProgress) as
+    | { kind: "rename" | "remove"; from: string; to?: string }
+    | null
+    | undefined;
+  // The usual message, kept until the change has gone through every contact.
+  const whenDone = useRef<string | null>(null);
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => {
+    if (running === null && whenDone.current) {
+      toast.success(whenDone.current);
+      whenDone.current = null;
+    }
+  }, [running, waiting]);
+  const finished = (result: { done: boolean } | undefined, message: string) => {
+    if (result && !result.done) {
+      whenDone.current = message;
+      setWaiting((count) => count + 1);
+    } else {
+      toast.success(message);
+    }
+  };
 
   const [editingTag, setEditingTag] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
@@ -44,8 +66,8 @@ export default function TagManagerPage() {
     setSaving(true);
     setError("");
     try {
-      await renameMutation({ oldName, newName: newName.trim() });
-      toast.success(`Renamed to ${newName.trim()}`);
+      const result = await renameMutation({ oldName, newName: newName.trim() });
+      finished(result, `Renamed to ${newName.trim()}`);
       setEditingTag(null);
       setNewName("");
     } catch {
@@ -59,11 +81,12 @@ export default function TagManagerPage() {
     setSaving(true);
     setError("");
     try {
-      await removeMutation({
+      const result = await removeMutation({
         tagName,
         reassignTo: reassignTo !== "none" ? reassignTo : undefined,
       });
-      toast.success(
+      finished(
+        result,
         reassignTo !== "none"
           ? `${tagName} removed. Those contacts are now tagged ${reassignTo}.`
           : `${tagName} removed`,
@@ -108,13 +131,20 @@ export default function TagManagerPage() {
       {!canEdit && (
         <p className="mt-5 text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Read-only access</p>
       )}
+      {running && (
+        <p role="status" className="mt-5 max-w-2xl text-sm leading-6 text-muted-foreground">
+          {running.kind === "rename"
+            ? "Renaming on all your contacts. This can take a minute when you have many."
+            : `Removing ${running.from} from all your contacts. This can take a minute when you have many.`}
+        </p>
+      )}
       {!counted && (
         <p className="mt-5 max-w-2xl text-sm leading-6 text-muted-foreground">
           You have more than 4,000 contacts, so these counts stop at the first
           4,000 by name. A tag used only further down is not listed here.
         </p>
       )}
-      <fieldset disabled={!canEdit || saving} className="mt-8 min-w-0 divide-y divide-border overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07] empty:hidden">
+      <fieldset disabled={!canEdit || saving || Boolean(running)} className="mt-8 min-w-0 divide-y divide-border overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07] empty:hidden">
         {tags.map((tag: { name: string; count: number }) => (
           <div
             key={tag.name}

@@ -98,6 +98,14 @@ crons.interval(
   {}
 );
 
+// Every 10 minutes: resume a tag rename or removal that stalled part way through the contacts
+crons.interval(
+  "resume-stalled-tag-changes",
+  { minutes: 10 },
+  internal.tags.resumeStalledTagChanges,
+  {}
+);
+
 // Daily: delete text scans that failed more than 30 days ago (they hold a phone number and a message)
 crons.interval(
   "prune-failed-text-scans",

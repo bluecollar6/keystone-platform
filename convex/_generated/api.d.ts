@@ -76,6 +76,7 @@ import type * as lib_reportCounts from "../lib/reportCounts.js";
 import type * as lib_resendSend from "../lib/resendSend.js";
 import type * as lib_smsConsent from "../lib/smsConsent.js";
 import type * as lib_subdomains from "../lib/subdomains.js";
+import type * as lib_tagChanges from "../lib/tagChanges.js";
 import type * as lib_usualProperty from "../lib/usualProperty.js";
 import type * as lib_verifiedDomains from "../lib/verifiedDomains.js";
 import type * as lib_videoWorker from "../lib/videoWorker.js";
@@ -207,6 +208,7 @@ declare const fullApi: ApiFromModules<{
   "lib/resendSend": typeof lib_resendSend;
   "lib/smsConsent": typeof lib_smsConsent;
   "lib/subdomains": typeof lib_subdomains;
+  "lib/tagChanges": typeof lib_tagChanges;
   "lib/usualProperty": typeof lib_usualProperty;
   "lib/verifiedDomains": typeof lib_verifiedDomains;
   "lib/videoWorker": typeof lib_videoWorker;

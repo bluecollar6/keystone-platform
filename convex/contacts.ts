@@ -9,6 +9,7 @@ import { carryEmailStop, recordEmailStop } from "./lib/emailOptOut";
 import { dropStaleBounces } from "./lib/emailBounce";
 import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameFields, contactSearchText } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
+import { tagsAsChanged } from "./lib/tagChanges";
 
 const addressValidator = v.optional(
   v.object({
@@ -63,7 +64,7 @@ export const create = mutation({
       mailingAddress: args.mailingAddress,
       secondaryAddress: args.secondaryAddress,
       source: args.source,
-      tags: args.tags,
+      tags: await tagsAsChanged(ctx, org._id, args.tags),
       notes: args.notes,
       createdAt: Date.now(),
     });
@@ -124,6 +125,7 @@ export const update = mutation({
       if (value !== undefined) patch[key] = value;
     }
     if (updates.primaryName !== undefined) Object.assign(patch, contactNameFields(updates.primaryName));
+    if (updates.tags !== undefined) patch.tags = await tagsAsChanged(ctx, org._id, updates.tags);
 
     for (const field of clearFields ?? []) {
       if (updates[field] !== undefined)
@@ -385,7 +387,7 @@ export const updateTags = mutation({
     if (!contact || contact.organizationId !== org._id) {
       throw new Error("Contact not found");
     }
-    await ctx.db.patch(args.id, { tags: args.tags });
+    await ctx.db.patch(args.id, { tags: await tagsAsChanged(ctx, org._id, args.tags) });
   },
 });
 
