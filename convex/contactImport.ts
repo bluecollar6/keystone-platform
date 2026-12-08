@@ -162,6 +162,8 @@ export const importBatch = mutation({
 
             if (Object.keys(patch).length > 0) {
               await ctx.db.patch(dupe._id, patch);
+              // An email address merged in that already asked to stop stops this contact too.
+              if (patch.primaryEmail || patch.spouseEmail) await carryEmailStop(ctx, dupe._id, identity);
               // Refresh the lookup after each write, including duplicate rows in this batch.
               for (const [key, value] of existingByEmail) if (value._id === dupe._id) existingByEmail.delete(key);
               for (const [key, value] of existingByPhone) if (value._id === dupe._id) existingByPhone.delete(key);

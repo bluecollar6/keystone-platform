@@ -105,7 +105,7 @@ export const update = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const contact = await ctx.db.get(args.id);
     if (!contact || contact.organizationId !== org._id) {
       throw new Error("Contact not found");
@@ -128,6 +128,8 @@ export const update = mutation({
       patch[field] = undefined;
     }
     await ctx.db.patch(args.id, patch);
+    // An email address given here that already asked to stop stops this contact too.
+    if (updates.primaryEmail || updates.spouseEmail) await carryEmailStop(ctx, args.id, identity);
     return null;
   },
 });

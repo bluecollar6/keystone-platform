@@ -20,7 +20,7 @@ type EmailRecord = {
   createdAt: number;
 };
 
-export type EmailChoice = { unsubscribed: boolean; since: number | null; records: EmailRecord[] };
+export type EmailChoice = { unsubscribed: boolean; since: number | null; carried: boolean; records: EmailRecord[] };
 
 const NOTE_MAX = 300;
 const REASON_MIN = 5;
@@ -129,7 +129,11 @@ export function ContactEmailChoice({
       {choice.unsubscribed ? (
         <>
           <p className="font-medium">
-            {choice.since ? `Asked not to get marketing emails since ${day(choice.since)}` : "Asked not to get marketing emails"}
+            {choice.since && choice.carried
+              ? `Stopped automatically since ${day(choice.since)}: an email address on this contact had already asked to stop.`
+              : choice.since
+                ? `Asked not to get marketing emails since ${day(choice.since)}`
+                : "Asked not to get marketing emails"}
           </p>
           {choice.since ? null : (
             <p className="mt-1 text-xs leading-5 text-muted-foreground">When this was set was not recorded.</p>
@@ -140,8 +144,10 @@ export function ContactEmailChoice({
           {hasMainEmail
             ? "Can get your newsletters and follow-up emails."
             : hasHouseholdEmail
-              ? "No main email address on file, so newsletters and follow-up emails do not reach them. You can still record that they asked not to get emails."
-              : "No email address on file. You can still record that they asked not to get emails."}
+              ? "No main email address on file, so newsletters and follow-up emails do not reach them."
+              : "No email address on file."}
+          {/* Only someone who can record it is told they can. */}
+          {!hasMainEmail && canEdit ? " You can still record that they asked not to get emails." : ""}
         </p>
       )}
 
@@ -184,7 +190,8 @@ export function ContactEmailChoice({
             Email {name} again?
           </p>
           <p id={explainId} className="mt-1 text-xs leading-5 text-muted-foreground">
-            Only do this if {name} asked you to, or if you marked the wrong person. A person&apos;s request to stop must be
+            Only do this if {name} asked you to, or if you marked the wrong person
+            {choice.carried ? ", or if the address belongs to someone else" : ""}. A person&apos;s request to stop must be
             respected, so your reason is kept with your name and today&apos;s date.
           </p>
           <Label htmlFor={fieldId} className="mt-3 block text-xs">

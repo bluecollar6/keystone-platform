@@ -106,7 +106,7 @@ describe("marketing emails: switching back on", () => {
   it("gives an older flag with no record no date and no rows, and still lets it be switched back with a reason", async () => {
     const { t, dana, asA } = await setup();
     await t.run((ctx) => ctx.db.patch(dana, { unsubscribed: true }));
-    expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({ unsubscribed: true, since: null, records: [] });
+    expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({ unsubscribed: true, since: null, carried: false, records: [] });
     await asA.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked on a call on Dec 8" });
     expect(await flag(t, dana)).toBe(false);
     expect(await rowsOf(t, dana)).toHaveLength(1);
@@ -280,5 +280,70 @@ describe("marketing emails: a stop stays with the address", () => {
     const newcomer = await fresh(t, orgA, "new@example.com");
     expect(newcomer?.unsubscribed).toBeFalsy();
     expect(await rowsOf(t, newcomer!._id)).toHaveLength(0);
+  });
+
+  it("carries to an existing contact whose email is changed to a stopped address", async () => {
+    const { t, orgA, asA } = await stoppedThenDeleted();
+    const sam = await createTestContact(t, orgA, { primaryName: "Sam Other", primaryEmail: "sam.other@example.com" });
+    await asA.mutation(api.contacts.update, { id: sam, primaryEmail: "Dana@Example.com" });
+    expect(await flag(t, sam)).toBe(true);
+    expect((await rowsOf(t, sam))[0]).toMatchObject({ action: "stopped", source: "carried", note: CARRIED, byName: "Sam Agent" });
+    const recipients = await t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "all" });
+    expect(recipients.some((r: { primaryEmail?: string }) => r.primaryEmail === "dana@example.com")).toBe(false);
+    // A household email set by hand carries too; an edit that gives no email changes nothing.
+    const lee = await createTestContact(t, orgA, { primaryName: "Lee", primaryEmail: "lee@example.com" });
+    await asA.mutation(api.contacts.update, { id: lee, primaryName: "Lee Park" });
+    expect(await flag(t, lee)).toBeFalsy();
+    await asA.mutation(api.contacts.update, { id: lee, spouseEmail: "dana@example.com" });
+    expect(await flag(t, lee)).toBe(true);
+  });
+
+  it("carries when an import merges a stopped address into an existing contact found by phone", async () => {
+    const { t, orgA, asA } = await stoppedThenDeleted();
+    const byPhone = await createTestContact(t, orgA, { primaryName: "D. Seller", primaryEmail: "", primaryPhone: "239-555-0142" });
+    await t.run((ctx) => ctx.db.patch(byPhone, { primaryEmail: undefined }));
+    const result = await asA.mutation(api.contactImport.importBatch, {
+      contacts: [{ primaryName: "Dana Seller", primaryPhone: "(239) 555-0142", primaryEmail: "dana@example.com" }],
+      duplicateAction: "merge",
+    });
+    expect(result).toMatchObject({ created: 0, merged: 1 });
+    expect((await t.run((ctx) => ctx.db.get(byPhone)))?.primaryEmail).toBe("dana@example.com");
+    expect(await flag(t, byPhone)).toBe(true);
+    expect((await rowsOf(t, byPhone))[0]).toMatchObject({ source: "carried", note: CARRIED });
+  });
+
+  it("follows the newest decision for the address: a switch back on is not undone by the next re-add", async () => {
+    const { t, orgA, asA } = await stoppedThenDeleted();
+    // Re-added: carried.
+    const second = await asA.mutation(api.contacts.create, { primaryName: "Dana Seller", primaryEmail: "dana@example.com", source: "manual" });
+    expect(await flag(t, second)).toBe(true);
+    // Switched back on with a reason, then deleted.
+    await asA.mutation(api.emailOptOut.restart, { contactId: second, reason: "She asked to get them again" });
+    await asA.mutation(api.contacts.remove, { id: second });
+    // Added a third time: the newest decision is "on", so nothing carries.
+    const third = await asA.mutation(api.contacts.create, { primaryName: "Dana Seller", primaryEmail: "dana@example.com", source: "manual" });
+    expect(await flag(t, third)).toBeFalsy();
+    expect(await rowsOf(t, third)).toHaveLength(0);
+    // Stopped again on the third, deleted, added a fourth time: the newest is a stop, so it carries again.
+    await asA.mutation(api.emailOptOut.stop, { contactId: third });
+    await asA.mutation(api.contacts.remove, { id: third });
+    const fourth = await asA.mutation(api.contacts.create, { primaryName: "Dana Seller", primaryEmail: "dana@example.com", source: "manual" });
+    expect(await flag(t, fourth)).toBe(true);
+  });
+
+  it("counts an older flag with no record as a stop", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    await t.run((ctx) => ctx.db.patch(dana, { unsubscribed: true }));
+    const copy = await asA.mutation(api.contacts.create, { primaryName: "Dana Again", primaryEmail: "dana@example.com", source: "manual" });
+    expect(await flag(t, copy)).toBe(true);
+    expect((await rowsOf(t, copy))[0]).toMatchObject({ source: "carried" });
+  });
+
+  it("tells the card the current stop was carried over", async () => {
+    const { dana, asA } = await setup();
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana });
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.carried).toBe(false);
+    const copy = await asA.mutation(api.contacts.create, { primaryName: "Alex", primaryEmail: "dana@example.com", source: "manual" });
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: copy }))?.carried).toBe(true);
   });
 });

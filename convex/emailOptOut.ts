@@ -27,7 +27,13 @@ export const forContact = query({
   args: { contactId: v.id("contacts") },
   returns: v.union(
     v.null(),
-    v.object({ unsubscribed: v.boolean(), since: v.union(v.number(), v.null()), records: v.array(recordValidator) }),
+    v.object({
+      unsubscribed: v.boolean(),
+      since: v.union(v.number(), v.null()),
+      // True when the current stop was carried over from the same address, not asked by this person here.
+      carried: v.boolean(),
+      records: v.array(recordValidator),
+    }),
   ),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
@@ -50,7 +56,7 @@ export const forContact = query({
       }));
     const unsubscribed = Boolean(contact.unsubscribed);
     const stopped = unsubscribed ? records.find((row) => row.action === "stopped") : undefined;
-    return { unsubscribed, since: stopped?.createdAt ?? null, records };
+    return { unsubscribed, since: stopped?.createdAt ?? null, carried: stopped?.source === "carried", records };
   },
 });
 

@@ -32,10 +32,11 @@ vi.mock("@/hooks/use-authed-query", () => ({
 }));
 
 const AT = Date.UTC(2026, 11, 8, 15, 30);
-const ON = { unsubscribed: false, since: null, records: [] };
+const ON = { unsubscribed: false, since: null, carried: false, records: [] };
 const STOPPED = {
   unsubscribed: true,
   since: AT,
+  carried: false,
   records: [{ _id: "r1", action: "stopped", source: "agent", byName: "Sam Agent", note: "On a call today", createdAt: AT }],
 };
 
@@ -136,7 +137,7 @@ describe("Marketing emails, on a contact's page", () => {
   });
 
   it("says when an older stop has no date", () => {
-    state.choice = { unsubscribed: true, since: null, records: [] };
+    state.choice = { unsubscribed: true, since: null, carried: false, records: [] };
     show();
     expect(card().getByText("Asked not to get marketing emails")).toBeInTheDocument();
     expect(card().getByText("When this was set was not recorded.")).toBeInTheDocument();
@@ -223,6 +224,7 @@ describe("Marketing emails, on a contact's page", () => {
     state.choice = {
       unsubscribed: true,
       since: AT,
+      carried: true,
       records: [
         {
           _id: "r1", action: "stopped", source: "carried", byName: null,
@@ -231,8 +233,42 @@ describe("Marketing emails, on a contact's page", () => {
       ],
     };
     show();
+    // Not worded as this person's own request: they may only share the address.
+    expect(card().queryByText(/^Asked not to get marketing emails/)).toBeNull();
+    expect(
+      card().getByText(
+        `Stopped automatically since ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}: an email address on this contact had already asked to stop.`,
+      ),
+    ).toBeInTheDocument();
     fireEvent.click(card().getByRole("button", { name: "Show record" }));
     expect(card().getByText(/Stopped automatically: this address had already asked to stop\./)).toBeInTheDocument();
     expect(card().queryByText(/^Note:/)).toBeNull();
+    // Switching back on also allows for an address that is someone else's.
+    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    expect(card().getByLabelText("Why?")).toHaveAccessibleDescription(
+      expect.stringContaining(
+        "Only do this if Dana Seller asked you to, or if you marked the wrong person, or if the address belongs to someone else. A person's request",
+      ),
+    );
+  });
+
+  it("leaves out the extra reason for the agent's own stop", () => {
+    state.choice = STOPPED;
+    show();
+    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    expect(card().getByLabelText("Why?")).toHaveAccessibleDescription(
+      expect.stringContaining("Only do this if Dana Seller asked you to, or if you marked the wrong person. A person's request"),
+    );
+  });
+
+  it("tells only someone who can record it that they still can", () => {
+    state.choice = ON;
+    const view = show({ hasMainEmail: false, canEdit: false });
+    expect(card().getByText("No email address on file.")).toBeInTheDocument();
+    expect(card().queryByText(/You can still record/)).toBeNull();
+    view.unmount();
+    show({ hasMainEmail: false, hasHouseholdEmail: true, canEdit: false });
+    expect(card().getByText("No main email address on file, so newsletters and follow-up emails do not reach them.")).toBeInTheDocument();
+    expect(card().queryByText(/You can still record/)).toBeNull();
   });
 });

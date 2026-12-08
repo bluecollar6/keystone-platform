@@ -53,33 +53,56 @@ export async function recordEmailRestart(ctx: MutationCtx, change: Change): Prom
   await record(ctx, change, "restarted");
 }
 
+/** The newest decision about an address: when it was made, and whether it was a stop. */
+type Decision = { at: number; stopped: boolean };
+
 /**
- * Whether another contact in this workspace, deleted ones included, has this
- * address as its main email and asked to stop. Uses the main-email index, so
- * it finds a stop on another contact's main email only; a household member's
- * email on another contact is not indexed and is not looked at.
+ * The newest decision any other contact in this workspace, deleted ones
+ * included, holds for this address as its main email: each contact's newest
+ * record. A contact with the flag set and no record at all (set before
+ * records were kept) counts as a stop older than any record. Null when no such
+ * contact ever decided. Uses the main-email index, so another contact's
+ * household email is not indexed and is not looked at.
  */
-async function addressStopped(
+async function newestDecision(
   ctx: MutationCtx,
   organizationId: Id<"organizations">,
   email: string | undefined,
   except: Id<"contacts">,
-): Promise<boolean> {
+): Promise<Decision | null> {
   const address = email?.trim().toLowerCase();
-  if (!address) return false;
+  if (!address) return null;
   const same = await ctx.db
     .query("contacts")
     .withIndex("by_organizationId_email", (q) => q.eq("organizationId", organizationId).eq("primaryEmail", address))
     .take(SAME_ADDRESS_READ);
-  return same.some((contact) => contact._id !== except && contact.unsubscribed === true);
+  let newest: Decision | null = null;
+  for (const contact of same) {
+    if (contact._id === except) continue;
+    const row = await ctx.db
+      .query("emailOptOutRecords")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+      .order("desc")
+      .first();
+    const decision: Decision | null = row
+      ? // The system creation time always increases, so two decisions in the same millisecond still order.
+        { at: row._creationTime, stopped: row.action === "stopped" }
+      : contact.unsubscribed
+        ? { at: 0, stopped: true }
+        : null;
+    if (decision && (!newest || decision.at > newest.at)) newest = decision;
+  }
+  return newest;
 }
 
 /**
- * Call once right after a new contact is inserted. If its main or household
- * email already asked to stop in this workspace (on any contact, deleted ones
- * included), the new contact starts stopped too, with a record. A stop belongs
- * to the address as well as to the contact, so deleting someone and adding
- * them again never quietly switches emails back on. `identity` is the
+ * Call once right after a contact is inserted, or after an existing one is
+ * given a main or household email. If the newest decision any other contact
+ * in this workspace (deleted ones included) holds for either address is a
+ * stop, this contact is stopped too, with a record. A stop belongs to the
+ * address as well as to the contact, so deleting someone and adding them again
+ * never quietly switches emails back on; and a switch back on with a reason is
+ * the newest decision, so it is not undone by the next re-add. `identity` is the
  * signed-in user who added the contact, recorded with their name; a public
  * form passes null and the row is recorded under SYSTEM_ACTOR, with no name.
  */
@@ -90,10 +113,12 @@ export async function carryEmailStop(
 ): Promise<boolean> {
   const contact = await ctx.db.get(contactId);
   if (!contact || contact.unsubscribed) return false;
-  const stopped =
-    (await addressStopped(ctx, contact.organizationId, contact.primaryEmail, contact._id)) ||
-    (await addressStopped(ctx, contact.organizationId, contact.spouseEmail, contact._id));
-  if (!stopped) return false;
+  const decisions = [
+    await newestDecision(ctx, contact.organizationId, contact.primaryEmail, contact._id),
+    await newestDecision(ctx, contact.organizationId, contact.spouseEmail, contact._id),
+  ];
+  // Each address on its own: a stop that is the newest decision for either address carries.
+  if (!decisions.some((decision) => decision?.stopped)) return false;
   const member = identity ? await getOrgUser(ctx, contact.organizationId, identity.subject) : null;
   const actor = identity
     ? { clerkUserId: identity.subject, byName: member?.name ?? identity.name ?? null }
