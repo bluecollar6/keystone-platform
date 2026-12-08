@@ -169,6 +169,37 @@ describe("the usual city, state and property type on Personalize's Contact line"
     expect(called("personalize:save")[0]).toMatchObject({ usualCity: "Cape Coral", usualState: "FL", usualPropertyType: "Condo" });
   });
 
+  it("shows empty boxes as empty: no grey text in them, examples only as a line that says so", async () => {
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    const team = within(screen.getByRole("group", { name: "Your team (optional)" }));
+    const usual = within(screen.getByRole("group", { name: "Usual city, state and property type" }));
+    const boxes = [
+      team.getByLabelText("Team name"), team.getByLabelText("Their name"), team.getByLabelText("Their phone (optional)"),
+      team.getByLabelText("Their email (optional)"), usual.getByLabelText("City"), usual.getByLabelText("State"),
+      usual.getByLabelText("Property type"),
+    ];
+    for (const box of boxes) {
+      expect(box).toHaveValue("");
+      expect(box).not.toHaveAttribute("placeholder");
+    }
+    expect(team.getByLabelText("Team name")).toHaveAccessibleDescription("For example: The Palmetto Group");
+    expect(usual.getByLabelText("City")).toHaveAccessibleDescription("For example: Cape Coral");
+    expect(usual.getByLabelText("State")).toHaveAccessibleDescription("For example: FL");
+    expect(usual.getByLabelText("Property type")).toHaveAccessibleDescription("For example: Single family");
+    // No example for a phone or email.
+    expect(team.getByLabelText("Their phone (optional)")).not.toHaveAttribute("aria-describedby");
+    expect(team.getByLabelText("Their email (optional)")).not.toHaveAttribute("aria-describedby");
+
+    // Saving with them empty sends them empty, and they still look empty afterwards.
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(called("personalize:save")).toHaveLength(1));
+    expect(called("personalize:save")[0]).toMatchObject({ teamName: "", usualCity: "", usualState: "", usualPropertyType: "" });
+    expect(usual.getByLabelText("City")).toHaveValue("");
+    expect(usual.getByLabelText("City")).not.toHaveAttribute("placeholder");
+  });
+
   it("opens Contact line with the cursor in City when sent from Add property", () => {
     state.saved = saved();
     render(<PersonalizeForm show="usual" />);

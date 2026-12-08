@@ -93,9 +93,11 @@ function TeamBlock({
             className="mt-1.5"
             maxLength={TEAM_MAX.teamName}
             value={teamName}
-            placeholder="The Palmetto Group"
+            aria-describedby="me-teamName-hint"
             onChange={(e) => onTeamName(e.target.value)}
           />
+          {/* An example as a line of its own, never grey text in the box: grey text was taken for a saved value. */}
+          <p id="me-teamName-hint" className="mt-1.5 text-xs text-muted-foreground">For example: The Palmetto Group</p>
         </div>
         {people.map((row, index) => (
           <fieldset key={row.key} aria-labelledby={`team-person-${row.key}`} className="border-t pt-5">
@@ -133,7 +135,6 @@ function TeamBlock({
                   className="mt-1.5"
                   maxLength={TEAM_MAX.phone}
                   value={row.phone}
-                  placeholder="(239) 555-0101"
                   onChange={(e) => change(row.key, "phone", e.target.value)}
                 />
               </div>
@@ -418,9 +419,11 @@ function Loaded({
         className="mt-1.5"
         maxLength={max}
         value={form[key]}
-        placeholder={hint}
+        aria-describedby={`me-${key}-hint`}
         onChange={(e) => set(key)(e.target.value)}
       />
+      {/* An example as a line of its own, never grey text in the box: grey text was taken for a saved value. */}
+      <p id={`me-${key}-hint`} className="mt-1.5 text-xs text-muted-foreground">For example: {hint}</p>
     </div>
   );
 
