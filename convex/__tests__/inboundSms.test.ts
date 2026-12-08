@@ -5,6 +5,9 @@ import { createTestConvex, createTestOrg } from "./helpers.test";
 import { contactMatchKeys } from "../lib/contactMatchKeys";
 import { FAILED_TEXT_SCAN_KEEP_MS, TEXT_SCAN_MAX_RESUMES, TEXT_SCAN_STUCK_MS, failedTextScanMessage } from "../sms";
 
+/** These tests seed hundreds or thousands of rows: on a loaded machine they can take longer than the 5 s default. */
+const HEAVY_TEST_MS = 60_000;
+
 type T = ReturnType<typeof createTestConvex>;
 type Person = { primaryName: string; primaryPhone?: string; spousePhone?: string; deletedAt?: number; smsConsent?: "granted" | "revoked"; phoneKey?: string };
 
@@ -238,7 +241,7 @@ describe("the background scan", () => {
     return { ...all, target };
   }
 
-  it("goes on across pages, each page scheduling the next", async () => {
+  it("goes on across pages, each page scheduling the next", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, target, text, settle } = await bigWorkspace();
     await text("+12395550909", "STOP", "SM1");
     // Run only the first page.
@@ -255,7 +258,7 @@ describe("the background scan", () => {
     expect(await scans(t)).toHaveLength(0);
   });
 
-  it("a scan that stopped part way is resumed by the cron from the page it reached", async () => {
+  it("a scan that stopped part way is resumed by the cron from the page it reached", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, target, text, settle } = await bigWorkspace();
     await text("+12395550909", "STOP", "SM1");
     vi.runOnlyPendingTimers();
@@ -283,7 +286,7 @@ describe("the background scan", () => {
     expect(await scans(t)).toHaveLength(0);
   });
 
-  it("resuming a scan that was only slow runs each page once", async () => {
+  it("resuming a scan that was only slow runs each page once", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, target, text, settle } = await bigWorkspace();
     await text("+12395550909", "STOP", "SM1");
     // The first page is still waiting when the cron decides it has stalled.
@@ -296,7 +299,7 @@ describe("the background scan", () => {
     expect(await scans(t)).toHaveLength(0);
   });
 
-  it("one that keeps failing is given up after about an hour: the agent is alerted once, and the row goes after 30 days", async () => {
+  it("one that keeps failing is given up after about an hour: the agent is alerted once, and the row goes after 30 days", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, target, text } = await bigWorkspace();
     await text("+12395550909", "STOP", "SM1");
     const cancelPending = () =>

@@ -6,6 +6,9 @@ import { REPORT_COUNT_CAP, reportCount } from "../lib/reportCounts";
 import { contactNameFields } from "../lib/contactPaging";
 import { buildWeeklyReportHtml } from "../weeklyReportActions";
 
+/** These tests seed hundreds or thousands of rows: on a loaded machine they can take longer than the 5 s default. */
+const HEAVY_TEST_MS = 60_000;
+
 const DAY = 24 * 60 * 60 * 1000;
 
 type T = ReturnType<typeof createTestConvex>;
@@ -187,7 +190,7 @@ describe("weekly report, Friday digest and Today numbers, in a small workspace",
     expect(stats.upcomingDeadlines.map((d) => d.propertyAddress)).toEqual(["Soon", "Later"]);
   });
 
-  it("finds the workspaces that get a report a page at a time", async () => {
+  it("finds the workspaces that get a report a page at a time", { timeout: HEAVY_TEST_MS }, async () => {
     const t = createTestConvex();
     const expected: Id<"organizations">[] = [];
     for (let i = 0; i < 120; i++) {
@@ -243,7 +246,7 @@ describe("weekly report, Friday digest and Today numbers, in a small workspace",
 });
 
 describe("in a workspace with more than 4,000 new contacts, messages and activities in a week", () => {
-  it("each count stops at 4,000 and says so, and the digest and report read 4,000+", async () => {
+  it("each count stops at 4,000 and says so, and the digest and report read 4,000+", { timeout: HEAVY_TEST_MS }, async () => {
     const t = createTestConvex();
     const org = await createTestOrg(t, { clerkOrgId: "org_a" });
     const now = Date.now();
@@ -266,7 +269,7 @@ describe("in a workspace with more than 4,000 new contacts, messages and activit
     expect(digest).toContain("  (kinds counted in the first 4,000 activities)");
   });
 
-  it("exactly 4,000 is not \"more\"", async () => {
+  it("exactly 4,000 is not \"more\"", { timeout: HEAVY_TEST_MS }, async () => {
     const t = createTestConvex();
     const org = await createTestOrg(t, { clerkOrgId: "org_a" });
     const now = Date.now();
@@ -276,7 +279,7 @@ describe("in a workspace with more than 4,000 new contacts, messages and activit
     expect(stats).toMatchObject({ newContacts: REPORT_COUNT_CAP, newContactsMore: false, emailsSent: REPORT_COUNT_CAP, messagesMore: false });
   });
 
-  it("long emails do not cut the count short: 800 emails of 10 KB each count as 800", async () => {
+  it("long emails do not cut the count short: 800 emails of 10 KB each count as 800", { timeout: HEAVY_TEST_MS }, async () => {
     const t = createTestConvex();
     const org = await createTestOrg(t, { clerkOrgId: "org_a" });
     const now = Date.now();

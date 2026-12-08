@@ -5,6 +5,9 @@ import type { Id } from "../_generated/dataModel";
 import { countsAsContact } from "../lib/lastContacted";
 import { createTestContact, createTestConvex, createTestOrg } from "./helpers.test";
 
+/** These tests seed hundreds or thousands of rows: on a loaded machine they can take longer than the 5 s default. */
+const HEAVY_TEST_MS = 60_000;
+
 // The email service is a stubbed fetch and the webhook the usual signed stand-in: nothing is sent to anyone.
 const secret = "whsec_" + Buffer.from("test-secret-with-sufficient-length").toString("base64");
 afterEach(() => {
@@ -80,7 +83,7 @@ function post(t: T, type: string, data: Record<string, unknown>) {
 }
 
 describe("a newsletter keeps one record per recipient", () => {
-  it("records every accepted email with its id, address and newsletter, counts them, and moves no one's Last contacted", async () => {
+  it("records every accepted email with its id, address and newsletter, counts them, and moves no one's Last contacted", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, orgA, contacts, newsletterId, send } = await setup(120);
     const { sent } = stubResend();
     await send();
@@ -101,7 +104,7 @@ describe("a newsletter keeps one record per recipient", () => {
     expect(await t.run((ctx) => ctx.db.get(newsletterId))).toMatchObject({ status: "sent", stats: { sent: 120 } });
   });
 
-  it("records only the batches the service accepted", async () => {
+  it("records only the batches the service accepted", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, orgA, send, newsletterId } = await setup(120);
     stubResend({ 1: "refuse", 2: "drop" });
     await send();

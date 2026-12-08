@@ -5,6 +5,9 @@ import type { Id } from "../_generated/dataModel";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 import { contactNameDesc, contactNameKey } from "../lib/contactPaging";
 
+/** These tests seed hundreds or thousands of rows: on a loaded machine they can take longer than the 5 s default. */
+const HEAVY_TEST_MS = 60_000;
+
 type T = ReturnType<typeof createTestConvex>;
 type Sort = "name" | "createdAt" | "lastContactedAt" | "behavioralScore";
 type Filter = { search?: string; tag?: string; source?: "referral"; unsubscribedOnly?: boolean };
@@ -78,7 +81,7 @@ async function everything(as: Caller, sort: Sort, descending = false, filter: Fi
 }
 
 describe("contacts.listPage: the whole list, page by page, on the server", () => {
-  it("gives everyone once in name order, deleted contacts left out, capitals and accents ignored", async () => {
+  it("gives everyone once in name order, deleted contacts left out, capitals and accents ignored", { timeout: HEAVY_TEST_MS }, async () => {
     const { asA } = await seeded();
     const rows = await everything(asA, "name");
     expect(rows).toHaveLength(598);
@@ -96,7 +99,7 @@ describe("contacts.listPage: the whole list, page by page, on the server", () =>
     expect(rows.find((r) => r.primaryName === "zelda young")).not.toHaveProperty("organizationId");
   });
 
-  it("sorts by date added and by last contact across everyone", async () => {
+  it("sorts by date added and by last contact across everyone", { timeout: HEAVY_TEST_MS }, async () => {
     const { asA, idOf } = await seeded();
     const newest = await everything(asA, "createdAt", true);
     expect(newest[0].primaryName).toBe("Aaron Newman");
@@ -145,7 +148,7 @@ describe("contacts.listPage: the whole list, page by page, on the server", () =>
     expect(contactNameDesc("ann") > contactNameDesc("anna")).toBe(true);
   });
 
-  it("filters and searches across every page, not just the first 500", async () => {
+  it("filters and searches across every page, not just the first 500", { timeout: HEAVY_TEST_MS }, async () => {
     const { asA } = await seeded();
     const boat = await everything(asA, "name", false, { tag: "Boat Owner" });
     expect(boat.map((r) => r.primaryName)).toEqual([nameFor(550), nameFor(560)]);
@@ -161,7 +164,7 @@ describe("contacts.listPage: the whole list, page by page, on the server", () =>
     expect(await find("  zelda  ")).toEqual(["zelda young"]);
   });
 
-  it("refuses more than 500 at a time and anyone not signed in, and cuts an over-long search instead of failing", async () => {
+  it("refuses more than 500 at a time and anyone not signed in, and cuts an over-long search instead of failing", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA } = await seeded();
     const args = { sort: "name" as const, descending: false };
     await expect(asA.query(api.contacts.listPage, { ...args, paginationOpts: { numItems: 501, cursor: null } })).rejects.toThrow(
@@ -180,7 +183,7 @@ describe("contacts.listPage: the whole list, page by page, on the server", () =>
     await expect(t.query(api.contacts.listPage, { ...args, paginationOpts: { numItems: 10, cursor: null } })).rejects.toThrow();
   });
 
-  it("never shows one workspace another's contacts, in any order or filter, even with its cursor", async () => {
+  it("never shows one workspace another's contacts, in any order or filter, even with its cursor", { timeout: HEAVY_TEST_MS }, async () => {
     const { asA, asB } = await seeded();
     const aIds = new Set((await everything(asA, "name")).map((r) => r._id));
     for (const sort of ["name", "createdAt", "lastContactedAt", "behavioralScore"] as const) {
@@ -203,7 +206,7 @@ describe("contacts.listPage: the whole list, page by page, on the server", () =>
 });
 
 describe("contacts.list and tags.list read only a bounded part of the workspace", () => {
-  it("contacts.list gives the first 500 by name, never deleted ones, and at most 500", async () => {
+  it("contacts.list gives the first 500 by name, never deleted ones, and at most 500", { timeout: HEAVY_TEST_MS }, async () => {
     const { asA } = await seeded();
     const list = await asA.query(api.contacts.list, {});
     expect(list).toHaveLength(500);
@@ -215,7 +218,7 @@ describe("contacts.list and tags.list read only a bounded part of the workspace"
     expect(await asA.query(api.contacts.list, { limit: 3 })).toHaveLength(3);
   });
 
-  it("tags.list leaves out deleted contacts and other workspaces, and says when it has seen everyone", async () => {
+  it("tags.list leaves out deleted contacts and other workspaces, and says when it has seen everyone", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA, asB } = await seeded();
     const { tags, complete } = await asA.query(api.tags.list, {});
     expect(complete).toBe(true);

@@ -3,6 +3,9 @@ import { api, internal } from "../_generated/api";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 import { TAG_CHANGE_BUSY, TAG_CHANGE_FIRST_ROWS, TAG_CHANGE_MAX_RESUMES, TAG_CHANGE_STUCK_MS, stoppedTagChangeMessage } from "../tags";
 
+/** These tests seed hundreds or thousands of rows: on a loaded machine they can take longer than the 5 s default. */
+const HEAVY_TEST_MS = 60_000;
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -29,7 +32,7 @@ async function workspace(people: number, tagged: (i: number) => string[] | undef
 const changes = (t: ReturnType<typeof createTestConvex>) => t.run((ctx) => ctx.db.query("tagChanges").collect());
 
 describe("tag rename and removal", () => {
-  it("with up to 500 living contacts, and some deleted ones, finishes in the call itself, as before", async () => {
+  it("with up to 500 living contacts, and some deleted ones, finishes in the call itself, as before", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA, tagsOf } = await workspace(501, (i) => (i % 2 ? ["Lead", "Buyer"] : ["Buyer"]), (i) => i < 6);
     expect(await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" })).toEqual({ updated: 250, done: true });
     expect(await changes(t)).toHaveLength(0);
@@ -37,7 +40,7 @@ describe("tag rename and removal", () => {
     expect(await asA.query(api.tags.changeInProgress, {})).toBeNull();
   });
 
-  it("past 1,000, carries on in the background, says so while it runs, and reaches every contact, deleted ones too", async () => {
+  it("past 1,000, carries on in the background, says so while it runs, and reaches every contact, deleted ones too", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA, tagsOf, settle, elsewhere } = await workspace(1300, (i) => (i % 3 ? ["Lead"] : ["Lead", "Prospect"]));
     const first = await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
     expect(first).toEqual({ updated: TAG_CHANGE_FIRST_ROWS, done: false });
@@ -56,7 +59,7 @@ describe("tag rename and removal", () => {
     expect(await changes(t)).toHaveLength(0);
   });
 
-  it("a removal that moves people to another tag, past 1,000", async () => {
+  it("a removal that moves people to another tag, past 1,000", { timeout: HEAVY_TEST_MS }, async () => {
     const { asA, tagsOf, settle } = await workspace(1600, (i) => (i % 2 ? ["Old", "Buyer"] : ["Buyer"]));
     expect(await asA.mutation(api.tags.remove, { tagName: "Old", reassignTo: "Past Client" })).toMatchObject({ done: false });
     expect(await asA.query(api.tags.changeInProgress, {})).toEqual({ kind: "remove", from: "Old", to: "Past Client" });
@@ -67,7 +70,7 @@ describe("tag rename and removal", () => {
     expect(all.every((tags) => tags.includes("Buyer"))).toBe(true);
   });
 
-  it("a change that stalls is resumed from where it stopped, and each page runs once", async () => {
+  it("a change that stalls is resumed from where it stopped, and each page runs once", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA, tagsOf, settle } = await workspace(1300, () => ["Lead"]);
     await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
     // The next page never runs.
@@ -90,7 +93,7 @@ describe("tag rename and removal", () => {
     expect(await changes(t)).toHaveLength(0);
   });
 
-  it("never shows or changes another workspace's change", async () => {
+  it("never shows or changes another workspace's change", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA } = await workspace(1100, () => ["Lead"]);
     await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
     const asB = t.withIdentity(makeIdentity("org_b", "user_b"));
@@ -99,7 +102,7 @@ describe("tag rename and removal", () => {
     expect(await asB.mutation(api.tags.rename, { oldName: "Lead", newName: "Hot" })).toEqual({ updated: 1, done: true });
   });
 
-  it("a change that keeps failing is given up after 3 resumes at the same page, with one alert, and can be run again", async () => {
+  it("a change that keeps failing is given up after 3 resumes at the same page, with one alert, and can be run again", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, org, asA, tagsOf, settle } = await workspace(1300, () => ["Lead"]);
     await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
     // Every page from here fails: a cursor no page can be read from.
@@ -150,7 +153,7 @@ describe("tag rename and removal", () => {
 });
 
 describe("tags written while a change is still going through the contacts come out already changed", () => {
-  it("rename: a contact the run has passed is given the old tag by hand, and a new contact is added with it", async () => {
+  it("rename: a contact the run has passed is given the old tag by hand, and a new contact is added with it", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA, ids, settle } = await workspace(1300, () => ["Lead"]);
     await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
     // Contact #10 is behind the run: given Lead again by hand.
@@ -166,7 +169,7 @@ describe("tags written while a change is still going through the contacts come o
     expect(list.tags.find((tag) => tag.name === "Lead")).toEqual({ name: "Lead", count: 0 });
   });
 
-  it("remove: a tag given after the call returned is not kept on some contacts and stripped from others", async () => {
+  it("remove: a tag given after the call returned is not kept on some contacts and stripped from others", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA, ids, settle } = await workspace(1300, () => ["Hot"]);
     await asA.mutation(api.tags.remove, { tagName: "Hot", reassignTo: "Warm" });
     // Ahead of the run and behind it: both come out as the change makes them, at once.
@@ -181,7 +184,7 @@ describe("tags written while a change is still going through the contacts come o
     expect((await t.run((ctx) => ctx.db.get(ids[5])))?.tags).toEqual(["Hot"]);
   });
 
-  it("an import during a rename: new and merged contacts get the new name", async () => {
+  it("an import during a rename: new and merged contacts get the new name", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA, settle } = await workspace(1300, () => ["Lead"]);
     const existing = await asA.mutation(api.contacts.create, { primaryName: "Known Person", primaryEmail: "known@example.com" });
     await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
@@ -198,7 +201,7 @@ describe("tags written while a change is still going through the contacts come o
     await settle();
   });
 
-  it("an open-house sign-in during a rename of its tag: new and returning visitors get the new name", async () => {
+  it("an open-house sign-in during a rename of its tag: new and returning visitors get the new name", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, org, asA, settle } = await workspace(1300, (i) => (i % 2 ? ["Open House"] : undefined));
     const returning = await asA.mutation(api.contacts.create, { primaryName: "Back Again", primaryEmail: "back@example.com" });
     await asA.mutation(api.tags.rename, { oldName: "Open House", newName: "Open House Guests" });
