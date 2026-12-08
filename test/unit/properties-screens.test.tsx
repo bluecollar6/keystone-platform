@@ -1074,6 +1074,64 @@ describe("Property page", () => {
       expect(screen.getByText(/enough to read about 2 of them/)).toBeInTheDocument();
     });
 
+    it("names only what this property has under what stays", async () => {
+      const stays = async () => {
+        choose([image("a.jpg")]);
+        const heading = await screen.findByText("This stays as it is");
+        return heading.parentElement?.querySelector("li")?.textContent;
+      };
+      // A bare property: nothing written, no posts, no flyer.
+      state.workspace = withPhotos();
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      expect(await stays()).toBe("The facts.");
+
+      // Only a draft of the description.
+      cleanup();
+      const base = withPhotos();
+      state.workspace = { ...base, property: { ...base.property, descriptionDraft: { headline: "h", description: "d", sellingPoints: [], generatedAt: 1, model: "m" } } };
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      expect(await stays()).toBe("The facts and the description draft.");
+
+      // Everything: an approved description, posts and a saved flyer.
+      cleanup();
+      state.workspace = { ...base, property: { ...base.property, description: "A pool home.", flyer: { headline: "Lakeview", updatedAt: 5 } } };
+      state.social = { choices: { tone: "plain", length: "medium", showPrice: true, emoji: false }, reviseEstimateUsd: 0.02, posts: [{ occasion: "just_listed", platform: "facebook", text: "x" }] };
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      expect(await stays()).toBe("The facts, the approved description, the social posts, and the flyer's words and design.");
+    });
+
+    it("keeps its title as it was while it closes, and starts afresh next time", async () => {
+      state.workspace = withPhotos();
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      choose([image("a.jpg"), image("b.jpg")]);
+      expect(await screen.findByText("Replace all 2 photos with these 2?")).toBeInTheDocument();
+      const original = "Replace all 2 photos with these 2?";
+      const titles = new Set<string>();
+      // Every title the page shows while the box closes, read from the changes themselves (removed parts included).
+      const titlesIn = (node: Node | null) => {
+        const el = node instanceof Element ? node : node?.parentElement;
+        if (!el) return;
+        for (const h of [el, ...Array.from(el.querySelectorAll("h2"))]) {
+          if (h.tagName === "H2" && /^Replace all \d+ photos? with/.test(h.textContent ?? "")) titles.add(h.textContent ?? "");
+        }
+      };
+      const watch = new MutationObserver((records) => {
+        for (const record of records) {
+          titlesIn(record.target);
+          record.removedNodes.forEach(titlesIn);
+        }
+      });
+      watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+      fireEvent.click(screen.getByRole("button", { name: "Keep the current photos" }));
+      await waitFor(() => expect(screen.queryByText(/^Replace all \d+ photos? with/)).not.toBeInTheDocument());
+      watch.disconnect();
+      // Never a different title (such as "with these 0") on the way out.
+      expect([...titles].filter((title) => title !== original)).toEqual([]);
+      choose([image("c.jpg")]);
+      expect(await screen.findByText("Replace all 2 photos with this 1?")).toBeInTheDocument();
+      expect(within(screen.getByRole("list", { name: "New photos" })).getAllByRole("checkbox")).toHaveLength(1);
+    });
+
     it("is not offered to someone who may only look", () => {
       state.workspace = withPhotos();
       state.role = "viewer";

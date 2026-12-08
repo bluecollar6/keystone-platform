@@ -16,7 +16,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { CopiedPhoto } from "@/components/dashboard/property-add-form";
 import { usePhotoReplace } from "@/hooks/use-photo-replace";
-import type { api } from "../../../convex/_generated/api";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { api } from "../../../convex/_generated/api";
 import { MAX_PHOTO_BYTES, MAX_PHOTOS_PER_PROPERTY, PHOTO_READING_ESTIMATE_USD } from "../../../convex/lib/propertyStages";
 import { videoBlocksReplace } from "../../../convex/lib/photoReplace";
 
@@ -24,6 +25,26 @@ type Workspace = NonNullable<FunctionReturnType<typeof api.properties.get>>;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const money = (usd: number) => `$${usd.toFixed(2)}`;
+
+/** "A", "A and B", "A, B, and C". */
+function inWords(items: string[]): string {
+  if (items.length <= 2) return items.join(" and ");
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
+
+/**
+ * What a swap leaves alone, naming only what this property actually has: the facts always; the description
+ * as approved or as a draft; the social posts and the flyer only once they exist.
+ */
+export function whatStays(property: Workspace["property"], hasPosts: boolean): string {
+  const items = ["the facts"];
+  if (property.description) items.push("the approved description");
+  else if (property.descriptionDraft) items.push("the description draft");
+  if (hasPosts) items.push("the social posts");
+  if (property.flyer) items.push("the flyer's words and design");
+  const sentence = inWords(items);
+  return `${sentence[0].toUpperCase()}${sentence.slice(1)}.`;
+}
 
 /**
  * "Replace all photos": choose a new set (the photographer's), see it small with
@@ -42,6 +63,12 @@ export function ReplaceAllPhotos({ data, disabled }: { data: Workspace; disabled
   const [progress, setProgress] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const busy = progress !== null;
+  // Whether any social posts exist, looked up only while the box is open.
+  const social = useAuthedQuery(api.propertySocial.forProperty, asking ? { propertyId: property._id } : "skip") as
+    | { posts: unknown[] }
+    | null
+    | undefined;
+  const hasPosts = social ? social.posts.length > 0 : Boolean(property.socialPosts);
 
   const blocked = videoBlocksReplace(property.video);
   if (blocked) return <p className="basis-full text-sm text-muted-foreground">{blocked}</p>;
@@ -74,13 +101,18 @@ export function ReplaceAllPhotos({ data, disabled }: { data: Workspace; disabled
     setAsking(true);
   }
 
+  /** Close the box. What it showed stays until it has finished closing, so it never flashes "with these 0". */
   function close() {
     setAsking(false);
+    if (input.current) input.current.value = "";
+  }
+
+  /** Once the box has closed, let go of the chosen files. */
+  function forget() {
     setChosen([]);
     setLeftOut(new Set());
     setProblems([]);
     setFailure(null);
-    if (input.current) input.current.value = "";
   }
 
   async function swap() {
@@ -123,7 +155,11 @@ export function ReplaceAllPhotos({ data, disabled }: { data: Workspace; disabled
       <Button type="button" variant="outline" disabled={disabled} onClick={() => input.current?.click()}>
         Replace all photos
       </Button>
-      <AlertDialog open={asking} onOpenChange={(open) => (busy ? undefined : open ? setAsking(true) : close())}>
+      <AlertDialog
+        open={asking}
+        onOpenChange={(open) => (busy ? undefined : open ? setAsking(true) : close())}
+        onOpenChangeComplete={(open) => (open ? undefined : forget())}
+      >
         <AlertDialogContent className="max-h-[90vh] overflow-y-auto data-[size=default]:sm:max-w-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -185,7 +221,7 @@ export function ReplaceAllPhotos({ data, disabled }: { data: Workspace; disabled
             <div>
               <p className="font-medium">This stays as it is</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 marker:text-gold-deep">
-                <li>The facts, the approved description, the social posts, and the flyer&apos;s words and design.</li>
+                <li>{whatStays(property, hasPosts)}</li>
               </ul>
             </div>
             {assistant.configured && n > 0 ? (
