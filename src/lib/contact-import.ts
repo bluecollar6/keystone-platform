@@ -1,3 +1,5 @@
+import { contactSourceFromText } from "../../convex/lib/contactSource";
+
 export const CONTACT_FIELDS = [
   { value: "__skip__", label: "— Skip —" },
   { value: "primaryName", label: "Primary Name / First Name" },
@@ -59,7 +61,7 @@ const COMMON_NAMES: Record<string, string[]> = {
   mailingCity: ["city", "town", "home city"],
   mailingState: ["state", "st", "province", "region", "home state"],
   mailingZip: ["zip", "zip code", "zipcode", "postal", "postal code", "postcode", "home zip"],
-  source: ["lead source", "referral source", "how did you hear"],
+  source: ["lead source", "referral source", "how did you hear", "how you met", "how we met"],
   tags: ["tag", "category", "categories", "group", "groups", "label", "labels", "contact type", "type", "list", "hashtags", "group membership", "stage", "status", "lead type"],
   notes: ["background", "agent notes", "nickname", "middle name", "organization name", "organization title", "assigned to", "assigned agent", "lender", "note", "comment", "description", "remarks", "birthday", "birth date", "date of birth", "dob", "anniversary", "home anniversary", "closing date", "company", "employer", "job title", "children", "kids", "pets", "address 2", "address line 2", "address2", "apt", "unit", "suite", "country", "website"],
 };
@@ -149,6 +151,21 @@ export function mapContactRow(headers: string[], row: string[], mapping: Record<
   if (tags.length) contact.tags = tags;
   if (notes.length) contact.notes = notes.join("\n");
   return contact;
+}
+
+/**
+ * A row as it is sent to be saved: its source in the stored form ("Referral" → "referral"), or left out when
+ * the wording is not one the product knows, exactly as the preview says.
+ */
+export function contactForSaving(contact: ImportedContact): ImportedContact {
+  const { source, ...rest } = contact;
+  const known = contactSourceFromText(source);
+  return known ? { ...rest, source: known } : rest;
+}
+
+/** The rows whose source column holds wording the product does not know (it is left empty). */
+export function unrecognisedSources(contacts: ImportedContact[]): number {
+  return contacts.filter((contact) => contact.source && !contactSourceFromText(contact.source)).length;
 }
 
 export function prepareImportRows(data: string[][]) {

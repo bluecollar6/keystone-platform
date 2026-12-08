@@ -22,7 +22,8 @@ import {
 import { ContactImportPreview } from "@/components/dashboard/contact-import-preview";
 import { verifyContactImportBackend, contactImportFailureMessage } from "@/lib/contact-import-readiness";
 import { Input } from "@/components/ui/input";
-import { CONTACT_FIELDS, autoMapHeaders, mapContactRow, prepareImportRows, unmatchedHeaders } from "@/lib/contact-import";
+import { CONTACT_FIELDS, autoMapHeaders, contactForSaving, mapContactRow, prepareImportRows, unmatchedHeaders, unrecognisedSources } from "@/lib/contact-import";
+import { contactSourceFromText } from "../../../../../../convex/lib/contactSource";
 import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { Label } from "@/components/ui/label"
 
@@ -64,6 +65,7 @@ export default function ImportContactsPage() {
     skipped: 0,
     merged: 0,
     errors: [] as string[],
+    unrecognisedSources: 0,
   });
 
   const importBatch = useMutation(api.contactImport.importBatch);
@@ -118,6 +120,10 @@ export default function ImportContactsPage() {
   const [safeRetry, setSafeRetry] = useState(false);
   const previewStart = previewPage * PREVIEW_PAGE_SIZE;
   const previewRows = csvRows.slice(previewStart, previewStart + PREVIEW_PAGE_SIZE).map(mapRow);
+  // Sources across the whole file (only on the review step, where they are shown).
+  const allRows = step === "preview" ? csvRows.map(mapRow) : [];
+  const sourcesNotRecognised = unrecognisedSources(allRows);
+  const sourcesKnown = allRows.some((contact) => contactSourceFromText(contact.source));
 
   const handleImport = async () => {
     setImportError("");
@@ -143,11 +149,12 @@ export default function ImportContactsPage() {
     let totalSkipped = 0;
     let totalMerged = 0;
     const allErrors: string[] = [];
+    const notRecognised = unrecognisedSources(csvRows.map(mapRow));
 
     try {
     for (let i = 0; i < csvRows.length; i += BATCH_SIZE) {
       const batch = csvRows.slice(i, i + BATCH_SIZE);
-      const mapped = batch.map(mapRow);
+      const mapped = batch.map((row) => contactForSaving(mapRow(row)));
 
       if (mapped.length > 0) {
         const result = await importBatch({
@@ -172,6 +179,7 @@ export default function ImportContactsPage() {
       skipped: totalSkipped,
       merged: totalMerged,
       errors: allErrors,
+      unrecognisedSources: notRecognised,
     });
     goToStep("summary");
 
@@ -320,6 +328,8 @@ export default function ImportContactsPage() {
             <Button variant="outline" onClick={() => { setImportError(""); goToStep("map"); }} disabled={checkingBackend}>Change column matching</Button>
           </div>
           <p className="text-sm text-muted-foreground">This is how your contacts will look. Nothing is saved until you press Import.</p>
+          {sourcesNotRecognised > 0 && <p className="text-sm text-muted-foreground">{sourcesNotRecognised === 1 ? "1 source in this file is" : `${sourcesNotRecognised} sources in this file are`} not one we recognise, so {sourcesNotRecognised === 1 ? "it" : "they"} will be left empty. Recognised: Website, Open house, Referral, Social media, I already knew them, Other.</p>}
+          {sourcesKnown && duplicateAction !== "skip" && <p className="text-sm text-muted-foreground">The source is saved for new contacts only. People already in your contacts keep the source they have.</p>}
           {importError && <div role="alert" className="rounded-lg bg-error-container px-4 py-3 text-sm leading-6 text-error">{importError}</div>}
           <ContactImportPreview contacts={previewRows} startIndex={previewStart} />
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -393,6 +403,12 @@ export default function ImportContactsPage() {
               <p className="mt-2 text-sm text-muted-foreground">Existing contacts updated</p>
             </div>
           </div>
+
+          {summary.unrecognisedSources > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {summary.unrecognisedSources === 1 ? "1 source was" : `${summary.unrecognisedSources} sources were`} not recognised and left empty. You can set how you met on each contact.
+            </p>
+          )}
 
           {/* Insights Card */}
           {/* Its numbers cover at most 4,000 contacts; past that the card is left out rather than undercount. */}

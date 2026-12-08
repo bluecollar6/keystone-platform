@@ -1,6 +1,7 @@
 "use client";
 
 import type { ImportedContact } from "@/lib/contact-import";
+import { CONTACT_SOURCE_LABELS, contactSourceFromText } from "../../../convex/lib/contactSource";
 
 type Address = NonNullable<ImportedContact["mailingAddress"]>;
 
@@ -9,6 +10,12 @@ function AddressLines({ address }: { address: Address }) {
     <p>{address.street}</p>
     <p>{[address.city, [address.state, address.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</p>
   </div>;
+}
+
+/** What will be saved as how you met: the product's own wording, or a plain warning that it will be left empty. */
+function sourceLine(text: string) {
+  const known = contactSourceFromText(text);
+  return known ? `Source: ${CONTACT_SOURCE_LABELS[known]}` : `Source: not recognised (\u201c${text}\u201d), will be left empty`;
 }
 
 export function ContactImportPreview({ contacts, startIndex }: { contacts: ImportedContact[]; startIndex: number }) {
@@ -28,7 +35,7 @@ export function ContactImportPreview({ contacts, startIndex }: { contacts: Impor
                 </div>
                 {contact.spouseName && <p className="mt-2 break-words pl-9 text-sm text-foreground"><span className="block text-xs text-muted-foreground">Household member</span>{contact.spouseName}</p>}
                 {!!contact.tags?.length && <div className="mt-3 flex flex-wrap gap-1.5 pl-9">{contact.tags.map((tag) => <span key={tag} className="inline-flex min-h-5 max-w-full items-center break-words rounded-md border border-border bg-secondary px-2 text-xs font-medium text-secondary-foreground">{tag}</span>)}</div>}
-                {contact.source && <p className="mt-2 break-words pl-9 text-xs text-muted-foreground">Source: {contact.source}</p>}
+                {contact.source && <p className="mt-2 break-words pl-9 text-xs text-muted-foreground">{sourceLine(contact.source)}</p>}
               </div>
               <div className="min-w-0 space-y-3 text-sm leading-6">
                 <div>

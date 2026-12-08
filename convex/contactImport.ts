@@ -7,6 +7,7 @@ import { contactMailingIdentity, contactMailingKey, contactMatchKeys, contactPho
 import { carryEmailStop } from "./lib/emailOptOut";
 import { dropStaleBounces } from "./lib/emailBounce";
 import { tagsAsChanged } from "./lib/tagChanges";
+import { contactSourceFromText } from "./lib/contactSource";
 
 const addressValidator = v.object({ street: v.string(), city: v.string(), state: v.string(), zip: v.string() });
 const emailKey = (email?: string) => email?.trim().toLowerCase();
@@ -189,17 +190,8 @@ export const importBatch = mutation({
           }
         }
 
-        // Create new contact
-        const sourceValue = contact.source;
-        const validSources = [
-          "website",
-          "openHouse",
-          "referral",
-          "socialMedia",
-          "manual",
-          "other",
-        ];
-
+        // Create new contact. The source is matched the way the import screen's preview matches it ("Referral",
+        // "open house", "referral" all count); wording it does not know is left empty, as the preview says.
         const id = await ctx.db.insert("contacts", {
           organizationId: org._id,
           primaryName: contact.primaryName.trim(),
@@ -212,9 +204,7 @@ export const importBatch = mutation({
           spouseEmail: contact.spouseEmail?.trim() || undefined,
           mailingAddress: contact.mailingAddress,
           secondaryAddress: contact.secondaryAddress,
-          source: sourceValue && validSources.includes(sourceValue)
-            ? sourceValue as Doc<"contacts">["source"]
-            : undefined,
+          source: contactSourceFromText(contact.source),
           tags: await tagsAsChanged(ctx, org._id, contact.tags),
           notes: contact.notes?.trim() || undefined,
           createdAt: now,
