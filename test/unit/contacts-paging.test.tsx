@@ -483,6 +483,87 @@ describe("the Contacts screen around opening, adding and loading people", () => 
   });
 });
 
+describe("a long paste, cleared and retyped fast, never leaves the list loading", () => {
+  /**
+   * A server stand-in like Convex: new arguments first come back "LoadingFirstPage", and the answer arrives on a
+   * later render (the test's `answer()`), filtered by the search that was sent.
+   */
+  function server() {
+    const everyone = people(30).map((p, i) => ({ ...p, primaryName: i === 29 ? "Zelda Young" : p.primaryName }));
+    const answered = new Set<string>();
+    state.serve = (args) => {
+      const key = JSON.stringify(args);
+      if (!answered.has(key)) return paged([], "LoadingFirstPage");
+      const term = typeof args.search === "string" ? args.search.toLowerCase() : "";
+      return paged(everyone.filter((p) => p.primaryName.toLowerCase().includes(term)), "Exhausted");
+    };
+    return { answer: () => state.pagedArgs.forEach((args) => args !== "skip" && answered.add(JSON.stringify(args))) };
+  }
+  const settled = () => {
+    expect(index().queryByText("Loading contacts…")).not.toBeInTheDocument();
+    expect(index().queryByText("Loading…")).not.toBeInTheDocument();
+  };
+
+  for (const gap of [0, 1, 150, 299, 300, 301]) {
+    it(`settles on the last text after paste, clear and retype ${gap} ms apart`, () => {
+      vi.useFakeTimers();
+      realHook.use = true;
+      const { answer } = server();
+      const { rerender } = render(<ContactWorkspace />);
+      const box = screen.getByLabelText("Search contacts");
+      const step = (value: string) => {
+        fireEvent.change(box, { target: { value } });
+        act(() => { vi.advanceTimersByTime(gap); });
+        answer();
+        rerender(<ContactWorkspace />);
+      };
+      answer();
+      rerender(<ContactWorkspace />);
+      step("x".repeat(5760));
+      step("");
+      step("z");
+      step("ze");
+      step("zel");
+      act(() => { vi.advanceTimersByTime(300); });
+      answer();
+      rerender(<ContactWorkspace />);
+      expect(state.pagedArgs.at(-1)).toEqual({ sort: "name", descending: false, search: "zel" });
+      settled();
+      expect(index().getByRole("link", { name: /^Zelda Young/ })).toBeInTheDocument();
+
+      // Cleared again: everyone, at once.
+      fireEvent.change(box, { target: { value: "" } });
+      answer();
+      rerender(<ContactWorkspace />);
+      expect(state.pagedArgs.at(-1)).toEqual({ sort: "name", descending: false });
+      settled();
+      expect(heading()).toHaveTextContent("30 contacts");
+    });
+  }
+
+  it("comes back by itself after the connection was not signed in for a while", () => {
+    vi.useFakeTimers();
+    realHook.use = true;
+    const { answer } = server();
+    const { rerender } = render(<ContactWorkspace />);
+    answer();
+    rerender(<ContactWorkspace />);
+    // Signed-in state lost mid-paste (Convex refreshing its token): the list waits, which is "Loading contacts…".
+    state.authenticated = false;
+    fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value: "x".repeat(5760) } });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(state.pagedArgs.at(-1)).toBe("skip");
+    fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value: "zel" } });
+    act(() => { vi.advanceTimersByTime(300); });
+    state.authenticated = true;
+    rerender(<ContactWorkspace />);
+    answer();
+    rerender(<ContactWorkspace />);
+    expect(state.pagedArgs.at(-1)).toEqual({ sort: "name", descending: false, search: "zel" });
+    settled();
+  });
+});
+
 describe("Settings → Tags", () => {
   it("says the counts are exact, or at least, with a note past 4,000 contacts", () => {
     render(<TagManagerPage />);
