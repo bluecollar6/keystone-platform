@@ -44,6 +44,9 @@ Still waiting from before (each needs a real listing or real money, so the bot c
   - A house brought in from a live Zillow listing still starts at "1. Win the listing" with "Listing agreement signed" to do. Recommendation: ask "Is this already listed?" and start it at Marketing or Live.
   - The Prep checklist can say "Approve the listing description (done)" when the description came in from the listing and nobody pressed Approve.
   - Words the tester did not understand: "organization", "workspace", "Excel or CSV", "Cover" on the first photo, "Tool coming soon", "the assistant".
+  - A house's photos can only be seen on the Prep stage. Once a house is Live, the only way to see them is to press "2. Prep", which moves the house back. Two testers hit this.
+  - The "More facts" box shows grey example text ("Lot size: 0.23 acres / HOA fee: $120 a month") that two testers took for the house's real facts. Recommendation: put "For example:" in front.
+  - In Personalize, when your main colour is one you picked yourself and not one of the eight presets, no swatch looks selected. Recommendation: give "Your own" the same ring.
   - On Today, "Add a property" opens the Properties page, where "Add property" has to be pressed again.
 - **If an email bounces later, should "Last contacted" still show that day?** Today it stays. Recommendation: leave it; a bounce is rare and the timeline shows it.
 - **Should a brokerage name found on your website replace the workspace name Personalize shows by default?** Today the workspace name counts as filled in, so the website's brokerage is never used.

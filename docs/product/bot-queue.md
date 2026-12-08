@@ -5,13 +5,13 @@ and what the bot found in the code. Colin's rules for this run: work the to-do l
 order; never change how a finished feature works (flyers, promo video, social posts);
 keep the Heritage look; anything that needs him goes on `your-to-do-list.md`.
 
-## Where the bot stopped (2026-12-07, evening)
+## Where the bot is (2026-12-07, late evening)
 
-Colin paused the run. Everything is committed; nothing is half-written on disk. To pick up:
+The computer crashed once from too many helpers at once; run at most one builder, one reviewer and one tester together.
 
-1. **Add property work (d61461d):** reviewed, findings fixed, checks green. Still owed: one fresh new-person walk of adding a Zillow listing and leaving photos out (the first walk graded C; its findings were fixed). If it grades below B, fix and walk again.
-2. **Personalize website and logo colours (e9ad171):** reviewed once, findings fixed, checks green. Still owed: the second review of the fixes (it was cut short; see its notes below if any) and a new-person walk.
-3. Then carry on with item 6 in the table below.
+- Saved and reviewed, new-person walk owed (one tester is walking all four): "Read my website" (e9ad171, e2c4061), Add property (d61461d, 0d36cbb), Replace all photos (c4cd205), assistant cost card in Settings (12e755b).
+- Building, uncommitted: #9 team in Personalize (done, awaiting review) and #14 usual city, state and property type.
+- The owner's site on port 3000 is down (not ours to restart); the bot's copy runs on port 3100.
 
 ## Up next
 
@@ -20,7 +20,6 @@ bottom, then the build list.
 
 | # | What | Section | Size | Needs backend change | State |
 |---|------|---------|------|----------------------|-------|
-| 6 | "Use these instead": swap all of a property's photos for a new set in one step | Getting started | medium | yes | ready |
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
 | 9 | Team name and members kept in Personalize (not printed on flyers yet) | Personalize | medium | yes | ready |
 | 11 | "Put in walkthrough order" button for a property's photos | Personalize / Assistant quality | small | no | ready |
@@ -36,7 +35,6 @@ bottom, then the build list.
 | 21 | Content page: watch and download the film and reels, and download the flyer | Property page | medium | tiny | ready |
 | 22 | Log showings and feedback on a Live property; a drafted seller update to approve and copy | Property page / Live | large | yes | ready |
 | 23 | Moving a property to Under contract offers to open and link a transaction checklist | Property page / Live | medium | yes | ready (the deals screen is hidden) |
-| 24 | What listing imports cost, totalled per workspace and shown in Settings | Assistant quality | small | yes | ready |
 | 25 | Contacts load in pages so nobody is hidden past 500 | Old Keystone plan | medium | yes | ready |
 | 26 | Onboarding "bring contacts" step opens the working import | Old Keystone plan | small | no | ready |
 | 27 | Upload a file to a deal; download all as one file | Old Keystone plan | medium | yes | ready (hidden screen) |
@@ -56,6 +54,8 @@ bottom, then the build list.
 ## Done
 | What | Saved as | Date | New-person grade |
 |------|----------|------|------------------|
+| "Replace all photos": swap a property's photos for a new set in one step; refused while the property has a promo video | c4cd205 | 2026-12-07 | walk owed |
+| Settings card: what the assistant's listing imports have cost, this month and all time | 12e755b | 2026-12-07 | walk owed |
 | Add property: small pictures of the copied photos with a tick each; the "my own listing" tick kept on the property; a truthful message when a link cannot be read; opens on the photos; warns when the house is already in Properties | d61461d | 2026-12-07 | C on the first walk, fixed; re-walk owed |
 | Personalize: "Read my website" brings in logo, colours and details where missing; "Use my logo's colours" | e9ad171 | 2026-12-07 | walk and second review owed |
 | "Last contacted" updates on a logged call or a sent or received email or text; never on a note or a failed send | 7bb4414 | 2026-12-07 | not walked: no screen changed; reviewed twice |
@@ -96,4 +96,7 @@ try-out is there.
 
 ## Pretend people the bot created
 - buildbot.pat.0050165+clerk_test@example.com ("Pat Palmetto Homes"; two test houses)
-- buildbot.pat.2227411+clerk_test@example.com
+- buildbot.pat.2227411+clerk_test@example.com ("Pat Rivers Realty"; one test house)
+- buildbot.pat.3793815+clerk_test@example.com ("Pat Rivers Realty")
+- buildbot.pat.9670364+clerk_test@example.com ("Pat Sandoval Homes"; one test house)
+- buildbot.pat.0997011+clerk_test@example.com (sign-up left half done when the site went down)
