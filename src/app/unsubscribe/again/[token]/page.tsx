@@ -36,7 +36,7 @@ export default function EmailAgainPage({ params }: { params: Promise<{ token: st
 
   switch (page.state) {
     case "invalid":
-      return <Message title="This link is not complete">Open it again from the email. Nothing was changed.</Message>;
+      return <Message title="This link did not work">Open it again from the email. Nothing was changed.</Message>;
     case "expired":
       return (
         <Message title="This link has expired">

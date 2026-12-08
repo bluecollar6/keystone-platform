@@ -129,9 +129,14 @@ describe("the unsubscribe page", () => {
     expect(await flag(t, dana2)).toBe(true);
     // Another workspace's contact with the same address is not touched.
     expect(await flag(t, bo)).toBe(false);
+    // No email service or bot check set up here: the page is told "Email me again" cannot work.
     expect(await t.query(api.unsubscribe.lookup, { token })).toEqual({
-      state: "unsubscribed", orgName: "Sunrise Realty", address: "d•••@example.com", canAskAgain: true,
+      state: "unsubscribed", orgName: "Sunrise Realty", address: "d•••@example.com", canAskAgain: true, againWorks: false,
     });
+    vi.stubEnv("RESEND_API_KEY", "re_test_key");
+    expect(await t.query(api.unsubscribe.lookup, { token })).toMatchObject({ againWorks: false });
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "turnstile_test");
+    expect(await t.query(api.unsubscribe.lookup, { token })).toMatchObject({ againWorks: true });
   });
 
   it("a repeat writes nothing more, and is never refused, however often", async () => {

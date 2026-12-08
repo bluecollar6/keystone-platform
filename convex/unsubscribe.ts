@@ -46,7 +46,8 @@ const pageState = v.union(
   v.object({ state: v.literal("invalid") }),
   v.object({ state: v.literal("moved"), orgName: v.string(), contactEmail: nullableEmail }),
   v.object({ state: v.literal("subscribed"), orgName: v.string(), address: v.string() }),
-  v.object({ state: v.literal("unsubscribed"), orgName: v.string(), address: v.string(), canAskAgain: v.boolean() }),
+  // `againWorks`: "Email me again" can work on this server now (the email service and the bot check are set up).
+  v.object({ state: v.literal("unsubscribed"), orgName: v.string(), address: v.string(), canAskAgain: v.boolean(), againWorks: v.boolean() }),
   // A stop the person did not make stands (the agent's, or one from before records were kept). `linkOnTop`: the
   // person's own link stop stands as well, so only a confirmation from them (asked for by the agent) lifts both.
   v.object({
@@ -105,6 +106,11 @@ async function sentAddress(ctx: QueryCtx, contact: Doc<"contacts">, claim: Unsub
   return null;
 }
 
+/** Whether "Email me again" can work on this server: the confirmation email can be sent and the bot check verified. */
+function againWorks(): boolean {
+  return emailServiceReady() && Boolean(process.env.TURNSTILE_SECRET_KEY?.trim());
+}
+
 /** What the page shows for an address a link went to that its contact no longer has: read from the address's decisions. */
 async function addressState(ctx: QueryCtx, org: Doc<"organizations">, address: string) {
   const read = await readAddress(ctx, org._id, address);
@@ -112,7 +118,7 @@ async function addressState(ctx: QueryCtx, org: Doc<"organizations">, address: s
   const masked = maskAddress(address);
   if (!read?.stopped) return { state: "subscribed" as const, orgName, address: masked };
   if (read.personHold === "spam") return { state: "spam" as const, orgName, address: masked, fromThisAddress: true };
-  if (read.personHold === "link") return { state: "unsubscribed" as const, orgName, address: masked, canAskAgain: false };
+  if (read.personHold === "link") return { state: "unsubscribed" as const, orgName, address: masked, canAskAgain: false, againWorks: againWorks() };
   return { state: "agent" as const, orgName, address: masked, linkOnTop: false, contactEmail: await workspaceEmail(ctx, org._id) };
 }
 
@@ -127,8 +133,8 @@ async function stateFor(ctx: QueryCtx, contact: Doc<"contacts">, org: Doc<"organ
     const fromThisAddress = state.main?.personHold === "spam";
     return { state: "spam" as const, orgName, address, fromThisAddress };
   }
-  if (personMayRestart(contact, state)) return { state: "unsubscribed" as const, orgName, address, canAskAgain: true };
-  if (state.lock === "link" && !state.otherStop) return { state: "unsubscribed" as const, orgName, address, canAskAgain: false };
+  if (personMayRestart(contact, state)) return { state: "unsubscribed" as const, orgName, address, canAskAgain: true, againWorks: againWorks() };
+  if (state.lock === "link" && !state.otherStop) return { state: "unsubscribed" as const, orgName, address, canAskAgain: false, againWorks: againWorks() };
   return {
     state: "agent" as const,
     orgName,

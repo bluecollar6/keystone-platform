@@ -43,7 +43,7 @@ export default function UnsubscribePage({ params }: { params: Promise<{ token: s
 
   switch (page.state) {
     case "invalid":
-      return <Message title="This link is not complete">Open it again from the unsubscribe link at the bottom of the email.</Message>;
+      return <Message title="This link did not work">Open it again from the unsubscribe link at the bottom of the email.</Message>;
     case "moved":
       return (
         <Message title="Nothing was changed">
@@ -55,9 +55,10 @@ export default function UnsubscribePage({ params }: { params: Promise<{ token: s
       return (
         <>
           <Message title={`Unsubscribe from ${page.orgName}`}>
-            Stop marketing emails from {page.orgName} to {page.address}?
+            Stop newsletters and other marketing emails from {page.orgName} to {page.address}?
           </Message>
           {unsubscribeButton}
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">This lasts until you ask to get them again.</p>
         </>
       );
     case "spam":
@@ -91,7 +92,19 @@ export default function UnsubscribePage({ params }: { params: Promise<{ token: s
           <Message title="You are unsubscribed">
             {page.orgName} will not send marketing emails to {page.address}.
           </Message>
-          {page.canAskAgain ? <EmailMeAgain token={token} orgName={page.orgName} /> : null}
+          {page.canAskAgain ? (
+            page.againWorks && process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? (
+              <EmailMeAgain token={token} orgName={page.orgName} />
+            ) : (
+              // Not set up on this server: a calm line, not a warning under the success message or a dead button.
+              <section className="mt-8 border-t border-border pt-6">
+                <h2 className="text-lg text-primary">Changed your mind?</h2>
+                <p className="mt-2 text-sm text-on-surface-variant">
+                  Getting these emails again by link is not available right now. To get them again, contact {page.orgName}.
+                </p>
+              </section>
+            )
+          ) : null}
         </>
       );
   }

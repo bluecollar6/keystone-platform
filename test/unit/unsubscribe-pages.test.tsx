@@ -41,6 +41,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
   state.page = undefined;
   state.settings = undefined;
   state.personalize = undefined;
@@ -64,16 +65,20 @@ describe("the unsubscribe page", () => {
   it("asks first; opening it calls nothing; the button stops with the link's token", async () => {
     state.page = { state: "subscribed", orgName: "Sunrise Realty", address: "d•••@example.com" };
     await open(UnsubscribePage);
-    expect(screen.getByText("Stop marketing emails from Sunrise Realty to d•••@example.com?")).toBeInTheDocument();
+    expect(screen.getByText("Stop newsletters and other marketing emails from Sunrise Realty to d•••@example.com?")).toBeInTheDocument();
+    // Only what is true through the product: an agent cannot email a stopped contact from it.
+    expect(screen.getByText("This lasts until you ask to get them again.")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/reply to you/i);
     expect(state.calls).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Unsubscribe" }));
     await waitFor(() => expect(state.calls).toEqual([{ name: "unsubscribe:stop", args: { token: "tok.en.pa.rt" } }]));
     noPlaceholders();
   });
 
-  it("says plainly when the link is not complete, never to reply to the email", async () => {
+  it("says plainly when the link did not work, never to reply to the email", async () => {
     state.page = { state: "invalid" };
     await open(UnsubscribePage);
+    expect(screen.getByRole("heading", { name: "This link did not work" })).toBeInTheDocument();
     expect(screen.getByText("Open it again from the unsubscribe link at the bottom of the email.")).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/reply/i);
   });
@@ -125,7 +130,8 @@ describe("the unsubscribe page", () => {
   });
 
   it("unsubscribed by the link: email me again sends after the bot check, with a hidden field only bots fill", async () => {
-    state.page = { state: "unsubscribed", orgName: "Sunrise Realty", address: "d•••@example.com", canAskAgain: true };
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "site-key-test");
+    state.page = { state: "unsubscribed", orgName: "Sunrise Realty", address: "d•••@example.com", canAskAgain: true, againWorks: true };
     state.answer = { ok: true, message: "We sent a link to that address. Open it within a day and press Email me again." };
     await open(UnsubscribePage);
     expect(screen.getByText("Sunrise Realty will not send marketing emails to d•••@example.com.")).toBeInTheDocument();
@@ -143,8 +149,29 @@ describe("the unsubscribe page", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("We sent a link to that address.");
   });
 
+  it("when email me again cannot work here: a calm line, no warning box and no dead button", async () => {
+    const line = "Getting these emails again by link is not available right now. To get them again, contact Sunrise Realty.";
+    // The server cannot send it (no email service or bot check), with the page's key set.
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "site-key-test");
+    state.page = { state: "unsubscribed", orgName: "Sunrise Realty", address: "d•••@example.com", canAskAgain: true, againWorks: false };
+    await open(UnsubscribePage);
+    expect(screen.getByText("Sunrise Realty will not send marketing emails to d•••@example.com.")).toBeInTheDocument();
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Email me again" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.body).not.toHaveTextContent(/temporarily unavailable/);
+    cleanup();
+    // The page has no bot-check key.
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "");
+    state.page = { state: "unsubscribed", orgName: "Sunrise Realty", address: "d•••@example.com", canAskAgain: true, againWorks: true };
+    await open(UnsubscribePage);
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Email me again" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("offers no email me again for a deleted contact", async () => {
-    state.page = { state: "unsubscribed", orgName: "Sunrise Realty", address: "d•••@example.com", canAskAgain: false };
+    state.page = { state: "unsubscribed", orgName: "Sunrise Realty", address: "d•••@example.com", canAskAgain: false, againWorks: true };
     await open(UnsubscribePage);
     expect(screen.queryByRole("button", { name: "Email me again" })).toBeNull();
   });
