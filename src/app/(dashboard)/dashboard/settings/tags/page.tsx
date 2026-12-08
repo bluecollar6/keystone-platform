@@ -17,6 +17,7 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export default function TagManagerPage() {
   const canEdit = useCanEdit();
@@ -160,12 +161,14 @@ export default function TagManagerPage() {
             <div className="ml-auto flex min-w-0 gap-1">
               {editingTag === tag.name ? (
                 <div className="flex flex-wrap items-center gap-2">
+                  {/* A visible name, not grey words in the box: those were read as a saved value. */}
+                  <Label htmlFor={`rename-${tag.name}`}>New tag name</Label>
                   <Input
                     type="text"
-                    aria-label="New tag name" value={newName}
+                    id={`rename-${tag.name}`}
+                    value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     className="h-9 w-44"
-                    placeholder="New name"
                     autoFocus
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleRename(tag.name);

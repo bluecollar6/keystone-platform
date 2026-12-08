@@ -82,6 +82,13 @@ it("shows both people and both addresses without inventing communication consent
     screen.queryByText("Included in household communications"),
   ).not.toBeInTheDocument();
 });
+it("A2: the new tag box has no grey text; its example is a line under it", () => {
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  const box = screen.getByLabelText("New tag");
+  expect(box).not.toHaveAttribute("placeholder");
+  expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent).toBe("For example: Buyer");
+});
+
 it("submits a real contact-linked note through its form", async () => {
   render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
   fireEvent.click(screen.getByRole("button", { name: "Add note" }));

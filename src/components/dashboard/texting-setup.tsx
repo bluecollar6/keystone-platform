@@ -163,18 +163,30 @@ export function TextingSetup() {
         {fields.businessType === "business" && (
           <div>
             <Label htmlFor="ein">Business tax ID (EIN)</Label>
-            <Input id="ein" className="mt-1.5" inputMode="numeric" placeholder="12-3456789" value={fields.ein} onChange={(e) => set("ein", e.target.value)} />
+            <Input id="ein" className="mt-1.5" inputMode="numeric" aria-describedby="ein-hint" value={fields.ein} onChange={(e) => set("ein", e.target.value)} />
+            <p id="ein-hint" className="mt-1.5 text-xs leading-5 text-muted-foreground">For example: 12-3456789</p>
           </div>
         )}
 
         <div>
           <Label htmlFor="street">Street address</Label>
           <Input id="street" className="mt-1.5" autoComplete="street-address" value={fields.street} onChange={(e) => set("street", e.target.value)} />
+          {/* Each box has a visible name above it: grey words inside a box were read as a saved value. */}
           <div className="mt-2.5 grid grid-cols-6 gap-2.5">
-            <Input aria-label="City" placeholder="City" className="col-span-3" value={fields.city} onChange={(e) => set("city", e.target.value)} />
-            <Input aria-label="State" placeholder="FL" maxLength={2} className="col-span-1" value={fields.state} onChange={(e) => set("state", e.target.value.toUpperCase())} />
-            <Input aria-label="ZIP code" placeholder="ZIP" inputMode="numeric" className="col-span-2" value={fields.zip} onChange={(e) => set("zip", e.target.value)} />
+            <div className="col-span-3">
+              <Label htmlFor="city">City</Label>
+              <Input id="city" className="mt-1.5" value={fields.city} onChange={(e) => set("city", e.target.value)} />
+            </div>
+            <div className="col-span-1">
+              <Label htmlFor="state">State</Label>
+              <Input id="state" className="mt-1.5" maxLength={2} aria-describedby="state-hint" value={fields.state} onChange={(e) => set("state", e.target.value.toUpperCase())} />
+            </div>
+            <div className="col-span-2">
+              <Label htmlFor="zip">ZIP code</Label>
+              <Input id="zip" className="mt-1.5" inputMode="numeric" value={fields.zip} onChange={(e) => set("zip", e.target.value)} />
+            </div>
           </div>
+          <p id="state-hint" className="mt-1.5 text-xs leading-5 text-muted-foreground">State as two letters, for example: FL</p>
         </div>
 
         <div>
@@ -186,10 +198,22 @@ export function TextingSetup() {
         <div>
           <Label className="mb-1.5 block">Person to contact</Label>
           <div className="grid gap-2.5 sm:grid-cols-2">
-            <Input aria-label="First name" placeholder="First name" value={fields.contactFirstName} onChange={(e) => set("contactFirstName", e.target.value)} />
-            <Input aria-label="Last name" placeholder="Last name" value={fields.contactLastName} onChange={(e) => set("contactLastName", e.target.value)} />
-            <Input aria-label="Email" type="email" placeholder="Email" value={fields.contactEmail} onChange={(e) => set("contactEmail", e.target.value)} />
-            <Input aria-label="Mobile number" type="tel" placeholder="Mobile number" value={fields.contactPhone} onChange={(e) => set("contactPhone", e.target.value)} />
+            <div>
+              <Label htmlFor="contact-first">First name</Label>
+              <Input id="contact-first" className="mt-1.5" value={fields.contactFirstName} onChange={(e) => set("contactFirstName", e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="contact-last">Last name</Label>
+              <Input id="contact-last" className="mt-1.5" value={fields.contactLastName} onChange={(e) => set("contactLastName", e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="contact-email">Email</Label>
+              <Input id="contact-email" className="mt-1.5" type="email" value={fields.contactEmail} onChange={(e) => set("contactEmail", e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="contact-mobile">Mobile number</Label>
+              <Input id="contact-mobile" className="mt-1.5" type="tel" value={fields.contactPhone} onChange={(e) => set("contactPhone", e.target.value)} />
+            </div>
           </div>
           <p className="mt-1.5 text-xs leading-5 text-muted-foreground">The carriers text a code to this mobile number to confirm it is you.</p>
         </div>

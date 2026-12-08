@@ -149,11 +149,11 @@ function WelcomeStep({
             autoComplete="name"
             value={data.agentName ?? ""}
             onChange={(e) => onChange("agentName", e.target.value)}
-            placeholder="Jane Smith"
             className="mt-2"
-            aria-describedby={data.nameError ? "onboarding-name-error" : undefined}
+            aria-describedby={data.nameError ? "onboarding-name-hint onboarding-name-error" : "onboarding-name-hint"}
             aria-invalid={data.nameError ? true : undefined}
           />
+          <p id="onboarding-name-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Jane Smith</p>
           {data.nameError && (
             <p id="onboarding-name-error" role="alert" className="mt-2 text-sm text-destructive">
               {data.nameError}

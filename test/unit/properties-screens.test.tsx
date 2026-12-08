@@ -829,6 +829,17 @@ describe("Property page", () => {
     ]);
   });
 
+  it("A2: More facts has no grey text; its example and what it is for are a line under it", () => {
+    state.workspace = workspace();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    openInfo();
+    const box = within(screen.getByRole("region", { name: "Property info" })).getByLabelText("More facts, one per line");
+    expect(box).not.toHaveAttribute("placeholder");
+    expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "For example: Lot size: 0.23 acres, then HOA fee: $120 a month on the next line. The assistant uses these when it drafts the description.",
+    );
+  });
+
   it("saves details, clearing a field that was emptied and linking the seller", async () => {
     state.workspace = workspace();
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);

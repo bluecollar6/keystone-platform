@@ -755,13 +755,15 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
             <Textarea
               id="detail-facts"
               className="mt-1.5 min-h-24"
-              placeholder={"Lot size: 0.23 acres\nHOA fee: $120 a month"}
+              aria-describedby="detail-facts-hint"
               value={form.extraFacts}
               disabled={!canEdit}
               onChange={(e) => set("extraFacts")(e.target.value)}
             />
-            <p className="mt-1.5 text-xs text-muted-foreground">
-              The assistant uses these when it drafts the description.
+            {/* An example as a line of its own, never grey text in the box: grey text was taken for a saved value. */}
+            <p id="detail-facts-hint" className="mt-1.5 text-xs text-muted-foreground">
+              For example: Lot size: 0.23 acres, then HOA fee: $120 a month on the next line. The assistant uses these when it drafts the
+              description.
             </p>
           </div>
           <div className="sm:col-span-2">

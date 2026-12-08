@@ -57,6 +57,20 @@ function openNewTask() {
   fireEvent.change(screen.getByLabelText(/Title/), { target: { value: "Call back" } });
 }
 
+describe("Tasks: the new task boxes", () => {
+  it("A2: no grey text in the title or description; the example and the note are lines under them", () => {
+    state.pick = { contacts: [], more: false };
+    openNewTask();
+    const said = (box: HTMLElement) => document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent;
+    const title = screen.getByLabelText(/Title/);
+    const description = screen.getByLabelText("Description");
+    expect(title).not.toHaveAttribute("placeholder");
+    expect(description).not.toHaveAttribute("placeholder");
+    expect(said(title)).toBe("For example: Call Pat about the new listing");
+    expect(said(description)).toBe("Anything you want to remember. Optional.");
+  });
+});
+
 describe("Tasks: Link Contact past the first 500", () => {
   it("shows no search link with 500 or fewer contacts", () => {
     state.pick = { contacts: first500.slice(0, 10), more: false };

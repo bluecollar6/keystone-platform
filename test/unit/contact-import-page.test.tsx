@@ -25,6 +25,18 @@ it("keeps the reviewed file and blocks all writes when the browser's backend is 
   expect(mocks.mutation).not.toHaveBeenCalled();
   expect(screen.getByRole("heading", { name: "Review your contacts" })).toBeInTheDocument();
 });
+it("A2: the tag box for the whole file has no grey text; its example is a line under it", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  render(<ImportContactsPage />);
+  // A column it cannot place, so the step with the tag box shows.
+  const csv = "Name,Favorite Color\nJane Example,Blue";
+  const file = new File([csv], "contacts.csv", { type: "text/csv" });
+  Object.defineProperty(file, "text", { value: async () => csv });
+  fireEvent.change(screen.getByLabelText("Choose contact file"), { target: { files: [file] } });
+  const box = await screen.findByLabelText("Add a tag to everyone in this file (optional)");
+  expect(box).not.toHaveAttribute("placeholder");
+  expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent).toBe("For example: Past Client, Sphere");
+});
 it("stops at column matching only when a column could not be placed", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   render(<ImportContactsPage />);

@@ -344,7 +344,7 @@ export function WebsiteBrand({
             inputMode="url"
             autoComplete="url"
             maxLength={300}
-            placeholder="janesmith.com"
+            aria-describedby="brand-website-hint"
             value={address}
             disabled={busy}
             onChange={(e) => {
@@ -365,6 +365,8 @@ export function WebsiteBrand({
           {busy ? "Reading your website…" : "Read my website"}
         </Button>
       </div>
+      {/* The example under the box, never grey text in it: grey text was taken for a saved value. */}
+      <p id="brand-website-hint" className="mt-1.5 text-xs text-muted-foreground">For example: janesmith.com</p>
       {busy ? <p role="status" className="mt-2 text-xs text-muted-foreground">This usually takes a few seconds.</p> : null}
       {!busy && !address.trim() ? <p className="mt-2 text-xs text-muted-foreground">Type your website address first.</p> : null}
       {problem ? <p role="alert" className="mt-3 max-w-2xl text-sm font-medium">{problem}</p> : null}

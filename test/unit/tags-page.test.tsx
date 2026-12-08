@@ -36,6 +36,17 @@ afterEach(() => {
 
 const busyRename = "Renaming on all your contacts. This can take a minute when you have many.";
 
+describe("Settings → Tags: the rename box", () => {
+  it("A2: has a name you can see above it and no grey text in it", () => {
+    render(<TagManagerPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const box = screen.getByLabelText("New tag name");
+    expect(box).not.toHaveAttribute("placeholder");
+    expect(box).not.toHaveAttribute("aria-label");
+    expect(screen.getByText("New tag name", { selector: "label" })).toHaveAttribute("for", box.id);
+  });
+});
+
 describe("Settings → Tags while a change goes through many contacts", () => {
   it("says so and holds the other buttons until it has finished", () => {
     state.tagChange = { kind: "rename", from: "Lead", to: "Prospect" };

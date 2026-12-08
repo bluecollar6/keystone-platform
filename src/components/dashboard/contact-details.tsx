@@ -769,6 +769,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             ))}
           </div>
           {canEdit && (
+            <>
             <form
               className="mt-4 flex gap-2"
               onSubmit={(event) => {
@@ -789,9 +790,9 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             >
               <Input
                 aria-label="New tag"
+                aria-describedby="contact-page-tag-hint"
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
-                placeholder="e.g. Buyer"
               />
               <Button
                 type="submit"
@@ -802,6 +803,8 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 Add
               </Button>
             </form>
+            <p id="contact-page-tag-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Buyer</p>
+            </>
           )}
         </section>
         {/* Recording that they asked not to get marketing emails, with its record; it replaces the hidden toggle. */}

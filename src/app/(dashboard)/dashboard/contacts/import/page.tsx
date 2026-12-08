@@ -279,7 +279,8 @@ export default function ImportContactsPage() {
 
           <div>
             <Label htmlFor="import-tags">Add a tag to everyone in this file (optional)</Label>
-            <Input id="import-tags" className="mt-1.5" value={batchTags} onChange={(e) => setBatchTags(e.target.value)} placeholder="e.g. Past Client, Sphere" />
+            <Input id="import-tags" className="mt-1.5" value={batchTags} onChange={(e) => setBatchTags(e.target.value)} aria-describedby="import-tags-hint" />
+            <p id="import-tags-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Past Client, Sphere</p>
           </div>
           <p className="-mt-3 text-sm leading-6 text-muted-foreground">Tags are labels you can filter by later. Extra emails, phones, and family details are kept as notes on the contact.</p>
           <div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
@@ -77,38 +77,56 @@ function AddressFields({
   value: Address;
   onChange: (address: Address) => void;
 }) {
+  // Each box has a visible name above it: grey words inside a box were read as a saved value.
+  const id = useId();
   return (
     <fieldset className="space-y-2.5">
       <legend className="mb-2 text-sm font-medium">{label}</legend>
-      <Input
-        type="text"
-        aria-label={`${label} street`}
-        value={value.street}
-        onChange={(e) => onChange({ ...value, street: e.target.value })}
-        placeholder="Street"
-      />
+      <div>
+        <Label htmlFor={`${id}-street`}>Street</Label>
+        <Input
+          type="text"
+          id={`${id}-street`}
+          aria-label={`${label} street`}
+          className="mt-1.5"
+          value={value.street}
+          onChange={(e) => onChange({ ...value, street: e.target.value })}
+        />
+      </div>
       <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-        <Input
-          type="text"
-          aria-label={`${label} city`}
-          value={value.city}
-          onChange={(e) => onChange({ ...value, city: e.target.value })}
-          placeholder="City"
-        />
-        <Input
-          type="text"
-          aria-label={`${label} state`}
-          value={value.state}
-          onChange={(e) => onChange({ ...value, state: e.target.value })}
-          placeholder="State"
-        />
-        <Input
-          type="text"
-          aria-label={`${label} zip`}
-          value={value.zip}
-          onChange={(e) => onChange({ ...value, zip: e.target.value })}
-          placeholder="ZIP"
-        />
+        <div>
+          <Label htmlFor={`${id}-city`}>City</Label>
+          <Input
+            type="text"
+            id={`${id}-city`}
+            aria-label={`${label} city`}
+            className="mt-1.5"
+            value={value.city}
+            onChange={(e) => onChange({ ...value, city: e.target.value })}
+          />
+        </div>
+        <div>
+          <Label htmlFor={`${id}-state`}>State</Label>
+          <Input
+            type="text"
+            id={`${id}-state`}
+            aria-label={`${label} state`}
+            className="mt-1.5"
+            value={value.state}
+            onChange={(e) => onChange({ ...value, state: e.target.value })}
+          />
+        </div>
+        <div>
+          <Label htmlFor={`${id}-zip`}>ZIP</Label>
+          <Input
+            type="text"
+            id={`${id}-zip`}
+            aria-label={`${label} zip`}
+            className="mt-1.5"
+            value={value.zip}
+            onChange={(e) => onChange({ ...value, zip: e.target.value })}
+          />
+        </div>
       </div>
     </fieldset>
   );
@@ -255,9 +273,10 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             value={primaryName}
             onChange={(e) => setPrimaryName(e.target.value)}
             className="mt-1.5"
-            placeholder="e.g. Pat Quinn"
+            aria-describedby="contact-primary-name-hint"
             required
           />
+          <p id="contact-primary-name-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Pat Quinn</p>
         </div>
         <div className={showHousehold ? "" : "hidden"}>
           <Label htmlFor="contact-household-name">Household member name</Label>
@@ -281,8 +300,9 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             value={primaryPhone}
             onChange={(e) => setPrimaryPhone(e.target.value)}
             className="mt-1.5"
-            placeholder="(239) 555-0110"
+            aria-describedby="contact-primary-phone-hint"
           />
+          <p id="contact-primary-phone-hint" className="mt-1.5 text-xs text-muted-foreground">For example: (239) 555-0110</p>
         </div>
         <div className={showHousehold ? "" : "hidden"}>
           <Label htmlFor="contact-household-phone">
@@ -308,8 +328,9 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             value={primaryEmail}
             onChange={(e) => setPrimaryEmail(e.target.value)}
             className="mt-1.5"
-            placeholder="name@example.com"
+            aria-describedby="contact-primary-email-hint"
           />
+          <p id="contact-primary-email-hint" className="mt-1.5 text-xs text-muted-foreground">For example: name@example.com</p>
         </div>
         <div className={showHousehold ? "" : "hidden"}>
           <Label htmlFor="contact-household-email">
@@ -394,7 +415,7 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
 
       {/* Tags */}
       <div>
-        <Label>Tags</Label>
+        <Label htmlFor="contact-new-tag">Tags</Label>
         <div className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden">
           {tags.map((tag) => (
             <Tooltip key={tag}>
@@ -423,13 +444,15 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
                 handleAddTag();
               }
             }}
+            id="contact-new-tag"
             className="flex-1"
-            placeholder="e.g. Buyer, Past Client"
+            aria-describedby="contact-new-tag-hint"
           />
           <Button size="sm" variant="outline" onClick={handleAddTag}>
             Add
           </Button>
         </div>
+        <p id="contact-new-tag-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Buyer or Past Client</p>
       </div>
 
       {/* Notes */}

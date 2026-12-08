@@ -13,6 +13,9 @@ it("keeps initial setup available without forcing unfinished provider steps or a
   render(<OnboardingPage/>);
   // One question, one button: nothing to postpone, so no way to skip into a redirect loop.
   expect(screen.getByLabelText("Your name")).toBeInTheDocument();
+  // A2: no grey text in the box; the example is a line under it.
+  expect(screen.getByLabelText("Your name")).not.toHaveAttribute("placeholder");
+  expect(document.getElementById(screen.getByLabelText("Your name").getAttribute("aria-describedby") ?? "")?.textContent).toBe("For example: Jane Smith");
   expect(screen.getByRole("button", {name:"Open my workspace"})).toBeInTheDocument();
   expect(screen.queryByRole("button", {name:/later/i})).not.toBeInTheDocument();
   expect(screen.queryByText("License number (optional)")).not.toBeInTheDocument();

@@ -14,6 +14,20 @@ it("sends explicit clear intent when existing contact fields are emptied", async
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({clearFields: expect.arrayContaining(["primaryEmail","notes","mailingAddress"]),tags:[]})));
 });
 
+it("A2: no grey text in any box; examples are lines under their boxes, and the address boxes have names you can see", () => {
+  const { container } = render(<ContactForm />);
+  expect(container.querySelectorAll("input[placeholder], textarea[placeholder]")).toHaveLength(0);
+  const example = (box: HTMLElement) => document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent;
+  expect(example(screen.getByLabelText(/Primary Name/))).toBe("For example: Pat Quinn");
+  expect(example(screen.getByLabelText("Primary Phone"))).toBe("For example: (239) 555-0110");
+  expect(example(screen.getByLabelText("Primary Email"))).toBe("For example: name@example.com");
+  expect(example(screen.getByLabelText("Tags"))).toBe("For example: Buyer or Past Client");
+  for (const name of ["Street", "City", "State", "ZIP"]) {
+    const label = screen.getByText(name, { selector: "label" });
+    expect(document.getElementById(label.getAttribute("for") ?? "")).toBe(screen.getByLabelText(`Mailing Address ${name.toLowerCase()}`));
+  }
+});
+
 it("points to Marketing emails on the contact's page when editing, and not when adding", () => {
   const hint = "To stop marketing emails, use Marketing emails on the contact's page.";
   const view = render(<ContactForm contact={{_id: "contact" as Id<"contacts">, primaryName: "Sample", primaryEmail: "sample@example.test"}}/>);

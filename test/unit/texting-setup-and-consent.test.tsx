@@ -83,6 +83,21 @@ it("starts the signup filled in with what is already known", () => {
   expect(screen.getByLabelText("Business tax ID (EIN)")).toBeInTheDocument();
 });
 
+it("A2: every box has a name you can see above it and no grey text; examples are lines under the boxes", () => {
+  state.setup = baseSetup;
+  const { container } = render(<TextingSetup />);
+  fireEvent.click(screen.getByLabelText(/Yes, I have an EIN/));
+  expect(container.querySelectorAll("input[placeholder], textarea[placeholder]")).toHaveLength(0);
+  for (const name of ["City", "State", "ZIP code", "First name", "Last name", "Email", "Mobile number"]) {
+    const box = screen.getByLabelText(name);
+    expect(box).not.toHaveAttribute("aria-label");
+    expect(screen.getByText(name, { selector: "label" })).toHaveAttribute("for", box.id);
+  }
+  const said = (box: HTMLElement) => document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent;
+  expect(said(screen.getByLabelText("Business tax ID (EIN)"))).toBe("For example: 12-3456789");
+  expect(said(screen.getByLabelText("State"))).toBe("State as two letters, for example: FL");
+});
+
 it("sends the answers, and shows what is missing in plain words when the check fails", async () => {
   state.setup = baseSetup;
   state.submit.mockRejectedValueOnce(

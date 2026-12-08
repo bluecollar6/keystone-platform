@@ -618,9 +618,10 @@ function TaskForm({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           id="task-title"
-          placeholder="e.g. Call Pat about the new listing"
+          aria-describedby="task-title-hint"
           required
         />
+        <p id="task-title-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Call Pat about the new listing</p>
       </div>
       <div>
         <Label
@@ -634,8 +635,9 @@ function TaskForm({
           onChange={(e) => setDescription(e.target.value)}
           rows={3}
           id="task-description"
-          placeholder="Anything you want to remember (optional)"
+          aria-describedby="task-description-hint"
         />
+        <p id="task-description-hint" className="mt-1.5 text-xs text-muted-foreground">Anything you want to remember. Optional.</p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-6">
         <div>
