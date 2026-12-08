@@ -226,7 +226,7 @@ Finishing the stages (the tools still marked "coming soon")
 
 ## Live and under contract
 
-- [ ] Weekly seller update: showings, feedback and interest, drafted for approval
+- [x] Weekly seller update: showings, feedback and interest, drafted for approval (Built 2026-12-08, b560c9a: a Showings tool on a Live property. The agent logs each showing; the seller update lists them as written, to copy or download. Nothing is sent and nothing is written by AI.)
 - [ ] Link a property to the transaction checklist when it goes under contract
 - [ ] Comparable sales review for the "Win the listing" stage
 

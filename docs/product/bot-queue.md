@@ -30,10 +30,10 @@ bottom, then the build list.
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
 | 17 | "Property flyer" ticks itself on the Marketing checklist once the flyer is downloaded | Launch kit | small | tiny | ready |
 | 18 | A 9:16 story shape for picture posts, beside the two shapes already there | Launch kit | small | no | ready |
-| 19 | Open house QR code and sign-in sheet made from the property | Launch kit | medium | yes | ready |
+| 19 | Open house QR code and sign-in sheet made from the property | Launch kit | medium | yes | slice 1 building (builder-3): paper sign-in sheet, typing in, who came; two reviews, safe to wire in; wiring now. Slice 2 (QR sign) needs the owner: real domain, bot-check keys, the sign-in page made public |
 | 20 | The caption and hashtags next to each reel, with a Copy button | Launch kit | small | no | ready |
 | 21 | Content page: watch and download the film and reels, and download the flyer | Property page | medium | tiny | ready |
-| 22 | Log showings and feedback on a Live property; a drafted seller update to approve and copy | Property page / Live | large | yes | planning (builder-2): a third tool on Live beside Net sheet and Offers |
+| 22 | Log showings and feedback on a Live property; a drafted seller update to approve and copy | Property page / Live | large | yes | done b560c9a (2026-12-08); three reviews, walks C, C, B. Open for the owner: the get-back-to reminder on Today/Tasks; showings booked for later; five-year records on property delete (attorney) |
 | 23 | Moving a property to Under contract offers to open and link a transaction checklist | Property page / Live | medium | yes | ready (the deals screen is hidden) |
 | 26 | Onboarding "bring contacts" step opens the working import | Old Keystone plan | small | no | done 82bf300 |
 | 27 | Upload a file to a deal; download all as one file | Old Keystone plan | medium | yes | ready (hidden screen) |
