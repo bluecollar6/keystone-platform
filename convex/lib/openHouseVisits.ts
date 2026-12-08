@@ -140,15 +140,17 @@ export function visitorTextingLine(state: VisitorTexting, textingSetUp: boolean,
 }
 
 /** A name's words, for comparing: lower case, punctuation gone (an apostrophe joins, anything else splits). */
-function wordsOf(name: string): string[] {
-  return name
+function wordsOf(name: string, { marks = false }: { marks?: boolean } = {}): string[] {
+  // Accents aside ("Jose" is "José"), unless asked to keep them.
+  const letters = marks ? name : name.normalize("NFD").replace(/\p{M}/gu, "");
+  return letters
     .toLowerCase()
     .replace(/['’]/g, "")
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 }
-function nameWords(name: string): string[] {
-  return wordsOf(name).sort();
+function nameWords(name: string, options?: { marks?: boolean }): string[] {
+  return wordsOf(name, options).sort();
 }
 
 /**
@@ -162,12 +164,13 @@ export function firstWordMatches(sheetName: string, contactName: string): boolea
 }
 
 /**
- * Whether two names are the same name: capitals, spacing and punctuation aside, and the words in either order
- * ("Delgado, Rosa" is "Rosa Delgado"). Nothing cleverer: "Rosa" is not "Rosa Delgado".
+ * Whether two names are the same name: capitals, spacing, punctuation and accents aside, and the words in either
+ * order ("Delgado, Rosa" is "Rosa Delgado", "Jose Ruiz" is "José Ruiz"). Nothing cleverer: "Rosa" is not
+ * "Rosa Delgado". With `marks`, accents count: for where a match attaches a visit without asking.
  */
-export function sameName(a: string, b: string): boolean {
-  const left = nameWords(a);
-  const right = nameWords(b);
+export function sameName(a: string, b: string, options?: { marks?: boolean }): boolean {
+  const left = nameWords(a, options);
+  const right = nameWords(b, options);
   return left.length > 0 && left.length === right.length && left.every((word, at) => word === right[at]);
 }
 

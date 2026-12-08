@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { writeAddress } from "../lib/emailOptOut";
+import { contactNameFields } from "../lib/contactPaging";
 import {
   OPEN_HOUSE_VISITS_MAX,
   VISITOR_MESSAGES,
@@ -58,6 +59,13 @@ async function setup(now = "2026-12-13T15:00:00Z") {
 
 const visitor = (name: string, email = "", phone = "", visitedOn = "2026-12-12") => ({ name, email, phone, visitedOn });
 
+/** A contact with the name index every real write stores (the shared helper leaves it out). */
+async function named(t: Awaited<ReturnType<typeof setup>>["t"], orgId: Id<"organizations">, fields: Parameters<typeof createTestContact>[2]) {
+  const id = await createTestContact(t, orgId, fields);
+  await t.run((ctx) => ctx.db.patch(id, contactNameFields(fields?.primaryName ?? "Test Contact")));
+  return id;
+}
+
 /** Every table adding a visitor could write to, counted. */
 async function written(t: Awaited<ReturnType<typeof setup>>["t"]) {
   return await t.run(async (ctx) => ({
@@ -94,6 +102,30 @@ describe("open house visitors: the rules", () => {
       email: "ana@example.com",
       visitedOn: "2026-12-12",
     });
+  });
+
+  it("accents aside, a name is the same name; where a match attaches without asking, accents still count", () => {
+    expect(sameName("Jose Ruiz", "José Ruiz")).toBe(true);
+    expect(sameName("Ruiz, JOSÉ", "jose ruiz")).toBe(true);
+    expect(sameName("Jose Ruiz", "José Ruiz", { marks: true })).toBe(false);
+    expect(sameName("José Ruiz", "josé ruiz", { marks: true })).toBe(true);
+    expect(firstWordMatches("Jose", "José Ruiz")).toBe(true);
+  });
+
+  it("a name-only Jose is asked about José; a Jose holding José's email is asked too, never attached silently", async () => {
+    const { t, orgA, house, owner } = await setup();
+    const jose = await named(t, orgA, { primaryName: "José Ruiz", primaryEmail: "jose@example.com" });
+    expect(await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("Jose Ruiz"), nameOnly: true })).toMatchObject({
+      outcome: "ask",
+      holds: "name",
+      candidates: [{ contactId: jose, name: "José Ruiz", detail: "jose@example.com" }],
+    });
+    expect(await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("Jose Ruiz", "jose@example.com") })).toMatchObject({
+      outcome: "ask",
+      holds: "email",
+      candidates: [{ contactId: jose, name: "José Ruiz" }],
+    });
+    expect(await t.run((ctx) => ctx.db.query("openHouseVisits").collect())).toHaveLength(0);
   });
 
   it("a name is the same name whatever the capitals, spacing, punctuation or order, and nothing cleverer", () => {
@@ -416,6 +448,60 @@ describe("open house visitors: typing in the paper sheet", () => {
     expect(VISITOR_MESSAGES.email).toBe("That email does not look complete. Check the sheet, or clear it: a visitor can be added with a phone, or with the name only.");
     const { visitors } = await owner.query(api.openHouseVisits.list, { propertyId: house });
     expect(visitors).toEqual([expect.objectContaining({ name: "T. Nguyen", email: null, phone: null, sheetName: null })]);
+  });
+
+  it("a name-only line whose name is a contact's is asked about, never matched or duplicated silently", async () => {
+    const { t, orgA, house, owner } = await setup();
+    const helen = await named(t, orgA, { primaryName: "Helen Parks", primaryEmail: "helen@example.com" });
+    const other = await named(t, orgA, { primaryName: "HELEN PARKS", primaryPhone: "2395550144" });
+    await t.run((ctx) => ctx.db.patch(other, { primaryEmail: undefined }));
+    await named(t, orgA, { primaryName: "Helen Parker", primaryEmail: "hp@example.com" });
+    const before = await written(t);
+    const asked = await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("Parks, Helen"), nameOnly: true });
+    expect(asked).toEqual({
+      outcome: "ask",
+      sheetName: "Parks, Helen",
+      holds: "name",
+      more: false,
+      candidates: [
+        { contactId: helen, name: "Helen Parks", detail: "helen@example.com" },
+        { contactId: other, name: "HELEN PARKS", detail: "(239) 555-0144" },
+      ],
+    });
+    // Nothing written until the agent answers.
+    expect(await written(t)).toEqual(before);
+    // "Same person": the visit goes to the one picked.
+    expect(
+      await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("Parks, Helen"), nameOnly: true, choice: { kind: "same", contactId: other } }),
+    ).toMatchObject({ contactId: other, outcome: "matched" });
+    // "New": a new contact, as asked.
+    const made = await owner.mutation(api.openHouseVisits.addFromPaper, {
+      propertyId: house,
+      ...visitor("Helen Parks", "", "", "2026-12-05"),
+      nameOnly: true,
+      choice: { kind: "new" },
+    });
+    expect(made).toMatchObject({ outcome: "new" });
+    expect(await t.run((ctx) => ctx.db.query("contacts").collect())).toHaveLength(4);
+    // A contact not going by the name cannot be picked for a name-only line.
+    const parker = (await t.run((ctx) => ctx.db.query("contacts").collect())).find((c) => c.primaryName === "Helen Parker")!;
+    await expect(
+      owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("Helen Parks"), nameOnly: true, choice: { kind: "same", contactId: parker._id } }),
+    ).rejects.toThrow("That contact no longer goes by this name. Add the visitor again.");
+  });
+
+  it("a name-only line with many contacts of that name offers three and says there are more", async () => {
+    const { t, orgA, orgB, house, owner } = await setup();
+    for (let at = 0; at < 5; at++) await named(t, orgA, { primaryName: "Ana Ruiz", primaryEmail: `ana${at}@example.com` });
+    await named(t, orgB, { primaryName: "Ana Ruiz", primaryEmail: "elsewhere@example.com" });
+    const asked = await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("Ana Ruiz"), nameOnly: true });
+    if (asked.outcome !== "ask") throw new Error("not asked");
+    expect(asked.candidates).toHaveLength(3);
+    expect(asked.more).toBe(true);
+    // Another workspace's contact of the name is never offered, and nothing was added.
+    expect(JSON.stringify(asked.candidates)).not.toContain("elsewhere@example.com");
+    const { visitors } = await owner.query(api.openHouseVisits.list, { propertyId: house });
+    expect(visitors).toHaveLength(0);
   });
 
   it("refuses what the screen refuses, in the same words", async () => {

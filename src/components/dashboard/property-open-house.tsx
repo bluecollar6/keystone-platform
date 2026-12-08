@@ -74,11 +74,13 @@ type Added = {
 /** The name on the sheet is not the name of any contact holding the email or phone: who is this? */
 type Question = {
   sheetName: string;
-  /** Every contact read holding them, the likelier first. */
-  candidates: { contactId: Id<"contacts">; name: string }[];
-  holds: "email" | "phone" | "both";
+  /** Every contact read holding them, the likelier first; for a name-only line, those going by the name. */
+  candidates: { contactId: Id<"contacts">; name: string; detail?: string | null }[];
+  holds: "email" | "phone" | "both" | "name";
   /** More may hold them than were read. */
   more: boolean;
+  /** Asked about a line added with the name only: the answer is sent the same way. */
+  nameOnly?: boolean;
 };
 
 /** The most contacts offered as a button when several hold the email or phone; the rest are counted. */
@@ -108,6 +110,11 @@ export const OPEN_HOUSE_WORDS = {
   emptyViewer: "Nobody added yet.",
   signedAs: (sheetName: string) => `Signed the sheet as ${sheetName}.`,
   question: ({ sheetName, candidates, holds, more }: Question) => {
+    if (holds === "name") {
+      const name = candidates[0]?.name ?? sheetName;
+      if (candidates.length === 1 && !more) return `You have ${name} in your contacts. Same person?`;
+      return `You have ${more ? `more than ${candidates.length}` : candidates.length} contacts named ${name}. Is it one of them?`;
+    }
     const held = holds === "email" ? "This email is" : holds === "phone" ? "This phone number is" : "The email and the phone number are";
     if (candidates.length === 1 && !more) {
       const thing = holds === "email" ? "This email" : holds === "phone" ? "This phone number" : "The email or the phone number";
@@ -119,6 +126,10 @@ export const OPEN_HOUSE_WORDS = {
   answerSame: (contactName: string) => `It is the same person: add the visit to ${contactName}`,
   answerOne: (contactName: string) => `It is ${contactName}: add the visit to them`,
   answerMore: (count: number, more: boolean) => `and ${more ? "at least " : ""}${count} more: open `,
+  /** A same-name contact told apart by their email or phone. */
+  namedAs: (name: string, detail: string | null | undefined) => `${name} (${detail || "no email or phone"})`,
+  answerMoreNamed: "More of your contacts have this name: open ",
+  notSaved: "These details are not saved yet.",
   full: `This property holds up to ${OPEN_HOUSE_VISITS_MAX} visitors. Remove one to add another.`,
   fix: "Some boxes need fixing. Each one says what is wrong under it.",
 } as const;
@@ -334,7 +345,7 @@ function OpenHouseBoard({
       if (result.outcome === "ask") {
         // Nothing was written: the agent says who this is.
         setAdded(null);
-        setQuestion({ sheetName: result.sheetName, candidates: result.candidates, holds: result.holds, more: result.more });
+        setQuestion({ sheetName: result.sheetName, candidates: result.candidates, holds: result.holds, more: result.more, nameOnly });
         window.setTimeout(() => document.getElementById("open-house-question")?.focus(), 0);
         return;
       }
@@ -550,17 +561,21 @@ function OpenHouseBoard({
                     variant="outline"
                     className={`${small} h-auto whitespace-normal text-left`}
                     disabled={saving}
-                    onClick={() => void add({ kind: "same", contactId: candidate.contactId })}
+                    onClick={() => void add({ kind: "same", contactId: candidate.contactId }, question.nameOnly)}
                   >
-                    {question.candidates.length === 1 && !question.more
-                      ? OPEN_HOUSE_WORDS.answerSame(candidate.name)
-                      : OPEN_HOUSE_WORDS.answerOne(candidate.name)}
+                    {(() => {
+                      // Same-name contacts are told apart by their email or phone.
+                      const who = question.holds === "name" ? OPEN_HOUSE_WORDS.namedAs(candidate.name, candidate.detail) : candidate.name;
+                      return question.candidates.length === 1 && !question.more ? OPEN_HOUSE_WORDS.answerSame(who) : OPEN_HOUSE_WORDS.answerOne(who);
+                    })()}
                   </Button>
                 ))}
               </div>
               {question.candidates.length > QUESTION_BUTTONS || question.more ? (
                 <p className="mt-2 text-sm text-muted-foreground">
-                  {OPEN_HOUSE_WORDS.answerMore(Math.max(0, question.candidates.length - QUESTION_BUTTONS), question.more)}
+                  {question.holds === "name"
+                    ? OPEN_HOUSE_WORDS.answerMoreNamed
+                    : OPEN_HOUSE_WORDS.answerMore(Math.max(0, question.candidates.length - QUESTION_BUTTONS), question.more)}
                   <Link href="/dashboard/contacts" className="font-medium text-primary hover:underline">
                     Contacts
                   </Link>{" "}
@@ -568,7 +583,7 @@ function OpenHouseBoard({
                 </p>
               ) : null}
               <div className="mt-2">
-                <Button type="button" variant="outline" className={`${small} h-auto whitespace-normal text-left`} disabled={saving} onClick={() => void add({ kind: "new" })}>
+                <Button type="button" variant="outline" className={`${small} h-auto whitespace-normal text-left`} disabled={saving} onClick={() => void add({ kind: "new" }, question.nameOnly)}>
                   {OPEN_HOUSE_WORDS.answerNew(question.sheetName)}
                 </Button>
               </div>
@@ -582,6 +597,8 @@ function OpenHouseBoard({
           <div role="status" className="mt-3 text-sm">
             {added ? <AddedLine added={added} /> : null}
           </div>
+          {/* As Showings says it: what is typed in the boxes is not saved until the visitor is added. */}
+          {typed ? <p className="mt-2 text-sm">{OPEN_HOUSE_WORDS.notSaved}</p> : null}
         </form>
       ) : (
         <p className="mt-6 text-sm text-muted-foreground">{OPEN_HOUSE_WORDS.viewerCannotAdd}</p>
@@ -616,7 +633,13 @@ function OpenHouseBoard({
                         </p>
                       ) : null}
                       {visitor.contactId ? (
-                        <SheetDifferences contactId={visitor.contactId} name={visitor.name} email={visitor.sheetEmail} phone={visitor.sheetPhone} />
+                        <SheetDifferences
+                          contactId={visitor.contactId}
+                          name={visitor.name}
+                          email={visitor.sheetEmail}
+                          phone={visitor.sheetPhone}
+                          canEdit={canEdit}
+                        />
                       ) : null}
                       {(() => {
                         const line = visitorTextingLine(visitor.texting, list.textingSetUp, Boolean(visitor.phone));
@@ -697,30 +720,37 @@ function SheetDifferences({
   name,
   email,
   phone,
+  canEdit = true,
   className = "text-sm text-muted-foreground",
 }: {
   contactId: Id<"contacts">;
   name: string;
   email: string | null;
   phone: string | null;
+  /** Someone who cannot change the contact is not told to. */
+  canEdit?: boolean;
   className?: string;
 }) {
   // Where the agent goes to put it right (in this tab: a half-typed row is kept by the draft).
-  const open = (
-    <Link href={`/dashboard/contacts/${contactId}`} className="font-medium text-primary hover:underline">
-      Open {name}
-    </Link>
-  );
+  const open = canEdit ? (
+    <>
+      {" "}
+      <Link href={`/dashboard/contacts/${contactId}`} className="font-medium text-primary hover:underline">
+        Open {name}
+      </Link>{" "}
+      to update the contact if it is new.
+    </>
+  ) : null;
   return (
     <>
       {email ? (
         <p className={className}>
-          The sheet has a different email: {email}. {open} to update the contact if it is new.
+          The sheet has a different email: {email}.{open}
         </p>
       ) : null}
       {phone ? (
         <p className={className}>
-          The sheet has a different phone: {displayPhone(phone)}. {open} to update the contact if it is new.
+          The sheet has a different phone: {displayPhone(phone)}.{open}
         </p>
       ) : null}
     </>

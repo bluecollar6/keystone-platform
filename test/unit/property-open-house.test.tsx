@@ -415,6 +415,101 @@ describe("open house tool: typing in the paper sign-ins", () => {
     expect(screen.queryByText(/No email or phone you can read/)).toBeNull();
   });
 
+  it("a name-only line whose name is a contact's: asked who it is, each told apart by email or phone, and answered with the name only", async () => {
+    state.answers = [
+      {
+        outcome: "ask",
+        sheetName: "Helen Parks",
+        holds: "name",
+        more: false,
+        candidates: [
+          { contactId: "c-h1", name: "Helen Parks", detail: "helen@example.com" },
+          { contactId: "c-h2", name: "Helen Parks", detail: "(239) 555-0144" },
+          { contactId: "c-h3", name: "Helen Parks", detail: null },
+        ],
+      },
+      { contactId: "c-h2", name: "Helen Parks", outcome: "matched", sheetEmail: null, sheetPhone: null },
+    ];
+    open();
+    type(/^Name$/, "Helen Parks");
+    fireEvent.click(screen.getByRole("button", { name: "Add visitor" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add with the name only" }));
+    const ask = await screen.findByText("You have 3 contacts named Helen Parks. Is it one of them?");
+    await waitFor(() => expect(document.activeElement).toBe(ask));
+    expect(screen.getByRole("button", { name: "It is Helen Parks (helen@example.com): add the visit to them" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "It is Helen Parks (no email or phone): add the visit to them" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add Helen Parks as a new contact" })).toBeTruthy();
+    // The boxes are kept while the question is open: still not saved.
+    expect(screen.getByText("These details are not saved yet.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "It is Helen Parks ((239) 555-0144): add the visit to them" }));
+    await screen.findByText(/Already in your contacts/);
+    expect(state.calls.map((call) => call.args)).toEqual([
+      { propertyId: "p1", name: "Helen Parks", email: "", phone: "", visitedOn: "2026-12-15", nameOnly: true },
+      { propertyId: "p1", name: "Helen Parks", email: "", phone: "", visitedOn: "2026-12-15", choice: { kind: "same", contactId: "c-h2" }, nameOnly: true },
+    ]);
+    expect(screen.queryByText("These details are not saved yet.")).toBeNull();
+  });
+
+  it("one contact of that name: the same person, or a new contact; more than three: says so, with Contacts", async () => {
+    state.answers = [
+      { outcome: "ask", sheetName: "Helen Parks", holds: "name", more: false, candidates: [{ contactId: "c-h1", name: "Helen Parks", detail: "helen@example.com" }] },
+      { contactId: "c-new", name: "Helen Parks", outcome: "new", sheetEmail: null, sheetPhone: null },
+    ];
+    open();
+    type(/^Name$/, "Helen Parks");
+    fireEvent.click(screen.getByRole("button", { name: "Add visitor" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add with the name only" }));
+    expect(await screen.findByRole("button", { name: "It is the same person: add the visit to Helen Parks (helen@example.com)" })).toBeTruthy();
+    // One contact of the name: today's words.
+    expect(screen.getByText("You have Helen Parks in your contacts. Same person?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add Helen Parks as a new contact" }));
+    await screen.findByText(/^Added/);
+    expect(state.calls[1].args).toMatchObject({ choice: { kind: "new" }, nameOnly: true });
+    cleanup();
+
+    state.calls = [];
+    state.answers = [
+      {
+        outcome: "ask",
+        sheetName: "Ana Ruiz",
+        holds: "name",
+        more: true,
+        candidates: [1, 2, 3].map((at) => ({ contactId: `c-a${at}`, name: "Ana Ruiz", detail: `ana${at}@example.com` })),
+      },
+    ];
+    open();
+    type(/^Name$/, "Ana Ruiz");
+    fireEvent.click(screen.getByRole("button", { name: "Add visitor" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add with the name only" }));
+    await screen.findByText("You have more than 3 contacts named Ana Ruiz. Is it one of them?");
+    expect(screen.getAllByRole("button", { name: /^It is Ana Ruiz \(ana\d@example\.com\): add the visit to them$/ })).toHaveLength(3);
+    const more = screen.getByText(/More of your contacts have this name/);
+    expect(more.textContent).toBe("More of your contacts have this name: open Contacts to find them.");
+    expect(within(more).getByRole("link", { name: "Contacts" }).getAttribute("href")).toBe("/dashboard/contacts");
+  });
+
+  it("says the typed boxes are not saved yet, as Showings does, until the visitor is added", () => {
+    open();
+    expect(screen.queryByText("These details are not saved yet.")).toBeNull();
+    type(/^Phone$/, "239");
+    expect(screen.getByText("These details are not saved yet.")).toBeTruthy();
+    type(/^Phone$/, "");
+    expect(screen.queryByText("These details are not saved yet.")).toBeNull();
+  });
+
+  it("a question open when the page is left: the typed boxes come back (this tab's draft), the question need not", async () => {
+    state.answer = { outcome: "ask", sheetName: "Jonas Berg", holds: "email", more: false, candidates: [{ contactId: "c-k", name: "Kim Berg" }] };
+    const first = open();
+    type(/^Name$/, "Jonas Berg");
+    type(/^Email$/, "bergs@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Add visitor" }));
+    await screen.findByText(/This email belongs to Kim Berg/);
+    first.unmount();
+    open();
+    expect(box(/^Name$/).value).toBe("Jonas Berg");
+    expect(box(/^Email$/).value).toBe("bergs@example.com");
+  });
+
   it("a half-typed email says how to get past it: clear it, and add with a phone or the name only", () => {
     open();
     type(/^Name$/, "T. Nguyen");
@@ -533,6 +628,19 @@ describe("open house tool: who came", () => {
     for (const texting of VISITOR_TEXTING) expect(screen.getByText(VISITOR_TEXTING_LINES[texting])).toBeTruthy();
     expect(VISITOR_TEXTING_LINES.notAgreed).toBe("Cannot be texted: they have not agreed. Agreeing happens on the online sign-in form, which is not available yet.");
     expect(screen.getAllByRole("listitem")).toHaveLength(VISITOR_TEXTING.length);
+  });
+
+  it("someone who cannot edit sees what the sheet says differently, and is not told to update the contact", () => {
+    state.list = {
+      visitors: [visitor("v1", "Bao Tran", "2026-12-12", { phone: "239.555.0188", sheetPhone: "239 555 0177", sheetEmail: "bao.new@example.com" })],
+      full: false,
+      textingSetUp: true,
+    };
+    open(false);
+    const [bao] = screen.getAllByRole("listitem");
+    expect(within(bao).getByText("The sheet has a different phone: (239) 555-0177.")).toBeTruthy();
+    expect(within(bao).getByText("The sheet has a different email: bao.new@example.com.")).toBeTruthy();
+    expect(bao.textContent).not.toMatch(/Open Bao Tran|update the contact/);
   });
 
   it("shows phones in one US form, and the sheet's different phone or email under the visitor while it still differs", () => {

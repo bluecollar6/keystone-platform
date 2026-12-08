@@ -2,7 +2,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { contactNameFields } from "./lib/contactPaging";
+import { contactNameFields, contactNameKey } from "./lib/contactPaging";
 import { contactMatchKeys, contactPhoneKey } from "./lib/contactMatchKeys";
 import { tagsAsChanged } from "./lib/tagChanges";
 import { carryEmailStop } from "./lib/emailOptOut";
@@ -10,6 +10,7 @@ import {
   OPEN_HOUSE_VISITS_MAX,
   VISITOR_TEXTING,
   cleanVisitor,
+  displayPhone,
   firstWordMatches,
   paperVisitStamp,
   sameName,
@@ -45,6 +46,35 @@ async function visitsOf(ctx: QueryCtx | MutationCtx, propertyId: Id<"properties"
 const HOLDERS_READ = 25;
 
 type Holder = { contact: Doc<"contacts">; holds: "email" | "phone" };
+
+/** The most same-name contacts offered for a name-only line; one more is read, to know there are more. */
+export const NAME_CHOICES = 3;
+
+/**
+ * The living contacts in the workspace going by this name, for a name-only line: by the name index only (capitals,
+ * accents and spacing do not matter; "Nguyen, T." is read as "T. Nguyen" too), and bounded. Never a match on its
+ * own: the agent is asked.
+ */
+async function sameNameContacts(ctx: MutationCtx, organizationId: Id<"organizations">, name: string) {
+  const spaced = name.trim().replace(/\s+/g, " ");
+  const comma = /^([^,]+),\s*(.+)$/.exec(spaced);
+  const keys = [...new Set([spaced, ...(comma ? [`${comma[2]} ${comma[1]}`] : [])].map(contactNameKey))];
+  const found: Doc<"contacts">[] = [];
+  for (const nameKey of keys) {
+    const rows = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId_and_deletedAt_and_nameKey", (q) =>
+        q.eq("organizationId", organizationId).eq("deletedAt", undefined).eq("nameKey", nameKey),
+      )
+      .take(NAME_CHOICES + 1);
+    for (const row of rows) if (!found.some((each) => each._id === row._id)) found.push(row);
+  }
+  return found.filter((contact) => sameName(contact.primaryName, name));
+}
+
+/** How a same-name contact is told apart: their email, else their phone. */
+const detailOf = (contact: Doc<"contacts">) =>
+  contact.primaryEmail ?? (contact.primaryPhone ? displayPhone(contact.primaryPhone) : null);
 
 /**
  * The living contacts in the workspace holding this main email (newest first), then those holding this main phone
@@ -222,9 +252,19 @@ export const addFromPaper = mutation({
        * Every contact read holding the email or the phone (up to 25): those whose first or last word is the
        * sheet's first word first, then the email's holders newest first, then the phone's.
        */
-      candidates: v.array(v.object({ contactId: v.id("contacts"), name: v.string() })),
-      /** What they hold that the sheet has: the email, the phone number, or some one and some the other. */
-      holds: v.union(v.literal("email"), v.literal("phone"), v.literal("both")),
+      candidates: v.array(
+        v.object({
+          contactId: v.id("contacts"),
+          name: v.string(),
+          /** For a name-only line: the contact's email or phone, so same-name people can be told apart; null for none. */
+          detail: v.optional(v.union(v.string(), v.null())),
+        }),
+      ),
+      /**
+       * What they hold that the sheet has: the email, the phone number, or some one and some the other; "name" for a
+       * name-only line whose name is a contact's (up to NAME_CHOICES of them, never matched without the agent).
+       */
+      holds: v.union(v.literal("email"), v.literal("phone"), v.literal("both"), v.literal("name")),
       /** More contacts may hold them than were read. */
       more: v.boolean(),
     }),
@@ -242,12 +282,19 @@ export const addFromPaper = mutation({
     // holder by another name is never assumed (a couple or a family share an email or a phone).
     const { holders, more } = await holdersOf(ctx, org._id, clean.email, clean.phone);
     let matched: Doc<"contacts"> | null = null;
-    if (args.choice?.kind === "same") {
+    const nameOnly = !clean.email && !clean.phone;
+    if (nameOnly && args.choice?.kind === "same") {
+      // A name-only line said to be a contact of that name: still one going by it.
+      const chosen = args.choice.contactId;
+      matched = (await sameNameContacts(ctx, org._id, clean.name)).find((contact) => contact._id === chosen) ?? null;
+      if (!matched) throw new Error("That contact no longer goes by this name. Add the visitor again.");
+    } else if (args.choice?.kind === "same") {
       const chosen = args.choice.contactId;
       matched = holders.find((holder) => holder.contact._id === chosen)?.contact ?? null;
       if (!matched) throw new Error("That contact no longer has this email or phone number. Add the visitor again.");
     } else if (args.choice?.kind !== "new") {
-      matched = holders.find((holder) => sameName(holder.contact.primaryName, clean.name))?.contact ?? null;
+      // Attached without asking, so accents count here ("Jose" holding José's email is asked about).
+      matched = holders.find((holder) => sameName(holder.contact.primaryName, clean.name, { marks: true }))?.contact ?? null;
       if (!matched && holders.length > 0) {
         const likelier = holders.filter((holder) => firstWordMatches(clean.name, holder.contact.primaryName));
         const ordered = [...likelier, ...holders.filter((holder) => !likelier.includes(holder))];
@@ -269,12 +316,25 @@ export const addFromPaper = mutation({
     }
     // A name only, typed twice for the same open house: the visitor already on the list under that name, whose
     // contact still has no email or phone, is the same line of the sheet (nothing else could tell them apart).
-    if (!clean.email && !clean.phone) {
+    if (nameOnly && !matched) {
       for (const visit of visits) {
         if (visit.visitedOn !== clean.visitedOn || !sameName(visit.sheetName, clean.name)) continue;
         const contact = await ctx.db.get(visit.contactId);
         if (contact && !contact.deletedAt && contact.organizationId === org._id && !contact.primaryEmail && !contact.primaryPhone) {
           return { contactId: contact._id, name: contact.primaryName, outcome: "already" as const, sheetEmail: null, sheetPhone: null };
+        }
+      }
+      // A name that is a contact's: never matched on the name alone, and never a duplicate made silently. Asked.
+      if (!args.choice) {
+        const named = await sameNameContacts(ctx, org._id, clean.name);
+        if (named.length > 0) {
+          return {
+            outcome: "ask" as const,
+            sheetName: clean.name,
+            candidates: named.slice(0, NAME_CHOICES).map((contact) => ({ contactId: contact._id, name: contact.primaryName, detail: detailOf(contact) })),
+            holds: "name" as const,
+            more: named.length > NAME_CHOICES,
+          };
         }
       }
     }
