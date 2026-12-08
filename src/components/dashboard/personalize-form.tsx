@@ -79,11 +79,14 @@ function TeamBlock({
   const change = (key: number, part: "name" | "phone" | "email", value: string) =>
     onPeople((rows) => rows.map((row) => (row.key === key ? { ...row, [part]: value } : row)));
   return (
-    <div role="group" aria-labelledby="team-heading" className="mt-10 border-t pt-10">
+    <div role="group" aria-labelledby="team-heading" id="your-team" tabIndex={-1} className="mt-10 border-t pt-10 outline-none">
       <h3 id="team-heading" className="text-xl">Your team (optional)</h3>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        If you work on a team, keep its name and the other people on it here. It is only kept: it is not printed on your flyers,
-        pictures or posts, and nobody listed is sent anything.
+      {/* The reassurance comes first and in plain text: as small grey text it was skipped, and people feared the team was printed. */}
+      <p className="mt-2 text-base leading-7 text-foreground">
+        Kept on file only. It is not printed on your flyers, pictures or posts, and nobody listed is sent anything.
+      </p>
+      <p className="mt-1 text-sm leading-6 text-muted-foreground">
+        If you work on a team, keep its name and the other people on it here.
       </p>
       <div className="mt-7 space-y-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
         <div>
@@ -254,13 +257,28 @@ function PhotoOrderBlock({ order, onOrder }: { order: PhotoGroup[]; onOrder: (or
  * Personalize: set once, used on every new listing. The agent's contact line,
  * the look of their flyers and how the assistant writes for them.
  */
+/** Bring a block of the Contact line part into view with the cursor on it, so a screen reader names it. */
+function showBlock(id: string) {
+  const block = document.getElementById(id);
+  block?.focus();
+  block?.scrollIntoView?.({ block: "start" });
+}
+
+/** The blocks below the contact line, linked from the top of that part. Each `show` value opens at its block. */
+const CONTACT_BLOCKS = [
+  { id: "your-team", show: "team", label: "your team" },
+  { id: "usual-values", show: "usual", label: "your usual city, state and property type" },
+  { id: "usual-photo-order", show: "photo-order", label: "your usual photo order" },
+] as const;
+
 /** The parts of Personalize. Each is one button in the row, and one is on screen at a time. */
 const PARTS = { contact: "Contact line", design: "Design", writing: "Writing style" } as const;
 type Part = keyof typeof PARTS;
 
 /**
  * `show` names the part to open first ("design"), which is how other screens link to one.
- * "usual" opens Contact line with the cursor in the usual city box.
+ * "usual" opens Contact line with the cursor in the usual city box; "team" and
+ * "photo-order" open it at that block.
  */
 export function PersonalizeForm({ show }: { show?: string } = {}) {
   const saved = useAuthedQuery(api.personalize.get, {}) as Saved | undefined;
@@ -277,6 +295,7 @@ export function PersonalizeForm({ show }: { show?: string } = {}) {
       first={show && show in PARTS ? (show as Part) : "contact"}
       focusUsual={show === "usual"}
       focusPhotoOrder={show === "photo-order"}
+      focusTeam={show === "team"}
     />
   );
 }
@@ -286,11 +305,13 @@ function Loaded({
   first,
   focusUsual = false,
   focusPhotoOrder = false,
+  focusTeam = false,
 }: {
   saved: Saved;
   first: Part;
   focusUsual?: boolean;
   focusPhotoOrder?: boolean;
+  focusTeam?: boolean;
 }) {
   const save = useMutation(api.personalize.save);
   const [part, setPart] = useState<Part>(first);
@@ -311,11 +332,12 @@ function Loaded({
   // The agent's usual photo order, kept apart from `form` like the team. Sent here from a property's Photos: start there.
   const [photoOrder, setPhotoOrder] = useState<PhotoGroup[]>(() => saved.photoOrder ?? [...PHOTO_GROUPS]);
   useEffect(() => {
-    if (!focusPhotoOrder) return;
-    const block = document.getElementById("usual-photo-order");
-    block?.focus();
-    block?.scrollIntoView?.({ block: "start" });
+    if (focusPhotoOrder) showBlock("usual-photo-order");
   }, [focusPhotoOrder]);
+  // Sent to the team (?show=team): start at that block.
+  useEffect(() => {
+    if (focusTeam) showBlock("your-team");
+  }, [focusTeam]);
   const [saving, setSaving] = useState(false);
   // The agent's team. People are kept apart from `form` so their on-screen keys never reach Save.
   const [teamName, setTeamName] = useState(saved.teamName ?? "");
@@ -454,6 +476,25 @@ function Loaded({
       <section hidden={part !== "contact"} aria-labelledby="who-heading" className="mt-10 max-w-3xl">
         <h2 id="who-heading" className="text-2xl">Your contact line</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">Printed at the bottom of your flyers and pictures, and used in your posts.</p>
+        {/* The blocks further down are easy to miss under this heading, so they are named here. */}
+        <nav aria-label="Also on this page" className="mt-3 text-sm leading-6 text-muted-foreground">
+          Also on this page:{" "}
+          {CONTACT_BLOCKS.map((block, index) => (
+            <span key={block.id}>
+              {index > 0 ? " · " : null}
+              <a
+                href={`/dashboard/personalize?show=${block.show}`}
+                className="font-medium text-primary hover:underline"
+                onClick={(event) => {
+                  event.preventDefault();
+                  showBlock(block.id);
+                }}
+              >
+                {block.label}
+              </a>
+            </span>
+          ))}
+        </nav>
         <div className="mt-7 grid gap-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:grid-cols-2 sm:p-7">
           {field("name", "Name")}
           {field("title", "Title (optional)", "Broker Associate")}
@@ -499,14 +540,14 @@ function Loaded({
             focusName.current = next;
           }}
         />
-        <div role="group" aria-labelledby="usual-heading" className="mt-10 border-t pt-10">
+        <div role="group" aria-labelledby="usual-heading" id="usual-values" tabIndex={-1} className="mt-10 border-t pt-10 outline-none">
           <h3 id="usual-heading" className="text-xl">Usual city, state and property type</h3>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             Add property fills these in for each new house. A listing you bring in comes first, and you can change them on any house.
           </p>
           <div className="mt-7 grid gap-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:grid-cols-2 sm:p-7">
             {usualField("usualCity", "City", "Cape Coral", USUAL_MAX.city)}
-            {usualField("usualState", "State", "FL", USUAL_MAX.state)}
+            {usualField("usualState", "State", "FL or Florida", USUAL_MAX.state)}
             {usualField("usualPropertyType", "Property type", "Single family", USUAL_MAX.propertyType)}
           </div>
         </div>

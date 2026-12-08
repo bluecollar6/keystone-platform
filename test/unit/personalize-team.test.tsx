@@ -102,9 +102,12 @@ describe("the team on Personalize's Contact line", () => {
   it("says plainly the team is only kept, never printed or contacted, and has no native checks that could block Save", () => {
     state.saved = saved();
     render(<PersonalizeForm />);
-    expect(
-      screen.getByText(/It is only kept: it is not printed on your flyers, pictures or posts, and nobody listed is sent anything\./),
-    ).toBeInTheDocument();
+    // The reassurance is the first thing in the block, in plain text rather than small grey text.
+    const kept = screen.getByText("Kept on file only. It is not printed on your flyers, pictures or posts, and nobody listed is sent anything.");
+    expect(kept).toHaveClass("text-foreground");
+    expect(kept).not.toHaveClass("text-muted-foreground");
+    expect(screen.getByRole("heading", { name: "Your team (optional)" }).nextElementSibling).toBe(kept);
+    expect(kept.nextElementSibling).toHaveTextContent("If you work on a team, keep its name and the other people on it here.");
     fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
     const email = screen.getByLabelText("Their email (optional)");
     expect(email).toHaveAttribute("type", "text");
@@ -186,7 +189,7 @@ describe("the usual city, state and property type on Personalize's Contact line"
     }
     expect(team.getByLabelText("Team name")).toHaveAccessibleDescription("For example: The Palmetto Group");
     expect(usual.getByLabelText("City")).toHaveAccessibleDescription("For example: Cape Coral");
-    expect(usual.getByLabelText("State")).toHaveAccessibleDescription("For example: FL");
+    expect(usual.getByLabelText("State")).toHaveAccessibleDescription("For example: FL or Florida");
     expect(usual.getByLabelText("Property type")).toHaveAccessibleDescription("For example: Single family");
     // No example for a phone or email.
     expect(team.getByLabelText("Their phone (optional)")).not.toHaveAttribute("aria-describedby");
@@ -198,6 +201,36 @@ describe("the usual city, state and property type on Personalize's Contact line"
     expect(called("personalize:save")[0]).toMatchObject({ teamName: "", usualCity: "", usualState: "", usualPropertyType: "" });
     expect(usual.getByLabelText("City")).toHaveValue("");
     expect(usual.getByLabelText("City")).not.toHaveAttribute("placeholder");
+  });
+
+  it("names the blocks further down at the top of Contact line, and each link takes the cursor to its block", () => {
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    const nav = screen.getByRole("navigation", { name: "Also on this page" });
+    expect(nav).toHaveTextContent(
+      "Also on this page: your team · your usual city, state and property type · your usual photo order",
+    );
+    // Directly under the part's intro.
+    expect(screen.getByText("Printed at the bottom of your flyers and pictures, and used in your posts.").nextElementSibling).toBe(nav);
+    const links = within(nav).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/dashboard/personalize?show=team",
+      "/dashboard/personalize?show=usual",
+      "/dashboard/personalize?show=photo-order",
+    ]);
+    fireEvent.click(within(nav).getByRole("link", { name: "your team" }));
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Your team (optional)" }));
+    fireEvent.click(within(nav).getByRole("link", { name: "your usual city, state and property type" }));
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Usual city, state and property type" }));
+    fireEvent.click(within(nav).getByRole("link", { name: "your usual photo order" }));
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Usual photo order" }));
+  });
+
+  it("opens Contact line at the team when sent with show=team", () => {
+    state.saved = saved();
+    render(<PersonalizeForm show="team" />);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Your contact line");
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Your team (optional)" }));
   });
 
   it("opens Contact line with the cursor in City when sent from Add property", () => {
