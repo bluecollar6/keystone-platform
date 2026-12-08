@@ -2,6 +2,7 @@ import { query, mutation, internalMutation, internalQuery, type QueryCtx } from 
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { bounceFor } from "./lib/emailBounce";
 
 /** The most people a newsletter can name one by one; a tag reaches more. */
 const MAX_NAMED_RECIPIENTS = 2000;
@@ -16,8 +17,12 @@ async function ownContact(ctx: QueryCtx, organizationId: Id<"organizations">, id
   return contact && contact.organizationId === organizationId && !contact.deletedAt ? contact : null;
 }
 
-/** Can be sent a newsletter: has an email and has not asked to stop getting emails. */
-const canEmail = (contact: Doc<"contacts">) => !contact.unsubscribed && Boolean(contact.primaryEmail);
+/**
+ * Can be sent a newsletter: has an email, has not asked to stop getting emails, and that email has not
+ * hard-bounced (until it is changed).
+ */
+const canEmail = (contact: Doc<"contacts">) =>
+  !contact.unsubscribed && Boolean(contact.primaryEmail) && !bounceFor(contact, contact.primaryEmail);
 
 /** The named recipients who would actually get it: this workspace's, not deleted, emailable, each once. */
 async function namedRecipients(ctx: QueryCtx, organizationId: Id<"organizations">, ids: Id<"contacts">[]) {
@@ -196,6 +201,7 @@ export const schedule = mutation({
         (c) =>
           !c.deletedAt &&
           !c.unsubscribed &&
+          !bounceFor(c, c.primaryEmail) &&
           c.primaryEmail &&
           c.tags?.some((t) => recipientTags.includes(t))
       ).length;
@@ -207,7 +213,7 @@ export const schedule = mutation({
         )
         .collect();
       recipientCount = contacts.filter(
-        (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail
+        (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail && !bounceFor(c, c.primaryEmail)
       ).length;
     }
 
@@ -278,7 +284,7 @@ export const getRecipientCount = query({
       .collect();
 
     const eligible = contacts.filter(
-      (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail
+      (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail && !bounceFor(c, c.primaryEmail)
     );
 
     if (args.recipientFilter === "tags" && args.recipientTags) {
@@ -394,7 +400,7 @@ export const getRecipients = internalQuery({
       .collect();
 
     const eligible = allContacts.filter(
-      (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail
+      (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail && !bounceFor(c, c.primaryEmail)
     );
 
     if (args.recipientFilter === "tags" && args.recipientTags) {

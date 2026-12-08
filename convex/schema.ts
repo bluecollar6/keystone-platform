@@ -321,8 +321,17 @@ export default defineSchema({
     unsubscribed: v.optional(v.boolean()),
     // Addresses the email service reported as a hard (permanent) bounce, one entry per address (lib/emailBounce).
     // Not a request to stop: senders skip the address only while it is still on the contact, so editing it clears it.
+    // dripAlerted: the agent was told once that a follow-up email is waiting for this address.
     emailBounces: v.optional(
-      v.array(v.object({ address: v.string(), at: v.number(), type: v.literal("permanent"), subType: v.optional(v.string()) })),
+      v.array(
+        v.object({
+          address: v.string(),
+          at: v.number(),
+          type: v.literal("permanent"),
+          subType: v.optional(v.string()),
+          dripAlerted: v.optional(v.boolean()),
+        }),
+      ),
     ),
     // Texting consent, kept in step with the consentRecords table.
     smsConsent: v.optional(v.union(v.literal("granted"), v.literal("revoked"))),
@@ -451,6 +460,7 @@ export default defineSchema({
     ),
     externalId: v.optional(v.string()), // Resend messageId or Twilio SID
     toEmail: v.optional(v.string()), // The address an outbound email went to, so a bounce marks that address
+    ccEmails: v.optional(v.array(v.string())), // Also copied: a bounce on an email to more than one address marks none
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])

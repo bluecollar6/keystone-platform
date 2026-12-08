@@ -7,6 +7,7 @@ import { type Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { RichTextEditor } from "@/components/shared/rich-text-editor";
+import { bouncedLine } from "@/lib/email-bounce";
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -51,10 +52,11 @@ export function EmailComposeModal({
         cc: ccSpouse && spouseEmail ? spouseEmail : undefined,
         subject,
         body,
-      })) as { ok: boolean; message?: string } | null;
-      // Not sent: stay open with the subject and body as typed, and say why.
+      })) as { ok: boolean; message?: string; bouncedAt?: number } | null;
+      // Not sent: stay open with the subject and body as typed, and say why. A bounced address is said with
+      // its date formatted here, the same way the contact page shows it.
       if (result && !result.ok) {
-        setError(result.message ?? "The email was not sent. Try again.");
+        setError(result.bouncedAt ? bouncedLine(result.bouncedAt) : (result.message ?? "The email was not sent. Try again."));
         return;
       }
       onClose();

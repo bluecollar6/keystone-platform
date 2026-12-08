@@ -185,3 +185,55 @@ it("says nothing about a kept request when they never asked to stop, or have no 
   openDelete();
   expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
 });
+
+const bounceAt = Date.UTC(2026, 11, 8, 2); // 02:00 UTC: still Dec 7 in New York
+
+it("says under each address that hard-bounced when it did, in the viewer's own date, and nothing under one that did not", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    state.contact = { emailBounces: [{ address: "alex@example.test", at: bounceAt, type: "permanent", subType: "General" }] };
+    render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+    const line = screen.getByText("The last email to this address bounced on Dec 7, 2026. Check the address.");
+    expect(line.closest("section")).toHaveTextContent("Household member");
+    expect(screen.getAllByText(/bounced on/)).toHaveLength(1);
+  } finally {
+    process.env.TZ = zone;
+  }
+});
+
+it("says nothing about a bounce once the address has been changed", () => {
+  state.contact = { emailBounces: [{ address: "old@example.test", at: bounceAt, type: "permanent" }] };
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(screen.queryByText(/bounced on/)).not.toBeInTheDocument();
+});
+
+it("lets an editor clear a bounce once the person confirmed the address, after saying when to", async () => {
+  state.contact = { emailBounces: [{ address: "morgan@example.test", at: bounceAt, type: "permanent" }] };
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.click(screen.getByRole("button", { name: "The address is right: clear this" }));
+  const yes = screen.getByRole("button", { name: "Yes, clear it" });
+  expect(document.activeElement).toBe(yes);
+  expect(yes).toHaveAccessibleDescription(
+    "Only do this if Morgan Example confirmed this is their address. The email service may still refuse it until it delivers again.",
+  );
+  fireEvent.click(yes);
+  await waitFor(() => expect(state.save).toHaveBeenCalledWith({ contactId: "contact", address: "morgan@example.test" }));
+});
+
+it("puts the cursor back on the clear button on Cancel, and calls nothing", async () => {
+  state.contact = { emailBounces: [{ address: "morgan@example.test", at: bounceAt, type: "permanent" }] };
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.click(screen.getByRole("button", { name: "The address is right: clear this" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1) as HTMLElement);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "The address is right: clear this" })));
+  expect(state.save).not.toHaveBeenCalled();
+});
+
+it("shows a read-only member the bounce with no way to clear it", () => {
+  state.role = "assistant";
+  state.contact = { emailBounces: [{ address: "morgan@example.test", at: bounceAt, type: "permanent" }] };
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(screen.getByText(/bounced on/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "The address is right: clear this" })).not.toBeInTheDocument();
+});

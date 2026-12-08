@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCanEdit } from "@/hooks/use-can-edit";
@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { bouncedLine } from "@/lib/email-bounce";
 import { VerificationBadges } from "./verification-badges";
 import { ContactTextingConsent, useTextingConsent } from "./contact-texting-consent";
 import { ContactEmailChoice } from "./contact-email-choice";
@@ -40,16 +41,113 @@ const date = (value?: number) =>
         year: "numeric",
       })
     : "Not recorded";
+/**
+ * Under an address that hard-bounced: when, and for an editor a way to clear the mark once the person has
+ * confirmed the address. Clearing is kept as a note on the contact with who did it and when.
+ */
+function BounceLine({
+  contactId,
+  name,
+  address,
+  at,
+  canEdit,
+}: {
+  contactId: Id<"contacts">;
+  name: string;
+  address: string;
+  at: number;
+  canEdit: boolean;
+}) {
+  const clear = useMutation(api.emailBounces.clear);
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const explainId = useId();
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  // The cursor goes to "Yes, clear it" when the question opens, and back to the opener on Cancel.
+  const focusNext = useRef<"confirm" | "opener" | null>(null);
+  useEffect(() => {
+    const target = focusNext.current === "confirm" ? confirmButton.current : focusNext.current === "opener" ? opener.current : null;
+    if (target) {
+      focusNext.current = null;
+      target.focus();
+    }
+  });
+  const confirm = async () => {
+    setSaving(true);
+    try {
+      await clear({ contactId, address });
+      toast.success(`The bounce on ${address} was cleared.`);
+    } catch {
+      toast.error("The change could not be saved. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="mt-0.5">
+      <p className="text-xs leading-5 text-destructive">{bouncedLine(at)}</p>
+      {canEdit && !confirming ? (
+        <button
+          ref={opener}
+          type="button"
+          className="text-xs font-medium text-primary hover:underline"
+          onClick={() => {
+            focusNext.current = "confirm";
+            setConfirming(true);
+          }}
+        >
+          The address is right: clear this
+        </button>
+      ) : null}
+      {canEdit && confirming ? (
+        <div className="mt-1.5 space-y-2">
+          <p id={explainId} className="text-xs leading-5 text-muted-foreground">
+            Only do this if {name} confirmed this is their address. The email service may still refuse it until it delivers
+            again.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              ref={confirmButton}
+              size="sm"
+              variant="outline"
+              aria-describedby={explainId}
+              disabled={saving}
+              onClick={() => void confirm()}
+            >
+              Yes, clear it
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={saving}
+              onClick={() => {
+                focusNext.current = "opener";
+                setConfirming(false);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Person({
   name,
   email,
   phone,
   label,
+  bounce,
 }: {
   name: string;
   email?: string;
   phone?: string;
   label: string;
+  /** When the email service last reported this address as a hard bounce, and who may clear it. */
+  bounce?: { contactId: Id<"contacts">; at: number; canEdit: boolean };
 }) {
   return (
     <section className="min-w-0">
@@ -65,6 +163,9 @@ function Person({
       ) : (
         <p className="text-sm leading-7 text-muted-foreground/80">No email recorded</p>
       )}
+      {email && bounce ? (
+        <BounceLine contactId={bounce.contactId} name={name} address={email} at={bounce.at} canEdit={bounce.canEdit} />
+      ) : null}
       {phone ? (
         <a
           href={`tel:${phone}`}
@@ -204,6 +305,11 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
         </Link>
       </div>
     );
+  // A hard bounce counts only while that address is still on the contact, so changing the email clears it.
+  const bounceOf = (email: string | undefined) => {
+    const at = email ? contact.emailBounces?.find((bounce) => bounce.address === email.trim().toLowerCase())?.at : undefined;
+    return at === undefined ? undefined : { contactId, at, canEdit };
+  };
   if (editing)
     return (
       <div className="max-w-3xl rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
@@ -360,6 +466,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                   email={contact.primaryEmail}
                   phone={contact.primaryPhone}
                   label="Primary contact"
+                  bounce={bounceOf(contact.primaryEmail)}
                 />
                 {(contact.spouseName ||
                   contact.spouseEmail ||
@@ -369,6 +476,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                     email={contact.spouseEmail}
                     phone={contact.spousePhone}
                     label="Household member"
+                    bounce={bounceOf(contact.spouseEmail)}
                   />
                 )}
               </div>

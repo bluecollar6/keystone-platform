@@ -53,3 +53,23 @@ it("can still be closed with Escape when it is not sending", async () => {
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   await waitFor(() => expect(onClose).toHaveBeenCalled());
 });
+
+it("says a bounced address's date in the viewer's own time, as the contact page does, and keeps the message", async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    // 02:00 UTC on Dec 8 is still Dec 7 in New York; the server's own sentence (in UTC) is not shown.
+    mocks.send.mockResolvedValue({
+      ok: false,
+      message: "The last email to this address bounced on Dec 8, 2026. Check the address.",
+      bouncedAt: Date.UTC(2026, 11, 8, 2),
+    });
+    const onClose = open();
+    fireEvent.click(screen.getByRole("button", { name: "Send Email" }));
+    expect(await screen.findByText("The last email to this address bounced on Dec 7, 2026. Check the address.")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect((screen.getByPlaceholderText("Email subject") as HTMLInputElement).value).toBe("Saturday showing");
+  } finally {
+    process.env.TZ = zone;
+  }
+});

@@ -6,6 +6,7 @@ import { logger } from "./lib/logger";
 import { countsAsContact, markContacted, wentThrough } from "./lib/lastContacted";
 import { recordSpamComplaint } from "./lib/emailOptOut";
 import { acceptWebhook } from "./lib/webhookReceipt";
+import { recordBounce } from "./lib/emailBounce";
 
 /**
  * Internal query to get an org by Clerk org ID.
@@ -49,6 +50,10 @@ export const createRecord = internalMutation({
       )
     ),
     externalId: v.optional(v.string()),
+    // The address an outbound email went to, so a bounce can mark that address.
+    toEmail: v.optional(v.string()),
+    // Every other address it was copied to: a bounce on an email to more than one address marks none.
+    ccEmails: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     // Look up the contact to get the orgId
@@ -65,6 +70,10 @@ export const createRecord = internalMutation({
       body: args.body,
       status: args.status,
       externalId: args.externalId,
+      ...(args.toEmail?.trim() ? { toEmail: args.toEmail.trim().toLowerCase() } : {}),
+      ...(args.ccEmails?.some((email) => email.trim())
+        ? { ccEmails: args.ccEmails.map((email) => email.trim().toLowerCase()).filter(Boolean) }
+        : {}),
       createdAt,
     });
 
@@ -99,6 +108,9 @@ export const updateStatus = internalMutation({
     // The webhook event's id (svix-id). A retried event with an id already applied changes nothing;
     // the receipt is written in this same transaction as the change it guards.
     eventId: v.optional(v.string()),
+    // For a bounce, the kind the email service reported ("Permanent", "Transient", ...). Only classifies it.
+    bounceType: v.optional(v.string()),
+    bounceSubType: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     if (!(await acceptWebhook(ctx, "resend", args.eventId))) return null;
@@ -119,6 +131,8 @@ export const updateStatus = internalMutation({
     // A spam complaint stops the person's marketing emails. The contact and
     // workspace come from this message record, never from the report itself.
     if (args.status === "complained") await recordSpamComplaint(ctx, comm);
+    // A permanent bounce marks the address the message went to, so senders skip it until it is changed.
+    if (args.status === "bounced") await recordBounce(ctx, comm, { type: args.bounceType, subType: args.bounceSubType });
 
     // A message that was waiting and is now confirmed counts from when it went out.
     if (countsAsContact({ ...comm, status: args.status })) {

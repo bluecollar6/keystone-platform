@@ -145,10 +145,15 @@ http.route({
 
     const status = statusMap[event.type];
     if (status && event.data?.email_id) {
+      // A bounce's kind only classifies it (permanent or not); the message is still found by its id.
+      const bounce = status === "bounced" ? (event.data as { bounce?: { type?: unknown; subType?: unknown } }).bounce : undefined;
+      const text = (value: unknown) => (typeof value === "string" ? value.slice(0, 60) : undefined);
       await ctx.runMutation(internal.communications.updateStatus, {
         externalId: event.data.email_id,
         // Verified above: a retry of the same event carries the same id and is applied once.
         eventId: svixId,
+        bounceType: text(bounce?.type),
+        bounceSubType: text(bounce?.subType),
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         status: status as any,
       });

@@ -6,6 +6,7 @@ import { internal, api } from "./_generated/api";
 import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
 import { emailNotSentMessage, sendWithRetry } from "./lib/resendSend";
+import { bounceFor, bounceRefusal } from "./lib/emailBounce";
 
 /**
  * Send an email via Resend and log it as a communication.
@@ -38,6 +39,12 @@ export const sendEmail = action({
     const addresses = [contact.primaryEmail, contact.spouseEmail].map(email => email?.trim().toLowerCase()).filter(Boolean);
     if ([args.to, args.cc].some(email => email !== undefined && !addresses.includes(email.trim().toLowerCase()))) {
       throw new Error("Choose an email address on this contact");
+    }
+    // An address the email service reported as a hard bounce is not sent to until it is changed or cleared.
+    // Returned, not thrown, with the time, so the screen says the date the same way the contact page does.
+    for (const email of [args.to, args.cc]) {
+      const bounce = bounceFor(contact, email);
+      if (bounce) return { ok: false as const, message: bounceRefusal(bounce), bouncedAt: bounce.at };
     }
 
     // Build from address
@@ -86,6 +93,8 @@ export const sendEmail = action({
       body: args.body,
       status: result.error ? "failed" : "sent",
       externalId: externalId ?? undefined,
+      toEmail: args.to,
+      ...(args.cc ? { ccEmails: [args.cc] } : {}),
     });
 
     // The screen keeps the message open and shows why, so nothing typed is lost.

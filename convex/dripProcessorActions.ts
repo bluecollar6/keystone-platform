@@ -10,6 +10,7 @@ const internal = _internal as any;
 import { substituteVariables } from "./templates";
 import { sendFailureKind, sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
+import { bounceFor } from "./lib/emailBounce";
 
 /**
  * Process all due drip enrollments.
@@ -44,6 +45,17 @@ export const processDueEnrollments = internalAction({
         if (data.contact.unsubscribed) {
           await ctx.runMutation(internal.dripProcessor.markUnsubscribed, {
             enrollmentId: enrollment._id,
+          });
+          skipped++;
+          continue;
+        }
+
+        // An email step to an address that hard-bounced waits, unchanged, until the address is changed or
+        // cleared. The agent is told once per contact and address, not on every daily run.
+        if (data.step.channel === "email" && bounceFor(data.contact, data.contact.primaryEmail)) {
+          await ctx.runMutation(internal.emailBounces.alertDripWaiting, {
+            contactId: data.contact._id,
+            address: data.contact.primaryEmail,
           });
           skipped++;
           continue;
@@ -106,6 +118,7 @@ export const processDueEnrollments = internalAction({
               body,
               status: result.error ? "failed" : "sent",
               externalId,
+              toEmail: recipientEmail,
             });
 
             // Not sent: stay on this step so the next run tries it again.
