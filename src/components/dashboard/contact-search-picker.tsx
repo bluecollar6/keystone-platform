@@ -20,11 +20,14 @@ export function ContactSearchPicker({
   label,
   disabled,
   onPick,
+  returnFocusTo,
 }: {
   /** What the search box is for, e.g. "Search for the seller". */
   label: string;
   disabled?: boolean;
   onPick: (contact: PickedContact) => void;
+  /** The id of the picker this fills; keyboard focus goes back to it once a match is chosen. */
+  returnFocusTo: string;
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -63,6 +66,8 @@ export function ContactSearchPicker({
             onPick(contact);
             setText("");
             setOpen(false);
+            // The search box is about to go; without this, focus would fall to the page itself.
+            document.getElementById(returnFocusTo)?.focus();
           }}
         />
       ) : null}

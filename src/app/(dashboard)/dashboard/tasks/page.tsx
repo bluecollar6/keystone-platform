@@ -699,6 +699,7 @@ function TaskForm({
               onValueChange={(v) => v !== null && setLinkedContactId(v)}
             >
               <SelectTrigger
+                id="task-link-contact"
                 aria-label="Link contact"
                 className="w-full"
               >
@@ -718,6 +719,7 @@ function TaskForm({
             {pickList?.more ? (
               <ContactSearchPicker
                 label="Search for a contact"
+                returnFocusTo="task-link-contact"
                 onPick={(contact) => {
                   setFound(contact);
                   setLinkedContactId(contact._id);

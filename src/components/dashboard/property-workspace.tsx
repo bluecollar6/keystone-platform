@@ -574,6 +574,7 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
             {pickList?.more ? (
               <ContactSearchPicker
                 label="Search for the seller"
+                returnFocusTo="detail-seller"
                 disabled={!canEdit}
                 onPick={(contact) => {
                   setFound(contact);

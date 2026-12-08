@@ -866,6 +866,7 @@ describe("Property page", () => {
     fireEvent.change(details.getByLabelText("Search for the seller"), { target: { value: "zelda" } });
     fireEvent.click(details.getByRole("button", { name: "Zelda Young · zelda@example.com" }));
     expect(details.getByLabelText("Seller")).toHaveValue("zelda");
+    expect(details.getByLabelText("Seller")).toHaveFocus();
     expect(details.getByRole("option", { name: "Zelda Young" })).toBeInTheDocument();
     expect(details.queryByLabelText("Search for the seller")).not.toBeInTheDocument();
     fireEvent.click(details.getByRole("button", { name: "Save details" }));

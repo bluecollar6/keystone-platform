@@ -87,6 +87,8 @@ describe("Tasks: Link Contact past the first 500", () => {
     expect(state.pagedArgs.at(-1)).toEqual({ sort: "name", descending: false, search: "zelda" });
     fireEvent.click(screen.getByRole("button", { name: "Zelda Young · zelda@example.com" }));
     expect(screen.getByLabelText("Link contact")).toHaveTextContent("Zelda Young");
+    // Focus goes back to the picker it filled, not to the page.
+    expect(screen.getByLabelText("Link contact")).toHaveFocus();
     vi.useRealTimers();
 
     fireEvent.click(screen.getByRole("button", { name: "Create Task" }));
@@ -105,7 +107,8 @@ describe("Tasks: Link Contact past the first 500", () => {
     fireEvent.change(box, { target: { value: "nobody" } });
     act(() => { vi.advanceTimersByTime(300); });
     expect(screen.getByText("Still looking through your contacts…")).toBeInTheDocument();
-    fireEvent.keyDown(box, { key: "Enter" });
+    // keyDown returns false when the default (sending the form) was prevented.
+    expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(false);
     expect(state.calls).toEqual([]);
 
     status = "Exhausted";
