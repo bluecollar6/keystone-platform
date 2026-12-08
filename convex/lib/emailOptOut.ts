@@ -13,6 +13,10 @@ const BY_NAME_MAX = 120;
 /** Who a carried-over stop is recorded under when no one is signed in (a website form, an open house sign-in). */
 export const SYSTEM_ACTOR = "system";
 export const CARRIED_NOTE = "Carried over: this email address had already asked to stop.";
+export const SPAM_NOTE = "Marked one of your emails as spam.";
+export const SPAM_CARRIED_NOTE = "Carried over: this email address marked one of your emails as spam.";
+export const SPAM_SAME_ADDRESS_NOTE = "Another contact with this email address marked one of your emails as spam.";
+export const SPAM_RESTART_REFUSAL = "This person marked your email as spam, so marketing emails to them stay off.";
 /** Bound on the contacts read per address when looking for an earlier stop. */
 const SAME_ADDRESS_READ = 50;
 
@@ -29,7 +33,9 @@ function cleanText(value: string | null | undefined, max: number): string | unde
   return text ? text : undefined;
 }
 
-async function record(ctx: MutationCtx, change: Change, action: "stopped" | "restarted", source: "agent" | "carried" = "agent") {
+type Source = Doc<"emailOptOutRecords">["source"];
+
+async function record(ctx: MutationCtx, change: Change, action: "stopped" | "restarted", source: Source = "agent") {
   await ctx.db.patch(change.contact._id, { unsubscribed: action === "stopped" });
   await ctx.db.insert("emailOptOutRecords", {
     organizationId: change.contact.organizationId,
@@ -53,8 +59,8 @@ export async function recordEmailRestart(ctx: MutationCtx, change: Change): Prom
   await record(ctx, change, "restarted");
 }
 
-/** The newest decision about an address: when it was made, and whether it was a stop. */
-type Decision = { at: number; stopped: boolean };
+/** The newest decision about an address: when it was made, whether it was a stop, and whether that stop was a spam complaint. */
+type Decision = { at: number; stopped: boolean; spam: boolean };
 
 /**
  * The newest decision any other contact in this workspace, deleted ones
@@ -86,9 +92,9 @@ async function newestDecision(
       .first();
     const decision: Decision | null = row
       ? // The system creation time always increases, so two decisions in the same millisecond still order.
-        { at: row._creationTime, stopped: row.action === "stopped" }
+        { at: row._creationTime, stopped: row.action === "stopped", spam: row.action === "stopped" && row.source === "spam_complaint" }
       : contact.unsubscribed
-        ? { at: 0, stopped: true }
+        ? { at: 0, stopped: true, spam: false }
         : null;
     if (decision && (!newest || decision.at > newest.at)) newest = decision;
   }
@@ -119,10 +125,74 @@ export async function carryEmailStop(
   ];
   // Each address on its own: a stop that is the newest decision for either address carries.
   if (!decisions.some((decision) => decision?.stopped)) return false;
+  // A spam complaint carries as a spam complaint, so the copy is locked against a switch back on too.
+  const spam = decisions.some((decision) => decision?.spam);
   const member = identity ? await getOrgUser(ctx, contact.organizationId, identity.subject) : null;
   const actor = identity
     ? { clerkUserId: identity.subject, byName: member?.name ?? identity.name ?? null }
     : { clerkUserId: SYSTEM_ACTOR, byName: null };
-  await record(ctx, { contact, ...actor, note: CARRIED_NOTE }, "stopped", "carried");
+  if (spam) {
+    await record(ctx, { contact, ...actor, note: SPAM_CARRIED_NOTE }, "stopped", "spam_complaint");
+  } else {
+    await record(ctx, { contact, ...actor, note: CARRIED_NOTE }, "stopped", "carried");
+  }
   return true;
+}
+
+/**
+ * Whether marketing emails to this contact must stay off because of a spam
+ * complaint: its own newest record is a complaint, or the newest decision
+ * another contact in the workspace holds for either of its addresses is one.
+ */
+export async function spamLocked(ctx: MutationCtx, contact: Doc<"contacts">): Promise<boolean> {
+  const own = await newestRecord(ctx, contact._id);
+  if (own?.action === "stopped" && own.source === "spam_complaint") return true;
+  for (const email of [contact.primaryEmail, contact.spouseEmail]) {
+    if ((await newestDecision(ctx, contact.organizationId, email, contact._id))?.spam) return true;
+  }
+  return false;
+}
+
+/** The contact's newest record, or null when none was ever kept. */
+export async function newestRecord(ctx: MutationCtx, contactId: Id<"contacts">) {
+  return await ctx.db
+    .query("emailOptOutRecords")
+    .withIndex("by_contactId", (q) => q.eq("contactId", contactId))
+    .order("desc")
+    .first();
+}
+
+/**
+ * The email service reported that the person a message went to marked it as
+ * spam. The contact comes from our own record of that message, never from an
+ * address in the report, so it is always the workspace that sent it. Their
+ * marketing emails stop, recorded as a spam complaint, so that an agent cannot
+ * switch them back on. A repeat of the same report, or a second complaint
+ * while one already stands, writes nothing. A stop the agent recorded earlier
+ * gets the complaint on top, because otherwise that stop could be switched
+ * back on by the agent. Every other contact in the same workspace with the
+ * same main email that still gets emails is stopped too, each with its own
+ * complaint row; ones already stopped are held by spamLocked.
+ */
+export async function recordSpamComplaint(ctx: MutationCtx, message: Doc<"communications">): Promise<boolean> {
+  if (message.channel !== "email" || message.direction !== "outbound") return false;
+  const contact = await ctx.db.get(message.contactId);
+  if (!contact || contact.organizationId !== message.organizationId) return false;
+  const newest = await newestRecord(ctx, contact._id);
+  const already = contact.unsubscribed && newest?.action === "stopped" && newest.source === "spam_complaint";
+  if (!already) {
+    await record(ctx, { contact, clerkUserId: SYSTEM_ACTOR, byName: null, note: SPAM_NOTE }, "stopped", "spam_complaint");
+  }
+  const address = contact.primaryEmail?.trim().toLowerCase();
+  if (address) {
+    const same = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId_email", (q) => q.eq("organizationId", contact.organizationId).eq("primaryEmail", address))
+      .take(SAME_ADDRESS_READ);
+    for (const other of same) {
+      if (other._id === contact._id || other.unsubscribed) continue;
+      await record(ctx, { contact: other, clerkUserId: SYSTEM_ACTOR, byName: null, note: SPAM_SAME_ADDRESS_NOTE }, "stopped", "spam_complaint");
+    }
+  }
+  return !already;
 }

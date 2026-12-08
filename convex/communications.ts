@@ -4,6 +4,7 @@ import { getAuthenticatedOrg, getWritableOrg, getClerkClaims } from "./auth";
 import { type Id } from "./_generated/dataModel";
 import { logger } from "./lib/logger";
 import { countsAsContact, markContacted, wentThrough } from "./lib/lastContacted";
+import { recordSpamComplaint } from "./lib/emailOptOut";
 
 /**
  * Internal query to get an org by Clerk org ID.
@@ -109,6 +110,10 @@ export const updateStatus = internalMutation({
     }
 
     await ctx.db.patch(comm._id, { status: args.status });
+
+    // A spam complaint stops the person's marketing emails. The contact and
+    // workspace come from this message record, never from the report itself.
+    if (args.status === "complained") await recordSpamComplaint(ctx, comm);
 
     // A message that was waiting and is now confirmed counts from when it went out.
     if (countsAsContact({ ...comm, status: args.status })) {

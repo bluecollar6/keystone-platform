@@ -271,4 +271,70 @@ describe("Marketing emails, on a contact's page", () => {
     expect(card().getByText("No main email address on file, so newsletters and follow-up emails do not reach them.")).toBeInTheDocument();
     expect(card().queryByText(/You can still record/)).toBeNull();
   });
+
+  it("after a spam complaint, says so and offers no switch back on, even to an editor", () => {
+    state.choice = {
+      unsubscribed: true,
+      since: AT,
+      carried: false,
+      spam: true,
+      records: [
+        { _id: "r1", action: "stopped", source: "spam_complaint", byName: null, note: "Marked one of your emails as spam.", createdAt: AT },
+      ],
+    };
+    show();
+    expect(
+      card().getByText(
+        `Marked one of your emails as spam on ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}. Marketing emails are stopped.`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      card().getByText(`After a spam complaint, marketing emails stay off. ${PLATFORM_NAME} has no way to switch them back on.`),
+    ).toBeInTheDocument();
+    expect(card().queryByRole("button", { name: "They asked to get emails again" })).toBeNull();
+    expect(card().queryByRole("button", { name: "Stop marketing emails" })).toBeNull();
+    fireEvent.click(card().getByRole("button", { name: "Show record" }));
+    expect(card().getByText(/· Marked one of your emails as spam\./)).toBeInTheDocument();
+    expect(card().queryByText(/^Note:/)).toBeNull();
+  });
+
+  it("names where a carried complaint came from in the record", () => {
+    state.choice = {
+      unsubscribed: true, since: AT, carried: false, spam: true,
+      records: [{
+        _id: "r1", action: "stopped", source: "spam_complaint", byName: null,
+        note: "Carried over: this email address marked one of your emails as spam.", createdAt: AT,
+      }],
+    };
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Show record" }));
+    expect(card().getByText(/· Carried over: this email address marked one of your emails as spam\./)).toBeInTheDocument();
+  });
+
+  it("closes the switch-back panel when a complaint arrives while it is open", () => {
+    state.choice = STOPPED;
+    const view = show();
+    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    expect(card().getByLabelText("Why?")).toBeInTheDocument();
+    state.choice = {
+      ...STOPPED, spam: true,
+      records: [{ _id: "r2", action: "stopped", source: "spam_complaint", byName: null, note: "Marked one of your emails as spam.", createdAt: AT + 1 }, ...STOPPED.records],
+    };
+    view.rerender(<ContactEmailChoice contactId={"c1" as Id<"contacts">} name="Dana Seller" hasMainEmail canEdit />);
+    expect(card().queryByLabelText("Why?")).toBeNull();
+    expect(card().queryByRole("button", { name: "Switch emails back on" })).toBeNull();
+    expect(card().getByText(/^Marked one of your emails as spam on /)).toBeInTheDocument();
+  });
+
+  it("shows the spam refusal as it is, not as a failed save", async () => {
+    state.choice = STOPPED;
+    show();
+    state.fail = "[CONVEX M(emailOptOut:restart)] Uncaught Error: This person marked your email as spam, so marketing emails to them stay off.";
+    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    fireEvent.change(card().getByLabelText("Why?"), { target: { value: "They asked on a call" } });
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("This person marked your email as spam, so marketing emails to them stay off."),
+    );
+  });
 });

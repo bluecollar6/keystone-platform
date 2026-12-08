@@ -3,7 +3,7 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
-import { EMAIL_NOTE_MAX, recordEmailRestart, recordEmailStop } from "./lib/emailOptOut";
+import { EMAIL_NOTE_MAX, SPAM_RESTART_REFUSAL, recordEmailRestart, recordEmailStop, spamLocked } from "./lib/emailOptOut";
 
 /** How many changes the contact page shows in its record. */
 const RECORDS_SHOWN = 25;
@@ -12,7 +12,7 @@ const RESTART_REASON_MIN = 5;
 const recordValidator = v.object({
   _id: v.id("emailOptOutRecords"),
   action: v.union(v.literal("stopped"), v.literal("restarted")),
-  source: v.union(v.literal("agent"), v.literal("carried")),
+  source: v.union(v.literal("agent"), v.literal("carried"), v.literal("spam_complaint")),
   byName: v.union(v.string(), v.null()),
   note: v.union(v.string(), v.null()),
   createdAt: v.number(),
@@ -32,6 +32,8 @@ export const forContact = query({
       since: v.union(v.number(), v.null()),
       // True when the current stop was carried over from the same address, not asked by this person here.
       carried: v.boolean(),
+      // True when the current stop is a spam complaint (its own or carried): marketing emails stay off.
+      spam: v.boolean(),
       records: v.array(recordValidator),
     }),
   ),
@@ -56,7 +58,13 @@ export const forContact = query({
       }));
     const unsubscribed = Boolean(contact.unsubscribed);
     const stopped = unsubscribed ? records.find((row) => row.action === "stopped") : undefined;
-    return { unsubscribed, since: stopped?.createdAt ?? null, carried: stopped?.source === "carried", records };
+    return {
+      unsubscribed,
+      since: stopped?.createdAt ?? null,
+      carried: stopped?.source === "carried",
+      spam: stopped?.source === "spam_complaint",
+      records,
+    };
   },
 });
 
@@ -88,9 +96,9 @@ export const stop = mutation({
  * Switch marketing emails back on, with a written reason kept alongside the
  * name and date. Agents and above. For now the agent may do this, because
  * there is no form yet through which a person can ask to be emailed again and
- * a mistaken stop needs a way back. Once a stop can come from an unsubscribe
- * link or a spam complaint, only the person may sign up again for those: the
- * agent gets no switch back for a stop with that source.
+ * a mistaken stop needs a way back. A stop from a spam complaint is the
+ * person's own act, so only they may ask to be emailed again: the agent is
+ * refused. (The same will apply to the unsubscribe link once it exists.)
  */
 export const restart = mutation({
   args: { contactId: v.id("contacts"), reason: v.string() },
@@ -98,6 +106,8 @@ export const restart = mutation({
   handler: async (ctx, args) => {
     const { contact, clerkUserId, byName } = await writableContact(ctx, args.contactId);
     if (!contact.unsubscribed) throw new Error("Emails are already on for this contact");
+    // Its own complaint, a complaint carried to it, or a complaint that is the newest decision for one of its addresses.
+    if (await spamLocked(ctx, contact)) throw new Error(SPAM_RESTART_REFUSAL);
     const reason = args.reason.trim();
     if (reason.length < RESTART_REASON_MIN) throw new Error("Say why you are switching emails back on");
     await recordEmailRestart(ctx, { contact, clerkUserId, byName, note: reason.slice(0, EMAIL_NOTE_MAX) });

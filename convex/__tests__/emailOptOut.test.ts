@@ -106,7 +106,7 @@ describe("marketing emails: switching back on", () => {
   it("gives an older flag with no record no date and no rows, and still lets it be switched back with a reason", async () => {
     const { t, dana, asA } = await setup();
     await t.run((ctx) => ctx.db.patch(dana, { unsubscribed: true }));
-    expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({ unsubscribed: true, since: null, carried: false, records: [] });
+    expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({ unsubscribed: true, since: null, carried: false, spam: false, records: [] });
     await asA.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked on a call on Dec 8" });
     expect(await flag(t, dana)).toBe(false);
     expect(await rowsOf(t, dana)).toHaveLength(1);

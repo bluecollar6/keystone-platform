@@ -372,8 +372,10 @@ export default defineSchema({
     contactId: v.id("contacts"),
     action: v.union(v.literal("stopped"), v.literal("restarted")),
     // "agent": an agent recorded it. "carried": a new contact whose email address had already asked to stop
-    // in this workspace (lib/emailOptOut carryEmailStop). Later: the unsubscribe link and spam complaints.
-    source: v.union(v.literal("agent"), v.literal("carried")),
+    // in this workspace (lib/emailOptOut carryEmailStop). "spam_complaint": the email service reported that
+    // they marked one of our emails as spam (Resend webhook); only they can ask to be emailed again.
+    // Later: the unsubscribe link.
+    source: v.union(v.literal("agent"), v.literal("carried"), v.literal("spam_complaint")),
     clerkUserId: v.string(),
     byName: v.optional(v.string()), // their name at the time, so it survives them leaving the team
     note: v.optional(v.string()),

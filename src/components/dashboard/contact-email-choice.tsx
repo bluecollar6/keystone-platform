@@ -14,18 +14,30 @@ import { PLATFORM_NAME } from "@/lib/constants";
 type EmailRecord = {
   _id: string;
   action: "stopped" | "restarted";
-  source: "agent" | "carried";
+  source: "agent" | "carried" | "spam_complaint";
   byName: string | null;
   note: string | null;
   createdAt: number;
 };
 
-export type EmailChoice = { unsubscribed: boolean; since: number | null; carried: boolean; records: EmailRecord[] };
+export type EmailChoice = {
+  unsubscribed: boolean;
+  since: number | null;
+  carried: boolean;
+  /** The current stop is a spam complaint: marketing emails stay off, so there is no switch back. */
+  spam?: boolean;
+  records: EmailRecord[];
+};
 
 const NOTE_MAX = 300;
 const REASON_MIN = 5;
 /** The server's own refusals, shown as they are; anything else gets the general line. */
-const KNOWN_ERRORS = ["Contact not found", "Emails are already on for this contact", "Say why you are switching emails back on"];
+const KNOWN_ERRORS = [
+  "Contact not found",
+  "Emails are already on for this contact",
+  "Say why you are switching emails back on",
+  "This person marked your email as spam, so marketing emails to them stay off.",
+];
 
 const day = (value: number) => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 const when = (value: number) =>
@@ -129,7 +141,9 @@ export function ContactEmailChoice({
       {choice.unsubscribed ? (
         <>
           <p className="font-medium">
-            {choice.since && choice.carried
+            {choice.since && choice.spam
+              ? `Marked one of your emails as spam on ${day(choice.since)}. Marketing emails are stopped.`
+              : choice.since && choice.carried
               ? `Stopped automatically since ${day(choice.since)}: an email address on this contact had already asked to stop.`
               : choice.since
                 ? `Asked not to get marketing emails since ${day(choice.since)}`
@@ -138,6 +152,11 @@ export function ContactEmailChoice({
           {choice.since ? null : (
             <p className="mt-1 text-xs leading-5 text-muted-foreground">When this was set was not recorded.</p>
           )}
+          {choice.spam ? (
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              After a spam complaint, marketing emails stay off. {PLATFORM_NAME} has no way to switch them back on.
+            </p>
+          ) : null}
         </>
       ) : (
         <p className="leading-6">
@@ -184,7 +203,7 @@ export function ContactEmailChoice({
             </Button>
           </div>
         </div>
-      ) : mode === "restarting" ? (
+      ) : mode === "restarting" && !choice.spam ? (
         <div className="mt-3 border-t pt-3">
           <p id={questionId} className="font-medium">
             Email {name} again?
@@ -228,7 +247,7 @@ export function ContactEmailChoice({
               Stop marketing emails
             </Button>
           ) : null}
-          {canEdit && choice.unsubscribed ? (
+          {canEdit && choice.unsubscribed && !choice.spam ? (
             <button
               ref={opener}
               type="button"
@@ -250,19 +269,22 @@ export function ContactEmailChoice({
         <ul className="mt-3 space-y-3 border-t pt-3 text-xs leading-5">
           {choice.records.map((record) => {
             const carried = record.source === "carried";
+            const spam = record.source === "spam_complaint";
             const what = record.action === "stopped" ? "Stopped" : "Switched back on";
             return (
               <li key={record._id}>
                 <p>
                   <span className="font-medium">{when(record.createdAt)}</span>
                   {" · "}
-                  {carried
+                  {spam
+                    ? (record.note ?? "Marked one of your emails as spam.")
+                    : carried
                     ? "Stopped automatically: this address had already asked to stop."
                     : record.byName
                       ? `${what} by ${record.byName}`
                       : what}
                 </p>
-                {record.note && !carried ? <p className="mt-1 text-muted-foreground">Note: {record.note}</p> : null}
+                {record.note && !carried && !spam ? <p className="mt-1 text-muted-foreground">Note: {record.note}</p> : null}
               </li>
             );
           })}
