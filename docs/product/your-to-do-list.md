@@ -84,6 +84,13 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **The bot's choice, say if you disagree:** when newsletters are switched on, each newsletter email will count toward the plan's monthly email number (today they are not counted at all).
 - **Contact page wording.** The banner says "Unsubscribed from marketing" while the new card says "Asked not to get marketing emails", and the delete question is small grey text at the very bottom with its button half off a laptop screen. Recommendation: one wording, and a proper confirmation box for delete.
 
+- **Unsubscribe link (being built): three things only you or a lawyer can settle.**
+  1. After someone marks an email as spam, should they ever be able to get your emails again? The email service itself blocks an address that complained, so a "confirm you want emails again" message would never reach them. Today's choice: it stays off for good, and the unsubscribe page says so. Recommendation: keep it that way.
+  2. **Ask the attorney:** the law wants marketing email to say it is an advertisement unless the person agreed beforehand. People imported from a file may not have agreed. Does the footer need an "Advertisement" line?
+  3. **Ask the attorney:** Florida wants the brokerage's licensed name on advertising. The email footer shows the workspace name, which could be a team name (a tester typed one at sign-up). Does the footer need the brokerage's licensed name?
+- **Unsubscribe link: two things you will have to do once it is built.** Type your business mailing address into Settings, Website (the law requires it at the bottom of each marketing email; nothing sends without it). And one backend setup step that makes the links unforgeable; the bot will write out the exact steps.
+- **A real, monitored support address.** An alert now tells an agent "Do not text that number" when a STOP could not be fully applied, but cannot say who to tell: the only support address in the product is a stand-in.
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.

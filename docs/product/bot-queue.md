@@ -5,13 +5,15 @@ and what the bot found in the code. Colin's rules for this run: work the to-do l
 order; never change how a finished feature works (flyers, promo video, social posts);
 keep the Heritage look; anything that needs him goes on `your-to-do-list.md`.
 
-## Where the bot is (2026-12-08)
+## Where the bot is (2026-12-08, afternoon)
 
-Run at most one builder, one reviewer and one tester together. New helper panes often fail to start (the Mac is short of memory): reuse the helpers already open.
+Run at most one builder, one reviewer and one tester together where possible. New helper panes often fail to start (the Mac is short of memory): reuse the helpers already open.
 
-- Under way: the walk of "Stop marketing emails" (a tester); a code review of the Contacts Back change (ee9ef8e).
-- Walks owed: "Put in walkthrough order" with read photos (only Colin can, it needs the paid reading); the one-figure cost card passed (B).
-- The site runs on port 3000, started by the bot on 2026-12-08 (stop it when the run ends only if Colin did not ask to keep it).
+- **Contacts Back/address (ee9ef8e, cb1781d) is saved but still drops a menu click about 2 times in 27** when clicking within a fraction of a second of typing a search. Two attempts to fix it by writing the address differently failed a real-browser check (the second, uncommitted in contact-workspace.tsx, also let Next reset the address). New direction with builder-2: keep the list state out of the address altogether (session memory per history entry). Bar: 50 of 50 type-then-click in a real browser before saving.
+- **Unsubscribe link** (to-do line 283): plan reviewed (9 must-fixes folded in); builder-3 is building; needs a full code review and a walk; needs the owner afterwards (mailing address, one backend secret).
+- **Onboarding "bring your contacts" (#26)**: builder-2, paused behind the Back fix.
+- Walks owed: "Put in walkthrough order" with read photos (only Colin can: paid reading).
+- The site runs on port 3000, started by the bot on 2026-12-08.
 
 ## Up next
 
@@ -22,8 +24,6 @@ bottom, then the build list.
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
 | 41 | Adding a property: attach photos as they upload, so closing the tab does not leave a house with none; note an interrupted upload next time | Getting started | medium | yes | ready (changes the shared upload hook: plan carefully) |
-| 47 | Contacts past 10,000 (slice 3; steps 1, 2 and 4 saved: 12ee0a3, 31f5da9, 54df6e9; step 3 inbound texts building; 5 tags and 6 reports to do): import duplicate checks and inbound text matching by index, tag rename in batches | Contacts | medium-large | yes | ready; must be done before texting is switched on |
-| 48 | Newsletters: keep a record per recipient with the email service's id, so a complaint or bounce on a newsletter finds the person | Email, before any send | medium | yes | ready (hidden screen) |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
 | 15 | "Check more deeply" beside the flyer's wording check (a button that only adds; a few cents, stand-in for the test) | Launch kit | medium | yes | ready (stand-in) |
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
@@ -52,6 +52,8 @@ bottom, then the build list.
 ## Done
 | What | Saved as | Date | New-person grade |
 |------|----------|------|------------------|
+| Contacts past 10,000 (slice 3, all six steps): match keys, import by index, incoming texts by key with STOP reaching everyone, public forms by index, tags in batches, reports bounded | 12ee0a3, 31f5da9, 0b2e568, d6cfe63, 54df6e9, c5fbc05, aec1391, bb39e4e | 2026-12-08 | not walked: no screen changed for under 500 contacts; each step reviewed |
+| Newsletters (hidden): a record per recipient; "Send now" and Schedule send what is on screen; merge values escaped; unknown fields refused; template and campaign screens say which fields work | 11f30ee, fa9c02c, 972cdaf, 08b219b, 20d2d54 | 2026-12-08 | not walked: hidden screens; reviewed |
 | Stop marketing emails: walk fixes, original request shown, same-address contacts stop together | 75aef7d, f63c306 | 2026-12-08 | B (second walk) |
 | Email: permanently bounced addresses marked, skipped, clearable; repeated webhook events applied once | 9d68f28, 7623c41 | 2026-12-08 | not walked: needs a real email service; reviewed |
 | Contacts: Back returns to the same page, search and order; First and Last; the list never claims to be empty while loading | ee9ef8e, 69dff99, c49e47a | 2026-12-08 | B (real-browser walk) |
