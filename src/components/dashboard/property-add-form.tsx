@@ -304,7 +304,11 @@ export function PropertyAddForm({
   const [filled, setFilled] = useState(false);
   const [saving, setSaving] = useState(false);
   const set = (key: keyof Form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
-  const already = sameHouse(form, existing);
+  // The property this form created. Once Add is pressed the check is frozen, and it never names this one:
+  // the new row is in the live list while its photos upload.
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [frozen, setFrozen] = useState<{ match: ReturnType<typeof sameHouse> } | null>(null);
+  const already = frozen ? frozen.match : sameHouse(form, existing?.filter((p) => p._id !== createdId));
 
   /**
    * A listing page the agent saved from their browser. Unlike a copied page it holds the page's own data, so it
@@ -441,6 +445,7 @@ export function PropertyAddForm({
       }
       args[key] = value;
     }
+    setFrozen({ match: already });
     setSaving(true);
     try {
       const extraFacts = textToExtraFacts(form.extraFacts);
@@ -451,6 +456,7 @@ export function PropertyAddForm({
         ...(extraFacts.length ? { extraFacts } : {}),
         ...(photoRights ? { photoRights } : {}),
       });
+      setCreatedId(id);
       if (form.description.trim()) {
         await saveDescription({
           id,
@@ -473,6 +479,7 @@ export function PropertyAddForm({
       router.push(`/dashboard/properties/${id}${added > 0 ? "?show=photos" : ""}`);
     } catch {
       toast.error("The property could not be added. Try again.");
+      setFrozen(null);
       setSaving(false);
     }
   }
@@ -609,6 +616,7 @@ export function PropertyAddForm({
               ) : null}
             </div>
           ) : null}
+          {already ? <AlreadyHere house={already} announce className="mt-5" /> : null}
           <Label htmlFor="import-text" className="mt-6 block">
             Listing text
           </Label>
@@ -836,15 +844,8 @@ export function PropertyAddForm({
             </Button>
           </div>
         ) : null}
-        {already ? (
-          <p role="status" className="mt-9 rounded-lg bg-warning-container px-4 py-3 text-sm leading-6 text-warning">
-            {already.address} is already in your properties.{" "}
-            <Link href={`/dashboard/properties/${already._id}`} className="font-medium underline underline-offset-4">
-              Open it
-            </Link>{" "}
-            instead, or add it again if this is a new listing of the same house.
-          </p>
-        ) : null}
+        {/* The same note by the Add button; read out once, from the top when that is on screen. */}
+        {already ? <AlreadyHere house={already} announce={!status?.configured} className="mt-9" /> : null}
         <div className={`${already ? "mt-5" : "mt-9"} flex flex-wrap gap-3 border-t pt-7`}>
           <Button type="submit" disabled={saving || filling}>
             {saving ? (progress ?? "Adding…") : "Add property"}
@@ -906,5 +907,18 @@ function CopiedPhoto({ file, number, kept, onKeep }: { file: File; number: numbe
         </span>
       </label>
     </li>
+  );
+}
+
+/** The house is already in Properties: say so, link to it, and still let the agent add it (a relisting). */
+function AlreadyHere({ house, announce, className }: { house: { _id: string; address: string }; announce: boolean; className: string }) {
+  return (
+    <p role={announce ? "status" : undefined} className={`${className} rounded-lg bg-warning-container px-4 py-3 text-sm leading-6 text-warning`}>
+      {house.address} is already in your properties.{" "}
+      <Link href={`/dashboard/properties/${house._id}`} className="font-medium underline underline-offset-4">
+        Open it
+      </Link>{" "}
+      instead, or add it again if this is a new listing of the same house.
+    </p>
   );
 }

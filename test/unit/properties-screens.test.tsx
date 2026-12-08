@@ -530,6 +530,7 @@ describe("Properties list", () => {
     fireEvent.change(screen.getByLabelText("ZIP"), { target: { value: "33909" } });
     expect(screen.getByText(/3609 Valle Santa Circle is already in your properties/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/dashboard/properties/p9");
+    expect(screen.getByRole("status")).toHaveTextContent(/already in your properties/);
     // A relisting may still be added.
     fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
     await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id"));
@@ -540,6 +541,50 @@ describe("Properties list", () => {
     expect(sameHouse({ address: "3611 Valle Santa Cir", zip: "33909" }, homes)).toBeUndefined();
     expect(sameHouse({ address: "", zip: "33909" }, homes)).toBeUndefined();
     expect(sameHouse({ address: "3609 Valle Santa Cir", zip: "33909" }, undefined)).toBeUndefined();
+  });
+
+  it("also says so at the top, under the link, as soon as the link gives the address", async () => {
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    state.list = [{ _id: "p9", address: "3609 Valle Santa Cir", zip: "33909", stage: "live" }];
+    render(<PropertyAddForm onCancel={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Listing text"), { target: { value: ZILLOW } });
+    const notes = screen.getAllByText(/3609 Valle Santa Cir is already in your properties/);
+    expect(notes).toHaveLength(2);
+    // The first sits right under the bring-in block, before the listing text box; it alone is read out.
+    expect(notes[0].compareDocumentPosition(screen.getByLabelText("Listing text")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole("status").filter((el) => /already in your properties/.test(el.textContent ?? ""))).toHaveLength(1);
+    // Bringing it in again is still allowed.
+    expect(screen.getByRole("button", { name: "Bring in the details and photos" })).toBeInTheDocument();
+  });
+
+  it("never warns about the house it is adding while that house's photos upload", async () => {
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.list = [];
+    state.results["properties:create"] = "new-id";
+    state.results["properties:generatePhotoUploadUrl"] = "https://upload.test/u";
+    state.results["properties:addPhotos"] = { added: 2, rejected: [] };
+    let release = () => {};
+    let uploads = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      uploads += 1;
+      // The new row is in the live list from the moment it is created.
+      state.list = [{ _id: "new-id", address: "9 Bay St", zip: "33901", stage: "prospect" }];
+      if (uploads === 2) await new Promise<void>((resolve) => { release = resolve; });
+      return { ok: true, json: async () => ({ storageId: `s${uploads}` }) };
+    }));
+    const photos = ["a.jpg", "b.jpg"].map((name) => new File([new Uint8Array(10)], name, { type: "image/jpeg" }));
+    render(<PropertyAddForm onCancel={() => {}} incoming={{ text: "t", photos, skipped: 0 }} />);
+    fireEvent.change(screen.getByLabelText("Street address"), { target: { value: "9 Bay St" } });
+    fireEvent.change(screen.getByLabelText("ZIP"), { target: { value: "33901" } });
+    fireEvent.click(screen.getByLabelText("This is my own listing and I have the right to use these photos."));
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+    expect(await screen.findByText("Uploading 2 of 2…")).toBeInTheDocument();
+    expect(screen.queryByText(/already in your properties/)).not.toBeInTheDocument();
+    release();
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id?show=photos"));
+    expect(screen.queryByText(/already in your properties/)).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it("leads with the listing's link in the introduction", async () => {
