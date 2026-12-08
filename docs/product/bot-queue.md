@@ -44,7 +44,7 @@ bottom, then the build list.
 | 32 | A plain notice on agent websites that viewing activity is shown to the agent | Research | small | no | ready (hidden pages) |
 | 33 | Accessibility test pass of the site templates | Research | medium | no | ready |
 | 34 | A record for each deal document: status, versions, history, five-year keeping | Research | large | yes | ready (hidden screen) |
-| 35 | "New price" on a Live property: price history and a relaunch with the existing posts | Build list #4 | large | yes | building (builder-2): slice 1 (change the price with a record, history, list of what still shows the old price) built and twice reviewed, safe to wire in; wiring now |
+| 35 | "New price" on a Live property: price history and a relaunch with the existing posts | Build list #4 | large | yes | slice 1 done 15f3101 (New price button, history, list of what still shows an earlier price; four reviews, two walks: C, B). Not built: relaunch with the existing posts (changes the finished social tool); Property info recording the change itself (owner); a printable history (owner) |
 | 36 | Florida stage checklist steps (flood disclosure, condo and estoppel clocks, wire warning) | Build list #10 | medium | yes | ready (wording needs an attorney) |
 | 37 | Seller net sheet with costs the agent types | Build list #8 | medium | yes | done 555ef8c (two reviews, walks C then B; a small follow-up set from the second walk is with builder-2; county-aware part waits for title companies) |
 | 38 | Offer comparison sheet | Build list #16 | medium | yes | done 0657d27 (three reviews, walks C, C, B; seconds in the file name to follow) |
