@@ -57,7 +57,7 @@ export function AssistantSpendCard() {
             What the assistant has cost
           </h3>
           <p className="mt-0.5 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Filling in Add property from a listing is paid before the house is in your properties, so it is added up here, for
+            Each time the assistant fills in Add property from a listing, it costs a few cents. Those are added up here, for
             everyone in this workspace.
           </p>
 

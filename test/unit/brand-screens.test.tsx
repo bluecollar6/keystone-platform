@@ -113,7 +113,12 @@ describe("bring in your brand from your website", () => {
     expect(popup.getByRole("checkbox", { name: /Website:\s*janesmith\.com/ })).toBeChecked();
     expect(popup.getByRole("checkbox", { name: /Your logo/ })).toBeChecked();
     expect(popup.getByRole("checkbox", { name: /Your colours/ })).toBeChecked();
-    expect(popup.getByText("Main #1f3a5f, second #c9a24b")).toBeTruthy();
+    // Words an agent reads, with each code kept only as its swatch's name.
+    expect(popup.getByText("Main colour")).toBeTruthy();
+    expect(popup.getByText("Second colour")).toBeTruthy();
+    expect(popup.queryByText(/#1f3a5f|#c9a24b/)).toBeNull();
+    expect(popup.getByRole("img", { name: "#1f3a5f" })).toHaveAttribute("title", "#1f3a5f");
+    expect(popup.getByRole("img", { name: "#c9a24b" })).toBeTruthy();
     // Nothing is saved before the yes.
     for (const name of SAVES) expect(called(name)).toEqual([]);
 
@@ -125,7 +130,7 @@ describe("bring in your brand from your website", () => {
     }]));
     expect(toast.success).toHaveBeenCalledWith("3 things were added to Personalize.");
     // The note by the button names what came in (on a phone the logo box is off the top of the screen).
-    expect(await screen.findByText(/Brought in from janesmith\.com: your website, your logo and your colours\./)).toBeTruthy();
+    expect(await screen.findByText(/Brought in from janesmith\.com: your website, your logo and your colours\. You can see them in Personalize now\./)).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
     // The form now holds them, so pressing Save keeps them rather than wiping them.
@@ -161,11 +166,12 @@ describe("bring in your brand from your website", () => {
     const popup = within(await screen.findByRole("alertdialog"));
     expect(popup.getByRole("checkbox", { name: /Your logo/ })).not.toBeChecked();
     expect(popup.getByText(/It may not be your logo/)).toBeTruthy();
-    expect(popup.getByText("Not found on your website: colours, brokerage name and phone.")).toBeTruthy();
+    // The agent already has a phone and a brokerage name, so those are not called missing.
+    expect(popup.getByText("Not found on your website: colours.")).toBeTruthy();
   });
 
   it("says so plainly when the website has nothing to bring in, with no pop-up", async () => {
-    state.saved = saved({ website: "janesmith.com" });
+    state.saved = saved({ website: "janesmith.com", phone: "", email: "", brokerageName: "" });
     state.results = { "brandWebsiteActions:read": { ok: true, site: "janesmith.com", details: { website: "janesmith.com" }, colors: [], logo: null, pageCut: null, unchecked: [] } };
     render(<PersonalizeForm show="design" />);
     // The address Personalize already knows is filled in, so one press is enough.
@@ -181,7 +187,7 @@ describe("bring in your brand from your website", () => {
     render(<PersonalizeForm show="design" />);
     await lookAt("janesmith.com");
     const popup = within(await screen.findByRole("alertdialog"));
-    expect(popup.getByText("Your website took too long to read to the end, so these could not be checked: logo, colours, brokerage name and phone.")).toBeTruthy();
+    expect(popup.getByText("Your website took too long to read to the end, so these could not be checked: logo and colours.")).toBeTruthy();
     expect(popup.queryByText(/Not found on/)).toBeNull();
     cleanup();
 
@@ -197,7 +203,7 @@ describe("bring in your brand from your website", () => {
     render(<PersonalizeForm show="design" />);
     await lookAt("janesmith.com");
     const popup = within(await screen.findByRole("alertdialog"));
-    expect(popup.getByText("Your website is too large to read to the end, so these could not be checked: logo, colours, brokerage name and phone.")).toBeTruthy();
+    expect(popup.getByText("Your website is too large to read to the end, so these could not be checked: logo and colours.")).toBeTruthy();
     expect(popup.queryByText(/Not found on|try again/i)).toBeNull();
     cleanup();
 
@@ -209,7 +215,7 @@ describe("bring in your brand from your website", () => {
   });
 
   it("when only the logo and colours ran out of time, says so, and still calls absent details not found", async () => {
-    state.saved = saved({ email: "" });
+    state.saved = saved({ email: "", phone: "", brokerageName: "" });
     state.results = { "brandWebsiteActions:read": { ...FOUND, details: { email: "jane@janesmith.com" }, colors: [], logo: null, unchecked: ["logo", "colours"] } };
     render(<PersonalizeForm show="design" />);
     await lookAt("janesmith.com");
@@ -225,6 +231,89 @@ describe("bring in your brand from your website", () => {
     const second = within(await screen.findByRole("alertdialog"));
     expect(second.getByText("Not found on your website: colours, brokerage name and phone.")).toBeTruthy();
     expect(second.getByText(/so these could not be checked: logo\.$/)).toBeTruthy();
+  });
+
+  it("says 'it' for one thing brought in", async () => {
+    state.saved = saved();
+    state.results = {
+      "brandWebsiteActions:read": { ...FOUND, details: {}, colors: [] },
+      "personalize:fillFromWebsite": { saved: ["logo"], kept: [] },
+      "personalize:generateDesignUploadUrl": "https://upload.test/1",
+    };
+    uploads();
+    render(<PersonalizeForm show="design" />);
+    await lookAt("janesmith.com");
+    const popup = within(await screen.findByRole("alertdialog"));
+    fireEvent.click(popup.getByRole("button", { name: "Yes, fill them in" }));
+    expect(await screen.findByText(/^Brought in from janesmith\.com: your logo\. You can see it in Personalize now\./)).toBeTruthy();
+  });
+
+  it("names everything the website shows that the agent already has, colours included", async () => {
+    state.saved = saved({ logoUrl: "https://files.test/logo.png", accentColor: "#1f3a5f", secondColor: "#c9a24b" });
+    state.results = { "brandWebsiteActions:read": { ...FOUND, details: {} } };
+    render(<PersonalizeForm show="design" />);
+    await lookAt("janesmith.com");
+    expect(await screen.findByText("Nothing new to bring in from janesmith.com. It shows your logo and colours, which you already have here.")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("never calls a detail the agent already has missing, only what neither side has", async () => {
+    // The website shows a logo but no details; the agent has a phone, email and brokerage name.
+    state.saved = saved();
+    state.results = { "brandWebsiteActions:read": { ...FOUND, details: {}, colors: ["#1f3a5f"] } };
+    render(<PersonalizeForm show="design" />);
+    await lookAt("janesmith.com");
+    const popup = within(await screen.findByRole("alertdialog"));
+    expect(popup.getByRole("checkbox", { name: /Your logo/ })).toBeTruthy();
+    expect(popup.getByText("No second colour")).toBeTruthy();
+    expect(popup.queryByText(/Not found/)).toBeNull();
+    fireEvent.click(popup.getByRole("button", { name: "No thanks" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    cleanup();
+
+    // Nothing at all on the website: only the logo and colours, which the agent lacks too, are named.
+    state.results = { "brandWebsiteActions:read": { ...FOUND, details: {}, colors: [], logo: null } };
+    render(<PersonalizeForm show="design" />);
+    await lookAt("janesmith.com");
+    const note = await screen.findByText(/^Not found on janesmith\.com: logo and colours\./);
+    expect(note.textContent).toBe("Not found on janesmith.com: logo and colours. Add them by hand here in Personalize.");
+    cleanup();
+
+    // The agent has everything the website could have given: nothing is called missing.
+    state.saved = saved({ logoUrl: "https://files.test/logo.png", colorsChosen: true });
+    render(<PersonalizeForm show="design" />);
+    await lookAt("janesmith.com");
+    expect(await screen.findByText("Nothing new to bring in from janesmith.com.")).toBeTruthy();
+  });
+
+  it("keeps the pop-up's words as they were while it closes", async () => {
+    state.saved = saved();
+    state.results = { "brandWebsiteActions:read": FOUND };
+    render(<PersonalizeForm show="design" />);
+    await lookAt("janesmith.com");
+    const dialog = await screen.findByRole("alertdialog");
+    const said = new Set<string>();
+    // Every description the page held while closing, including in the parts being taken away.
+    const look = (node: Node | null) => {
+      const el = node instanceof Element ? node : node?.parentElement;
+      if (!el) return;
+      for (const d of [el, ...Array.from(el.querySelectorAll("[data-slot=alert-dialog-description]"))]) {
+        if (d.getAttribute("data-slot") === "alert-dialog-description") said.add(d.textContent ?? "");
+      }
+    };
+    look(document.body);
+    const watch = new MutationObserver((records) => {
+      for (const record of records) {
+        look(record.target);
+        record.removedNodes.forEach(look);
+      }
+    });
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    fireEvent.click(within(dialog).getByRole("button", { name: "No thanks" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    watch.disconnect();
+    expect([...said].length).toBeGreaterThan(0);
+    expect([...said].every((text) => text.startsWith("janesmith.com shows these"))).toBe(true);
   });
 
   it("shows the server's refusal in plain words", async () => {
@@ -431,6 +520,14 @@ describe("use my logo's colours", () => {
     // A quiet line, not an announcement, and it does not claim anything about the colours.
     expect(line.getAttribute("role")).toBeNull();
     expect(screen.queryByRole("button", { name: "Use my logo's colours" })).toBeNull();
+  });
+
+  it("says nothing about a black logo once the colours are the agent's own", async () => {
+    state.saved = saved({ logoUrl: "https://files.test/logo.png", colorsChosen: true });
+    state.logo = null;
+    render(<PersonalizeForm show="design" />);
+    await waitFor(() => expect(screen.queryByText("Measuring the colours in your logo…")).toBeNull());
+    expect(screen.queryByText(/black, white or grey/)).toBeNull();
   });
 
   it("offers nothing before there is a logo", () => {

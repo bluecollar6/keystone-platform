@@ -29,6 +29,11 @@ describe("what the assistant has cost, in Settings", () => {
     render(<AssistantSpendCard />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading what the assistant has cost…");
     expect(screen.getByRole("region", { name: "What the assistant has cost" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Each time the assistant fills in Add property from a listing, it costs a few cents. Those are added up here, for everyone in this workspace.",
+      ),
+    ).toBeInTheDocument();
     expect(state.args[0]).toEqual({ month: expect.stringMatching(/^\d{4}-\d{2}$/) });
   });
 

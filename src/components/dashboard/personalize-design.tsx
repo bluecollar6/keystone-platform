@@ -5,6 +5,7 @@ import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { loadBitmap, prepareHeadshot, prepareLogo, preparePastPost } from "@/lib/design-image";
 import type { FlyerAgent } from "@/lib/flyer-content";
 import { loadLookFonts } from "@/lib/look-fonts";
@@ -165,6 +166,7 @@ export function LogoColoursOffer({
   logoUrl,
   current,
   afterWebsite,
+  coloursChosen,
   onUse,
 }: {
   logoUrl: string | null;
@@ -175,9 +177,14 @@ export function LogoColoursOffer({
    * colourful logo's offer is shown; a logo with no colour says nothing.
    */
   afterWebsite?: "all" | "plain";
+  /** Whether the colours are already the agent's own. Read from what is saved when not given. */
+  coloursChosen?: boolean;
   onUse: (colours: Colours) => void;
 }) {
   const apply = useMutation(api.personalize.applyColors);
+  // The same subscription Personalize already holds, so this costs nothing extra.
+  const saved = useAuthedQuery(api.personalize.get, {}) as { colorsChosen?: boolean } | null | undefined;
+  const own = coloursChosen ?? Boolean(saved?.colorsChosen);
   const [measured, setMeasured] = useState<{ url: string; result: LogoColours | null | "unreadable" } | null>(null);
   const [declined, setDeclined] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -199,8 +206,8 @@ export function LogoColoursOffer({
   if (result === undefined) return <p role="status" className={quiet}>Measuring the colours in your logo…</p>;
   if (result === "unreadable") return <p className={quiet}>Your logo&apos;s colours could not be measured. Pick your colours below.</p>;
   if (result === null) {
-    // A quiet note only, never straight after the website brought the logo in.
-    return afterWebsite ? null : <p className={quiet}>Your logo is black, white or grey, so there are no logo colours to suggest.</p>;
+    // A quiet note only, never straight after the website brought the logo in, and not once the colours are the agent's own.
+    return afterWebsite || own ? null : <p className={quiet}>Your logo is black, white or grey, so there are no logo colours to suggest.</p>;
   }
   if (current.accentColor === result.main && (current.secondColor ?? null) === result.second) {
     return <p className={quiet}>Your colours match your logo.</p>;

@@ -81,12 +81,16 @@ async function offerFrom(found: Found, now: Now): Promise<Offer> {
   const kept: string[] = [];
   const missing: string[] = [];
   const unchecked: string[] = [];
+  const starting = sameColours(colours, { accentColor: DEFAULT_ACCENT, secondColor: null });
+  // Only what Personalize lacks too is named as not found: a detail the agent already has is not missing.
   // When the page itself was cut short, nothing missing can be called "not found".
-  const notThere = (what: string, part?: "logo" | "colours") =>
+  const notThere = (what: string, have: boolean, part?: "logo" | "colours") => {
+    if (have) return;
     (found.pageCut || (part && found.unchecked.includes(part)) ? unchecked : missing).push(what);
+  };
 
   let logo: Offer["logo"] = null;
-  if (!found.logo) notThere("logo", "logo");
+  if (!found.logo) notThere("logo", Boolean(logoUrl), "logo");
   else if (logoUrl) kept.push("logo");
   else {
     // Turned into a PNG here, the same as a logo the agent uploads; a file the browser cannot open is not offered.
@@ -96,12 +100,12 @@ async function offerFrom(found: Found, now: Now): Promise<Offer> {
   }
 
   let offered: Offer["colours"] = null;
-  if (!found.colors.length) notThere("colours", "colours");
+  if (!found.colors.length) notThere("colours", !starting || now.coloursChosen, "colours");
   else {
     const website = { accentColor: found.colors[0], secondColor: found.colors[1] ?? null };
-    const starting = sameColours(colours, { accentColor: DEFAULT_ACCENT, secondColor: null });
     if (sameColours(colours, website)) {
-      // Already the website's colours: nothing to offer.
+      // Already the website's colours: nothing to offer, but named so the agent sees they were looked at.
+      kept.push("colours");
     } else if (starting && !now.coloursChosen) offered = website;
     else kept.push("colours");
   }
@@ -111,7 +115,7 @@ async function offerFrom(found: Found, now: Now): Promise<Offer> {
     const value = found.details[field];
     const label = FLYER_DETAIL_LABELS[field].toLowerCase();
     if (!value) {
-      if (field !== "website") notThere(field === "brokerageName" ? "brokerage name" : label);
+      if (field !== "website") notThere(field === "brokerageName" ? "brokerage name" : label, Boolean(agent[field]?.trim()));
     } else if (agent[field]?.trim()) {
       if (field !== "website") kept.push(label);
     } else details.push({ field, value });
@@ -120,8 +124,17 @@ async function offerFrom(found: Found, now: Now): Promise<Offer> {
   return { site: found.site, details, logo, colours: offered, coloursThen: colours, kept, missing, unchecked, why };
 }
 
+/** A colour swatch. Its code is its name for a screen reader and shows on hover; the words beside it say which colour it is. */
 function Dot({ hex }: { hex: string }) {
-  return <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded-full border border-foreground/10 shadow-sm" style={{ backgroundColor: hex }} />;
+  return (
+    <span
+      role="img"
+      aria-label={hex}
+      title={hex}
+      className="h-5 w-5 shrink-0 rounded-full border border-foreground/10 shadow-sm"
+      style={{ backgroundColor: hex }}
+    />
+  );
 }
 
 /**
@@ -162,6 +175,8 @@ export function WebsiteBrand({
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
   const [offer, setOffer] = useState<Offer | null>(null);
+  // What the pop-up shows: kept until it has finished closing, so it never flashes empty on the way out.
+  const [shown, setShown] = useState<Offer | null>(null);
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [filling, setFilling] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -172,7 +187,7 @@ export function WebsiteBrand({
     now.current = { agent, logoUrl, colours, coloursChosen };
   });
   const address = typed ?? agent.website ?? "";
-  const logoPreview = offer?.logo?.url;
+  const logoPreview = shown?.logo?.url;
 
   useEffect(() => () => { if (logoPreview) URL.revokeObjectURL(logoPreview); }, [logoPreview]);
   useEffect(() => {
@@ -185,7 +200,7 @@ export function WebsiteBrand({
     return () => cancelAnimationFrame(frame);
   }, [focusSignal]);
 
-  const keys = offer ? [...offer.details.map((line) => line.field), ...(offer.logo ? ["logo"] : []), ...(offer.colours ? ["colours"] : [])] : [];
+  const keys = shown ? [...shown.details.map((line) => line.field), ...(shown.logo ? ["logo"] : []), ...(shown.colours ? ["colours"] : [])] : [];
   const tickedCount = keys.filter((key) => ticked[key]).length;
 
   async function look(event?: FormEvent) {
@@ -211,7 +226,11 @@ export function WebsiteBrand({
                 ? `${next.site} took too long to read, so nothing could be brought in. Try again in a minute, or add your logo, colours, phone and email by hand.`
                 : next.why === "late"
                   ? `${notFoundWords(next)} Try again in a minute, or add them by hand: your logo above, your colours below, your phone and email under Contact line.`
-                  : `No logo, colours, phone, email or brokerage name could be found on ${next.site}. Add them by hand: your logo above, your colours below, your phone and email under Contact line.`,
+                  : next.missing.length === 5
+                    ? `No logo, colours, phone, email or brokerage name could be found on ${next.site}. Add them by hand: your logo above, your colours below, your phone and email under Contact line.`
+                    : next.missing.length
+                      ? `${notFoundWords(next)} Add ${next.missing.length === 1 ? "it" : "them"} by hand here in Personalize.`
+                      : `Nothing new to bring in from ${next.site}.`,
         );
         return;
       }
@@ -222,6 +241,7 @@ export function WebsiteBrand({
         ...(next.colours ? [["colours", true]] : []),
       ]));
       setOffer(next);
+      setShown(next);
     } catch {
       setProblem("Your website could not be read. Check your connection and try again.");
     } finally {
@@ -290,7 +310,7 @@ export function WebsiteBrand({
       );
       // Named here, beside the button, because on a phone the logo box is off the top of the screen.
       const names = saved.map((key) => (key === "logo" ? "your logo" : key === "colours" ? "your colours" : `your ${labelOf(key)}`));
-      setNote(`Brought in from ${offer.site}: ${join(names)}. You can see them in Personalize now.${alone}${notFound}`);
+      setNote(`Brought in from ${offer.site}: ${join(names)}. You can see ${saved.length === 1 ? "it" : "them"} in Personalize now.${alone}${notFound}`);
     } else if (failed) {
       toast.error("Those could not be saved. Add them by hand instead.");
     } else {
@@ -350,17 +370,21 @@ export function WebsiteBrand({
       {problem ? <p role="alert" className="mt-3 max-w-2xl text-sm font-medium">{problem}</p> : null}
       {note ? <p role="status" className="mt-3 max-w-2xl text-sm leading-6">{note}</p> : null}
 
-      <AlertDialog open={Boolean(offer)} onOpenChange={(open) => (open ? undefined : decline())}>
+      <AlertDialog
+        open={Boolean(offer)}
+        onOpenChange={(open) => (open ? undefined : decline())}
+        onOpenChangeComplete={(open) => (open ? undefined : setShown(null))}
+      >
         <AlertDialogContent className="data-[size=default]:sm:max-w-lg [&>*]:min-w-0">
           <AlertDialogHeader>
             <AlertDialogTitle>Use what is on your website to fill in Personalize?</AlertDialogTitle>
             <AlertDialogDescription>
-              {offer?.site} shows these, and Personalize does not have them yet. Say yes and they go on everything made for
+              {shown?.site} shows these, and Personalize does not have them yet. Say yes and they go on everything made for
               you. Untick anything that is wrong. What you have already filled in stays as it is.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <ul className="space-y-2.5">
-            {(offer?.details ?? []).map((line) => (
+            {(shown?.details ?? []).map((line) => (
               <li key={line.field}>
                 <label className="flex cursor-pointer items-start gap-2 text-sm">
                   <input
@@ -376,7 +400,7 @@ export function WebsiteBrand({
                 </label>
               </li>
             ))}
-            {offer?.logo ? (
+            {shown?.logo ? (
               <li>
                 <label className="flex cursor-pointer items-center gap-2 text-sm">
                   <input
@@ -386,11 +410,11 @@ export function WebsiteBrand({
                     onChange={(e) => setTicked((now) => ({ ...now, logo: e.target.checked }))}
                   />
                   {/* eslint-disable-next-line @next/next/no-img-element -- a picture made in the browser from the website's file */}
-                  <img src={offer.logo.url} alt="" className="h-10 max-w-24 shrink-0 rounded-sm bg-card object-contain ring-1 ring-foreground/10" />
+                  <img src={shown.logo.url} alt="" className="h-10 max-w-24 shrink-0 rounded-sm bg-card object-contain ring-1 ring-foreground/10" />
                   <span className="min-w-0">
                     <span className="font-medium">Your logo</span>
                     <span className="block text-xs text-muted-foreground">
-                      {offer.logo.shared
+                      {shown.logo.shared
                         ? "This is the picture your website shows when it is shared. It may not be your logo, so tick it only if it is."
                         : "Taken from your website."}
                     </span>
@@ -398,7 +422,7 @@ export function WebsiteBrand({
                 </label>
               </li>
             ) : null}
-            {offer?.colours ? (
+            {shown?.colours ? (
               <li>
                 <label className="flex cursor-pointer items-center gap-2 text-sm">
                   <input
@@ -407,31 +431,37 @@ export function WebsiteBrand({
                     checked={Boolean(ticked.colours)}
                     onChange={(e) => setTicked((now) => ({ ...now, colours: e.target.checked }))}
                   />
-                  <span className="flex shrink-0 gap-1">
-                    <Dot hex={offer.colours.accentColor} />
-                    {offer.colours.secondColor ? <Dot hex={offer.colours.secondColor} /> : null}
-                  </span>
                   <span className="min-w-0">
                     <span className="font-medium">Your colours</span>
-                    <span className="block text-xs text-muted-foreground">
-                      Main {offer.colours.accentColor}
-                      {offer.colours.secondColor ? `, second ${offer.colours.secondColor}` : ", no second colour"}
+                    <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1.5">
+                        <Dot hex={shown.colours.accentColor} />
+                        Main colour
+                      </span>
+                      {shown.colours.secondColor ? (
+                        <span className="flex items-center gap-1.5">
+                          <Dot hex={shown.colours.secondColor} />
+                          Second colour
+                        </span>
+                      ) : (
+                        <span>No second colour</span>
+                      )}
                     </span>
                   </span>
                 </label>
               </li>
             ) : null}
           </ul>
-          {offer?.kept.length ? (
+          {shown?.kept.length ? (
             <p className="text-xs text-muted-foreground">
-              Also on your website, but you already have {offer.kept.length === 1 ? "this" : "these"}, so yours{" "}
-              {offer.kept.length === 1 ? "stays" : "stay"}: {join(offer.kept)}.
+              Also on your website, but you already have {shown.kept.length === 1 ? "this" : "these"}, so yours{" "}
+              {shown.kept.length === 1 ? "stays" : "stay"}: {join(shown.kept)}.
             </p>
           ) : null}
-          {offer?.missing.length ? (
-            <p className="text-xs text-muted-foreground">Not found on your website: {join(offer.missing)}.</p>
+          {shown?.missing.length ? (
+            <p className="text-xs text-muted-foreground">Not found on your website: {join(shown.missing)}.</p>
           ) : null}
-          {offer?.unchecked.length ? <p className="text-xs text-muted-foreground">{uncheckedWords(offer, "Your website")}</p> : null}
+          {shown?.unchecked.length ? <p className="text-xs text-muted-foreground">{uncheckedWords(shown, "Your website")}</p> : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={filling}>No thanks</AlertDialogCancel>
             <AlertDialogAction

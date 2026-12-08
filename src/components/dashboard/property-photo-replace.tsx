@@ -160,7 +160,8 @@ export function ReplaceAllPhotos({ data, disabled }: { data: Workspace; disabled
         onOpenChange={(open) => (busy ? undefined : open ? setAsking(true) : close())}
         onOpenChangeComplete={(open) => (open ? undefined : forget())}
       >
-        <AlertDialogContent className="max-h-[90vh] overflow-y-auto data-[size=default]:sm:max-w-2xl">
+        {/* The box never grows past the screen: the title and the two buttons stay put, and the middle scrolls. */}
+        <AlertDialogContent className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden data-[size=default]:sm:max-w-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>
               Replace all {m} {m === 1 ? "photo" : "photos"} with {n === 1 ? "this 1" : `these ${n}`}?
@@ -171,7 +172,7 @@ export function ReplaceAllPhotos({ data, disabled }: { data: Workspace; disabled
             </AlertDialogDescription>
           </AlertDialogHeader>
 
-          <div className="space-y-4 text-sm leading-6">
+          <div data-testid="replace-box-body" className="-mx-6 min-h-0 space-y-4 overflow-y-auto px-6 text-sm leading-6">
             {problems.length > 0 ? (
               <ul className="space-y-0.5 text-muted-foreground">
                 {problems.map((problem) => (
@@ -187,7 +188,7 @@ export function ReplaceAllPhotos({ data, disabled }: { data: Workspace; disabled
             ) : null}
             {/* While uploading, the ticks are held as they were pressed (a disabled fieldset disables every box in it). */}
             <fieldset disabled={busy} aria-busy={busy} className="m-0 min-w-0 border-0 p-0 disabled:opacity-60">
-            <ul aria-label="New photos" className="grid max-h-[40vh] grid-cols-3 gap-3 overflow-y-auto sm:grid-cols-5">
+            <ul aria-label="New photos" className="grid grid-cols-3 gap-3 sm:grid-cols-5">
               {chosen.map((file, index) => (
                 <CopiedPhoto
                   key={`${index}-${file.name}`}
