@@ -4,8 +4,6 @@ import { usePortalOrganizationId } from "@/components/providers/portal-tenant-pr
 
 import { useState } from "react";
 import Link from "next/link";
-import { useAction } from "convex/react";
-import { api as _api } from "../../../../../convex/_generated/api";
 import { BotChallenge } from "@/components/shared/bot-challenge";
 import { Button } from "@/components/ui/button";
 
@@ -13,15 +11,12 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { SmsConsentCheckbox, consentPageDetails } from "@/components/portal/sms-consent-checkbox";
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const api = _api as any;
+import { callPublic } from "@/lib/public-endpoint";
 
 // TODO: orgId resolved by middleware in production
 
 export default function PortalContactPage() {
   const DEMO_ORG_ID = usePortalOrganizationId();
-  const submitForm = useAction(api.portalData.submitContactForm);
 
   const [challengeToken, setChallengeToken] = useState("");
   const [challengeAttempt, setChallengeAttempt] = useState(0);
@@ -61,7 +56,8 @@ export default function PortalContactPage() {
 
     setSubmitting(true);
     try {
-      await submitForm({
+      // The route limits messages per connection before anything else.
+      const answer = await callPublic("/public/contact", {
         organizationId: DEMO_ORG_ID,
         challengeToken,
         name: name.trim(),
@@ -72,6 +68,11 @@ export default function PortalContactPage() {
         // The texting box only counts with a phone number.
         ...(smsConsent && phone.trim() ? { smsConsent: true, ...consentPageDetails() } : {}),
       });
+      // Refused (at the limit, the bot check, the details): said in plain words; what was typed stays.
+      if (!answer.ok) {
+        setError(answer.message);
+        return;
+      }
       setSubmitted(true);
     } catch (err) {
       setError(

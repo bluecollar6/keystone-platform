@@ -137,8 +137,8 @@ describe("listings:portalSearch", () => {
     await insertListing(t, orgId, { mlsId: "PS2", price: 600000, beds: 4, baths: 3, mlsStatus: "active" });
     await insertListing(t, orgId, { mlsId: "PS3", price: 900000, beds: 5, baths: 4, mlsStatus: "active" });
 
-    // No auth needed if we pass organizationId directly
-    const results = await t.query(api.listings.portalSearch, {
+    // Internal now (the public way in is POST /public/search); the workspace is passed directly
+    const results = await t.query(internal.listings.portalSearch, {
       organizationId: orgId,
       minPrice: 500000,
       maxPrice: 700000,
@@ -146,13 +146,13 @@ describe("listings:portalSearch", () => {
     expect(results.listings).toHaveLength(1);
     expect(results.listings[0].price).toBe(600000);
 
-    const byBeds = await t.query(api.listings.portalSearch, {
+    const byBeds = await t.query(internal.listings.portalSearch, {
       organizationId: orgId,
       minBeds: 4,
     });
     expect(byBeds.listings).toHaveLength(2);
 
-    const byBaths = await t.query(api.listings.portalSearch, {
+    const byBaths = await t.query(internal.listings.portalSearch, {
       organizationId: orgId,
       minBaths: 3,
     });
@@ -167,7 +167,7 @@ describe("listings:portalSearch", () => {
     await insertListing(t, orgId, { mlsId: "PT2", propertyType: "land", mlsStatus: "active" });
     await insertListing(t, orgId, { mlsId: "PT3", propertyType: "singleFamily", mlsStatus: "active" });
 
-    const results = await t.query(api.listings.portalSearch, {
+    const results = await t.query(internal.listings.portalSearch, {
       organizationId: orgId,
       propertyTypes: ["condo", "land"],
     });
@@ -182,7 +182,7 @@ describe("listings:portalSearch", () => {
     await insertListing(t, orgId, { mlsId: "PNA2", mlsStatus: "pending" });
     await insertListing(t, orgId, { mlsId: "PNA3", mlsStatus: "sold" });
 
-    const results = await t.query(api.listings.portalSearch, {
+    const results = await t.query(internal.listings.portalSearch, {
       organizationId: orgId,
     });
     expect(results.listings).toHaveLength(1);

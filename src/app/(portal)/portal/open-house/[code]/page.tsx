@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, use } from "react";
-import { useAction, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { BotChallenge } from "@/components/shared/bot-challenge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { SmsConsentCheckbox, consentPageDetails } from "@/components/portal/sms-consent-checkbox";
+import { callPublic } from "@/lib/public-endpoint";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -38,10 +39,6 @@ export default function OpenHouseRegistrationPage({
   const [preApproved, setPreApproved] = useState(false);
   const [honeypot, setHoneypot] = useState("");
 
-  // Look up QR code to get org context
-  // We pass the code to get the org info from the QR code
-  // For public pages, we need the org from the QR code data
-  const register = useAction(api.openHouse.register);
 
   // Simple rate limiting on client side (5 submissions per minute)
   const [submissionTimestamps, setSubmissionTimestamps] = useState<number[]>(
@@ -78,8 +75,9 @@ export default function OpenHouseRegistrationPage({
 
     try {
       if (!context) throw new Error("This open house link is unavailable");
-      await register({
-        ...context,
+      // The route finds the workspace and open house from the code, and limits sign-ins per device address.
+      const answer = await callPublic("/public/open-house", {
+        code,
         challengeToken,
         marketingConsent,
         ...(smsConsent ? { smsConsent: true, ...consentPageDetails() } : {}),
@@ -90,6 +88,11 @@ export default function OpenHouseRegistrationPage({
         preApproved,
         honeypot: honeypot || undefined,
       });
+      // Refused (at the limit, the bot check, the details): said in plain words; what was typed stays.
+      if (!answer.ok) {
+        setError(answer.message);
+        return;
+      }
 
       setSubmissionTimestamps((prev) => [...prev, Date.now()]);
       setSubmitted(true);

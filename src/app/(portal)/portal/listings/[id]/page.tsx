@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { toast } from "sonner"
+import { callPublic } from "@/lib/public-endpoint";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -33,8 +34,21 @@ export default function ListingDetailPage({
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const listing = useQuery(api.listings.portalGet, DEMO_ORG_ID ? { id: id as any, organizationId: DEMO_ORG_ID as any } : "skip");
+  // Similar listings come through the search route's per-address limit (CLAUDE.md rule 5). If that is refused
+  // or fails, the section is simply not shown; the listing itself still is.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const similar = useQuery(api.listings.getSimilar, DEMO_ORG_ID ? { id: id as any, limit: 4, organizationId: DEMO_ORG_ID as any } : "skip");
+  const [similar, setSimilar] = useState<any[] | undefined>(undefined);
+  useEffect(() => {
+    if (!DEMO_ORG_ID) return;
+    let current = true;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    callPublic<any[]>("/public/similar", { id, limit: 4, organizationId: DEMO_ORG_ID }).then((answer) => {
+      if (current) setSimilar(answer.ok ? answer.results : undefined);
+    });
+    return () => {
+      current = false;
+    };
+  }, [id, DEMO_ORG_ID]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const isFavorited = useQuery(api.favorites.isFavorited, { listingId: id as any });
 

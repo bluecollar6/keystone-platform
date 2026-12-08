@@ -12,6 +12,19 @@ export const checkQrScan = internalMutation({
 });
 
 /**
+ * One per-IP limit of a public endpoint (CLAUDE.md rule 5), counted: true if the request may go on. The keys
+ * are built by the HTTP routes and always include the workspace (lib/publicForms submissionLimits).
+ */
+export const checkPublicLimit = internalMutation({
+  args: {
+    name: v.union(v.literal("openHouseIp"), v.literal("openHouseIpAllCodes"), v.literal("contactIp"), v.literal("searchIp")),
+    key: v.string(),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, { name, key }) => (await submissionLimits.limit(ctx, name, { key })).ok,
+});
+
+/**
  * Clean up expired rate limit entries. Called by cron.
  */
 export const cleanupExpired = internalMutation({

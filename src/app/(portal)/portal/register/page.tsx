@@ -1,5 +1,10 @@
 "use client";
 
+// DO NOT SWITCH THIS PAGE ON AS IT IS. It is an unbuilt stub: it has no backend, and it shows "submitted"
+// without saving anything. Client registration is left unbuilt on purpose. When it is built it must go through
+// an HTTP route with a per-address limit of 3 a minute, keyed by workspace and address (CLAUDE.md rule 5; see
+// "Public forms and portal search" in convex/http.ts), plus the bot check and the hidden field.
+
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";

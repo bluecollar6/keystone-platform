@@ -1,7 +1,10 @@
-import { query, internalMutation } from "./_generated/server";
+import { query, internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getAuthenticatedPortalClient } from "./auth";
 import { MOCK_LISTINGS } from "./mockListings";
+import type { Id } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
+import { publicListing } from "./lib/publicListing";
 
 // ─── Property type validator ─────────────────────────────────────────────────
 
@@ -79,7 +82,37 @@ export const get = query({
  * Search listings for the portal. Accessible by portal clients.
  * Uses org context from the portal client's linked contact.
  */
-export const portalSearch = query({
+/**
+ * Which workspace a portal search is for: the one named, else the signed-in portal client's (auth comes through
+ * the HTTP route's Authorization header). Null when neither: the search then returns nothing, as before.
+ */
+export const portalSearchOrganization = internalQuery({
+  args: { organizationId: v.optional(v.string()) },
+  returns: v.union(v.id("organizations"), v.null()),
+  handler: async (ctx, args) => {
+    if (args.organizationId) {
+      const id = ctx.db.normalizeId("organizations", args.organizationId);
+      const org = id ? await ctx.db.get(id) : null;
+      return org && org.status !== "canceled" ? org._id : null;
+    }
+    try {
+      const { org } = await getAuthenticatedPortalClient(ctx);
+      return org._id;
+    } catch {
+      return null;
+    }
+  },
+});
+
+/**
+ * Portal property search. Internal: the public way in is the HTTP route POST /public/search (http.ts), which
+ * applies the per-IP limit first (CLAUDE.md rule 5).
+ *
+ * KNOWN, QUEUED: this reads every listing of the workspace on each call (.collect(), then filters in memory),
+ * which grows with the MLS feed. The fix (indexes on status and price or sync time, reading a bounded page
+ * with a cursor) changes the results line and pager (no exact total), so it waits for the owner's decision.
+ */
+export const portalSearch = internalQuery({
   args: {
     organizationId: v.optional(v.id("organizations")),
     minPrice: v.optional(v.number()),
@@ -181,40 +214,67 @@ export const portalSearch = query({
     const total = listings.length;
     const pageSize = args.pageSize ?? 20;
     const page = args.page ?? 0;
-    const paginated = listings.slice(page * pageSize, (page + 1) * pageSize);
+    // Never the full MLS record (lib/publicListing).
+    const paginated = listings.slice(page * pageSize, (page + 1) * pageSize).map(publicListing);
 
     return { listings: paginated, total, page, pageSize };
   },
 });
 
+/** The workspace of a signed-in portal client or agent, else null. Never throws. */
+async function signedInWorkspace(ctx: QueryCtx): Promise<Id<"organizations"> | null> {
+  try {
+    return (await getAuthenticatedPortalClient(ctx)).org._id;
+  } catch {
+    // Not a portal client: perhaps an agent of the workspace.
+  }
+  try {
+    return (await getAuthenticatedOrg(ctx)).org._id;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Get a single listing for portal display (public).
+ * One listing for the portal's listing page (public). A visitor sees only active listings. A signed-in portal
+ * client or agent of the workspace also sees its pending, sold and withdrawn ones: the favorites and showings
+ * pages link to listings that may have gone under contract since, and the page shows their status. Never the
+ * full MLS record.
  */
 export const portalGet = query({
   args: { id: v.id("listings"), organizationId: v.id("organizations") },
   handler: async (ctx, args) => {
     const listing = await ctx.db.get(args.id);
     if (!listing || listing.organizationId !== args.organizationId) return null;
-    return listing;
+    if (listing.mlsStatus !== "active" && (await signedInWorkspace(ctx)) !== listing.organizationId) return null;
+    return publicListing(listing);
   },
 });
 
-/**
- * Get similar listings based on a listing's attributes.
- */
-export const getSimilar = query({
-  args: { id: v.id("listings"), limit: v.optional(v.number()), organizationId: v.id("organizations") },
-  handler: async (ctx, args) => {
-    const listing = await ctx.db.get(args.id);
-    if (!listing || listing.organizationId !== args.organizationId) return [];
+/** At most this many similar listings are returned. */
+export const SIMILAR_LISTINGS_MAX = 8;
 
-    const allListings = await ctx.db
+/**
+ * Active listings like this one, for the listing page. Internal: the public way in is POST /public/similar
+ * (http.ts), counted under the portal-search limit (CLAUDE.md rule 5). Never the full MLS record.
+ *
+ * KNOWN, QUEUED (with portalSearch): reads every active listing of the workspace on each call.
+ */
+export const getSimilar = internalQuery({
+  args: { id: v.string(), limit: v.optional(v.number()), organizationId: v.id("organizations") },
+  handler: async (ctx, args) => {
+    const id = ctx.db.normalizeId("listings", args.id);
+    const listing = id ? await ctx.db.get(id) : null;
+    if (!listing || listing.organizationId !== args.organizationId) return [];
+    const limit = Math.min(Math.max(Math.trunc(args.limit ?? 4), 1), SIMILAR_LISTINGS_MAX);
+
+    const activeListings = await ctx.db
       .query("listings")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", listing.organizationId))
+      .withIndex("by_organizationId_status", (q) => q.eq("organizationId", listing.organizationId).eq("mlsStatus", "active"))
       .collect();
 
-    const similar = allListings
-      .filter((l) => l._id !== listing._id && l.mlsStatus === "active")
+    return activeListings
+      .filter((l) => l._id !== listing._id)
       .map((l) => {
         let score = 0;
         // Same property type
@@ -231,32 +291,21 @@ export const getSimilar = query({
         return { listing: l, score };
       })
       .sort((a, b) => b.score - a.score)
-      .slice(0, args.limit ?? 4)
-      .map((s) => s.listing);
-
-    return similar;
+      .slice(0, limit)
+      .map((s) => publicListing(s.listing));
   },
 });
 
 /**
- * Get distinct community names for filter dropdowns.
+ * Distinct community names for filter dropdowns. Internal: no page calls it today (the search page has no
+ * community filter). When one does, it goes through an HTTP route counted under the portal-search limit, like
+ * getSimilar. It reads every listing of the workspace on each call.
  */
-export const getCommunities = query({
+export const getCommunities = internalQuery({
   args: { organizationId: v.optional(v.id("organizations")) },
   handler: async (ctx, args) => {
-    let orgId = args.organizationId;
-    if (!orgId) {
-      try {
-        const { org } = await getAuthenticatedPortalClient(ctx);
-        orgId = org._id;
-      } catch {
-        return [];
-      }
-    }
-
-    if (!orgId) {
-      return [];
-    }
+    const orgId = args.organizationId ?? (await signedInWorkspace(ctx));
+    if (!orgId) return [];
 
     const listings = await ctx.db
       .query("listings")

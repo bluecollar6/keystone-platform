@@ -1,0 +1,376 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Id } from "../_generated/dataModel";
+import { createTestConvex, createTestOrg } from "./helpers.test";
+import * as openHouseModule from "../openHouse";
+import * as portalDataModule from "../portalData";
+import * as listingsModule from "../listings";
+import {
+  CONTACT_LIMIT_MESSAGE,
+  OPEN_HOUSE_LIMIT_MESSAGE,
+  OPEN_HOUSE_SIGN_INS_PER_MINUTE,
+  PUBLIC_TOO_LARGE_MESSAGE,
+  SEARCH_LIMIT_MESSAGE,
+  SEARCH_NOT_RUN_MESSAGE,
+  SITE_NOT_SET_UP_MESSAGE,
+} from "../lib/publicForms";
+import { limitKeyAddress } from "../lib/callerIp";
+import { publicListing } from "../lib/publicListing";
+import { api, internal } from "../_generated/api";
+
+// Per-IP limits on the public forms and portal search (CLAUDE.md rule 5), through the HTTP routes in http.ts.
+// Nothing is sent anywhere: the bot check (Turnstile) is a stubbed fetch.
+
+let turnstile: { success: boolean };
+beforeEach(() => {
+  // One fixed moment, so no one-minute window rolls over part way through.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-08T10:00:05Z") });
+  vi.stubEnv("TURNSTILE_SECRET_KEY", "test-secret");
+  turnstile = { success: true };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url: string, init: { body: URLSearchParams }) =>
+      // Answers for whichever form asked: the token names it ("open-house" or "contact").
+      new Response(JSON.stringify({ success: turnstile.success, action: init.body.get("response") }), { status: 200 }),
+    ),
+  );
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+type T = ReturnType<typeof createTestConvex>;
+
+const post = (t: Pick<T, "fetch">, path: string, body: unknown, ip = "203.0.113.7") =>
+  t.fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify(body) });
+
+async function openHouse(t: T, org: Id<"organizations">, code: string) {
+  await t.run((ctx) =>
+    ctx.db.insert("qrCodes", { organizationId: org, code, type: "openHouse", destinationUrl: `https://example.test/portal/open-house/${code}`, scanCount: 0, createdAt: Date.now() }),
+  );
+}
+
+const signIn = (n: number, extra: Record<string, unknown> = {}) => ({
+  name: `Visitor ${n}`, email: `visitor${n}@example.test`, phone: "555-0100", challengeToken: "open-house", ...extra,
+});
+const message = (n: number, organizationId: string, extra: Record<string, unknown> = {}) => ({
+  organizationId, name: `Visitor ${n}`, email: `visitor${n}@example.test`, message: "Hello", challengeToken: "contact", ...extra,
+});
+const contacts = (t: T) => t.run((ctx) => ctx.db.query("contacts").collect());
+
+it("open house: the limit per device address and open house holds at its number; the sign-in past it is refused in plain words", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  await openHouse(t, org, "oh-1");
+  await openHouse(t, org, "oh-2");
+  for (let i = 0; i < OPEN_HOUSE_SIGN_INS_PER_MINUTE; i++) {
+    expect((await post(t, "/public/open-house", { code: "oh-1", ...signIn(i) })).status).toBe(200);
+  }
+  const refused = await post(t, "/public/open-house", { code: "oh-1", ...signIn(99) });
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({ ok: false, message: OPEN_HOUSE_LIMIT_MESSAGE });
+  expect(await contacts(t)).toHaveLength(OPEN_HOUSE_SIGN_INS_PER_MINUTE);
+  // Another device, or the same device at another open house, is not held back.
+  expect((await post(t, "/public/open-house", { code: "oh-1", ...signIn(100) }, "198.51.100.4")).status).toBe(200);
+  expect((await post(t, "/public/open-house", { code: "oh-2", ...signIn(101) })).status).toBe(200);
+  // A minute later the device can sign people in again.
+  vi.setSystemTime(new Date("2026-12-08T10:01:10Z"));
+  expect((await post(t, "/public/open-house", { code: "oh-1", ...signIn(102) })).status).toBe(200);
+});
+
+it("open house: one address is capped at 60 sign-ins a minute across all of a workspace's open houses", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  const perCode = OPEN_HOUSE_SIGN_INS_PER_MINUTE;
+  const codes = Math.ceil(60 / perCode) + 1;
+  for (let c = 0; c < codes; c++) await openHouse(t, org, `oh-${c}`);
+  let accepted = 0;
+  let refusedAt = -1;
+  // The hidden field keeps this quick (nothing written) and still counts toward the limit.
+  for (let c = 0; c < codes && refusedAt < 0; c++) {
+    for (let i = 0; i < perCode; i++) {
+      const response = await post(t, "/public/open-house", { code: `oh-${c}`, ...signIn(i, { honeypot: "x" }) });
+      if (response.status === 429) {
+        refusedAt = accepted;
+        break;
+      }
+      accepted++;
+    }
+  }
+  expect(refusedAt).toBe(60);
+});
+
+it("open house: the workspace comes from the link's code, never from what the page sends", async () => {
+  const t = createTestConvex();
+  const a = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const b = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b" });
+  await openHouse(t, a, "oh-a");
+  expect((await post(t, "/public/open-house", { code: "oh-a", organizationId: b, ...signIn(1) })).status).toBe(200);
+  const saved = await contacts(t);
+  expect(saved.map((contact) => contact.organizationId)).toEqual([a]);
+  const unknown = await post(t, "/public/open-house", { code: "no-such-code", ...signIn(2) });
+  expect(unknown.status).toBe(404);
+  expect((await unknown.json()).message).toBe("This open house link is unavailable.");
+});
+
+it("contact form: 3 a minute per address on one site; the fourth is refused; another workspace's site is not affected", async () => {
+  const t = createTestConvex();
+  const a = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const b = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b" });
+  for (let i = 0; i < 3; i++) expect((await post(t, "/public/contact", message(i, a))).status).toBe(200);
+  const refused = await post(t, "/public/contact", message(3, a));
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({ ok: false, message: CONTACT_LIMIT_MESSAGE });
+  // The same address on workspace B's site still gets through.
+  expect((await post(t, "/public/contact", message(4, b))).status).toBe(200);
+  const saved = await contacts(t);
+  expect(saved.filter((contact) => contact.organizationId === a)).toHaveLength(3);
+  expect(saved.filter((contact) => contact.organizationId === b)).toHaveLength(1);
+});
+
+it("contact form: an unknown workspace is refused and not counted: a real one from the same address still gets its three", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  for (let i = 0; i < 10; i++) {
+    const response = await post(t, "/public/contact", message(i, i % 2 ? "not-an-id" : `${org}x`));
+    expect(response.status).toBe(404);
+    expect((await response.json()).message).toBe(SITE_NOT_SET_UP_MESSAGE);
+  }
+  for (let i = 0; i < 3; i++) expect((await post(t, "/public/contact", message(20 + i, org))).status).toBe(200);
+  expect(await contacts(t)).toHaveLength(3);
+});
+
+it("a filled hidden field is answered as a success, writes nothing, and still counts toward the limit", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  await openHouse(t, org, "oh-1");
+  for (let i = 0; i < 3; i++) {
+    const response = await post(t, "/public/contact", message(i, org, { honeypot: "bot" }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+  }
+  expect((await post(t, "/public/contact", message(9, org))).status).toBe(429);
+  const signedIn = await post(t, "/public/open-house", { code: "oh-1", ...signIn(1, { honeypot: "bot" }) });
+  expect(await signedIn.json()).toEqual({ ok: true });
+  expect(await contacts(t)).toHaveLength(0);
+});
+
+it("the bot check is still verified: a failed check is refused in plain words and nothing is written", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  await openHouse(t, org, "oh-1");
+  turnstile.success = false;
+  const contact = await post(t, "/public/contact", message(1, org));
+  expect(contact.status).toBe(400);
+  expect(await contact.json()).toEqual({ ok: false, message: "Verification failed. Please try again." });
+  const signedIn = await post(t, "/public/open-house", { code: "oh-1", ...signIn(1) });
+  expect(await signedIn.json()).toEqual({ ok: false, message: "Verification failed. Please try again." });
+  expect(await contacts(t)).toHaveLength(0);
+});
+
+it("portal search: 60 a minute per address on one site; the 61st is refused; another site is not affected", async () => {
+  const t = createTestConvex();
+  const a = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const b = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b" });
+  await t.run((ctx) =>
+    ctx.db.insert("listings", {
+      organizationId: a, mlsId: "L1", address: "1 Shore Rd", price: 500000, beds: 3, baths: 2, sqft: 2000,
+      propertyType: "singleFamily", mlsStatus: "active", lastSyncedAt: Date.now(),
+    }),
+  );
+  for (let i = 0; i < 60; i++) {
+    const response = await post(t, "/public/search", { organizationId: a, minPrice: i });
+    expect(response.status).toBe(200);
+    if (i === 0) expect((await response.json()).results.listings.map((l: { mlsId: string }) => l.mlsId)).toEqual(["L1"]);
+  }
+  const refused = await post(t, "/public/search", { organizationId: a });
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({ ok: false, message: SEARCH_LIMIT_MESSAGE });
+  expect((await post(t, "/public/search", { organizationId: b })).status).toBe(200);
+});
+
+it("portal search with no workspace and no signed-in client returns nothing, as before", async () => {
+  const t = createTestConvex();
+  const response = await post(t, "/public/search", {});
+  expect(await response.json()).toEqual({ ok: true, results: { listings: [], total: 0, page: 0, pageSize: 20 } });
+});
+
+it("the old public functions cannot be called directly around the limits: they are registered as internal", () => {
+  // The deployment refuses a client call to an internal function ("Could not find public function"); convex-test
+  // runs any function by name, so what is checked here is how each one is registered.
+  for (const fn of [
+    openHouseModule.register,
+    portalDataModule.submitContactForm,
+    listingsModule.portalSearch,
+    listingsModule.getSimilar,
+    listingsModule.getCommunities,
+  ]) {
+    const registered = fn as unknown as { isInternal?: boolean; isPublic?: boolean };
+    expect(registered.isInternal).toBe(true);
+    expect(registered.isPublic).toBeFalsy();
+  }
+  // The check tells the two apart: the open-house page's lookup by code stays public.
+  expect((openHouseModule.getRegistrationContext as unknown as { isPublic?: boolean }).isPublic).toBe(true);
+});
+
+it("agent sites on other domains may call the routes: the preflight is answered", async () => {
+  const t = createTestConvex();
+  for (const path of ["/public/open-house", "/public/contact", "/public/search", "/public/similar"]) {
+    const response = await t.fetch(path, { method: "OPTIONS" });
+    expect(response.status).toBe(204);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  }
+});
+
+// ─── Review round: similar listings, search input, the MLS record, IPv6, body size ──
+
+async function insertListings(t: T, org: Id<"organizations">, n: number, status: "active" | "pending" = "active") {
+  return await t.run(async (ctx) => {
+    const ids: Id<"listings">[] = [];
+    for (let i = 0; i < n; i++) {
+      ids.push(
+        await ctx.db.insert("listings", {
+          organizationId: org, mlsId: `${status}-${i}`, address: `${i} Shore Rd`, price: 500000 + i, beds: 3, baths: 2,
+          propertyType: "singleFamily", mlsStatus: status, lastSyncedAt: i, rawData: { PrivateRemarks: "lockbox 1234" },
+        }),
+      );
+    }
+    return ids;
+  });
+}
+
+it("similar listings count under the same search limit, and at most 8 come back", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  const [first] = await insertListings(t, org, 20);
+  const similar = await post(t, "/public/similar", { organizationId: org, id: first, limit: 8 });
+  expect((await similar.json()).results).toHaveLength(8);
+  expect((await post(t, "/public/similar", { organizationId: org, id: first, limit: 9 })).status).toBe(400);
+  // The internal function holds the cap whatever it is asked for.
+  expect(await t.query(internal.listings.getSimilar, { organizationId: org, id: first, limit: 100_000 })).toHaveLength(8);
+  // The refused request above was not counted: one similar call so far, so 59 searches reach the 60.
+  for (let i = 0; i < 59; i++) expect((await post(t, "/public/search", { organizationId: org })).status).toBe(200);
+  const refused = await post(t, "/public/similar", { organizationId: org, id: first });
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({ ok: false, message: SEARCH_LIMIT_MESSAGE });
+  expect((await post(t, "/public/search", { organizationId: org })).status).toBe(429);
+});
+
+it("search refuses page sizes and pages that are not whole numbers in range, in plain words", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  await insertListings(t, org, 3);
+  for (const bad of [{ pageSize: -1 }, { pageSize: 0 }, { pageSize: 2.5 }, { pageSize: 51 }, { pageSize: "20" }, { page: -1 }, { page: 1.5 }]) {
+    const response = await post(t, "/public/search", { organizationId: org, ...bad });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ ok: false, message: SEARCH_NOT_RUN_MESSAGE });
+  }
+  const fine = await (await post(t, "/public/search", { organizationId: org, pageSize: 2, page: 1 })).json();
+  expect(fine.results.listings).toHaveLength(1);
+});
+
+it("search refuses filter lists past 20 items or 100 characters, and lists that are not lists of words", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  for (const bad of [
+    { zips: Array.from({ length: 21 }, (_, i) => `339${i}`) },
+    { communities: ["x".repeat(101)] },
+    { propertyTypes: "condo" },
+    { zips: [33901] },
+  ]) {
+    expect((await post(t, "/public/search", { organizationId: org, ...bad })).status).toBe(400);
+  }
+  expect((await post(t, "/public/search", { organizationId: org, zips: Array.from({ length: 20 }, (_, i) => `339${i}`) })).status).toBe(200);
+});
+
+it("the full MLS record never goes out: not through search, similar listings, or one listing", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  const [first] = await insertListings(t, org, 3);
+  const searched = await (await post(t, "/public/search", { organizationId: org })).json();
+  const similar = await (await post(t, "/public/similar", { organizationId: org, id: first })).json();
+  const one = await t.query(api.listings.portalGet, { id: first, organizationId: org });
+  for (const listing of [...searched.results.listings, ...similar.results, one]) {
+    expect(listing).toBeTruthy();
+    expect(listing).not.toHaveProperty("rawData");
+    expect(JSON.stringify(listing)).not.toContain("PrivateRemarks");
+  }
+  expect(Object.keys(publicListing({ ...one!, rawData: { PrivateRemarks: "x" } } as never))).not.toContain("rawData");
+});
+
+it("one listing: a visitor sees only active ones; a signed-in client of that workspace also sees the rest", async () => {
+  const t = createTestConvex();
+  const a = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const b = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b" });
+  const [pending] = await insertListings(t, a, 1, "pending");
+  const [active] = await insertListings(t, a, 1);
+  await t.run(async (ctx) => {
+    await ctx.db.insert("contacts", { organizationId: a, primaryName: "Client A", portalClerkUserId: "issuer|client-a", createdAt: 1 });
+    await ctx.db.insert("contacts", { organizationId: b, primaryName: "Client B", portalClerkUserId: "issuer|client-b", createdAt: 1 });
+  });
+  const clientA = t.withIdentity({ subject: "client-a", tokenIdentifier: "issuer|client-a" });
+  const clientB = t.withIdentity({ subject: "client-b", tokenIdentifier: "issuer|client-b" });
+  expect((await t.query(api.listings.portalGet, { id: active, organizationId: a }))?.mlsStatus).toBe("active");
+  expect(await t.query(api.listings.portalGet, { id: pending, organizationId: a })).toBeNull();
+  expect((await clientA.query(api.listings.portalGet, { id: pending, organizationId: a }))?.mlsStatus).toBe("pending");
+  expect(await clientB.query(api.listings.portalGet, { id: pending, organizationId: a })).toBeNull();
+});
+
+it("search: a signed-in portal client with no workspace named gets their own agent's listings; a visitor gets nothing, uncounted", async () => {
+  const t = createTestConvex();
+  const a = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const b = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b" });
+  await insertListings(t, a, 3);
+  await insertListings(t, b, 5);
+  await t.run((ctx) => ctx.db.insert("contacts", { organizationId: a, primaryName: "Client", portalClerkUserId: "issuer|client1", createdAt: 1 }));
+  const client = t.withIdentity({ subject: "client1", tokenIdentifier: "issuer|client1" });
+  expect((await (await post(client, "/public/search", {})).json()).results.total).toBe(3);
+  // A visitor naming no workspace: nothing, and not counted however often.
+  for (let i = 0; i < 70; i++) expect((await (await post(t, "/public/search", {})).json()).results.total).toBe(0);
+  expect((await post(t, "/public/search", { organizationId: b })).status).toBe(200);
+});
+
+it("bodies over 64 KB are refused before anything else, declared or not", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  const big = JSON.stringify(message(1, org, { message: "m".repeat(70_000) }));
+  for (const path of ["/public/contact", "/public/open-house", "/public/search", "/public/similar"]) {
+    const response = await t.fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.7" }, body: big });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ ok: false, message: PUBLIC_TOO_LARGE_MESSAGE });
+  }
+  const declared = await t.fetch("/public/contact", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Content-Length": "70000", "x-forwarded-for": "203.0.113.7" },
+    body: "{}",
+  });
+  expect(declared.status).toBe(413);
+  // None of that counted: the address still has its three messages.
+  for (let i = 0; i < 3; i++) expect((await post(t, "/public/contact", message(10 + i, org))).status).toBe(200);
+});
+
+it("IPv6 addresses are limited by their /64 network; IPv4 written in IPv6 form is its IPv4 address", () => {
+  expect(limitKeyAddress("2001:0db8:85a3:0000:0000:8a2e:0370:7334")).toBe("2001:db8:85a3:0::/64");
+  expect(limitKeyAddress("2001:db8:85a3::8a2e:370:7334")).toBe("2001:db8:85a3:0::/64");
+  expect(limitKeyAddress("2001:DB8:85A3:0:ffff:1:2:3")).toBe("2001:db8:85a3:0::/64");
+  expect(limitKeyAddress("2001:db8::1")).toBe("2001:db8:0:0::/64");
+  expect(limitKeyAddress("::1")).toBe("0:0:0:0::/64");
+  expect(limitKeyAddress("[2001:db8:85a3::1]")).toBe("2001:db8:85a3:0::/64");
+  expect(limitKeyAddress("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+  expect(limitKeyAddress("::ffff:203.0.113.7")).toBe("203.0.113.7");
+  expect(limitKeyAddress("::ffff:cb00:7107")).toBe("203.0.113.7");
+  expect(limitKeyAddress("0:0:0:0:0:ffff:203.0.113.7")).toBe("203.0.113.7");
+  expect(limitKeyAddress("203.0.113.7")).toBe("203.0.113.7");
+  // Not an address: used as it is.
+  expect(limitKeyAddress("1:2:3::4::5")).toBe("1:2:3::4::5");
+  expect(limitKeyAddress("unknown")).toBe("unknown");
+});
+
+it("addresses in one IPv6 /64 share one limit; another /64 does not", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  for (let i = 0; i < 3; i++) expect((await post(t, "/public/contact", message(i, org), `2001:db8:1:2::${i + 1}`)).status).toBe(200);
+  expect((await post(t, "/public/contact", message(9, org), "2001:db8:1:2:ffff::9")).status).toBe(429);
+  expect((await post(t, "/public/contact", message(10, org), "2001:db8:1:3::1")).status).toBe(200);
+});

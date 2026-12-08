@@ -1,6 +1,6 @@
 import { internal } from "./_generated/api";
 import { findPublicContactByEmail, validatePublicContact, verifyPublicChallenge, limitPublicSubmission } from "./lib/publicForms";
-import { query, action, internalMutation } from "./_generated/server";
+import { query, internalAction, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { contactNameFields } from "./lib/contactPaging";
@@ -9,11 +9,11 @@ import { tagsAsChanged } from "./lib/tagChanges";
 import { carryEmailStop } from "./lib/emailOptOut";
 
 /**
- * Register a visitor at an open house.
- * This is a PUBLIC action — no auth required.
- * The organizationId is resolved from the QR code.
+ * Register a visitor at an open house. Internal: the public way in is the HTTP route POST /public/open-house
+ * (http.ts), which resolves the workspace and the code from the open-house link and applies the per-IP limit
+ * first (CLAUDE.md rule 5), so it cannot be called around that limit.
  */
-export const register = action({
+export const register = internalAction({
   args: { ...{
     organizationId: v.id("organizations"),
     qrCodeId: v.optional(v.id("qrCodes")),

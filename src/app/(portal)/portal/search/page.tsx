@@ -1,8 +1,11 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { useMutation } from "convex/react";
+import { useAuth } from "@clerk/nextjs";
 import { api as _api } from "../../../../../convex/_generated/api";
+import type { Doc } from "../../../../../convex/_generated/dataModel";
+import { callPublic } from "@/lib/public-endpoint";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -18,6 +21,12 @@ import { Checkbox } from "@/components/ui/checkbox"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
+
+/** What the search route returns (convex/listings portalSearch). */
+type SearchResults = { listings: Doc<"listings">[]; total: number; page: number; pageSize: number };
+
+/** A search runs this long after the last change, not on every keystroke (searches are limited per address). */
+const SEARCH_DEBOUNCE_MS = 400;
 
 const PROPERTY_TYPES = [
   { value: "singleFamily", label: "Single Family" },
@@ -70,7 +79,34 @@ export default function SearchPage() {
     [minPrice, maxPrice, minBeds, minBaths, minSqft, maxSqft, selectedTypes, keywords, isNewConstruction, sort, page]
   );
 
-  const results = useQuery(api.listings.portalSearch, searchArgs);
+  // Through the search route (per-address limit, CLAUDE.md rule 5). A signed-in portal client's token goes with
+  // it, so their agent's listings come back as before. At the limit the last results stay and a line says so.
+  const { getToken } = useAuth();
+  // Held in a ref: a search runs when the filters change, not when the sign-in helper does.
+  const getTokenRef = useRef(getToken);
+  useEffect(() => {
+    getTokenRef.current = getToken;
+  }, [getToken]);
+  const [results, setResults] = useState<SearchResults | undefined>(undefined);
+  const [searchProblem, setSearchProblem] = useState("");
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(async () => {
+      const token = await getTokenRef.current({ template: "convex" }).catch(() => null);
+      const answer = await callPublic<SearchResults>("/public/search", searchArgs, token);
+      if (!current) return;
+      if (answer.ok && answer.results) {
+        setResults(answer.results);
+        setSearchProblem("");
+      } else if (!answer.ok) {
+        setSearchProblem(answer.message);
+      }
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [searchArgs]);
 
   // Log search activity
   const logActivity = useMutation(api.contactActivity.logPortalActivity);
@@ -274,9 +310,14 @@ export default function SearchPage() {
         <div className="min-w-0 flex-1">
           {/* Results header */}
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-            <p className="text-sm text-muted-foreground">
-              {results ? `${results.total} listing${results.total !== 1 ? "s" : ""} found` : "Loading..."}
-            </p>
+            <div>
+              <p className="text-sm text-muted-foreground">
+                {results ? `${results.total} listing${results.total !== 1 ? "s" : ""} found` : "Loading..."}
+              </p>
+              <p role="status" className="text-sm">
+                {searchProblem}
+              </p>
+            </div>
             <Select value={sort} onValueChange={(v) => { if (v === null) return; setSort(v); setPage(0); }}>
               <SelectTrigger>
                 <SelectValue />

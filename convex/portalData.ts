@@ -1,6 +1,6 @@
 import { internal } from "./_generated/api";
 import { findPublicContactByEmail, validatePublicContact, verifyPublicChallenge, limitPublicSubmission } from "./lib/publicForms";
-import { query, action, internalMutation } from "./_generated/server";
+import { query, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { recordSmsConsent } from "./lib/smsConsent";
@@ -41,11 +41,23 @@ export const getWebsiteSettings = query({
   },
 });
 
+/** The workspace a public contact form names, if it is one that takes messages (not canceled); else null. */
+export const publicOrganization = internalQuery({
+  args: { organizationId: v.string() },
+  returns: v.union(v.id("organizations"), v.null()),
+  handler: async (ctx, args) => {
+    const id = ctx.db.normalizeId("organizations", args.organizationId);
+    const org = id ? await ctx.db.get(id) : null;
+    return org && org.status !== "canceled" ? org._id : null;
+  },
+});
+
 /**
- * Create a contact from the public portal contact form.
- * No Clerk auth required — creates a lead from a website visitor.
+ * Create a contact from the public portal contact form. Internal: the public way in is the HTTP route
+ * POST /public/contact (http.ts), which applies the per-IP limit first (CLAUDE.md rule 5), so it cannot be
+ * called around that limit.
  */
-export const submitContactForm = action({
+export const submitContactForm = internalAction({
   args: { ...{
     organizationId: v.id("organizations"),
     name: v.string(),

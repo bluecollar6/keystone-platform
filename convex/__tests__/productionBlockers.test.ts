@@ -36,10 +36,10 @@ it("requires a server-verified bot challenge before storing a public inquiry", a
   const t = createTestConvex();
   const org = await createTestOrg(t);
   const submission = { organizationId: org, name: "Visitor", email: "visitor@example.test", challengeToken: "invalid" };
-  await expect(t.action(api.portalData.submitContactForm, submission)).rejects.toThrow("Verification failed");
+  await expect(t.action(internal.portalData.submitContactForm, submission)).rejects.toThrow("Verification failed");
   expect(await t.run((ctx) => ctx.db.query("contacts").collect())).toHaveLength(0);
   fetch.mockResolvedValue(new Response(JSON.stringify({ success: true, action: "contact" }), { status: 200 }));
-  expect(await t.action(api.portalData.submitContactForm, { ...submission, challengeToken: "valid" })).toEqual({ success: true });
+  expect(await t.action(internal.portalData.submitContactForm, { ...submission, challengeToken: "valid" })).toEqual({ success: true });
   expect(await t.run((ctx) => ctx.db.query("contacts").collect())).toHaveLength(1);
 });
 

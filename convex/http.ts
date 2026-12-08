@@ -1,7 +1,20 @@
 import { tierForPrice } from "./lib/billingCatalog";
 import { httpRouter } from "convex/server";
 import { httpAction, type ActionCtx } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
+import { callerIp } from "./lib/callerIp";
+import { SIMILAR_LISTINGS_MAX } from "./listings";
+import {
+  CONTACT_LIMIT_MESSAGE,
+  OPEN_HOUSE_LIMIT_MESSAGE,
+  OPEN_HOUSE_UNAVAILABLE_MESSAGE,
+  PUBLIC_TOO_LARGE_MESSAGE,
+  PUBLIC_TRY_AGAIN_MESSAGE,
+  SEARCH_LIMIT_MESSAGE,
+  SEARCH_NOT_RUN_MESSAGE,
+  SITE_NOT_SET_UP_MESSAGE,
+  publicRefusal,
+} from "./lib/publicForms";
 import { Webhook } from "svix";
 import { logger } from "./lib/logger";
 
@@ -395,16 +408,6 @@ http.route({
 // addresses); only requests whose link fails verification are limited per IP. GET changes nothing:
 // it only sends a person who opened the link to the page with the button.
 
-/**
- * The caller's IP, only used to limit links that do not verify. Convex does not document which
- * x-forwarded-for entry its edge sets (docs.convex.dev/functions/http-actions says nothing about it,
- * checked 2026-12-08). The first entry is whatever the caller sent when a proxy appends, so the LAST
- * entry (the one the nearest proxy added) is used. To verify on a real deployment.
- */
-function callerIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",").map((entry) => entry.trim()).filter(Boolean);
-  return forwarded?.[forwarded.length - 1] || request.headers.get("x-real-ip")?.trim() || "unknown";
-}
 
 async function refuseBadLink(ctx: ActionCtx, request: Request) {
   const allowed = await ctx.runMutation(internal.unsubscribe.limitBadLink, { ip: callerIp(request) });
@@ -490,5 +493,243 @@ type WebhookEvent = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any;
 };
+
+// ─── Public forms and portal search: per-IP limits (CLAUDE.md rule 5) ──
+// The agent's site calls these instead of the Convex functions, which are internal, so no caller can go around
+// the limits. Each POST counts its per-IP limit first (keys always include the workspace, so one site's traffic
+// never uses up another's), then a filled hidden field is answered as a success with nothing written, then the
+// internal action checks the bot check (Turnstile), the details, and its own per-workspace and per-email limits.
+// Agent sites (custom domains included) call cross-origin: no cookies, JSON only.
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Max-Age": "86400",
+};
+
+function answer(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+}
+
+/** Public request bodies larger than this are refused before anything else is done. */
+const PUBLIC_BODY_MAX_BYTES = 64 * 1024;
+const TOO_LARGE = Symbol("too large");
+
+/** The body as text, or TOO_LARGE: by the declared length, and while reading when no length was declared. */
+async function limitedText(request: Request): Promise<string | typeof TOO_LARGE> {
+  if (Number(request.headers.get("content-length") ?? 0) > PUBLIC_BODY_MAX_BYTES) return TOO_LARGE;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > PUBLIC_BODY_MAX_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return TOO_LARGE;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
+/** The request's JSON object; null when it is not one; TOO_LARGE past the size limit. */
+async function jsonBody(request: Request): Promise<Record<string, unknown> | null | typeof TOO_LARGE> {
+  const raw = await limitedText(request);
+  if (raw === TOO_LARGE) return TOO_LARGE;
+  try {
+    const body: unknown = JSON.parse(raw);
+    return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+const tooLarge = () => answer(413, { ok: false, message: PUBLIC_TOO_LARGE_MESSAGE });
+
+const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+const yes = (value: unknown) => (typeof value === "boolean" ? value : undefined);
+const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+
+/** A search filter list: absent, or at most 20 strings of at most 100 characters; otherwise "bad". */
+function filterList(value: unknown): string[] | undefined | "bad" {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.length > 20) return "bad";
+  return value.every((item) => typeof item === "string" && item.length <= 100) ? (value as string[]) : "bad";
+}
+
+/** A whole number in [min, max], the fallback when absent, or "bad". */
+function wholeNumber(value: unknown, min: number, max: number, fallback: number): number | "bad" {
+  if (value === undefined || value === null) return fallback;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max ? value : "bad";
+}
+
+const limited = (ctx: ActionCtx, name: "openHouseIp" | "openHouseIpAllCodes" | "contactIp" | "searchIp", key: string) =>
+  ctx.runMutation(internal.rateLimit.checkPublicLimit, { name, key });
+
+for (const path of ["/public/open-house", "/public/contact", "/public/search", "/public/similar"]) {
+  http.route({ path, method: "OPTIONS", handler: httpAction(async () => new Response(null, { status: 204, headers: CORS_HEADERS })) });
+}
+
+http.route({
+  path: "/public/open-house",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const body = await jsonBody(request);
+    if (body === TOO_LARGE) return tooLarge();
+    const code = text(body?.code)?.slice(0, 200);
+    if (!body || !code) return answer(400, { ok: false, message: OPEN_HOUSE_UNAVAILABLE_MESSAGE });
+    // The workspace and the open house come from the link's code, never from the page.
+    const context = await ctx.runQuery(api.openHouse.getRegistrationContext, { code });
+    if (!context) return answer(404, { ok: false, message: OPEN_HOUSE_UNAVAILABLE_MESSAGE });
+    const ip = callerIp(request);
+    const here = await limited(ctx, "openHouseIp", `${context.organizationId}:${code}:${ip}`);
+    if (!here || !(await limited(ctx, "openHouseIpAllCodes", `${context.organizationId}:${ip}`))) {
+      return answer(429, { ok: false, message: OPEN_HOUSE_LIMIT_MESSAGE });
+    }
+    if (text(body.honeypot)) return answer(200, { ok: true });
+    try {
+      await ctx.runAction(internal.openHouse.register, {
+        organizationId: context.organizationId,
+        qrCodeId: context.qrCodeId,
+        propertyAddress: context.propertyAddress,
+        name: text(body.name) ?? "",
+        email: text(body.email) ?? "",
+        phone: text(body.phone) ?? "",
+        buyingTimeline: text(body.buyingTimeline),
+        marketingConsent: yes(body.marketingConsent),
+        smsConsent: yes(body.smsConsent),
+        pageUrl: text(body.pageUrl),
+        userAgent: text(body.userAgent),
+        preApproved: yes(body.preApproved),
+        challengeToken: text(body.challengeToken),
+      });
+      return answer(200, { ok: true });
+    } catch (error) {
+      return answer(400, { ok: false, message: publicRefusal(error) });
+    }
+  }),
+});
+
+http.route({
+  path: "/public/contact",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const body = await jsonBody(request);
+    if (body === TOO_LARGE) return tooLarge();
+    const organizationId = body ? await ctx.runQuery(internal.portalData.publicOrganization, { organizationId: text(body.organizationId) ?? "" }) : null;
+    if (!body || !organizationId) return answer(404, { ok: false, message: SITE_NOT_SET_UP_MESSAGE });
+    if (!(await limited(ctx, "contactIp", `${organizationId}:${callerIp(request)}`))) {
+      return answer(429, { ok: false, message: CONTACT_LIMIT_MESSAGE });
+    }
+    if (text(body.honeypot)) return answer(200, { ok: true });
+    try {
+      await ctx.runAction(internal.portalData.submitContactForm, {
+        organizationId,
+        name: text(body.name) ?? "",
+        email: text(body.email) ?? "",
+        phone: text(body.phone),
+        message: text(body.message),
+        smsConsent: yes(body.smsConsent),
+        pageUrl: text(body.pageUrl),
+        userAgent: text(body.userAgent),
+        challengeToken: text(body.challengeToken),
+      });
+      return answer(200, { ok: true });
+    } catch (error) {
+      return answer(400, { ok: false, message: publicRefusal(error) });
+    }
+  }),
+});
+
+/**
+ * The workspace a portal search or similar-listings call is for (the one named, else a signed-in portal
+ * client's, from the Authorization header), counted under the search limit. "none": neither, so nothing is
+ * shown and nothing is counted, as before. A Response: refused at the limit.
+ */
+async function searchWorkspace(ctx: ActionCtx, request: Request, body: Record<string, unknown>) {
+  const organizationId = await ctx.runQuery(internal.listings.portalSearchOrganization, { organizationId: text(body.organizationId) });
+  if (!organizationId) return "none" as const;
+  if (!(await limited(ctx, "searchIp", `${organizationId}:${callerIp(request)}`))) {
+    return answer(429, { ok: false, message: SEARCH_LIMIT_MESSAGE });
+  }
+  return organizationId;
+}
+
+http.route({
+  path: "/public/search",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const read = await jsonBody(request);
+    if (read === TOO_LARGE) return tooLarge();
+    const body = read ?? {};
+    const pageSize = wholeNumber(body.pageSize, 1, 50, 20);
+    const page = wholeNumber(body.page, 0, 10_000, 0);
+    const propertyTypes = filterList(body.propertyTypes);
+    const communities = filterList(body.communities);
+    const zips = filterList(body.zips);
+    if ([pageSize, page, propertyTypes, communities, zips].includes("bad")) {
+      return answer(400, { ok: false, message: SEARCH_NOT_RUN_MESSAGE });
+    }
+    try {
+      const organizationId = await searchWorkspace(ctx, request, body);
+      if (organizationId === "none") return answer(200, { ok: true, results: { listings: [], total: 0, page: 0, pageSize: 20 } });
+      if (organizationId instanceof Response) return organizationId;
+      const results = await ctx.runQuery(internal.listings.portalSearch, {
+        organizationId,
+        minPrice: count(body.minPrice),
+        maxPrice: count(body.maxPrice),
+        minBeds: count(body.minBeds),
+        minBaths: count(body.minBaths),
+        minSqft: count(body.minSqft),
+        maxSqft: count(body.maxSqft),
+        propertyTypes: propertyTypes as string[] | undefined,
+        communities: communities as string[] | undefined,
+        zips: zips as string[] | undefined,
+        keywords: text(body.keywords)?.slice(0, 200),
+        isNewConstruction: yes(body.isNewConstruction),
+        sort: text(body.sort)?.slice(0, 50),
+        page: page as number,
+        pageSize: pageSize as number,
+      });
+      return answer(200, { ok: true, results });
+    } catch {
+      // Nothing of the server's own error reaches a visitor.
+      return answer(500, { ok: false, message: PUBLIC_TRY_AGAIN_MESSAGE });
+    }
+  }),
+});
+
+/** Similar listings for the listing page, counted under the same per-IP search limit. */
+http.route({
+  path: "/public/similar",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const read = await jsonBody(request);
+    if (read === TOO_LARGE) return tooLarge();
+    const body = read ?? {};
+    const id = text(body.id)?.slice(0, 100);
+    const limit = wholeNumber(body.limit, 1, SIMILAR_LISTINGS_MAX, 4);
+    if (!id || limit === "bad") return answer(400, { ok: false, message: SEARCH_NOT_RUN_MESSAGE });
+    try {
+      const organizationId = await searchWorkspace(ctx, request, body);
+      if (organizationId === "none") return answer(200, { ok: true, results: [] });
+      if (organizationId instanceof Response) return organizationId;
+      const results = await ctx.runQuery(internal.listings.getSimilar, { organizationId, id, limit });
+      return answer(200, { ok: true, results });
+    } catch {
+      return answer(500, { ok: false, message: PUBLIC_TRY_AGAIN_MESSAGE });
+    }
+  }),
+});
 
 export default http;

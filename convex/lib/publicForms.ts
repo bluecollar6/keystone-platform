@@ -21,8 +21,52 @@ export async function verifyPublicChallenge(token: string | undefined, action: s
   if (!response.ok || !result.success || result.action !== action) throw new Error("Verification failed. Please try again.");
 }
 
+/** What the public pages say when a per-IP limit is reached (CLAUDE.md rule 5); what was typed stays on the page. */
+export const OPEN_HOUSE_LIMIT_MESSAGE = "A lot of people just signed in from this device. Please wait a minute and try again.";
+export const CONTACT_LIMIT_MESSAGE = "Too many messages from this connection just now. Please wait a minute and try again.";
+export const SEARCH_LIMIT_MESSAGE = "Too many searches just now. Please wait a minute and try again.";
+export const OPEN_HOUSE_UNAVAILABLE_MESSAGE = "This open house link is unavailable.";
+export const SITE_NOT_SET_UP_MESSAGE = "This agent website is not configured yet.";
+export const PUBLIC_TRY_AGAIN_MESSAGE = "That did not go through. Please try again.";
+export const PUBLIC_TOO_LARGE_MESSAGE = "That was too long to send. Please shorten it and try again.";
+export const SEARCH_NOT_RUN_MESSAGE = "This search could not be run. Please change the filters and try again.";
+
+/** The refusals a public form may show as they are; anything else (an internal error) gets the general line. */
+const PUBLIC_REFUSALS = [
+  "Enter a name of at most 200 characters",
+  "Invalid email format",
+  "Submission is too long",
+  "This form is temporarily unavailable. Please contact the agent directly.",
+  "Complete the verification and try again",
+  "Verification failed. Please try again.",
+  "Too many submissions. Please try again later.",
+  "Invalid registration details",
+  "Invalid open house link",
+];
+
+export function publicRefusal(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return PUBLIC_REFUSALS.find((known) => message.includes(known)) ?? PUBLIC_TRY_AGAIN_MESSAGE;
+}
+
+/**
+ * Open-house sign-ins a minute from one IP address, for one open house of one workspace (CLAUDE.md rule 5's
+ * number). A known problem, put to the owner: at an open house twenty people may sign in on the agent's one
+ * tablet (one address), a family arrives together, and visitors on one phone network can share an address, so
+ * the sixth sign-in in a minute is refused. The proposal is 20.
+ */
+export const OPEN_HOUSE_SIGN_INS_PER_MINUTE = 5;
+
 export const submissionLimits = new RateLimiter(components.rateLimiter, {
   qrScan: { kind: "fixed window", rate: 30, period: MINUTE },
+  // Per IP, always with the workspace in the key, so traffic on one agent's site never uses up another's.
+  // Open house: key `${organizationId}:${code}:${ip}`; and across all of one workspace's open houses,
+  // `${organizationId}:${ip}`, so one address cannot flood every open house.
+  openHouseIp: { kind: "fixed window", rate: OPEN_HOUSE_SIGN_INS_PER_MINUTE, period: MINUTE },
+  openHouseIpAllCodes: { kind: "fixed window", rate: 60, period: MINUTE },
+  // Contact form and portal search: key `${organizationId}:${ip}`.
+  contactIp: { kind: "fixed window", rate: 3, period: MINUTE },
+  searchIp: { kind: "fixed window", rate: 60, period: MINUTE },
   publicOrganization: { kind: "fixed window", rate: 100, period: 10 * MINUTE },
   publicEmail: { kind: "fixed window", rate: 3, period: 10 * MINUTE },
   // The unsubscribe link. A valid link is never refused: past this many uses of one link a minute, the stop it
