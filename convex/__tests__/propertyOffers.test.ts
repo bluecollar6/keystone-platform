@@ -197,10 +197,13 @@ describe("offers: saving and reading", () => {
     const one = { ...offer("Offer 1", 1), _id: "o1" };
     const two = { ...offer("Offer 2", 2), _id: "o2", withdrawnAt: 5 };
     const three = { ...offer("Offer 3", 3), _id: "o3", withdrawnAt: 6, onSellerPage: true };
-    const page = offersForSellerPage([one, two, three]);
-    expect(page.offers.map((each) => [each._id, each.label])).toEqual([["o1", "Offer 1"], ["o3", "Offer 3 (withdrawn)"]]);
+    // The date in words comes from the screen's own calendar; here a stand-in that shows which time it was given.
+    const page = offersForSellerPage([one, two, three], (time) => `day ${time}`);
+    expect(page.offers.map((each) => [each._id, each.label])).toEqual([["o1", "Offer 1"], ["o3", "Offer 3 (withdrawn day 6)"]]);
     expect(page.leftOut).toBe(1);
-    expect(offersForSellerPage([one]).offers[0]).toBe(one);
+    expect(offersForSellerPage([one], (time) => `day ${time}`).offers[0]).toBe(one);
+    expect(OFFER_WITHDRAWN.printed("Mr Castillo", "December 8, 2026")).toBe("Mr Castillo (withdrawn December 8, 2026)");
+    expect(OFFER_WITHDRAWN.stillCounts(12)).toBe("A withdrawn offer still counts toward the 12.");
     expect(OFFER_WITHDRAWN.leftOut(1)).toBe("The PDF leaves out 1 withdrawn offer. To include it, tick Show on the seller's page under it.");
     expect(OFFER_WITHDRAWN.leftOut(2)).toBe("The PDF leaves out 2 withdrawn offers. To include one, tick Show on the seller's page under it.");
   });

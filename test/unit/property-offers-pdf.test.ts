@@ -177,4 +177,16 @@ describe("the offers PDF, read back from the real file", () => {
     expect(pages[0].text).not.toMatch(/Page \d+ of/);
     expect(pages[0].text).toContain("Prepared December 8, 2026, 4:32:00 PM");
   }, 60_000);
+
+  it("a withdrawn offer's dated name wraps inside its own column: no other column moves, and the table stays clear of the footer", async () => {
+    const plain = [offer(1), offer(2), offer(3), offer(4)];
+    const dated = [offer(1), offer(2, { label: "Mr Castillo (withdrawn December 8, 2026)" }), offer(3), offer(4)];
+    const [before] = await readBack(plain);
+    const [after] = await readBack(dated);
+    const xOf = (page: { items: { str: string; x: number }[] }, text: string) => page.items.find((item) => item.str === text)!.x;
+    for (const name of ["Offer 1", "Offer 3", "Offer 4"]) expect(xOf(after, name)).toBe(xOf(before, name));
+    expect(xOf(after, "$402,000.00")).toBe(xOf(before, "$402,000.00"));
+    expect(squash(after.text)).toContain(squash("Mr Castillo (withdrawn December 8, 2026)"));
+    expect(clearOfFooter(after)).toBe(true);
+  }, 60_000);
 });

@@ -86,7 +86,7 @@ export const OFFER_WITHDRAWN = {
   unmark: "Mark not withdrawn",
   markFor: (label: string) => `Mark ${label} withdrawn`,
   unmarkFor: (label: string) => `Mark ${label} not withdrawn`,
-  on: (date: string) => `Withdrawn on ${date}`,
+  on: (date: string) => `Withdrawn on ${date}. No longer a live offer.`,
   marked: (label: string) => `${label} is marked withdrawn.`,
   unmarked: (label: string) => `${label} is no longer withdrawn.`,
   tick: "Show on the seller's page",
@@ -101,17 +101,27 @@ export const OFFER_WITHDRAWN = {
   /** For a member who may only view: they cannot tick one on. */
   leftOutViewer: (count: number) => `The PDF leaves out ${count === 1 ? "1 withdrawn offer" : `${count} withdrawn offers`}.`,
   allOutViewer: "Every offer is withdrawn, so there is nothing to print.",
-  printed: (label: string) => `${label} (withdrawn)`,
+  /** Its name on the seller's page: the date in words, so its price is never read as still on offer. */
+  printed: (label: string, date: string) => `${label} (withdrawn ${date})`,
+  /** Under the tick, once ticked: exactly what the seller will read. */
+  headed: (printed: string) => `The PDF heads it "${printed}".`,
+  headedViewer: (printed: string) => `On the seller's page, headed "${printed}".`,
+  /** At the cap, removing is the way to make room: a withdrawn offer still counts. */
+  stillCounts: (max: number) => `A withdrawn offer still counts toward the ${max}.`,
 } as const;
 
 /**
  * The offers on the seller's page, in the agent's order: every one not withdrawn, and a withdrawn one only when
- * ticked back on, headed "(withdrawn)" so the seller is never shown it as still standing. Nothing else changes.
+ * ticked back on, headed "(withdrawn December 8, 2026)" so the seller is never shown it as still standing. `dayOf`
+ * writes a date in words on the reader's own calendar. Nothing else changes.
  */
-export function offersForSellerPage<T extends OfferTerms & OfferStanding>(offers: T[]): { offers: T[]; leftOut: number } {
+export function offersForSellerPage<T extends OfferTerms & OfferStanding>(
+  offers: T[],
+  dayOf: (time: number) => string,
+): { offers: T[]; leftOut: number } {
   const shown = offers
     .filter((offer) => !offer.withdrawnAt || offer.onSellerPage)
-    .map((offer) => (offer.withdrawnAt ? { ...offer, label: OFFER_WITHDRAWN.printed(offer.label) } : offer));
+    .map((offer) => (offer.withdrawnAt ? { ...offer, label: OFFER_WITHDRAWN.printed(offer.label, dayOf(offer.withdrawnAt)) } : offer));
   return { offers: shown, leftOut: offers.length - shown.length };
 }
 

@@ -372,7 +372,7 @@ function OffersBoard({
   }
 
   // The seller's page: every offer not withdrawn, and a withdrawn one only when ticked back on.
-  const sellerPage = offersForSellerPage(offers);
+  const sellerPage = offersForSellerPage(offers, dayOf);
 
   async function download() {
     if (!sellerPage.offers.length) return;
@@ -409,9 +409,13 @@ function OffersBoard({
             />
             <span>{OFFER_WITHDRAWN.tick}</span>
           </label>
-        ) : offer.onSellerPage ? (
-          <p className="text-muted-foreground">On the seller&apos;s page.</p>
-        ) : (
+        ) : null}
+        {/* Once on the seller's page: exactly how it is headed there, so nobody reads its price as live. */}
+        {offer.onSellerPage ? (
+          <p className="text-muted-foreground">
+            {(canEdit ? OFFER_WITHDRAWN.headed : OFFER_WITHDRAWN.headedViewer)(OFFER_WITHDRAWN.printed(offer.label, dayOf(offer.withdrawnAt)))}
+          </p>
+        ) : canEdit ? null : (
           <p className="text-muted-foreground">Not on the seller&apos;s page.</p>
         )}
       </div>
@@ -623,7 +627,11 @@ function OffersBoard({
             <AlertDialogTitle>Remove {removing?.label}?</AlertDialogTitle>
             <AlertDialogDescription>
               Its terms are deleted from this property. This cannot be undone.
-              {removing?.withdrawnAt ? null : ` ${OFFER_WITHDRAWN.removeInstead}`}
+              {removing?.withdrawnAt
+                ? null
+                : offers.length >= OFFERS_MAX
+                  ? ` ${OFFER_WITHDRAWN.stillCounts(OFFERS_MAX)}`
+                  : ` ${OFFER_WITHDRAWN.removeInstead}`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

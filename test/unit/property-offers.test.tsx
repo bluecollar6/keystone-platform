@@ -282,11 +282,13 @@ describe("offers: withdrawn", () => {
     expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
       "Term",
       "Offer 1",
-      "Offer 2Withdrawn on December 8, 2026Show on the seller's page",
+      "Offer 2Withdrawn on December 8, 2026. No longer a live offer.Show on the seller's page",
       "Offer 3",
     ]);
     const cards = within(section().getByRole("list", { name: "Offers, one by one" }));
-    expect(cards.getByText("Withdrawn on December 8, 2026")).toBeInTheDocument();
+    expect(cards.getByText("Withdrawn on December 8, 2026. No longer a live offer.")).toBeInTheDocument();
+    // Not on the seller's page yet: no heading line to show.
+    expect(table.queryByText(/^The PDF heads it/)).not.toBeInTheDocument();
     expect(table.getByRole("button", { name: "Mark Offer 2 not withdrawn" })).toHaveTextContent("Mark not withdrawn");
     expect(table.getByRole("button", { name: "Mark Offer 1 withdrawn" })).toHaveTextContent("Mark withdrawn");
     // Left off the PDF, and said so.
@@ -308,17 +310,19 @@ describe("offers: withdrawn", () => {
     }
   });
 
-  it("ticked back on, it goes on the seller's page headed as withdrawn", async () => {
+  it("ticked back on, it goes on the seller's page headed as withdrawn on its date, and the screen says that heading", async () => {
     state.offers = [saved("o1", "Offer 1", 40_000_000), saved("o2", "Offer 2", 45_000_000, { withdrawnAt: withdrawnOn, onSellerPage: true })];
     render(<OffersSection property={house} agent={agent} canEdit />);
-    expect(within(section().getByRole("table", { name: "Offers side by side" })).getByRole("checkbox", { name: "Show Offer 2 on the seller's page" })).toBeChecked();
+    const table = within(section().getByRole("table", { name: "Offers side by side" }));
+    expect(table.getByRole("checkbox", { name: "Show Offer 2 on the seller's page" })).toBeChecked();
+    expect(table.getByText('The PDF heads it "Offer 2 (withdrawn December 8, 2026)".')).toBeInTheDocument();
     expect(section().queryByText(/The PDF leaves out/)).not.toBeInTheDocument();
     fireEvent.click(section().getByRole("button", { name: "Download PDF" }));
     await waitFor(() => expect(state.pdf).toHaveBeenCalledOnce());
-    expect((state.pdf.mock.calls[0][0] as { offers: { label: string }[] }).offers.map((offer) => offer.label)).toEqual(["Offer 1", "Offer 2 (withdrawn)"]);
+    expect((state.pdf.mock.calls[0][0] as { offers: { label: string }[] }).offers.map((offer) => offer.label)).toEqual(["Offer 1", "Offer 2 (withdrawn December 8, 2026)"]);
     expect(offersPrintText({ address: "12 Palm Way", offers: (state.pdf.mock.calls[0][0] as { offers: OfferTerms[] }).offers, preparedOn: new Date() }).pages[0].labels).toEqual([
       "Offer 1",
-      "Offer 2 (withdrawn)",
+      "Offer 2 (withdrawn December 8, 2026)",
     ]);
   });
 
@@ -340,7 +344,7 @@ describe("offers: withdrawn", () => {
     expect(section().queryAllByRole("button", { name: /^Mark/ })).toHaveLength(0);
     const table = within(section().getByRole("table", { name: "Offers side by side" }));
     expect(table.getByText("Not on the seller's page.")).toBeInTheDocument();
-    expect(table.getByText("On the seller's page.")).toBeInTheDocument();
+    expect(table.getByText('On the seller\'s page, headed "Offer 3 (withdrawn December 8, 2026)".')).toBeInTheDocument();
     expect(section().getByText("The PDF leaves out 1 withdrawn offer.")).toBeInTheDocument();
     cleanup();
     state.offers = [saved("o2", "Offer 2", 45_000_000, { withdrawnAt: withdrawnOn })];
@@ -367,6 +371,15 @@ describe("offers: withdrawn", () => {
     expect(editor().getByText(OFFER_WITHDRAWN.editing)).toBeInTheDocument();
     // While it is open, it is not marked or un-marked from the board.
     expect(table.getByRole("button", { name: "Mark Offer 2 not withdrawn" })).toBeDisabled();
+  });
+
+  it("at the 12-offer limit, removing is the way to make room: the dialog says a withdrawn offer still counts", async () => {
+    state.offers = Array.from({ length: 12 }, (_, at) => saved(`o${at + 1}`, `Offer ${at + 1}`, 40_000_000 + at * 100_000));
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    fireEvent.click(within(section().getByRole("table", { name: "Offers side by side" })).getByRole("button", { name: "Remove Offer 1" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.getByText("Its terms are deleted from this property. This cannot be undone. A withdrawn offer still counts toward the 12.")).toBeInTheDocument();
+    expect(dialog.queryByText(/mark it withdrawn instead/)).not.toBeInTheDocument();
   });
 });
 
