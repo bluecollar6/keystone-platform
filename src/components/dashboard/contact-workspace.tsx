@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCanEdit } from "@/hooks/use-can-edit";
@@ -31,6 +31,13 @@ const SOURCES = [
   ["other", "Other"],
 ] as const;
 type Sort = "name" | "createdAt" | "lastContactedAt" | "behavioralScore";
+type Row = ReturnType<typeof useContactPages>["results"][number];
+/**
+ * What the list last showed, for one workspace, search, filter and order. Opening a person (or coming back) moves
+ * to another route, which starts the paged list again from its first page; these rows stay on screen meanwhile
+ * instead of the list blanking to "Loading contacts…".
+ */
+let lastShown: { scope: string; rows: Row[]; exhausted: boolean; overCeiling: boolean } | null = null;
 export function ContactWorkspace({
   selectedId,
 }: {
@@ -67,15 +74,35 @@ export function ContactWorkspace({
   const filtered =
     Boolean(list.search) || source !== "all" || tag !== "all" || reach !== "all";
   // A new order or filter keeps the previous rows on screen until its first page arrives.
-  const loadingFirst = list.status === "LoadingFirstPage";
+  const firstPage = list.status === "LoadingFirstPage";
+  const org = useAuthedQuery(api.organizations.getCurrent, {}) as { _id: string } | undefined;
+  const orderKey = JSON.stringify([sort, descending, list.search, source, tag, reach]);
+  const scope = org?._id ? `${org._id}|${orderKey}` : null;
+  // Just opened (or come back to) with the same list the screen showed a moment ago: show it while it reloads.
+  const reused = firstPage && !list.stale && scope !== null && lastShown?.scope === scope ? lastShown : null;
+  useEffect(() => {
+    if (scope && !firstPage) {
+      lastShown = { scope, rows: list.results, exhausted: list.exhausted, overCeiling: list.overCeiling };
+    }
+  });
+  const view = reused
+    ? {
+        results: reused.rows,
+        exhausted: reused.exhausted,
+        overCeiling: reused.overCeiling,
+        stillLooking: !reused.exhausted && !reused.overCeiling,
+        staleEveryone: false,
+      }
+    : list;
+  const loadingFirst = firstPage && !reused;
   const tagList = useAuthedQuery(api.tags.list, {}) as
     | { tags: { name: string; count: number }[]; complete: boolean }
     | undefined;
   const tagOptions = tagList?.tags;
-  const sorted = list.results;
+  const sorted = view.results;
   // Until everyone has been looked through, a later page may still be on its way, so it is not cut back. While a
   // new order loads, the page stays where the previous rows put it.
-  const safePage = list.exhausted || list.staleEveryone
+  const safePage = view.exhausted || view.staleEveryone
     ? Math.min(page, Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1))
     : page;
   const rows = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
@@ -88,9 +115,9 @@ export function ContactWorkspace({
   const ceiling = number(CONTACT_COUNT_CEILING);
   const total = loadingFirst
     ? null
-    : list.exhausted
+    : view.exhausted
       ? `${number(sorted.length)} ${sorted.length === 1 ? "contact" : "contacts"}`
-      : list.overCeiling
+      : view.overCeiling
         ? filtered
           ? `${number(sorted.length)} found so far`
           : `More than ${ceiling} contacts`
@@ -99,17 +126,17 @@ export function ContactWorkspace({
   const range = loadingFirst
     ? "Loading…"
     : !rows.length
-      ? list.exhausted
+      ? view.exhausted
         ? "0 contacts"
         : ""
-      : list.exhausted
+      : view.exhausted
         ? `${shown} of ${number(sorted.length)}`
-        : list.overCeiling
+        : view.overCeiling
           ? filtered
             ? `${shown} of ${number(sorted.length)} found so far`
             : `${shown} of more than ${ceiling}`
           : shown;
-  const looking = !loadingFirst && list.stillLooking && rows.length < PAGE_SIZE;
+  const looking = !loadingFirst && view.stillLooking && rows.length < PAGE_SIZE;
   const active = selectedId ?? rows[0]?._id;
   const query = new URLSearchParams();
   if (search) query.set("search", search);
@@ -120,11 +147,26 @@ export function ContactWorkspace({
   if (descending) query.set("order", "desc");
   if (page) query.set("page", String(page));
   const queryString = query.size ? `?${query.toString()}` : "";
+  // The list's search, filters, order and page as they are when the save finishes, not when it was pressed.
+  const latestQuery = useRef(queryString);
+  useEffect(() => {
+    latestQuery.current = queryString;
+  });
+  // A new order or filter starts at the top of the list box once its first page is in.
+  const listBox = useRef<HTMLDivElement>(null);
+  const shownOrder = useRef(orderKey);
+  useEffect(() => {
+    if (loadingFirst || shownOrder.current === orderKey) return;
+    shownOrder.current = orderKey;
+    if (listBox.current) listBox.current.scrollTop = 0;
+  }, [loadingFirst, orderKey]);
+  // Only an empty workspace gets the welcome; while loading, or when a search finds nobody, the pane stays empty.
+  const noContactsAtAll = !filtered && !loadingFirst && view.exhausted && sorted.length === 0;
   const closeForm = (savedId?: Id<"contacts">) => {
     setCreating(false);
-    // Open the person who was just saved, so the next step is right there.
+    // Open the person who was just saved, so the next step is right there, keeping the list as it is.
     if (typeof savedId === "string") {
-      router.push(`/dashboard/contacts/${savedId}`);
+      router.push(`/dashboard/contacts/${savedId}${latestQuery.current}`);
     } else if (params.get("new") === "true") {
       router.replace(`/dashboard/contacts${queryString}`, { scroll: false });
     }
@@ -256,7 +298,7 @@ export function ContactWorkspace({
               </button>
             </div>
           </div>
-          <div className="max-h-[60vh] overflow-y-auto lg:max-h-[calc(100dvh-26rem)] lg:min-h-64">
+          <div ref={listBox} className="max-h-[60vh] overflow-y-auto lg:max-h-[calc(100dvh-26rem)] lg:min-h-64">
             {loadingRows ? (
               <p role="status" className="px-5 py-6 text-sm text-muted-foreground">
                 Loading contacts…
@@ -348,7 +390,7 @@ export function ContactWorkspace({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={loadingFirst || (list.exhausted && (safePage + 1) * PAGE_SIZE >= sorted.length)}
+                disabled={loadingFirst || (view.exhausted && (safePage + 1) * PAGE_SIZE >= sorted.length)}
                 onClick={() => setPage((value) => value + 1)}
               >
                 Next
@@ -382,7 +424,7 @@ export function ContactWorkspace({
             </div>
           ) : active ? (
             <ContactDetails key={active} contactId={active} />
-          ) : (
+          ) : noContactsAtAll ? (
             <div className="flex flex-col items-start px-2 py-10 sm:px-8 sm:py-16">
               <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold/25">
                 <Users className="h-6 w-6" strokeWidth={1.25} />
@@ -411,7 +453,7 @@ export function ContactWorkspace({
                 </div>
               )}
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

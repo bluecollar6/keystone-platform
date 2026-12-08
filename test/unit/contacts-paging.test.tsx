@@ -18,18 +18,31 @@ const state = vi.hoisted(() => ({
   // When set, the stand-in server answers by the arguments (as Convex does: new arguments start from the first page).
   serve: null as null | ((args: Record<string, unknown>) => { results: unknown[]; status: string; loadMore: ReturnType<typeof vi.fn> }),
   authenticated: true,
+  // The workspace's id; set only by the tests that open a person, so other tests never share remembered rows.
+  orgId: undefined as string | undefined,
+  push: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "owner" } }) }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.params),
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), push: state.push }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/dashboard/contact-details", () => ({
   ContactDetails: ({ contactId }: { contactId: string }) => <p>Open contact: {contactId}</p>,
 }));
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
+// The add form: its save hands back the onSave it was given when it opened, as a save still in flight would.
+vi.mock("next/dynamic", async () => {
+  const { useState } = await import("react");
+  return {
+    default: () =>
+      function SaveStandIn({ onSave }: { onSave?: (id?: string) => void }) {
+        const [atOpen] = useState(() => onSave);
+        return <button type="button" onClick={() => atOpen?.("new1")}>Finish saving</button>;
+      },
+  };
+});
 vi.mock("convex/react", () => ({
   useMutation: () => vi.fn(),
   useConvexAuth: () => ({ isAuthenticated: state.authenticated }),
@@ -41,7 +54,7 @@ vi.mock("convex/react", () => ({
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref);
-    if (name === "organizations:getCurrent") return { ownerId: "owner" };
+    if (name === "organizations:getCurrent") return { _id: state.orgId, ownerId: "owner" };
     if (name === "users:getCurrent") return { role: "owner" };
     if (name === "tags:list") return state.tags;
     return undefined;
@@ -73,6 +86,7 @@ afterEach(() => {
   state.pagedArgs = [];
   state.serve = null;
   state.authenticated = true;
+  state.orgId = undefined;
   realHook.use = false;
 });
 
@@ -384,6 +398,88 @@ describe("the Contacts list with the real paging hook", () => {
     fireEvent.change(screen.getByLabelText("Email status"), { target: { value: "unsubscribed" } });
     expect(index().getByRole("link", { name: /Person 3/ })).toBeInTheDocument();
     expect(screen.getByText("Open contact: c0")).toBeInTheDocument();
+  });
+});
+
+describe("the Contacts screen around opening, adding and loading people", () => {
+  const welcome = () => screen.queryByText("Your relationships start here");
+
+  it("welcomes only a workspace known to have nobody, never while loading, typing or finding nobody", () => {
+    realHook.use = true;
+    // First load.
+    state.serve = () => paged([], "LoadingFirstPage");
+    render(<ContactWorkspace />);
+    expect(index().getByText("Loading contacts…")).toBeInTheDocument();
+    expect(welcome()).not.toBeInTheDocument();
+    cleanup();
+
+    // A search that finds nobody, then more typing while the next search loads.
+    state.params = "search=zzz";
+    state.serve = (args) => (args.search === "zzz" ? paged([], "Exhausted") : paged([], "LoadingFirstPage"));
+    render(<ContactWorkspace />);
+    expect(screen.getByText("Nobody matches that search or filter.")).toBeInTheDocument();
+    expect(welcome()).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value: "" } });
+    expect(welcome()).not.toBeInTheDocument();
+    cleanup();
+
+    // Truly empty: finished, nothing searched or filtered, nobody there.
+    state.params = "";
+    state.serve = () => paged([], "Exhausted");
+    render(<ContactWorkspace />);
+    expect(welcome()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add one person" })).toBeInTheDocument();
+  });
+
+  it("keeps the list on screen when a person is opened, and only for the same workspace", () => {
+    realHook.use = true;
+    state.orgId = "org_open";
+    state.params = "sort=createdAt&order=desc";
+    state.serve = () => paged(people(30), "Exhausted");
+    render(<ContactWorkspace />);
+    expect(heading()).toHaveTextContent("30 contacts");
+    cleanup();
+
+    // Opening a person is another route: the screen starts again and the list reloads from its first page.
+    state.serve = () => paged([], "LoadingFirstPage");
+    render(<ContactWorkspace selectedId={"c3" as never} />);
+    expect(index().getByRole("link", { name: /^Person 1(?!\d)/ })).toBeInTheDocument();
+    expect(index().queryByText("Loading contacts…")).not.toBeInTheDocument();
+    expect(heading()).toHaveTextContent("30 contacts");
+    expect(screen.getByText("Open contact: c3")).toBeInTheDocument();
+    cleanup();
+
+    // Another workspace never sees them.
+    state.orgId = "org_other";
+    render(<ContactWorkspace selectedId={"c3" as never} />);
+    expect(index().getByText("Loading contacts…")).toBeInTheDocument();
+    expect(index().queryByRole("link", { name: /^Person 1(?!\d)/ })).not.toBeInTheDocument();
+  });
+
+  it("opens the person just added with the list's order kept, even when the order changed during the save", () => {
+    realHook.use = true;
+    state.serve = () => paged(people(3), "Exhausted");
+    render(<ContactWorkspace />);
+    fireEvent.click(screen.getByRole("button", { name: /Add Contact/ }));
+    fireEvent.change(screen.getByLabelText("Sort contacts"), { target: { value: "createdAt" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reverse contact sort order" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish saving" }));
+    expect(state.push).toHaveBeenCalledWith("/dashboard/contacts/new1?sort=createdAt&order=desc");
+  });
+
+  it("starts the list box at the top when a new order's first page arrives", () => {
+    realHook.use = true;
+    let byDate = paged([], "LoadingFirstPage");
+    state.serve = (args) => (args.sort === "createdAt" ? byDate : paged(people(30), "Exhausted"));
+    const { rerender } = render(<ContactWorkspace />);
+    const box = index().getByRole("link", { name: /^Person 1(?!\d)/ }).parentElement!;
+    box.scrollTop = 200;
+    fireEvent.change(screen.getByLabelText("Sort contacts"), { target: { value: "createdAt" } });
+    // The previous rows stay where they were while the new order loads.
+    expect(box.scrollTop).toBe(200);
+    byDate = paged(people(30).reverse(), "Exhausted");
+    rerender(<ContactWorkspace />);
+    expect(box.scrollTop).toBe(0);
   });
 });
 
