@@ -4,6 +4,7 @@ import { mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getWritableOrg } from "./auth";
 import { contactNameFields } from "./lib/contactPaging";
+import { contactMatchKeys } from "./lib/contactMatchKeys";
 
 // Destructive demo tooling is disabled unless explicitly enabled on a development deployment.
 function requireDemoTools() {
@@ -293,6 +294,7 @@ async function seedHandler(ctx: MutationCtx, args: { organizationId: Id<"organiz
         organizationId: orgId,
         ...c,
         ...contactNameFields(c.primaryName),
+        ...contactMatchKeys(c),
         createdAt: now - (90 - i * 5) * day,
       });
       contactIds.push(id);

@@ -319,6 +319,11 @@ export default defineSchema({
     tags: v.optional(v.array(v.string())),
     notes: v.optional(v.string()),
     unsubscribed: v.optional(v.boolean()),
+    // Addresses the email service reported as a hard (permanent) bounce, one entry per address (lib/emailBounce).
+    // Not a request to stop: senders skip the address only while it is still on the contact, so editing it clears it.
+    emailBounces: v.optional(
+      v.array(v.object({ address: v.string(), at: v.number(), type: v.literal("permanent"), subType: v.optional(v.string()) })),
+    ),
     // Texting consent, kept in step with the consentRecords table.
     smsConsent: v.optional(v.union(v.literal("granted"), v.literal("revoked"))),
     smsConsentAt: v.optional(v.number()),
@@ -332,6 +337,12 @@ export default defineSchema({
     // backfillNameKeys has run.
     nameKey: v.optional(v.string()),
     nameDesc: v.optional(v.string()),
+    // What a newcomer is matched by (lib/contactMatchKeys): each phone as digits without a leading US 1, and the
+    // name with the mailing address. Optional: a contact may have none, and older contacts until backfillNameKeys
+    // has run.
+    phoneKey: v.optional(v.string()),
+    spousePhoneKey: v.optional(v.string()),
+    mailingKey: v.optional(v.string()),
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_email", ["organizationId", "primaryEmail"])
@@ -345,7 +356,11 @@ export default defineSchema({
     .index("by_organizationId_and_deletedAt_and_lastContactedAt_and_nameKey", ["organizationId", "deletedAt", "lastContactedAt", "nameKey"])
     .index("by_organizationId_and_deletedAt_and_lastContactedAt_and_nameDesc", ["organizationId", "deletedAt", "lastContactedAt", "nameDesc"])
     .index("by_organizationId_and_deletedAt_and_behavioralScore_and_nameKey", ["organizationId", "deletedAt", "behavioralScore", "nameKey"])
-    .index("by_organizationId_and_deletedAt_and_behavioralScore_and_nameDesc", ["organizationId", "deletedAt", "behavioralScore", "nameDesc"]),
+    .index("by_organizationId_and_deletedAt_and_behavioralScore_and_nameDesc", ["organizationId", "deletedAt", "behavioralScore", "nameDesc"])
+    // Matching a newcomer to the people already there, deleted contacts left out by the index itself.
+    .index("by_organizationId_and_deletedAt_and_phoneKey", ["organizationId", "deletedAt", "phoneKey"])
+    .index("by_organizationId_and_deletedAt_and_spousePhoneKey", ["organizationId", "deletedAt", "spousePhoneKey"])
+    .index("by_organizationId_and_deletedAt_and_mailingKey", ["organizationId", "deletedAt", "mailingKey"]),
 
   // ─── Consent records (proof that a person agreed to be texted) ─────
   // One row per event, never edited: a grant from a form, or a withdrawal.
@@ -435,6 +450,7 @@ export default defineSchema({
       )
     ),
     externalId: v.optional(v.string()), // Resend messageId or Twilio SID
+    toEmail: v.optional(v.string()), // The address an outbound email went to, so a bounce marks that address
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])

@@ -51,6 +51,7 @@ import type * as lib_agentTeam from "../lib/agentTeam.js";
 import type * as lib_assistantSpend from "../lib/assistantSpend.js";
 import type * as lib_billingCatalog from "../lib/billingCatalog.js";
 import type * as lib_brandWebsite from "../lib/brandWebsite.js";
+import type * as lib_contactMatchKeys from "../lib/contactMatchKeys.js";
 import type * as lib_contactPaging from "../lib/contactPaging.js";
 import type * as lib_emailOptOut from "../lib/emailOptOut.js";
 import type * as lib_flyer from "../lib/flyer.js";
@@ -177,6 +178,7 @@ declare const fullApi: ApiFromModules<{
   "lib/assistantSpend": typeof lib_assistantSpend;
   "lib/billingCatalog": typeof lib_billingCatalog;
   "lib/brandWebsite": typeof lib_brandWebsite;
+  "lib/contactMatchKeys": typeof lib_contactMatchKeys;
   "lib/contactPaging": typeof lib_contactPaging;
   "lib/emailOptOut": typeof lib_emailOptOut;
   "lib/flyer": typeof lib_flyer;

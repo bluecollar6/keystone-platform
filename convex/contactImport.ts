@@ -3,6 +3,7 @@ import { type Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getWritableOrg } from "./auth";
 import { contactNameFields } from "./lib/contactPaging";
+import { contactMatchKeys } from "./lib/contactMatchKeys";
 import { carryEmailStop } from "./lib/emailOptOut";
 
 const addressValidator = v.object({ street: v.string(), city: v.string(), state: v.string(), zip: v.string() });
@@ -161,6 +162,7 @@ export const importBatch = mutation({
             }
 
             if (Object.keys(patch).length > 0) {
+              Object.assign(patch, contactMatchKeys({ ...dupe, ...patch }));
               await ctx.db.patch(dupe._id, patch);
               // An email address merged in that already asked to stop stops this contact too.
               if (patch.primaryEmail || patch.spouseEmail) await carryEmailStop(ctx, dupe._id, identity);
@@ -190,6 +192,7 @@ export const importBatch = mutation({
           organizationId: org._id,
           primaryName: contact.primaryName.trim(),
           ...contactNameFields(contact.primaryName),
+          ...contactMatchKeys(contact),
           spouseName: contact.spouseName?.trim() || undefined,
           primaryPhone: contact.primaryPhone?.trim() || undefined,
           spousePhone: contact.spousePhone?.trim() || undefined,

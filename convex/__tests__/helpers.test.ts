@@ -3,6 +3,7 @@ import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import schema from "../schema";
 import { type Id } from "../_generated/dataModel";
+import { contactMatchKeys } from "../lib/contactMatchKeys";
 
 // Eagerly import all Convex modules so convex-test can resolve them.
 // import.meta.glob is a Vite/Vitest feature that returns lazy module loaders.
@@ -62,9 +63,12 @@ export async function createTestContact(
   }> = {}
 ): Promise<Id<"contacts">> {
   const contactId = await t.run(async (ctx) => {
+    const primaryName = overrides.primaryName ?? "Test Contact";
     return await ctx.db.insert("contacts", {
       organizationId: orgId,
-      primaryName: overrides.primaryName ?? "Test Contact",
+      primaryName,
+      // As every real write site stores them, so a test contact is found by phone like a real one.
+      ...contactMatchKeys({ primaryName, primaryPhone: overrides.primaryPhone }),
       primaryEmail: overrides.primaryEmail ?? "test@example.com",
       primaryPhone: overrides.primaryPhone,
       source: overrides.source ?? "manual",

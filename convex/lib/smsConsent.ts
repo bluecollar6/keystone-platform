@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { SMS_CONSENT_VERSION, normalizeUsPhone, smsConsentDisclosure } from "../../src/lib/sms-consent";
+import { contactPhoneKey } from "./contactMatchKeys";
 
 type ConsentSource = Doc<"consentRecords">["source"];
 
@@ -51,7 +52,12 @@ export async function recordSmsConsent(
     .filter((phone): phone is string => !!phone)
     .map(normalizeUsPhone);
   if (onFile.length === 0) {
-    await ctx.db.patch(args.contactId, { primaryPhone: args.phone, smsConsent: "granted", smsConsentAt: now });
+    await ctx.db.patch(args.contactId, {
+      primaryPhone: args.phone,
+      phoneKey: contactPhoneKey(args.phone),
+      smsConsent: "granted",
+      smsConsentAt: now,
+    });
   } else if (onFile.includes(given)) {
     await ctx.db.patch(args.contactId, { smsConsent: "granted", smsConsentAt: now });
   }

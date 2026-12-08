@@ -7,6 +7,7 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { carryEmailStop, recordEmailStop } from "./lib/emailOptOut";
 import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameFields, contactSearchText } from "./lib/contactPaging";
+import { contactMatchKeys } from "./lib/contactMatchKeys";
 
 const addressValidator = v.optional(
   v.object({
@@ -52,6 +53,7 @@ export const create = mutation({
       organizationId: org._id,
       primaryName: args.primaryName,
       ...contactNameFields(args.primaryName),
+      ...contactMatchKeys(args),
       spouseName: args.spouseName,
       primaryPhone: args.primaryPhone,
       spousePhone: args.spousePhone,
@@ -127,6 +129,8 @@ export const update = mutation({
         throw new Error("Cannot set and clear the same field");
       patch[field] = undefined;
     }
+    // The match keys follow the contact as it will be once saved (updates name only some fields).
+    Object.assign(patch, contactMatchKeys({ ...contact, ...patch } as Doc<"contacts">));
     await ctx.db.patch(args.id, patch);
     // An email address given here that already asked to stop stops this contact too.
     if (updates.primaryEmail || updates.spouseEmail) await carryEmailStop(ctx, args.id, identity);
@@ -440,9 +444,10 @@ export const normalizeLegacyEmails = internalMutation({
 
 /**
  * One-time backfill of nameKey and nameDesc, which order the contact
- * list by name and keep ties in name order. Run once after deploy with
+ * list by name and keep ties in name order, and of the match keys (phoneKey,
+ * spousePhoneKey, mailingKey) a newcomer is matched by. Run once after deploy with
  * `{ cursor: null }`; it goes on by itself, 200 contacts at a time, until every
- * contact has both. Safe to run again: it changes only what is missing or out of
+ * contact has them all. Safe to run again: it changes only what is missing or out of
  * date. Until it finishes, older contacts sort at the top of the name order;
  * none are hidden.
  */
@@ -453,8 +458,14 @@ export const backfillNameKeys = internalMutation({
     const page = await ctx.db.query("contacts").paginate({ cursor, numItems: 200 });
     let updated = 0;
     for (const contact of page.page) {
-      const fields = contactNameFields(contact.primaryName);
-      if (contact.nameKey !== fields.nameKey || contact.nameDesc !== fields.nameDesc) {
+      const fields = { ...contactNameFields(contact.primaryName), ...contactMatchKeys(contact) };
+      if (
+        contact.nameKey !== fields.nameKey ||
+        contact.nameDesc !== fields.nameDesc ||
+        contact.phoneKey !== fields.phoneKey ||
+        contact.spousePhoneKey !== fields.spousePhoneKey ||
+        contact.mailingKey !== fields.mailingKey
+      ) {
         await ctx.db.patch(contact._id, fields);
         updated++;
       }

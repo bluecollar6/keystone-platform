@@ -4,6 +4,7 @@ import { query, action, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { contactNameFields } from "./lib/contactPaging";
+import { contactMatchKeys } from "./lib/contactMatchKeys";
 import { carryEmailStop } from "./lib/emailOptOut";
 
 /**
@@ -113,6 +114,7 @@ export const storeRegistration = internalMutation({
         organizationId: args.organizationId,
         primaryName: name,
         ...contactNameFields(name),
+        ...contactMatchKeys({ primaryName: name, primaryPhone: phone }),
         primaryEmail: email,
         primaryPhone: phone,
         source: "openHouse",

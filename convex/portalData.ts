@@ -5,6 +5,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { contactNameFields } from "./lib/contactPaging";
+import { contactMatchKeys } from "./lib/contactMatchKeys";
 import { carryEmailStop } from "./lib/emailOptOut";
 
 /**
@@ -116,6 +117,7 @@ export const storeContactForm = internalMutation({
       organizationId: args.organizationId,
       primaryName: args.name.trim(),
       ...contactNameFields(args.name),
+      ...contactMatchKeys({ primaryName: args.name, primaryPhone: args.phone }),
       primaryEmail: args.email.trim().toLowerCase(),
       primaryPhone: args.phone,
       source: "website",
