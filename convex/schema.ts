@@ -589,7 +589,9 @@ export default defineSchema({
     uploadedAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_transactionId", ["transactionId"]),
+    .index("by_transactionId", ["transactionId"])
+    // So an uploaded file can be recognised as a deal document (personalize: never adopted or deleted as a logo).
+    .index("by_storageId", ["storageId"]),
 
   // ─── Email Templates ───────────────────────────────────────────────
   emailTemplates: defineTable({
@@ -850,7 +852,10 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_organizationId_and_stage", ["organizationId", "stage"]),
+    .index("by_organizationId_and_stage", ["organizationId", "stage"])
+    // So an uploaded file can be recognised as a property's film or poster (personalize: never adopted or deleted as a logo).
+    .index("by_video_filmStorageId", ["video.filmStorageId"])
+    .index("by_video_posterStorageId", ["video.posterStorageId"]),
 
   // One social post: a property, an occasion and a platform. Every occasion
   // keeps its own posts, and each platform's post is changed on its own.
@@ -898,6 +903,9 @@ export default defineSchema({
     logoStorageId: v.optional(v.id("_storage")),
     headshotStorageId: v.optional(v.id("_storage")),
     secondColor: v.optional(v.string()),
+    // True once the agent picked their colours themselves (a swatch, their own, or a suggestion they accepted),
+    // so a Save that only wrote the starting green is not mistaken for a choice.
+    colorsChosen: v.optional(v.boolean()),
     fontStyle: v.optional(fontStyle),
     postLayout: v.optional(postLayout),
     // The flyer layout and pieces this agent's flyers start with.

@@ -179,6 +179,17 @@ const found = v.object({
   }),
   /** Main colour, then a second one when the site has a clearly different one. */
   colors: v.array(v.string()),
+  /**
+   * Why the page itself was not read to the end ("large": too big, "slow": out
+   * of time), or null when it was. When cut, anything missing may be there after all.
+   */
+  pageCut: v.union(v.literal("large"), v.literal("slow"), v.null()),
+  /**
+   * Not found only because time ran out after the page was read in full: the
+   * logo (its pictures) and/or the colours (the stylesheets). Details missing
+   * from a fully read page really are not there.
+   */
+  unchecked: v.array(v.union(v.literal("logo"), v.literal("colours"))),
   logo: v.union(logoResult, v.null()),
 });
 
@@ -208,6 +219,7 @@ async function findLogo(candidates: LogoCandidate[], deadline: number): Promise<
 }
 
 async function readSheets(urls: string[], deadline: number): Promise<string[]> {
+  if (Date.now() > deadline) return [];
   const sheets = await Promise.all(
     urls.map(async (url) => {
       try {
@@ -254,13 +266,20 @@ export const read = action({
     }
 
     const brand = readPage(new TextDecoder().decode(page.bytes), page.url, deadline);
-    const [logo, sheets] = await Promise.all([findLogo(brand.logos, deadline), readSheets(brand.stylesheets, deadline)]);
+    const late = <T,>(work: Promise<T>) => work.then((value) => ({ value, late: Date.now() > deadline }));
+    const [logo, sheets] = await Promise.all([late(findLogo(brand.logos, deadline)), late(readSheets(brand.stylesheets, deadline))]);
+    const colors = brandColors([...brand.styles, ...sheets.value], brand.themeColor, deadline);
+    const unchecked: ("logo" | "colours")[] = [];
+    if (!logo.value && logo.late && brand.logos.length) unchecked.push("logo");
+    if (!colors.length && (sheets.late || Date.now() > deadline)) unchecked.push("colours");
     return {
       ok: true,
       site: new URL(page.url).hostname.replace(/^www\./, ""),
       details: brand.details,
-      colors: brandColors([...brand.styles, ...sheets], brand.themeColor),
-      logo,
+      colors,
+      pageCut: brand.cut,
+      unchecked: brand.cut ? [] : unchecked,
+      logo: logo.value,
     };
   },
 });

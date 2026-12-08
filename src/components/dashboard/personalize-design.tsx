@@ -164,10 +164,17 @@ function Swatch({ label, hex, none }: { label: string; hex: string | null; none:
 export function LogoColoursOffer({
   logoUrl,
   current,
+  afterWebsite,
   onUse,
 }: {
   logoUrl: string | null;
   current: Colours;
+  /**
+   * The logo just came in from the agent's website. "all": its colours came in
+   * with it, so nothing is said about the logo's colours. "plain": only a
+   * colourful logo's offer is shown; a logo with no colour says nothing.
+   */
+  afterWebsite?: "all" | "plain";
   onUse: (colours: Colours) => void;
 }) {
   const apply = useMutation(api.personalize.applyColors);
@@ -186,17 +193,14 @@ export function LogoColoursOffer({
     };
   }, [logoUrl]);
 
-  if (!logoUrl || declined === logoUrl) return null;
+  if (!logoUrl || declined === logoUrl || afterWebsite === "all") return null;
   const result = measured?.url === logoUrl ? measured.result : undefined;
   const quiet = "mt-4 max-w-2xl text-sm leading-6 text-muted-foreground";
   if (result === undefined) return <p role="status" className={quiet}>Measuring the colours in your logo…</p>;
   if (result === "unreadable") return <p className={quiet}>Your logo&apos;s colours could not be measured. Pick your colours below.</p>;
   if (result === null) {
-    return (
-      <p role="status" className={quiet}>
-        Your logo has no colour to take: it is black, white or grey. Your colours stay as they are; pick them below.
-      </p>
-    );
+    // A quiet note only, never straight after the website brought the logo in.
+    return afterWebsite ? null : <p className={quiet}>Your logo is black, white or grey, so there are no logo colours to suggest.</p>;
   }
   if (current.accentColor === result.main && (current.secondColor ?? null) === result.second) {
     return <p className={quiet}>Your colours match your logo.</p>;
@@ -210,6 +214,21 @@ export function LogoColoursOffer({
       await apply(chosen);
       onUse(chosen);
       toast.success("Your logo's colours are saved. New flyers and pictures will use them. You can still change them below.");
+    } catch {
+      toast.error("That could not be saved. Try again.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  // Keeping their colours is a choice too: saved as theirs, so a later website read leaves them alone.
+  async function keep() {
+    setWorking(true);
+    try {
+      const kept = { accentColor: current.accentColor, secondColor: current.secondColor ?? null };
+      await apply(kept);
+      onUse(kept);
+      setDeclined(logoUrl);
     } catch {
       toast.error("That could not be saved. Try again.");
     } finally {
@@ -231,7 +250,7 @@ export function LogoColoursOffer({
         <Button type="button" size="sm" disabled={working} onClick={() => void use()}>
           {working ? "Saving…" : "Use my logo's colours"}
         </Button>
-        <Button type="button" variant="ghost" size="sm" disabled={working} onClick={() => setDeclined(logoUrl)}>
+        <Button type="button" variant="ghost" size="sm" disabled={working} onClick={() => void keep()}>
           Keep my colours
         </Button>
       </div>

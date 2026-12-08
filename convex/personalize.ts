@@ -97,6 +97,17 @@ export function writingLines(style: Doc<"agentStyles"> | null): string[] {
   ].filter(Boolean);
 }
 
+/**
+ * True when the stored colours are the agent's own: they picked them (a swatch,
+ * their own colour, or a suggestion they accepted), or they differ from the
+ * starting green with no second colour. A Save that only wrote the starting
+ * green does not count.
+ */
+export function colorsAreOwn(style: Doc<"agentStyles"> | null): boolean {
+  if (!style) return false;
+  return Boolean(style.colorsChosen || style.secondColor || (style.accentColor && style.accentColor.toLowerCase() !== DEFAULT_ACCENT));
+}
+
 export const get = query({
   args: {},
   handler: async (ctx) => {
@@ -121,8 +132,8 @@ export const get = query({
       logoUrl: card.logoUrl,
       headshotUrl: card.headshotUrl,
       lookSummary: style?.lookSummary ?? "",
-      // Whether a colour has ever been saved. The starting green and a saved green look the same otherwise.
-      colorsSaved: Boolean(style?.accentColor),
+      // Whether the colours are the agent's own choice, as opposed to the starting green a Save wrote.
+      colorsChosen: colorsAreOwn(style),
       look: {
         // Whether the server has a key. Never the key itself.
         configured: Boolean(process.env.ANTHROPIC_API_KEY),
@@ -169,6 +180,8 @@ export const save = mutation({
     closingLine: v.optional(v.string()),
     avoidWords: v.optional(v.array(v.string())),
     hashtags: v.optional(v.string()),
+    /** True when the agent picked a colour on the form. Only ever turns the mark on; leaving it out changes nothing. */
+    colorsChosen: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -203,6 +216,7 @@ export const save = mutation({
       closingLine: text(args.closingLine, 160),
       avoidWords: avoid.length ? avoid : undefined,
       hashtags: text(args.hashtags, 300),
+      ...(args.colorsChosen ? { colorsChosen: true } : {}),
       updatedAt: Date.now(),
     };
     const existing = await styleOf(ctx, org._id, identity.subject);
@@ -251,10 +265,8 @@ export const fillDetails = mutation({
  * (in another tab, or while the website was being read) is never replaced.
  *
  * - Details: only lines that are still empty.
- * - Logo: only when there is no logo yet. An upload that is not used is deleted.
- * - Colours: only when no colour was ever saved, or, with `replaceStarting`
- *   (the agent ticked it knowingly), when the saved colours are still the
- *   starting ones.
+ * - Logo: only when there is no logo yet. A file it does not use is left alone.
+ * - Colours: only when the stored ones are not the agent's own (see colorsAreOwn).
  *
  * Returns what was saved and what was left alone because it was already filled.
  */
@@ -267,7 +279,7 @@ export const fillFromWebsite = mutation({
       website: v.optional(v.string()),
     }),
     logoStorageId: v.optional(v.id("_storage")),
-    colors: v.optional(v.object({ accentColor: v.string(), secondColor: v.union(v.string(), v.null()), replaceStarting: v.boolean() })),
+    colors: v.optional(v.object({ accentColor: v.string(), secondColor: v.union(v.string(), v.null()) })),
   },
   returns: v.object({ saved: v.array(v.string()), kept: v.array(v.string()), problem: v.optional(v.string()) }),
   handler: async (ctx, args) => {
@@ -294,8 +306,9 @@ export const fillFromWebsite = mutation({
 
     if (args.logoStorageId) {
       if (existing?.logoStorageId) {
+        // Never deleted here: the id comes from the browser and may be anyone's file. A rare
+        // upload left over from a two-tab race is harmless.
         kept.push("logo");
-        if (!(await alreadyAttached(ctx, args.logoStorageId))) await ctx.storage.delete(args.logoStorageId);
       } else {
         problem = (await designUploadProblem(ctx, args.logoStorageId)) ?? undefined;
         if (!problem) {
@@ -306,14 +319,14 @@ export const fillFromWebsite = mutation({
     }
 
     if (args.colors) {
-      const { accentColor, secondColor, replaceStarting } = args.colors;
+      const { accentColor, secondColor } = args.colors;
       if (!isHex(accentColor) || (secondColor !== null && !isHex(secondColor))) throw new Error("Choose a colour");
-      const starting = !existing?.secondColor && (!existing?.accentColor || existing.accentColor === DEFAULT_ACCENT);
-      if (!existing?.accentColor || (replaceStarting && starting)) {
+      if (!colorsAreOwn(existing)) {
         const main = accentColor.toLowerCase();
         const second = secondColor?.toLowerCase();
         values.accentColor = main;
         values.secondColor = second === main ? undefined : second;
+        values.colorsChosen = true;
         saved.push("colours");
       } else kept.push("colours");
     }
@@ -339,15 +352,27 @@ export const generateDesignUploadUrl = mutation({
   },
 });
 
-/** True when a stored file already belongs to something, so it cannot be claimed as someone's logo. */
+/**
+ * True when a stored file already belongs to something, so it cannot be claimed
+ * as someone's logo, nor deleted as a refused upload. Every stored-file field in
+ * the schema is looked up here, except two that cannot be: a property's phone
+ * reels (an array, which has no index) and the video editor's short-lived
+ * download copies (recorded only in a scheduled clean-up). Both are video or PDF
+ * files, so they are never adopted (only PNG and JPEG are), and video files are
+ * never deleted by designUploadProblem; the editor copies' ids are never sent to
+ * a browser.
+ */
 async function alreadyAttached(ctx: MutationCtx, storageId: Id<"_storage">): Promise<boolean> {
-  const [photo, small, logo, headshot] = await Promise.all([
+  const found = await Promise.all([
     ctx.db.query("propertyPhotos").withIndex("by_storageId", (q) => q.eq("storageId", storageId)).first(),
     ctx.db.query("propertyPhotos").withIndex("by_smallStorageId", (q) => q.eq("smallStorageId", storageId)).first(),
     ctx.db.query("agentStyles").withIndex("by_logoStorageId", (q) => q.eq("logoStorageId", storageId)).first(),
     ctx.db.query("agentStyles").withIndex("by_headshotStorageId", (q) => q.eq("headshotStorageId", storageId)).first(),
+    ctx.db.query("properties").withIndex("by_video_filmStorageId", (q) => q.eq("video.filmStorageId", storageId)).first(),
+    ctx.db.query("properties").withIndex("by_video_posterStorageId", (q) => q.eq("video.posterStorageId", storageId)).first(),
+    ctx.db.query("transactionDocuments").withIndex("by_storageId", (q) => q.eq("storageId", storageId)).first(),
   ]);
-  return Boolean(photo || small || logo || headshot);
+  return found.some(Boolean);
 }
 
 /**
@@ -364,7 +389,8 @@ async function designUploadProblem(ctx: MutationCtx, storageId: Id<"_storage">):
     : file.size > MAX_DESIGN_IMAGE_BYTES
       ? "That picture is larger than 5 MB. Use a smaller one."
       : null;
-  if (problem) await ctx.storage.delete(storageId);
+  // A video may be a property's phone reel, which cannot be looked up (see alreadyAttached): refused, never deleted.
+  if (problem && !/^video\//.test(file.contentType ?? "")) await ctx.storage.delete(storageId);
   return problem;
 }
 
@@ -481,7 +507,7 @@ export const applyColors = mutation({
     }
     const accentColor = args.accentColor.toLowerCase();
     const second = args.secondColor?.toLowerCase();
-    const values = { accentColor, secondColor: second === accentColor ? undefined : second, updatedAt: Date.now() };
+    const values = { accentColor, secondColor: second === accentColor ? undefined : second, colorsChosen: true, updatedAt: Date.now() };
     const existing = await styleOf(ctx, org._id, identity.subject);
     if (existing) await ctx.db.patch(existing._id, values);
     else await ctx.db.insert("agentStyles", { organizationId: org._id, clerkUserId: identity.subject, ...values });
@@ -511,6 +537,7 @@ export const applyLook = mutation({
       postLayout: args.postLayout,
       lookSummary: text(args.summary, 400),
       lookLearnedAt: Date.now(),
+      colorsChosen: true,
       updatedAt: Date.now(),
     };
     const existing = await styleOf(ctx, org._id, identity.subject);

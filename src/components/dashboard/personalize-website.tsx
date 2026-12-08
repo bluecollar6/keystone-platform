@@ -36,37 +36,57 @@ type Offer = {
   site: string;
   details: { field: Field; value: string }[];
   logo: { blob: Blob; url: string; shared: boolean } | null;
-  /** `replace`: Personalize still has the starting colours saved, so these are offered unticked, to replace them only if the agent ticks it. */
-  colours: (Colours & { replace: boolean }) | null;
+  colours: Colours | null;
   /** The colours on the form when the offer was made, so a change made since is noticed. */
   coloursThen: Colours;
   /** Found, but the agent already has their own: named so nothing looks missed. */
   kept: string[];
   /** Looked for and not on the page. */
   missing: string[];
+  /** Not found, but only because reading stopped early, so it may be there after all. */
+  unchecked: string[];
+  /** Why reading stopped early: the page was too large, too slow, or the pictures and stylesheets ran out of time. */
+  why: "large" | "slow" | "late" | null;
 };
 
 const join = (items: string[]) =>
   items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
+/** What could not be checked, and why, said truthfully. Empty when everything was checked. */
+const uncheckedWords = (offer: Pick<Offer, "site" | "unchecked" | "why">, site = offer.site) => {
+  if (!offer.unchecked.length) return "";
+  const these = join(offer.unchecked);
+  if (offer.why === "large") return `${site} is too large to read to the end, so these could not be checked: ${these}.`;
+  if (offer.why === "slow") return `${site} took too long to read to the end, so these could not be checked: ${these}.`;
+  return `${site} took too long to send its pictures and styles, so these could not be checked: ${these}.`;
+};
+
+/** What was not found and what could not be checked, each said truthfully. */
+const notFoundWords = (offer: Pick<Offer, "site" | "missing" | "unchecked" | "why">) =>
+  [offer.missing.length ? `Not found on ${offer.site}: ${join(offer.missing)}.` : "", uncheckedWords(offer)].filter(Boolean).join(" ");
+
 /** What Personalize holds at this moment, including anything typed but not saved yet. */
-type Now = { agent: Partial<Record<Field, string>>; logoUrl: string | null; colours: Colours; coloursSaved: boolean };
+type Now = { agent: Partial<Record<Field, string>>; logoUrl: string | null; colours: Colours; coloursChosen: boolean };
 
 const sameColours = (a: Colours, b: Colours) => a.accentColor === b.accentColor && a.secondColor === b.secondColor;
 
 /**
  * Compare what the website shows with what Personalize holds now. Whatever the
  * agent has already filled in is theirs: it is never offered and never replaced.
- * Colours are missing only when none was ever saved and the form still shows the
- * starting ones; when the starting colours were saved, they are offered unticked.
+ * Colours are missing while they are still the starting green and the agent has
+ * never picked any (a Save that only wrote the starting green does not count).
  */
 async function offerFrom(found: Found, now: Now): Promise<Offer> {
   const { agent, logoUrl, colours } = now;
   const kept: string[] = [];
   const missing: string[] = [];
+  const unchecked: string[] = [];
+  // When the page itself was cut short, nothing missing can be called "not found".
+  const notThere = (what: string, part?: "logo" | "colours") =>
+    (found.pageCut || (part && found.unchecked.includes(part)) ? unchecked : missing).push(what);
 
   let logo: Offer["logo"] = null;
-  if (!found.logo) missing.push("logo");
+  if (!found.logo) notThere("logo", "logo");
   else if (logoUrl) kept.push("logo");
   else {
     // Turned into a PNG here, the same as a logo the agent uploads; a file the browser cannot open is not offered.
@@ -76,13 +96,13 @@ async function offerFrom(found: Found, now: Now): Promise<Offer> {
   }
 
   let offered: Offer["colours"] = null;
-  if (!found.colors.length) missing.push("colours");
+  if (!found.colors.length) notThere("colours", "colours");
   else {
     const website = { accentColor: found.colors[0], secondColor: found.colors[1] ?? null };
     const starting = sameColours(colours, { accentColor: DEFAULT_ACCENT, secondColor: null });
     if (sameColours(colours, website)) {
       // Already the website's colours: nothing to offer.
-    } else if (starting) offered = { ...website, replace: now.coloursSaved };
+    } else if (starting && !now.coloursChosen) offered = website;
     else kept.push("colours");
   }
 
@@ -91,12 +111,13 @@ async function offerFrom(found: Found, now: Now): Promise<Offer> {
     const value = found.details[field];
     const label = FLYER_DETAIL_LABELS[field].toLowerCase();
     if (!value) {
-      if (field !== "website") missing.push(field === "brokerageName" ? "brokerage name" : label);
+      if (field !== "website") notThere(field === "brokerageName" ? "brokerage name" : label);
     } else if (agent[field]?.trim()) {
       if (field !== "website") kept.push(label);
     } else details.push({ field, value });
   }
-  return { site: found.site, details, logo, colours: offered, coloursThen: colours, kept, missing };
+  const why = found.pageCut ?? (unchecked.length ? "late" : null);
+  return { site: found.site, details, logo, colours: offered, coloursThen: colours, kept, missing, unchecked, why };
 }
 
 function Dot({ hex }: { hex: string }) {
@@ -114,21 +135,24 @@ export function WebsiteBrand({
   agent,
   logoUrl,
   colours,
-  coloursSaved,
+  coloursChosen,
   focusSignal,
   onFilled,
   onColours,
+  onLogo,
 }: {
   /** What Personalize holds now (including anything typed but not saved yet). */
   agent: Partial<Record<Field, string>>;
   logoUrl: string | null;
   colours: Colours;
-  /** Whether a colour was ever saved in Personalize (the starting green otherwise looks the same as a chosen one). */
-  coloursSaved: boolean;
+  /** Whether the agent picked their colours themselves; the starting green otherwise looks the same as a chosen one. */
+  coloursChosen: boolean;
   /** Changes when another part of Personalize sends the agent here, so the address box is ready to type in. */
   focusSignal: number;
   onFilled: (details: FlyerDetails) => void;
   onColours: (colours: Colours) => void;
+  /** Told when the website's logo was saved, and whether its colours came in at the same time. */
+  onLogo?: (coloursToo: boolean) => void;
 }) {
   const read = useAction(api.brandWebsiteActions.read);
   const fillFromWebsite = useMutation(api.personalize.fillFromWebsite);
@@ -143,9 +167,9 @@ export function WebsiteBrand({
   const input = useRef<HTMLInputElement>(null);
   // Reading a website can take a while and the form stays usable, so the offer is
   // built, and checked again on a yes, against what the form holds at that moment.
-  const now = useRef<Now>({ agent, logoUrl, colours, coloursSaved });
+  const now = useRef<Now>({ agent, logoUrl, colours, coloursChosen });
   useEffect(() => {
-    now.current = { agent, logoUrl, colours, coloursSaved };
+    now.current = { agent, logoUrl, colours, coloursChosen };
   });
   const address = typed ?? agent.website ?? "";
   const logoPreview = offer?.logo?.url;
@@ -176,12 +200,18 @@ export function WebsiteBrand({
         return;
       }
       const next = await offerFrom(result, now.current);
-      const notFound = next.missing.length ? ` Not found on ${next.site}: ${join(next.missing)}.` : "";
+      const notFound = next.missing.length || next.unchecked.length ? ` ${notFoundWords(next)}` : "";
       if (!next.details.length && !next.logo && !next.colours) {
         setNote(
           next.kept.length
             ? `Nothing new to bring in from ${next.site}. It shows your ${join(next.kept)}, which you already have here.${notFound}`
-            : `No logo, colours, phone, email or brokerage name could be found on ${next.site}. Add them by hand: your logo above, your colours below, your phone and email under Contact line.`,
+            : next.why === "large"
+              ? `${next.site} is too large to read to the end, so nothing could be brought in. Add your logo, colours, phone and email by hand.`
+              : next.why === "slow"
+                ? `${next.site} took too long to read, so nothing could be brought in. Try again in a minute, or add your logo, colours, phone and email by hand.`
+                : next.why === "late"
+                  ? `${notFoundWords(next)} Try again in a minute, or add them by hand: your logo above, your colours below, your phone and email under Contact line.`
+                  : `No logo, colours, phone, email or brokerage name could be found on ${next.site}. Add them by hand: your logo above, your colours below, your phone and email under Contact line.`,
         );
         return;
       }
@@ -189,8 +219,7 @@ export function WebsiteBrand({
         ...next.details.map((line) => [line.field, true]),
         // The picture a site shows when shared is often a photo, so it starts unticked.
         ...(next.logo ? [["logo", !next.logo.shared]] : []),
-        // Replacing colours the agent saved is only done when they tick it themselves.
-        ...(next.colours ? [["colours", !next.colours.replace]] : []),
+        ...(next.colours ? [["colours", true]] : []),
       ]));
       setOffer(next);
     } catch {
@@ -238,13 +267,14 @@ export function WebsiteBrand({
         const result = await fillFromWebsite({
           details: Object.fromEntries(lines.map((line) => [line.field, line.value])),
           ...(logoStorageId ? { logoStorageId } : {}),
-          ...(useColours ? { colors: { accentColor: useColours.accentColor, secondColor: useColours.secondColor, replaceStarting: useColours.replace } } : {}),
+          ...(useColours ? { colors: { accentColor: useColours.accentColor, secondColor: useColours.secondColor } } : {}),
         });
         saved = result.saved;
         kept = result.kept;
         if (result.problem) failed++;
         onFilled(Object.fromEntries(lines.filter((line) => saved.includes(line.field)).map((line) => [line.field, line.value])));
         if (useColours && saved.includes("colours")) onColours({ accentColor: useColours.accentColor, secondColor: useColours.secondColor });
+        if (saved.includes("logo")) onLogo?.(saved.includes("colours"));
       }
     } catch {
       failed += lines.length + (useColours ? 1 : 0);
@@ -253,12 +283,14 @@ export function WebsiteBrand({
     const labelOf = (key: string) => (key === "logo" || key === "colours" ? key : FLYER_DETAIL_LABELS[key as Field].toLowerCase());
     const leftAlone = [...new Set([...meanwhile, ...kept.map(labelOf)])];
     const alone = leftAlone.length ? ` Already filled in, so left as you have it: ${join(leftAlone)}.` : "";
-    const notFound = offer.missing.length ? ` Not found on ${offer.site}: ${join(offer.missing)}.` : "";
+    const notFound = offer.missing.length || offer.unchecked.length ? ` ${notFoundWords(offer)}` : "";
     if (saved.length) {
       toast.success(
         `${saved.length === 1 ? "One thing was" : `${saved.length} things were`} added to Personalize.${failed ? ` ${failed === 1 ? "One" : failed} could not be saved; add ${failed === 1 ? "it" : "them"} by hand.` : ""}`,
       );
-      setNote(`Brought in from ${offer.site}.${alone}${notFound}`);
+      // Named here, beside the button, because on a phone the logo box is off the top of the screen.
+      const names = saved.map((key) => (key === "logo" ? "your logo" : key === "colours" ? "your colours" : `your ${labelOf(key)}`));
+      setNote(`Brought in from ${offer.site}: ${join(names)}. You can see them in Personalize now.${alone}${notFound}`);
     } else if (failed) {
       toast.error("Those could not be saved. Add them by hand instead.");
     } else {
@@ -295,7 +327,12 @@ export function WebsiteBrand({
             placeholder="janesmith.com"
             value={address}
             disabled={busy}
-            onChange={(e) => setTyped(e.target.value)}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              // What was said about the last address no longer applies.
+              setProblem("");
+              setNote("");
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -309,6 +346,7 @@ export function WebsiteBrand({
         </Button>
       </div>
       {busy ? <p role="status" className="mt-2 text-xs text-muted-foreground">This usually takes a few seconds.</p> : null}
+      {!busy && !address.trim() ? <p className="mt-2 text-xs text-muted-foreground">Type your website address first.</p> : null}
       {problem ? <p role="alert" className="mt-3 max-w-2xl text-sm font-medium">{problem}</p> : null}
       {note ? <p role="status" className="mt-3 max-w-2xl text-sm leading-6">{note}</p> : null}
 
@@ -378,7 +416,6 @@ export function WebsiteBrand({
                     <span className="block text-xs text-muted-foreground">
                       Main {offer.colours.accentColor}
                       {offer.colours.secondColor ? `, second ${offer.colours.secondColor}` : ", no second colour"}
-                      {offer.colours.replace ? ". Personalize has the starting deep green saved; tick this only to use your website's colours instead." : ""}
                     </span>
                   </span>
                 </label>
@@ -394,6 +431,7 @@ export function WebsiteBrand({
           {offer?.missing.length ? (
             <p className="text-xs text-muted-foreground">Not found on your website: {join(offer.missing)}.</p>
           ) : null}
+          {offer?.unchecked.length ? <p className="text-xs text-muted-foreground">{uncheckedWords(offer, "Your website")}</p> : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={filling}>No thanks</AlertDialogCancel>
             <AlertDialogAction

@@ -190,14 +190,18 @@ const COLOR_IN_TEXT = /#(?:[0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f\w-])|rgba?\([^)]{5
  * count, near-identical shades are counted together, and the second colour
  * must look clearly different from the first. At most two.
  */
-export function brandColors(styles: string[], themeColor: string | null): string[] {
+export function brandColors(styles: string[], themeColor: string | null, deadline = Infinity): string[] {
   const counts = new Map<string, number>();
   for (const style of styles) {
-    // WordPress lists its whole stock palette on every page; that is not the agent's brand.
-    const own = style.replace(/--wp--preset--[\w-]+\s*:[^;}]*/gi, "");
-    // Only colours in property values (after a colon), never in selectors like #fab.
-    for (const value of own.matchAll(/:([^;{}]{1,400})/g)) {
-      for (const found of value[1].matchAll(COLOR_IN_TEXT)) {
+    if (Date.now() > deadline) break;
+    // One declaration at a time ("color: #123456"), split on ; { and }, so the work grows only with the text.
+    for (const declaration of style.split(/[;{}]/)) {
+      const colon = declaration.indexOf(":");
+      if (colon < 0) continue;
+      // WordPress lists its whole stock palette on every page; that is not the agent's brand.
+      if (declaration.slice(0, colon).trim().toLowerCase().startsWith("--wp--preset--")) continue;
+      // Only colours in property values (after the colon), never in selectors like #fab.
+      for (const found of declaration.slice(colon + 1, colon + 401).matchAll(COLOR_IN_TEXT)) {
         const hex = parseColor(found[0]);
         if (hex && !isNeutral(hex)) counts.set(hex, (counts.get(hex) ?? 0) + 1);
       }
@@ -255,11 +259,29 @@ export function imageInfo(bytes: Uint8Array): { type: BrandImageType; width: num
     }
     return null;
   }
-  const head = new TextDecoder().decode(bytes.subarray(0, 2048)).replace(/^﻿/, "").trimStart();
-  if (/^(<\?xml[\s\S]*?\?>\s*)?(<!--[\s\S]*?-->\s*)*(<!doctype[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(head)) {
-    return { type: "image/svg+xml", width: 0, height: 0 };
-  }
+  if (startsLikeSvg(new TextDecoder().decode(bytes.subarray(0, 2048)))) return { type: "image/svg+xml", width: 0, height: 0 };
   return null;
+}
+
+/**
+ * True when text opens like an SVG drawing: after a byte-order mark and spaces,
+ * any number of <?xml …?>, <!-- … --> and <!doctype …> in any order, then <svg.
+ * Read forward only, so no run of comments can make it slow.
+ */
+export function startsLikeSvg(text: string): boolean {
+  let at = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  for (;;) {
+    while (at < text.length && /\s/.test(text[at])) at++;
+    let end: number;
+    if (text.startsWith("<?", at)) end = text.indexOf("?>", at + 2) + 2;
+    else if (text.startsWith("<!--", at)) end = text.indexOf("-->", at + 4) + 3;
+    else if (text.slice(at, at + 9).toLowerCase() === "<!doctype") end = text.indexOf(">", at + 9) + 1;
+    else break;
+    // Not closed within the start of the file: not a drawing we can recognise.
+    if (end <= at) return false;
+    at = end;
+  }
+  return /^<svg[\s>/]/i.test(text.slice(at, at + 5));
 }
 
 /** True when a picture is big enough to be a logo (a drawing always is). */
@@ -274,6 +296,11 @@ export type LogoSource = "page" | "icon" | "share";
 export type LogoCandidate = { url: string; from: LogoSource };
 
 export type PageBrand = {
+  /**
+   * Why the page was not read to the end, or null when it was: "large" (too
+   * many tags) or "slow" (out of time). Either way "not found" may not be true.
+   */
+  cut: "large" | "slow" | null;
   /** Best first. */
   logos: LogoCandidate[];
   themeColor: string | null;
@@ -360,18 +387,48 @@ const MAX_TAGS = 50_000;
  * hostile page (thousands of unclosed tags or comments) cannot make it slow;
  * it also stops at `deadline`.
  */
-function scanTags(html: string, visit: (tag: Tag) => void, deadline = Infinity): void {
-  const lower = html.toLowerCase();
+/** Where the tag that starts at `from` ends (its ">"), skipping quoted attribute values; -1 when it never ends. */
+function tagEnd(html: string, from: number): number {
+  let at = from;
+  while (at < html.length) {
+    const char = html.charCodeAt(at);
+    if (char === 62 /* > */) return at;
+    if (char === 61 /* = */) {
+      let next = at + 1;
+      while (next < html.length && /\s/.test(html[next])) next++;
+      const quote = html[next];
+      if (quote === '"' || quote === "'") {
+        const close = html.indexOf(quote, next + 1);
+        // An unclosed quote runs to the end of the page: nothing further can be a whole tag.
+        if (close < 0) return -1;
+        at = close + 1;
+        continue;
+      }
+      at = next;
+      continue;
+    }
+    at++;
+  }
+  return -1;
+}
+
+/** Returns why the page was not read to the end (too many tags, or out of time), or null when it was. */
+function scanTags(html: string, visit: (tag: Tag) => void, deadline = Infinity): PageBrand["cut"] {
   const length = html.length;
+  // Case-insensitive searches for the end of a script or style, moved forward with lastIndex.
+  // Fresh per scan (lastIndex is state), and looked up by exact name only, so a tag such as <constructor> finds nothing.
+  const scriptEnd = /<\/script/gi;
+  const styleEnd = /<\/style/gi;
   let at = 0;
   let count = 0;
-  while (at < length && count < MAX_TAGS) {
-    if ((++count & 1023) === 0 && Date.now() > deadline) return;
+  while (at < length) {
+    if (++count > MAX_TAGS) return "large";
+    if ((count & 1023) === 0 && Date.now() > deadline) return "slow";
     const open = html.indexOf("<", at);
-    if (open < 0) return;
+    if (open < 0) return null;
     if (html.startsWith("<!--", open)) {
       const end = html.indexOf("-->", open + 4);
-      if (end < 0) return;
+      if (end < 0) return null;
       at = end + 3;
       continue;
     }
@@ -383,19 +440,22 @@ function scanTags(html: string, visit: (tag: Tag) => void, deadline = Infinity):
       continue;
     }
     while (nameEnd < length && /[\w:-]/.test(html[nameEnd])) nameEnd++;
-    const end = html.indexOf(">", nameEnd);
-    // No ">" anywhere after this: nothing further can be a whole tag.
-    if (end < 0) return;
-    const name = lower.slice(nameStart, nameEnd);
+    const end = tagEnd(html, nameEnd);
+    // The tag never ends: nothing further can be a whole tag.
+    if (end < 0) return null;
+    const name = html.slice(nameStart, nameEnd).toLowerCase();
     const tag: Tag = { name, closing, attrs: html.slice(nameEnd, end) };
     at = end + 1;
-    if (!closing && (name === "script" || name === "style")) {
-      const close = lower.indexOf(`</${name}`, at);
+    const closer = closing ? undefined : name === "script" ? scriptEnd : name === "style" ? styleEnd : undefined;
+    if (closer) {
+      closer.lastIndex = at;
+      const close = closer.exec(html)?.index ?? -1;
       tag.content = html.slice(at, close < 0 ? length : close);
       at = close < 0 ? length : close;
     }
     visit(tag);
   }
+  return null;
 }
 
 /** Read one fetched page. `pageUrl` is where it finally came from, for making its links whole. */
@@ -403,7 +463,7 @@ export function readPage(html: string, pageUrl: string, deadline = Infinity): Pa
   const tags: Tag[] = [];
   const schemaBlocks: string[] = [];
   const styles: string[] = [];
-  scanTags(html, (tag) => {
+  const cut = scanTags(html, (tag) => {
     if (tag.content === undefined) tags.push(tag);
     else if (tag.name === "style") styles.push(tag.content);
     else if (/application\/ld\+json/i.test(tag.attrs.slice(0, 4000)) && schemaBlocks.length < 12) schemaBlocks.push(tag.content);
@@ -427,7 +487,7 @@ export function readPage(html: string, pageUrl: string, deadline = Infinity): Pa
     }
     if (closing) continue;
     const attrs = attributesOf(rawAttrs);
-    if (attrs.style) styles.push(`x:${attrs.style}`);
+    if (attrs.style) styles.push(attrs.style);
     if (attrs.fill) styles.push(`fill:${attrs.fill}`);
     const self = `${attrs.class ?? ""} ${attrs.id ?? ""}`;
     if (tag === "img") {
@@ -493,6 +553,7 @@ export function readPage(html: string, pageUrl: string, deadline = Infinity): Pa
   if (share) add(share, "share");
 
   return {
+    cut,
     logos,
     themeColor,
     styles: styles.map((style) => style.slice(0, 200_000)).slice(0, 2000),

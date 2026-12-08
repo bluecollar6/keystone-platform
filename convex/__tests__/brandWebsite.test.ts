@@ -5,10 +5,11 @@ import {
   brandColors,
   imageInfo,
   isPrivateAddress,
+  startsLikeSvg,
   readPage,
   websiteAddress,
 } from "../lib/brandWebsite";
-import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 /** Every name resolves to a public address unless a test says otherwise. */
 const dns = vi.hoisted(() => ({ lookup: vi.fn() }));
@@ -106,6 +107,8 @@ describe("bringing the agent's brand in from their website", () => {
       details: { phone: "(239) 555-0142", email: "jane@janesmith.com", brokerageName: "Gulf Coast & Bay Realty", website: "janesmith.com" },
       colors: ["#1f3a5f", "#c9a24b"],
       logo: { contentType: "image/png", from: "page" },
+      pageCut: null,
+      unchecked: [],
     });
     if (!result.ok || !result.logo) throw new Error("expected a logo");
     expect(imageInfo(new Uint8Array(result.logo.data))).toMatchObject({ width: 400, height: 120 });
@@ -121,6 +124,30 @@ describe("bringing the agent's brand in from their website", () => {
       expect(await ctx.db.query("agentStyles").collect()).toEqual([]);
       expect(await ctx.db.system.query("_storage").collect()).toEqual([]);
     });
+  });
+
+  it("when time runs out after the page was read in full, names only the logo and colours as not checked", async () => {
+    const { asA } = await setup();
+    const realNow = Date.now.bind(Date);
+    let ahead = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + ahead);
+    // The page answers at once; its picture and stylesheet take longer than the whole read may.
+    routes[SITE] = html(`<header><img class="logo" src="/logo.png"></header><link rel="stylesheet" href="/site.css"><a href="tel:239-555-0100">Call</a>`);
+    routes["https://janesmith.com/logo.png"] = () => {
+      ahead = 10 * 60_000;
+      return new Response("busy", { status: 503 });
+    };
+    routes["https://janesmith.com/site.css"] = () => {
+      ahead = 10 * 60_000;
+      return new Response(SHEET, { headers: { "content-type": "text/css" } });
+    };
+    try {
+      expect(await asA.action(api.brandWebsiteActions.read, { address: "janesmith.com" })).toMatchObject({
+        ok: true, details: { phone: "239-555-0100" }, logo: null, colors: [], pageCut: null, unchecked: ["logo", "colours"],
+      });
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("falls back to the home-screen icon, never a tiny favicon, and says nothing when there is no logo at all", async () => {
@@ -301,47 +328,173 @@ describe("filling Personalize from the website after a yes", () => {
     expect(await asB.query(api.personalize.get, {})).toMatchObject({ phone: "", email: "test@example.com", logoUrl: null });
   });
 
-  it("never replaces a stored logo, and deletes the upload it did not use", async () => {
+  it("never replaces a stored logo, and never deletes the file it was given", async () => {
     const { t, asA } = await setup();
     const mine = await storeFile(t, "image/png");
     await asA.mutation(api.personalize.setDesignImage, { kind: "logo", storageId: mine });
     const fromSite = await storeFile(t, "image/png");
     expect(await asA.mutation(api.personalize.fillFromWebsite, { details: {}, logoStorageId: fromSite })).toEqual({ saved: [], kept: ["logo"] });
     expect(await fileExists(t, mine)).toBe(true);
-    expect(await fileExists(t, fromSite)).toBe(false);
+    expect(await fileExists(t, fromSite)).toBe(true);
   });
 
-  it("fills colours only when none was saved, or when the agent ticked to replace the starting ones", async () => {
-    const { asA, asA2 } = await setup();
-    const colors = { accentColor: "#1F3A5F", secondColor: "#C9A24B", replaceStarting: false };
-    // Never saved: filled.
+  it("fills colours unless the agent made them their own: a Save that only wrote the starting green does not count", async () => {
+    const { t, asA, asA2 } = await setup();
+    const colors = { accentColor: "#1F3A5F", secondColor: "#C9A24B" };
+    // Never saved: filled, and marked as chosen.
     expect(await asA2.mutation(api.personalize.fillFromWebsite, { details: {}, colors })).toEqual({ saved: ["colours"], kept: [] });
-    expect(await asA2.query(api.personalize.get, {})).toMatchObject({ accentColor: "#1f3a5f", secondColor: "#c9a24b", colorsSaved: true });
+    expect(await asA2.query(api.personalize.get, {})).toMatchObject({ accentColor: "#1f3a5f", secondColor: "#c9a24b", colorsChosen: true });
 
-    // The starting green, saved: kept unless the agent ticked to replace it.
-    await asA.mutation(api.personalize.save, { accentColor: "#17403a", secondColor: null });
-    expect(await asA.query(api.personalize.get, {})).toMatchObject({ colorsSaved: true });
+    // Saving only a phone writes the starting green, but the colours are still not the agent's own.
+    await asA.mutation(api.personalize.save, { phone: "239-555-0100", accentColor: "#17403a", secondColor: null });
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ colorsChosen: false });
+    expect(await asA.mutation(api.personalize.fillFromWebsite, { details: {}, colors })).toEqual({ saved: ["colours"], kept: [] });
+
+    // Deep green picked on purpose, then saved: theirs, never replaced.
+    await asA.mutation(api.personalize.save, { accentColor: "#17403a", secondColor: null, colorsChosen: true });
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ accentColor: "#17403a", colorsChosen: true });
     expect(await asA.mutation(api.personalize.fillFromWebsite, { details: {}, colors })).toEqual({ saved: [], kept: ["colours"] });
-    expect(await asA.mutation(api.personalize.fillFromWebsite, { details: {}, colors: { ...colors, replaceStarting: true } })).toEqual({ saved: ["colours"], kept: [] });
+    // A later Save without the mark does not take it away.
+    await asA.mutation(api.personalize.save, { phone: "239-555-0101", accentColor: "#17403a", secondColor: null });
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ colorsChosen: true });
 
-    // Colours of their own (saved in another tab meanwhile) are never replaced, ticked or not.
-    await asA.mutation(api.personalize.save, { accentColor: "#7a1f2b", secondColor: null });
-    expect(await asA.mutation(api.personalize.fillFromWebsite, { details: {}, colors: { ...colors, replaceStarting: true } })).toEqual({ saved: [], kept: ["colours"] });
+    // Colours other than the starting ones (saved by any path, even with no mark) are the agent's own.
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("agentStyles").collect();
+      for (const style of row) if (style.clerkUserId !== "user_a2") await ctx.db.patch(style._id, { colorsChosen: undefined, accentColor: "#7a1f2b" });
+    });
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ colorsChosen: true });
+    expect(await asA.mutation(api.personalize.fillFromWebsite, { details: {}, colors })).toEqual({ saved: [], kept: ["colours"] });
     expect(await asA.query(api.personalize.get, {})).toMatchObject({ accentColor: "#7a1f2b" });
+  });
+
+  it("marks colours as chosen when the agent accepts the logo's colours or a look from old posts", async () => {
+    const { asA, asA2 } = await setup();
+    await asA.mutation(api.personalize.applyColors, { accentColor: "#17403a", secondColor: null });
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ colorsChosen: true });
+    await asA2.mutation(api.personalize.applyLook, { accentColor: "#17403a", secondColor: null, fontStyle: "clean", postLayout: "band" });
+    expect(await asA2.query(api.personalize.get, {})).toMatchObject({ colorsChosen: true });
+  });
+});
+
+describe("another workspace's files", () => {
+  /** Org B's film, poster, reel and deal document, each a real stored file. */
+  async function filesOfB(t: ReturnType<typeof createTestConvex>, orgB: Awaited<ReturnType<typeof createTestOrg>>) {
+    const film = await storeFile(t, "video/mp4");
+    const poster = await storeFile(t, "image/jpeg");
+    const reel = await storeFile(t, "video/mp4");
+    const deal = await storeFile(t, "image/jpeg");
+    const contactId = await createTestContact(t, orgB);
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("properties", {
+        organizationId: orgB, address: "1 Palm Way", stage: "marketing", stageChangedAt: now, photoCount: 0, photosReadCount: 0, createdAt: now,
+        video: {
+          slug: "b-1", state: "ready", phase: "making", run: 1, photosTotal: 0, photosSent: 0, photosAdded: 0, updatedAt: now,
+          filmStorageId: film, posterStorageId: poster, reels: [{ storageId: reel, label: "Tall", seconds: 20 }],
+        },
+      } as never);
+      const transactionId = await ctx.db.insert("transactions", {
+        organizationId: orgB, contactId, propertyAddress: "1 Palm Way", type: "seller", status: "active", createdAt: now,
+      } as never);
+      await ctx.db.insert("transactionDocuments", {
+        organizationId: orgB, transactionId, name: "Contract", url: "https://files.test/deal", storageId: deal, category: "contract", uploadedAt: now,
+      });
+    });
+    return { film, poster, reel, deal };
+  }
+
+  it("cannot be deleted or adopted as a logo through either path", async () => {
+    const t = createTestConvex();
+    await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+    const orgB = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+    const asA = t.withIdentity(makeIdentity("org_a"));
+    const files = await filesOfB(t, orgB);
+
+    for (const [name, id] of Object.entries(files)) {
+      const set = await asA.mutation(api.personalize.setDesignImage, { kind: "logo", storageId: id });
+      expect(set.ok, name).toBe(false);
+      const fill = await asA.mutation(api.personalize.fillFromWebsite, { details: {}, logoStorageId: id });
+      expect(fill.saved, name).toEqual([]);
+      expect(await fileExists(t, id), name).toBe(true);
+    }
+    // The ones that can be looked up are refused as in use.
+    for (const id of [files.film, files.poster, files.deal]) {
+      expect(await asA.mutation(api.personalize.setDesignImage, { kind: "logo", storageId: id })).toEqual({
+        ok: false, message: "That file is already in use. Choose the picture again.",
+      });
+    }
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ logoUrl: null });
+
+    // With a logo of their own already, a file they name is neither used nor deleted.
+    const mine = await storeFile(t, "image/png");
+    await asA.mutation(api.personalize.setDesignImage, { kind: "logo", storageId: mine });
+    for (const id of Object.values(files)) {
+      expect(await asA.mutation(api.personalize.fillFromWebsite, { details: {}, logoStorageId: id })).toEqual({ saved: [], kept: ["logo"] });
+      expect(await fileExists(t, id)).toBe(true);
+    }
   });
 });
 
 describe("reading a website page", () => {
-  it("reads a hostile page of unclosed tags and comments quickly", () => {
+  it("reads hostile pages, styles and pictures quickly, even in a warmed-up process", () => {
+    // Warm up first, the way a busy server is: normal pages read many times.
+    for (let round = 0; round < 30; round++) readPage(PAGE, SITE);
+    const quick = (label: string, work: () => unknown, limit = 1000) => {
+      const started = performance.now();
+      work();
+      expect(performance.now() - started, label).toBeLessThan(limit);
+    };
     const size = 2 * 1024 * 1024;
-    for (const piece of ["<script", "<style", "<!--", "<a", "<a href='x", "<img class=\"logo\" src=\""]) {
-      for (const ending of ["", ">"]) {
-        const page = piece.repeat(Math.ceil(size / piece.length)).slice(0, size) + ending;
-        const started = performance.now();
-        readPage(page, SITE);
-        expect(performance.now() - started, `${piece}${ending}`).toBeLessThan(1000);
-      }
+    const fill = (piece: string) => piece.repeat(Math.ceil(size / piece.length)).slice(0, size);
+    for (const piece of ["<script", "<style", "<!--", "<a", "<a href='x", '<img class="logo" src="', "<SCRIPT>x", "<a title=\"", "<p>x</p>"]) {
+      for (const ending of ["", ">", "</script>"]) quick(`${piece}${ending}`, () => readPage(fill(piece) + ending, SITE));
     }
+    // A page of many ordinary tags, all of them read.
+    quick("ordinary tags", () => readPage(fill('<div class="x" style="color:#123456">y</div>'), SITE));
+    // WordPress palette names with no colon, in a style block and as a stylesheet.
+    const presets = "--wp--preset--".repeat(30_000);
+    quick("presets in a style block", () => readPage(`<style>${presets}</style>`, SITE));
+    quick("presets in a stylesheet", () => brandColors([presets, fill("a{color:#7a1f2b}")], null));
+    // A "logo" that is a run of empty comments: the SVG check answers in milliseconds.
+    quick("28 comments", () => imageInfo(new TextEncoder().encode("<!---->".repeat(28) + "x")), 50);
+    quick("10,000 comments", () => imageInfo(new TextEncoder().encode("<!---->".repeat(10_000) + "<svg>")), 50);
+  });
+
+  it("recognises a drawing after any mix of headers and comments", () => {
+    expect(startsLikeSvg('\ufeff <?xml version="1.0"?>\n<!-- made by hand --><!DOCTYPE svg><!----><svg viewBox="0 0 1 1">')).toBe(true);
+    expect(startsLikeSvg("<svg/>")).toBe(true);
+    expect(startsLikeSvg("<!---->".repeat(28) + "x")).toBe(false);
+    expect(startsLikeSvg("<!-- never closed <svg>")).toBe(false);
+    expect(startsLikeSvg("<html><svg>")).toBe(false);
+  });
+
+  it("does not let a > inside a quoted value end the tag early", () => {
+    const brand = readPage(`<header>
+      <img alt="Smith > Jones Realty" src="/logo-a.png" class="brand">
+      <img x-show="count > 0" class="logo" src='/logo-b.png'>
+    </header>
+    <a title="a > b" href="tel:239-555-0100">Call</a>
+    <SCRIPT type="x">document.write('<img class="logo" src="/fake.png">')</Script>`, SITE);
+    expect(brand.logos.map((logo) => logo.url)).toEqual(["https://janesmith.com/logo-a.png", "https://janesmith.com/logo-b.png"]);
+    expect(brand.details.phone).toBe("239-555-0100");
+    expect(brand.cut).toBeNull();
+  });
+
+  it("says why a page was not read to the end: out of time, or too large", () => {
+    const many = "<p>x</p>".repeat(5000);
+    expect(readPage(many, SITE).cut).toBeNull();
+    expect(readPage(many, SITE, Date.now() - 1).cut).toBe("slow");
+    expect(readPage("<p>x</p>".repeat(50_001), SITE).cut).toBe("large");
+  });
+
+  it("is not tripped up by tags named like built-in object properties", () => {
+    const brand = readPage(`<constructor><CONSTRUCTOR x><__proto__><toString>
+      <header><img src="/logo.png" class="logo" alt="Jane Smith"></header>
+      <a href="tel:239-555-0100">Call</a>`, SITE);
+    expect(brand.logos[0]?.url).toBe("https://janesmith.com/logo.png");
+    expect(brand.details.phone).toBe("239-555-0100");
+    expect(brand.cut).toBeNull();
   });
 
   it("turns what the agent typed into a secure address", () => {

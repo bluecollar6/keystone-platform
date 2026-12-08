@@ -79,6 +79,22 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
   const [trial, setTrial] = useState<FlyerCopy | null>(null);
   // Bumped when the Contact part sends the agent to "Bring in your brand from your website".
   const [toWebsite, setToWebsite] = useState(0);
+  // Whether the colours are the agent's own pick (a swatch, their own, or a suggestion they used), not just the starting green.
+  const [coloursChosen, setColoursChosen] = useState(Boolean(saved.colorsChosen));
+  // A logo that just came in from the website: its colour card stays quiet until the logo changes again.
+  const [quietLogo, setQuietLogo] = useState<{ before: string | null; coloursToo: boolean; after?: string } | null>(null);
+  const pickColour = <K extends "accentColor" | "secondColor">(key: K) => (value: (typeof form)[K]) => {
+    setColoursChosen(true);
+    set(key)(value);
+  };
+  // When the saved logo changes: the website's logo arriving is remembered; any later change makes the card speak again.
+  const [seenLogo, setSeenLogo] = useState(saved.logoUrl);
+  if (saved.logoUrl !== seenLogo) {
+    setSeenLogo(saved.logoUrl);
+    if (quietLogo && saved.logoUrl !== quietLogo.before && saved.logoUrl !== quietLogo.after) {
+      setQuietLogo(quietLogo.after === undefined && saved.logoUrl ? { ...quietLogo, after: saved.logoUrl } : null);
+    }
+  }
   // The font cards show each style in its own lettering, so all of them are fetched once.
   const [, setFontsReady] = useState(false);
   useEffect(() => {
@@ -101,6 +117,7 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
         ...form,
         writingStyle: form.writingStyle === "" ? null : (form.writingStyle as "plain" | "warm" | "luxury"),
         avoidWords: form.avoidWords.split(/[,\n]/).map((word) => word.trim()).filter(Boolean),
+        ...(coloursChosen ? { colorsChosen: true } : {}),
       });
       toast.success("Saved. New flyers, pictures, descriptions and posts will follow this.");
     } catch (error) {
@@ -193,22 +210,33 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
         <LogoColoursOffer
           logoUrl={saved.logoUrl}
           current={{ accentColor: form.accentColor, secondColor: form.secondColor }}
-          onUse={(colours) => setForm((f) => ({ ...f, ...colours }))}
+          afterWebsite={quietLogo && saved.logoUrl !== quietLogo.before ? (quietLogo.coloursToo ? "all" : "plain") : undefined}
+          onUse={(colours) => {
+            setColoursChosen(true);
+            setForm((f) => ({ ...f, ...colours }));
+          }}
         />
         <WebsiteBrand
           agent={{ brokerageName: form.brokerageName, phone: form.phone, email: form.email, website: form.website }}
           logoUrl={saved.logoUrl}
           colours={{ accentColor: form.accentColor, secondColor: form.secondColor }}
-          coloursSaved={Boolean(saved.colorsSaved)}
+          coloursChosen={coloursChosen}
           focusSignal={toWebsite}
           onFilled={(details) => setForm((f) => ({ ...f, ...details }))}
-          onColours={(colours) => setForm((f) => ({ ...f, ...colours }))}
+          onColours={(colours) => {
+            setColoursChosen(true);
+            setForm((f) => ({ ...f, ...colours }));
+          }}
+          onLogo={(coloursToo) => setQuietLogo({ before: saved.logoUrl, coloursToo })}
         />
 
         <LearnLook
           settings={saved.look}
           summary={saved.lookSummary}
-          onUse={(look) => setForm((f) => ({ ...f, ...look }))}
+          onUse={(look) => {
+            setColoursChosen(true);
+            setForm((f) => ({ ...f, ...look }));
+          }}
         />
         {/* The same "copy my flyer" as on a property's flyer, here because this is where an agent looks to set their style. */}
         <div className="mt-6">
@@ -266,7 +294,9 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
                       name="accent"
                       className="sr-only"
                       checked={form.accentColor === value}
-                      onChange={() => set("accentColor")(value)}
+                      onChange={() => pickColour("accentColor")(value)}
+                      // Clicking the one already picked (the starting Deep green) is a choice too.
+                      onClick={() => setColoursChosen(true)}
                     />
                     <span aria-hidden="true" className="h-6 w-6 rounded-full border border-foreground/10 shadow-sm" style={{ backgroundColor: value }} />
                     {name}
@@ -278,7 +308,7 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
                     aria-label="Your own main colour"
                     className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
                     value={form.accentColor}
-                    onChange={(e) => set("accentColor")(e.target.value)}
+                    onChange={(e) => pickColour("accentColor")(e.target.value)}
                   />
                   Your own
                 </label>
@@ -295,7 +325,8 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
                     name="second"
                     className="sr-only"
                     checked={form.secondColor === null}
-                    onChange={() => set("secondColor")(null)}
+                    onChange={() => pickColour("secondColor")(null)}
+                    onClick={() => setColoursChosen(true)}
                   />
                   Same as the main colour
                 </label>
@@ -305,14 +336,14 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
                     name="second"
                     className="sr-only"
                     checked={form.secondColor !== null}
-                    onChange={() => set("secondColor")(form.secondColor ?? "#c9a24b")}
+                    onChange={() => pickColour("secondColor")(form.secondColor ?? "#c9a24b")}
                   />
                   <input
                     type="color"
                     aria-label="Your own second colour"
                     className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
                     value={form.secondColor ?? "#c9a24b"}
-                    onChange={(e) => set("secondColor")(e.target.value)}
+                    onChange={(e) => pickColour("secondColor")(e.target.value)}
                   />
                   A different colour (click the square to choose it)
                 </label>
