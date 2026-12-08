@@ -72,7 +72,7 @@ export function PropertyDeleteButton({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {address} for good?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its photos, description, social posts, flyer and promo video are deleted with it. This cannot be undone. To
+              Its net sheet, photos, description, social posts, flyer and promo video are deleted with it. This cannot be undone. To
               only hide it from your list, archive it instead.
             </AlertDialogDescription>
           </AlertDialogHeader>

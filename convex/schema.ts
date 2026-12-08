@@ -1319,4 +1319,24 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_userId", ["userId"])
     .index("by_provider", ["provider"]),
+
+  // ─── Seller net sheets ────────────────────────────────────────────
+  // One per property: the sale price and the costs the agent typed, all in whole cents (a percent line in
+  // hundredths of a percent). Nothing in it is looked up or worked out from tax rates (convex/lib/netSheet.ts).
+  sellerNetSheets: defineTable({
+    organizationId: v.id("organizations"),
+    propertyId: v.id("properties"),
+    salePriceCents: v.optional(v.number()),
+    lines: v.array(
+      v.object({
+        key: v.string(),
+        label: v.string(),
+        credit: v.boolean(),
+        amountCents: v.optional(v.number()),
+        percentHundredths: v.optional(v.number()),
+      }),
+    ),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  }).index("by_propertyId", ["propertyId"]),
 });

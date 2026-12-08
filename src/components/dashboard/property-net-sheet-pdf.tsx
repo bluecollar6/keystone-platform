@@ -1,0 +1,138 @@
+"use client";
+
+import { agentLinesOf, type FlyerAgent } from "@/lib/flyer-content";
+import {
+  NET_SHEET_NOT_ADVICE_PRINT,
+  formatCents,
+  formatPercent,
+  lineAmount,
+  netSheetTotals,
+  shortfallText,
+  type NetSheetLine,
+} from "../../../convex/lib/netSheet";
+
+export type NetSheetPrint = {
+  address: string;
+  sellerName?: string | null;
+  salePriceCents: number;
+  lines: NetSheetLine[];
+  agent?: FlyerAgent | null;
+  preparedOn: Date;
+};
+
+/** "December 8, 2026, 4:32 PM": the time too, so two copies made the same day can be told apart. */
+export function preparedAt(when: Date): string {
+  const day = when.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  const time = when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
+  return `${day}, ${time}`;
+}
+
+/**
+ * Everything the seller's copy says, in order. Only what the agent typed, the arithmetic on it, the not-advice
+ * line and the agent's own contact block: no tax rate, no county custom, no advice, no platform name. Lines with
+ * no amount are left off: they are not counted, so the page is clean and nothing is hidden.
+ */
+export function netSheetPrintText({ address, sellerName, salePriceCents, lines, agent, preparedOn }: NetSheetPrint) {
+  const totals = netSheetTotals(salePriceCents, lines);
+  const net = totals.netCents ?? 0;
+  return {
+    title: "Seller net sheet",
+    address,
+    preparedFor: sellerName?.trim() ? `Prepared for ${sellerName.trim()}` : null,
+    preparedOn: `Prepared ${preparedAt(preparedOn)}`,
+    price: { label: "Sale price", amount: formatCents(salePriceCents) },
+    rows: totals.lines.flatMap(({ line, cents }) => (cents === null ? [] : [{ line, cents }])).map(({ line, cents }) => ({
+      label: line.label,
+      detail: [
+        line.percentHundredths !== undefined ? `${formatPercent(line.percentHundredths)}% of the price` : "",
+        line.credit ? "credit" : "",
+      ]
+        .filter(Boolean)
+        .join(", "),
+      amount: lineAmount(cents, line.credit),
+    })),
+    net: { label: "Estimated net to the seller", amount: formatCents(net) },
+    short: net < 0 ? shortfallText(net, totals.creditsCents) : null,
+    notAdvice: NET_SHEET_NOT_ADVICE_PRINT,
+    agentLines: agentLinesOf(agent),
+  };
+}
+
+const FOREST = "#123f35";
+const GOLD = "#a67c2e";
+const INK = "#1b2a25";
+const MUTED = "#5a655c";
+const SAND = "#e6dfcf";
+
+/** Make the seller's copy in the browser (like the QR sheet) and download it. The flyer's code is not used. */
+export async function downloadNetSheetPdf(input: NetSheetPrint): Promise<void> {
+  const { Document, Page, Text, View, StyleSheet, pdf } = await import("@react-pdf/renderer");
+  const text = netSheetPrintText(input);
+  // Fonts every PDF reader already has: a serif for headings, a sans for the figures.
+  const styles = StyleSheet.create({
+    page: { paddingTop: 56, paddingHorizontal: 56, paddingBottom: 150, fontFamily: "Helvetica", fontSize: 11, color: INK, backgroundColor: "#FFFFFF" },
+    eyebrow: { fontSize: 8, letterSpacing: 2, color: GOLD, marginBottom: 6 },
+    title: { fontFamily: "Times-Roman", fontSize: 26, color: FOREST },
+    rule: { width: 48, height: 1, backgroundColor: GOLD, marginTop: 10, marginBottom: 14 },
+    meta: { fontSize: 10, color: MUTED, marginBottom: 2 },
+    table: { marginTop: 22 },
+    row: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 7, borderBottomWidth: 0.5, borderBottomColor: SAND },
+    label: { flexGrow: 1, flexShrink: 1, paddingRight: 16 },
+    detail: { fontSize: 9, color: MUTED, marginTop: 2 },
+    amount: { width: 130, textAlign: "right" },
+    total: { flexDirection: "row", justifyContent: "space-between", marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: FOREST },
+    totalLabel: { fontFamily: "Times-Roman", fontSize: 15, color: FOREST },
+    totalAmount: { fontFamily: "Times-Roman", fontSize: 18, color: FOREST },
+    note: { fontSize: 9, color: MUTED, marginTop: 6 },
+    notAdvice: { fontSize: 10, color: INK, marginBottom: 8 },
+    agent: { position: "absolute", left: 56, right: 56, bottom: 40, borderTopWidth: 0.5, borderTopColor: GOLD, paddingTop: 10 },
+    agentLine: { fontSize: 9, color: MUTED, marginBottom: 2 },
+  });
+  const SheetDocument = () => (
+    <Document title={`Seller net sheet, ${text.address}`}>
+      <Page size="LETTER" style={styles.page}>
+        <Text style={styles.eyebrow}>ESTIMATE</Text>
+        <Text style={styles.title}>{text.title}</Text>
+        <View style={styles.rule} />
+        <Text style={styles.meta}>{text.address}</Text>
+        {text.preparedFor ? <Text style={styles.meta}>{text.preparedFor}</Text> : null}
+        <Text style={styles.meta}>{text.preparedOn}</Text>
+        <View style={styles.table}>
+          <View style={styles.row}>
+            <Text style={styles.label}>{text.price.label}</Text>
+            <Text style={styles.amount}>{text.price.amount}</Text>
+          </View>
+          {text.rows.map((row, index) => (
+            <View key={index} style={styles.row} wrap={false}>
+              <View style={styles.label}>
+                <Text>{row.label}</Text>
+                {row.detail ? <Text style={styles.detail}>{row.detail}</Text> : null}
+              </View>
+              <Text style={styles.amount}>{row.amount}</Text>
+            </View>
+          ))}
+          <View style={styles.total} wrap={false}>
+            <Text style={styles.totalLabel}>{text.net.label}</Text>
+            <Text style={styles.totalAmount}>{text.net.amount}</Text>
+          </View>
+          {text.short ? <Text style={styles.note}>{text.short}</Text> : null}
+        </View>
+        {/* Fixed, so every page carries the not-advice line and the contact block. */}
+        <View style={styles.agent} fixed>
+          <Text style={styles.notAdvice}>{text.notAdvice}</Text>
+          {text.agentLines.map((line, index) => (
+            <Text key={index} style={styles.agentLine}>{line}</Text>
+          ))}
+        </View>
+      </Page>
+    </Document>
+  );
+  const blob = await pdf(<SheetDocument />).toBlob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `net-sheet-${text.address.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "property"}.pdf`;
+  link.click();
+  // As the flyer does: the browser may still be reading the file just after the click.
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

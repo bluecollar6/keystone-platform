@@ -47,6 +47,12 @@ export const remove = mutation({
       .take(MAX_POSTS);
     for (const post of posts) await ctx.db.delete(post._id);
 
+    const netSheet = await ctx.db
+      .query("sellerNetSheets")
+      .withIndex("by_propertyId", (q) => q.eq("propertyId", property._id))
+      .unique();
+    if (netSheet) await ctx.db.delete(netSheet._id);
+
     for (const storageId of [video?.filmStorageId, video?.posterStorageId, ...(video?.reels ?? []).map((reel) => reel.storageId)]) {
       if (storageId) await ctx.storage.delete(storageId);
     }

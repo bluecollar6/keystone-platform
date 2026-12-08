@@ -21,6 +21,7 @@ import { FlyerEditor } from "@/components/dashboard/property-flyer-editor";
 import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
 import { SocialSection } from "@/components/dashboard/property-social-posts";
 import { ReplaceAllPhotos } from "@/components/dashboard/property-photo-replace";
+import { NetSheetSection } from "@/components/dashboard/property-net-sheet";
 import { WalkthroughOrder } from "@/components/dashboard/property-photo-order";
 import { ContactSearchPicker, type PickList, type PickedContact } from "@/components/dashboard/contact-search-picker";
 import { api } from "../../../convex/_generated/api";
@@ -50,17 +51,18 @@ const TOOL_LABELS = {
   video: "Promo video",
   social: "Social posts",
   flyer: "Flyer",
+  netSheet: "Net sheet",
 } as const;
 export type PropertyTool = keyof typeof TOOL_LABELS;
 
 /** What each stage offers. A stage only shows what belongs to it. */
 const STAGE_TOOLS: Record<Property["stage"], PropertyTool[]> = {
-  prospect: [],
+  prospect: ["netSheet"],
   prep: ["photos", "description"],
   marketing: ["video", "social", "flyer"],
   // The posts written for these stages (open house, price change, under contract, sold) are opened from the Content page.
-  live: [],
-  under_contract: [],
+  live: ["netSheet"],
+  under_contract: ["netSheet"],
   closed: [],
 };
 
@@ -92,12 +94,24 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
   const asked = show && show in TOOL_LABELS ? (show as PropertyTool) : null;
   const [picked, setPicked] = useState<PropertyTool | null>(asked);
   const [opened, setOpened] = useState<PropertyTool[]>([]);
+  // A link on this page naming another tool ("Open the seller net sheet") opens it, as arriving with it would.
+  const [askedBefore, setAskedBefore] = useState(asked);
+  if (asked !== askedBefore) {
+    setAskedBefore(asked);
+    if (asked) setPicked(asked);
+  }
   // Opened from a link naming a tool: once the property has loaded, the page starts at that tool, not above the checklist.
-  const landed = useRef(false);
+  const landed = useRef<string | null>(null);
+  const followed = useRef(false);
   const loaded = Boolean(data);
   useEffect(() => {
-    if (!asked || !loaded || landed.current) return;
-    landed.current = true;
+    if (!asked || !loaded || landed.current === asked) return;
+    // Arriving with a tool named scrolls to it; so does following a link on this page. Back or Forward within the
+    // page does not: the browser puts the page back where it was.
+    const first = landed.current === null;
+    landed.current = asked;
+    if (!first && !followed.current) return;
+    followed.current = false;
     document.getElementById("tools")?.scrollIntoView?.({ block: "start" });
   }, [asked, loaded]);
 
@@ -133,7 +147,11 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
   const posts = STAGE_SOCIAL_OCCASIONS[viewing].length > 0;
   // This stage's tools, plus one opened from the Content page that belongs to another stage.
   const tools = [...STAGE_TOOLS[viewing]];
-  if (asked && !tools.includes(asked) && (asked !== "social" || posts)) tools.push(asked);
+  const linked = asked && !tools.includes(asked) && (asked !== "social" || posts) ? asked : null;
+  // A linked tool shows as it always has: the net sheet never joins a row with it (the stage card links to it).
+  const netSheetBehind = linked !== null && tools.includes("netSheet");
+  if (netSheetBehind) tools.splice(tools.indexOf("netSheet"), 1);
+  if (linked) tools.push(linked);
   const showing = picked && tools.includes(picked) ? picked : (tools[0] ?? null);
   const mounted = (tool: PropertyTool) => tools.includes(tool) && (tool === showing || opened.includes(tool));
   const openTool = (tool: PropertyTool, scroll = false) => {
@@ -142,6 +160,34 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
     // From the checklist the tool is further down the page, so the page moves to it.
     if (scroll) window.setTimeout(() => document.getElementById("tools")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
   };
+  // The net sheet is reachable from every stage: where it is on this view, a jump to it (it starts well down the
+  // page); everywhere else, the page that shows it.
+  const netSheetLink = tools.includes("netSheet") ? (
+    <a
+      href="#net-sheet"
+      onClick={(event) => {
+        event.preventDefault();
+        openTool("netSheet");
+        window.setTimeout(() => {
+          const heading = document.getElementById("net-sheet-heading");
+          heading?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+          heading?.focus({ preventScroll: true });
+        }, 50);
+      }}
+      className="font-medium text-primary underline-offset-4 hover:underline"
+    >
+      Seller net sheet: what the seller walks away with
+    </a>
+  ) : (
+    <Link
+      href={`/dashboard/properties/${property._id}?show=netSheet`}
+      onClick={() => {
+        followed.current = true;
+      }}
+      className="font-medium text-primary underline-offset-4 hover:underline">
+      Open the seller net sheet
+    </Link>
+  );
   return (
     <div className="mx-auto max-w-4xl">
       <Link
@@ -195,6 +241,7 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
         canEdit={canEdit}
         onOpenInfo={() => setInfo(true)}
         onOpenTool={(tool) => openTool(tool, true)}
+        netSheetLink={netSheetLink}
       />
 
       {/* Each stage shows its own tools and nothing else, one at a time. */}
@@ -247,6 +294,17 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
             <FlyerEditor key={`flyer-${property._id}`} data={data} canEdit={canEdit} />
           </div>
         ) : null}
+        {mounted("netSheet") ? (
+          <div hidden={showing !== "netSheet"}>
+            <NetSheetSection
+              key={`net-sheet-${property._id}`}
+              property={property}
+              sellerName={data.seller?.name}
+              agent={data.agent}
+              canEdit={canEdit}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -259,11 +317,14 @@ function StageSection({
   canEdit,
   onOpenInfo,
   onOpenTool,
+  netSheetLink,
 }: {
   data: Workspace;
   canEdit: boolean;
   onOpenInfo: () => void;
   onOpenTool: (tool: PropertyTool) => void;
+  /** Under the stage's description, before its checklist: where the eye lands first. */
+  netSheetLink: React.ReactNode;
 }) {
   const { property, steps, progress } = data;
   const viewing = property.stage;
@@ -332,6 +393,7 @@ function StageSection({
           </p>
         </div>
         <p className="mt-1.5 text-sm text-muted-foreground">{STAGE_BLURBS[viewing]}</p>
+        <p className="mt-3 text-sm">{netSheetLink}</p>
 
         <ul className="mt-6 divide-y border-y">
           {steps.map((step) => {

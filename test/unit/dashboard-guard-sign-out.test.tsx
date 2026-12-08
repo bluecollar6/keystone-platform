@@ -35,3 +35,18 @@ it("signing out on any dashboard page (here Tasks) forgets the Contacts list's r
   expect(window.sessionStorage.getItem(STORE)).toBeNull();
   expect(recallContactList("owner", "k1")).toBeNull();
 });
+
+it("signing out also forgets every unsaved net sheet kept in this tab, and nothing else", () => {
+  const draft = JSON.stringify({ priceText: "430,000", rows: [], loaded: null });
+  window.sessionStorage.setItem("realplatform.netSheetDraft.v1:owner:p1", draft);
+  window.sessionStorage.setItem("realplatform.netSheetDraft.v1:owner:p2", draft);
+  window.sessionStorage.setItem("something.else", "kept");
+  auth.isSignedIn = true;
+  const { rerender } = render(<DashboardGuard><p>Tasks</p></DashboardGuard>);
+  expect(window.sessionStorage.getItem("realplatform.netSheetDraft.v1:owner:p1")).toBe(draft);
+  auth.isSignedIn = false;
+  rerender(<DashboardGuard><p>Tasks</p></DashboardGuard>);
+  expect(window.sessionStorage.getItem("realplatform.netSheetDraft.v1:owner:p1")).toBeNull();
+  expect(window.sessionStorage.getItem("realplatform.netSheetDraft.v1:owner:p2")).toBeNull();
+  expect(window.sessionStorage.getItem("something.else")).toBe("kept");
+});

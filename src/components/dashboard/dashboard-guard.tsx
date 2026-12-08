@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useAuth } from "@clerk/nextjs";
 import { forgetContactLists } from "@/lib/contact-list-memory";
+import { forgetNetSheetDrafts } from "@/lib/net-sheet-drafts";
 import { api } from "../../../convex/_generated/api";
 
 const ONBOARDING_PATH = "/dashboard/onboarding";
@@ -21,10 +22,14 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { isAuthenticated, isLoading } = useConvexAuth();
-  // Signing out, on any dashboard page, forgets the Contacts list's remembered searches kept in this tab.
+  // Signing out, on any dashboard page, forgets the Contacts list's remembered searches and any unsaved net sheet
+  // figures kept in this tab.
   const { isSignedIn } = useAuth();
   useEffect(() => {
-    if (isSignedIn === false) forgetContactLists();
+    if (isSignedIn === false) {
+      forgetContactLists();
+      forgetNetSheetDrafts();
+    }
   }, [isSignedIn]);
   const org = useQuery(
     api.organizations.getCurrentOrNull,
