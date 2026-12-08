@@ -472,7 +472,8 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_contactId", ["contactId"])
     .index("by_contactId_timestamp", ["contactId", "timestamp"])
-    .index("by_organizationId_timestamp", ["organizationId", "timestamp"]),
+    .index("by_organizationId_timestamp", ["organizationId", "timestamp"])
+    .index("by_organizationId_and_activityType_and_timestamp", ["organizationId", "activityType", "timestamp"]), // one kind in a week, for the reports
 
   // ─── Communications (email, SMS, calls, notes) ─────────────────────
   communications: defineTable({
@@ -619,6 +620,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_and_preferredDateTime", ["organizationId", "preferredDateTime"]) // today's and the next showings
     .index("by_contactId", ["contactId"]),
 
   // ─── Transactions ──────────────────────────────────────────────────
@@ -653,7 +655,8 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_contactId", ["contactId"])
-    .index("by_organizationId_status", ["organizationId", "status"]),
+    .index("by_organizationId_status", ["organizationId", "status"])
+    .index("by_organizationId_and_closingDate", ["organizationId", "closingDate"]), // closings coming up, for the weekly report
 
   // ─── Transaction Checklist Items ──────────────────────────────────
   transactionChecklistItems: defineTable({

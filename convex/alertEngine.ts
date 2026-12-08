@@ -1,6 +1,6 @@
 import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
-import { countNewContacts, messagesSince } from "./lib/reportCounts";
+import { REPORT_PAGE_BYTES, countPage, countedPage, countedPageArgs, pageRows } from "./lib/reportCounts";
 
 /**
  * Create an alert for an organization.
@@ -42,49 +42,20 @@ export const getActiveOrganizations = internalQuery({
 });
 
 /**
- * Get weekly activity summary for an org.
+ * One page of the activity logged since `since`, counted by kind (the Friday
+ * digest reads it a page at a time from its action, up to 4,000 rows).
  */
-export const getWeeklyActivitySummary = internalQuery({
-  args: {
-    organizationId: v.id("organizations"),
-    since: v.number(),
-  },
+export const weeklyActivityPage = internalQuery({
+  args: countedPageArgs,
+  returns: countedPage,
   handler: async (ctx, args) => {
-    // The week's activity alone, through the time index.
-    const recentActivities = await ctx.db
+    const page = await ctx.db
       .query("contactActivity")
       .withIndex("by_organizationId_timestamp", (q) =>
         q.eq("organizationId", args.organizationId).gte("timestamp", args.since)
       )
-      .collect();
-
-    // Summarize by type
-    const summary: Record<string, number> = {};
-    for (const activity of recentActivities) {
-      summary[activity.activityType] =
-        (summary[activity.activityType] ?? 0) + 1;
-    }
-
-    // New contacts this week, through the created-date index (at most 4,000 read)
-    const fresh = await countNewContacts(ctx, args.organizationId, args.since);
-
-    // This week's messages alone (at most 4,000 read)
-    const week = await messagesSince(ctx, args.organizationId, args.since);
-    const recentComms = week.messages;
-
-    return {
-      totalActivities: recentActivities.length,
-      activityBreakdown: summary,
-      newContactsCount: fresh.count,
-      // More than were read: the digest shows "4,000+" (or the figure with a "+").
-      newContactsMore: fresh.more,
-      messagesMore: week.more,
-      communicationsSent: recentComms.filter((c) => c.direction === "outbound")
-        .length,
-      communicationsReceived: recentComms.filter(
-        (c) => c.direction === "inbound"
-      ).length,
-    };
+      .paginate({ cursor: args.cursor, numItems: pageRows(args.numItems), maximumBytesRead: REPORT_PAGE_BYTES });
+    return countPage(page, args.countAtMost, (activity) => [activity.activityType]);
   },
 });
 

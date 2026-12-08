@@ -503,7 +503,7 @@ describe("weekly report", () => {
     await t.mutation(internal.communications.createRecord, { contactId, channel: "sms", direction: "outbound", status: "sent" });
     await t.mutation(internal.communications.createRecord, { contactId, channel: "sms", direction: "outbound", status: "failed" });
 
-    const stats = await t.query(internal.weeklyReport.getWeeklyStats, { organizationId: orgA });
+    const stats = await t.action(internal.weeklyReportActions.getWeeklyStats, { organizationId: orgA });
     expect(stats.emailsSent).toBe(2);
     expect(stats.smsSent).toBe(1);
   });

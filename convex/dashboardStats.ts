@@ -1,7 +1,11 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { getAuthenticatedOrg } from "./auth";
-import { countNewContacts, topScoredContacts } from "./lib/reportCounts";
+import { REPORT_COUNT_CAP, countNewContacts, topScoredContacts } from "./lib/reportCounts";
+
+/** Future showings looked through for the next 5 (canceled and completed ones are skipped). */
+const UPCOMING_SHOWINGS_READ = 500;
 
 /**
  * Aggregate dashboard statistics for the authenticated org.
@@ -28,28 +32,26 @@ export const get = query({
     const { org } = await getAuthenticatedOrg(ctx);
     const now = Date.now();
 
-    // ─── Today's Showings Count ───────────────────────────────────────────
-    const allShowings = await ctx.db
+    // ─── Today's Showings Count (through the date index, at most 4,000 read) ──
+    const todays = await ctx.db
       .query("showingRequests")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .collect();
-
-    const todayShowings = allShowings.filter(
-      (s) =>
-        s.preferredDateTime >= todayStart &&
-        s.preferredDateTime <= todayEnd &&
-        (s.status === "pending" || s.status === "confirmed")
-    );
-
-    // ─── Upcoming Showings (next 5 future ones) ──────────────────────────
-    const futureShowings = allShowings
-      .filter(
-        (s) =>
-          s.preferredDateTime >= now &&
-          (s.status === "pending" || s.status === "confirmed")
+      .withIndex("by_organizationId_and_preferredDateTime", (q) =>
+        q.eq("organizationId", org._id).gte("preferredDateTime", todayStart).lte("preferredDateTime", todayEnd)
       )
-      .sort((a, b) => a.preferredDateTime - b.preferredDateTime)
-      .slice(0, 5);
+      .take(REPORT_COUNT_CAP);
+    const todayShowings = todays.filter((s) => s.status === "pending" || s.status === "confirmed");
+
+    // ─── Upcoming Showings (next 5 future ones, at most 500 read) ─────────
+    const futureShowings: Doc<"showingRequests">[] = [];
+    let looked = 0;
+    for await (const s of ctx.db
+      .query("showingRequests")
+      .withIndex("by_organizationId_and_preferredDateTime", (q) =>
+        q.eq("organizationId", org._id).gte("preferredDateTime", now)
+      )) {
+      if (s.status === "pending" || s.status === "confirmed") futureShowings.push(s);
+      if (futureShowings.length >= 5 || ++looked >= UPCOMING_SHOWINGS_READ) break;
+    }
 
     const upcomingShowings = await Promise.all(
       futureShowings.map(async (s) => {

@@ -1,114 +1,132 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { wentThrough } from "./lib/lastContacted";
-import { countNewContacts, messagesSince, topScoredContacts } from "./lib/reportCounts";
+import {
+  REPORT_COUNT_CAP,
+  REPORT_PAGE_BYTES,
+  countPage,
+  countedPage,
+  countedPageArgs,
+  pageRows,
+  topScoredContacts,
+} from "./lib/reportCounts";
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_CONTACTS_FOR_REPORT = 10;
+/** Workspaces looked at per page when finding who gets a report (each reads up to 10 contacts). */
+const ORGS_PER_PAGE = 50;
+/** Closings in the next two weeks read at most (the report lists 5). */
+const DEADLINES_READ = 200;
 
 /**
- * Get all orgs eligible for weekly reports.
- * Must be active or trialing and have at least 10 contacts.
+ * One page of the workspaces that get a weekly report: active or trialing, with
+ * at least 10 contacts. The action reads page after page, so many workspaces
+ * never push one query past its read limit.
  */
-export const getEligibleOrgs = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const allOrgs = await ctx.db.query("organizations").collect();
-
-    const eligible = [];
-    for (const org of allOrgs) {
+export const eligibleOrgsPage = internalQuery({
+  args: { cursor: v.union(v.null(), v.string()) },
+  returns: v.object({
+    orgs: v.array(v.object({ _id: v.id("organizations"), name: v.string(), subdomain: v.string() })),
+    continueCursor: v.string(),
+    isDone: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const page = await ctx.db.query("organizations").paginate({ cursor: args.cursor, numItems: ORGS_PER_PAGE });
+    const orgs = [];
+    for (const org of page.page) {
       if (org.status !== "active" && org.status !== "trialing") continue;
-
       const contacts = await ctx.db
         .query("contacts")
-        .withIndex("by_organizationId", (q) =>
-          q.eq("organizationId", org._id)
-        )
+        .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
         .take(MIN_CONTACTS_FOR_REPORT);
-
-      if (contacts.length >= MIN_CONTACTS_FOR_REPORT) {
-        eligible.push(org);
-      }
+      if (contacts.length >= MIN_CONTACTS_FOR_REPORT) orgs.push({ _id: org._id, name: org.name, subdomain: org.subdomain });
     }
+    return { orgs, continueCursor: page.continueCursor, isDone: page.isDone };
+  },
+});
 
-    return eligible;
+/** One page of the contacts added since `since` (not deleted), counted as "newContacts". */
+export const newContactsPage = internalQuery({
+  args: countedPageArgs,
+  returns: countedPage,
+  handler: async (ctx, args) => {
+    const page = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId_and_deletedAt_and_createdAt_and_nameKey", (q) =>
+        q.eq("organizationId", args.organizationId).eq("deletedAt", undefined).gte("createdAt", args.since),
+      )
+      .paginate({ cursor: args.cursor, numItems: pageRows(args.numItems), maximumBytesRead: REPORT_PAGE_BYTES });
+    return countPage(page, args.countAtMost, () => ["newContacts"]);
   },
 });
 
 /**
- * Aggregate stats for the past 7 days for a given org.
+ * One page of the messages logged since `since`. Counted:
+ * - emailsSent / smsSent: emails and texts to a contact that went out (sent,
+ *   delivered, opened or clicked), each newsletter copy included; not queued,
+ *   failed, bounced or refused ones
+ * - received: everything logged as inbound (replies, inbound texts, website inquiries)
  */
-export const getWeeklyStats = internalQuery({
-  args: { organizationId: v.id("organizations") },
+export const messagesPage = internalQuery({
+  args: countedPageArgs,
+  returns: countedPage,
   handler: async (ctx, args) => {
-    const now = Date.now();
-    const weekAgo = now - SEVEN_DAYS_MS;
+    const page = await ctx.db
+      .query("communications")
+      .withIndex("by_organizationId_and_createdAt", (q) => q.eq("organizationId", args.organizationId).gte("createdAt", args.since))
+      .paginate({ cursor: args.cursor, numItems: pageRows(args.numItems), maximumBytesRead: REPORT_PAGE_BYTES });
+    return countPage(page, args.countAtMost, (message) => {
+      if (message.direction === "inbound") return ["received"];
+      if (!wentThrough(message.status)) return [];
+      if (message.channel === "email") return ["emailsSent"];
+      if (message.channel === "sms") return ["smsSent"];
+      return [];
+    });
+  },
+});
 
-    // New contacts this week, through the created-date index (at most 4,000 read)
-    const fresh = await countNewContacts(ctx, args.organizationId, weekAgo);
-    const newContacts = fresh.count;
-
-    // Hot leads (score > 70): the top 5 through the score index
-    const hotLeads = (await topScoredContacts(ctx, args.organizationId, 70, 5)).map((c) => ({
+/** The top 5 contacts scoring above 70 (not deleted), highest first. */
+export const hotLeads = internalQuery({
+  args: { organizationId: v.id("organizations") },
+  returns: v.array(v.object({ name: v.string(), score: v.number() })),
+  handler: async (ctx, args) => {
+    return (await topScoredContacts(ctx, args.organizationId, 70, 5)).map((c) => ({
       name: c.primaryName,
       score: c.behavioralScore ?? 0,
     }));
+  },
+});
 
-    // QR scans this week
-    const recentActivity = await ctx.db
+/** QR scans since `since`, through an index of that one kind (at most 4,000 read). */
+export const qrScans = internalQuery({
+  args: { organizationId: v.id("organizations"), since: v.number() },
+  returns: v.object({ count: v.number(), more: v.boolean() }),
+  handler: async (ctx, args) => {
+    const scans = await ctx.db
       .query("contactActivity")
-      .withIndex("by_organizationId_timestamp", (q) =>
-        q.eq("organizationId", args.organizationId).gte("timestamp", weekAgo)
+      .withIndex("by_organizationId_and_activityType_and_timestamp", (q) =>
+        q.eq("organizationId", args.organizationId).eq("activityType", "qr_scan").gte("timestamp", args.since),
       )
-      .collect();
-    const qrScans = recentActivity.filter(
-      (a) => a.activityType === "qr_scan"
-    ).length;
+      .take(REPORT_COUNT_CAP + 1);
+    return { count: Math.min(scans.length, REPORT_COUNT_CAP), more: scans.length > REPORT_COUNT_CAP };
+  },
+});
 
-    // Upcoming transaction closing deadlines (next 14 days)
-    const twoWeeksOut = now + 14 * 24 * 60 * 60 * 1000;
-    const transactions = await ctx.db
+/** Active or pending transactions closing in the next 14 days, soonest first, at most 5. */
+export const upcomingDeadlines = internalQuery({
+  args: { organizationId: v.id("organizations"), now: v.number() },
+  returns: v.array(v.object({ propertyAddress: v.string(), closingDate: v.number() })),
+  handler: async (ctx, args) => {
+    const twoWeeksOut = args.now + 14 * 24 * 60 * 60 * 1000;
+    const closing = await ctx.db
       .query("transactions")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", args.organizationId)
+      .withIndex("by_organizationId_and_closingDate", (q) =>
+        q.eq("organizationId", args.organizationId).gte("closingDate", args.now).lte("closingDate", twoWeeksOut),
       )
-      .collect();
-    const upcomingDeadlines = transactions
-      .filter(
-        (t): t is typeof t & { closingDate: number } =>
-          (t.status === "active" || t.status === "pending") &&
-          t.closingDate !== undefined &&
-          t.closingDate >= now &&
-          t.closingDate <= twoWeeksOut
-      )
-      .sort((a, b) => (a.closingDate ?? 0) - (b.closingDate ?? 0))
+      .take(DEADLINES_READ);
+    return closing
+      .filter((t) => t.status === "active" || t.status === "pending")
       .slice(0, 5)
-      .map((t) => ({
-        propertyAddress: t.propertyAddress,
-        closingDate: t.closingDate,
-      }));
-
-    // Emails and texts sent this week (only ones that went out, not failed or queued), from this
-    // week's messages alone (at most 4,000 read)
-    const week = await messagesSince(ctx, args.organizationId, weekAgo);
-    const emailsSent = week.messages.filter(
-      (c) => c.channel === "email" && c.direction === "outbound" && wentThrough(c.status)
-    ).length;
-    const smsSent = week.messages.filter(
-      (c) => c.channel === "sms" && c.direction === "outbound" && wentThrough(c.status)
-    ).length;
-
-    return {
-      newContacts,
-      // More than were read: the report shows "4,000+" (or the figure with a "+").
-      newContactsMore: fresh.more,
-      hotLeads,
-      qrScans,
-      upcomingDeadlines,
-      emailsSent,
-      smsSent,
-      messagesMore: week.more,
-    };
+      .map((t) => ({ propertyAddress: t.propertyAddress, closingDate: t.closingDate ?? args.now }));
   },
 });
 

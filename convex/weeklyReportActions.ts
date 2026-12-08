@@ -1,15 +1,64 @@
 "use node";
 
-import { internalAction } from "./_generated/server";
+import { v } from "convex/values";
+import { internalAction, type ActionCtx } from "./_generated/server";
 import { internal as _internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
-import { reportCount } from "./lib/reportCounts";
+import { countInPages, reportCount } from "./lib/reportCounts";
+import { escapeHtml } from "./lib/mergeFields";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+type ReportOrg = { _id: Id<"organizations">; name: string; subdomain: string };
+
+/** Every workspace that gets a report, read a page of workspaces at a time. */
+async function eligibleOrgs(ctx: ActionCtx): Promise<ReportOrg[]> {
+  const orgs: ReportOrg[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page: { orgs: ReportOrg[]; continueCursor: string; isDone: boolean } = await ctx.runQuery(
+      internal.weeklyReport.eligibleOrgsPage,
+      { cursor },
+    );
+    orgs.push(...page.orgs);
+    if (page.isDone) return orgs;
+    cursor = page.continueCursor;
+  }
+}
+
+/**
+ * The past 7 days for one workspace, each figure from its own query (and the
+ * counts a page at a time), so no single read limit can stop the report.
+ */
+async function collectWeeklyStats(ctx: ActionCtx, organizationId: Id<"organizations">): Promise<WeeklyStats> {
+  const now = Date.now();
+  const since = now - WEEK_MS;
+  const fresh = await countInPages((page) => ctx.runQuery(internal.weeklyReport.newContactsPage, { organizationId, since, ...page }));
+  const messages = await countInPages((page) => ctx.runQuery(internal.weeklyReport.messagesPage, { organizationId, since, ...page }));
+  const scans: { count: number; more: boolean } = await ctx.runQuery(internal.weeklyReport.qrScans, { organizationId, since });
+  return {
+    newContacts: fresh.counts.newContacts ?? 0,
+    newContactsMore: fresh.more,
+    hotLeads: await ctx.runQuery(internal.weeklyReport.hotLeads, { organizationId }),
+    upcomingDeadlines: await ctx.runQuery(internal.weeklyReport.upcomingDeadlines, { organizationId, now }),
+    qrScans: scans.count,
+    qrScansMore: scans.more,
+    emailsSent: messages.counts.emailsSent ?? 0,
+    smsSent: messages.counts.smsSent ?? 0,
+    messagesMore: messages.more,
+  };
+}
+
+/** The report's figures for one workspace (what the Monday email shows). */
+export const getWeeklyStats = internalAction({
+  args: { organizationId: v.id("organizations") },
+  handler: async (ctx, args): Promise<WeeklyStats> => collectWeeklyStats(ctx, args.organizationId),
+});
 
 /**
  * Weekly intelligence report — sends a summary email to each active org.
@@ -21,7 +70,7 @@ export const sendWeeklyReports = internalAction({
   args: {},
   handler: async (ctx) => {
     // Get all orgs eligible for weekly reports
-    const orgs = await ctx.runQuery(internal.weeklyReport.getEligibleOrgs, {});
+    const orgs = await eligibleOrgs(ctx);
 
     let sent = 0;
     let notSent = 0;
@@ -30,9 +79,7 @@ export const sendWeeklyReports = internalAction({
     for (const org of orgs) {
       try {
         // Aggregate stats for the past 7 days
-        const stats = await ctx.runQuery(internal.weeklyReport.getWeeklyStats, {
-          organizationId: org._id,
-        });
+        const stats = await collectWeeklyStats(ctx, org._id);
 
         // Skip orgs with nothing to report
         if (
@@ -111,7 +158,7 @@ export const sendWeeklyReports = internalAction({
   },
 });
 
-interface WeeklyStats {
+export interface WeeklyStats {
   newContacts: number;
   newContactsMore: boolean;
   hotLeads: Array<{ name: string; score: number }>;
@@ -120,18 +167,25 @@ interface WeeklyStats {
     closingDate: number;
   }>;
   qrScans: number;
+  qrScansMore: boolean;
   emailsSent: number;
   smsSent: number;
   messagesMore: boolean;
 }
 
-function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): string {
+/**
+ * The report email. Everything that came from a person (a contact's name, an
+ * address, the workspace's name) is escaped: a visitor's name is typed on the
+ * public website, and must never become markup in the owner's inbox.
+ */
+export function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): string {
+  const workspace = escapeHtml(orgName);
   const hotLeadsHtml =
     stats.hotLeads.length > 0
       ? stats.hotLeads
           .map(
             (lead) =>
-              `<tr><td style="padding:8px 12px;border-bottom:1px solid #eee">${lead.name}</td><td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:right;font-weight:bold">${lead.score}</td></tr>`
+              `<tr><td style="padding:8px 12px;border-bottom:1px solid #eee">${escapeHtml(lead.name)}</td><td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:right;font-weight:bold">${lead.score}</td></tr>`
           )
           .join("")
       : "";
@@ -141,7 +195,7 @@ function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): string {
       ? stats.upcomingDeadlines
           .map(
             (d) =>
-              `<tr><td style="padding:8px 12px;border-bottom:1px solid #eee">${d.propertyAddress}</td><td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:right">${new Date(d.closingDate).toLocaleDateString()}</td></tr>`
+              `<tr><td style="padding:8px 12px;border-bottom:1px solid #eee">${escapeHtml(d.propertyAddress)}</td><td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:right">${new Date(d.closingDate).toLocaleDateString()}</td></tr>`
           )
           .join("")
       : "";
@@ -153,7 +207,7 @@ function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): string {
 <div style="max-width:600px;margin:0 auto;padding:24px">
   <div style="background:#1a1a2e;color:white;padding:32px;border-radius:12px 12px 0 0;text-align:center">
     <h1 style="margin:0;font-size:24px;font-weight:700">Weekly Intelligence Report</h1>
-    <p style="margin:8px 0 0;opacity:0.8;font-size:14px">${orgName} — Week of ${new Date().toLocaleDateString()}</p>
+    <p style="margin:8px 0 0;opacity:0.8;font-size:14px">${workspace} — Week of ${new Date().toLocaleDateString()}</p>
   </div>
 
   <div style="background:white;padding:24px;border-radius:0 0 12px 12px">
@@ -166,13 +220,14 @@ function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): string {
         </td>
         <td width="12"></td>
         <td style="text-align:center;padding:16px;background:#f8f9fa;border-radius:8px">
-          <div style="font-size:32px;font-weight:700;color:#1a1a2e">${stats.qrScans}</div>
+          <div style="font-size:32px;font-weight:700;color:#1a1a2e">${reportCount(stats.qrScans, stats.qrScansMore)}</div>
           <div style="font-size:12px;color:#666;text-transform:uppercase;letter-spacing:0.5px">QR Scans</div>
         </td>
         <td width="12"></td>
         <td style="text-align:center;padding:16px;background:#f8f9fa;border-radius:8px">
           <div style="font-size:32px;font-weight:700;color:#1a1a2e">${reportCount(stats.emailsSent, stats.messagesMore)}</div>
           <div style="font-size:12px;color:#666;text-transform:uppercase;letter-spacing:0.5px">Emails Sent</div>
+          <div style="font-size:11px;color:#999;margin-top:4px">Includes each newsletter copy.</div>
         </td>
       </tr>
     </table>
@@ -203,7 +258,7 @@ function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): string {
   </div>
 
   <p style="text-align:center;font-size:12px;color:#999;margin-top:16px">
-    You're receiving this because you're the owner of ${orgName} on RealPlatform.
+    You're receiving this because you're the owner of ${workspace} on RealPlatform.
   </p>
 </div>
 </body>
