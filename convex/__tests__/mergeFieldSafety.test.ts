@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { fillMergeFields, unknownMergeFields, unknownMergeFieldsMessage } from "../lib/mergeFields";
+import { fillMergeFields, refuseUnknownMergeFields, unknownMergeFields, unknownMergeFieldsMessage } from "../lib/mergeFields";
+import { SEED_TEMPLATES } from "../seedTestData";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 // The email service is a stubbed fetch: nothing is sent to anyone.
@@ -187,4 +188,15 @@ describe("drips", () => {
     await expect(asA.mutation(api.templates.update, { id, body: "<p>{{city}}</p>" })).rejects.toThrow("This uses {{city}}");
     expect((await t.run((ctx) => ctx.db.get(id)))?.body).toBe("<p>Hi</p>");
   });
+});
+
+describe("seed data", () => {
+  it.each(SEED_TEMPLATES.map((template) => [template.name, template] as const))(
+    "the seeded template %s uses only fields that can be filled",
+    (_name, template) => {
+      expect(() => refuseUnknownMergeFields(template.subject, template.body)).not.toThrow();
+      // Its list of fields names only known ones too.
+      expect(unknownMergeFields(...template.variables.map((name) => `{{${name}}}`))).toEqual([]);
+    },
+  );
 });

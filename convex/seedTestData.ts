@@ -6,6 +6,19 @@ import { getWritableOrg } from "./auth";
 import { contactNameFields } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
 
+/**
+ * The seeded email templates. They use only the merge fields drips and
+ * newsletters can fill (convex/lib/mergeFields.ts), so a seeded follow-up plan
+ * sends instead of waiting on a field nothing fills.
+ */
+export const SEED_TEMPLATES = [
+  { name: "Welcome — New Lead", subject: "Welcome to {{agentName}}'s Real Estate Portal", body: "<h2>Welcome, {{firstName}}!</h2><p>Thank you for signing up. I'm here to help you find your perfect home in Southwest Florida.</p><p>Browse properties, save your favorites, and I'll send you updates on new listings that match your criteria.</p><p>Best regards,<br/>{{agentName}}</p>", category: "general" as const, variables: ["firstName", "agentName"] },
+  { name: "Property Alert", subject: "New Homes Match Your Search", body: "<h2>New Listings for You</h2><p>Hi {{firstName}}, new homes have come on the market that match your saved search. Sign in to your portal to see them.</p><p>Happy house hunting!<br/>{{agentName}}</p>", category: "alert" as const, variables: ["firstName", "agentName"] },
+  { name: "Open House Follow-up", subject: "Great Meeting You at the Open House!", body: "<h2>Thank You for Visiting!</h2><p>Hi {{firstName}}, it was wonderful meeting you at the open house.</p><p>I'd love to help you explore more options or answer any questions about the property.</p><p>Would you like to schedule a private showing? Call me at {{agentPhone}}.</p><p>Best,<br/>{{agentName}}</p>", category: "drip" as const, variables: ["firstName", "agentPhone", "agentName"] },
+  { name: "Market Update — Monthly", subject: "Your Southwest Florida Market Update", body: "<h2>Southwest Florida Market Update</h2><p>Hi {{firstName}}, here's your monthly look at the real estate market in our area.</p><p>Thinking of buying or selling? Reply to this email and I'll send you the latest numbers for your neighborhood.</p><p>{{agentName}}<br/>{{companyName}}</p>", category: "newsletter" as const, variables: ["firstName", "agentName", "companyName"] },
+  { name: "Just Listed", subject: "Just Listed in Southwest Florida", body: "<h2>Just Listed!</h2><p>Hi {{firstName}}, a new home has just come on the market that I think you'll want to see.</p><p>Schedule a showing today: call me at {{agentPhone}} or reply to this email.<br/>{{agentName}}</p>", category: "general" as const, variables: ["firstName", "agentPhone", "agentName"] },
+];
+
 // Destructive demo tooling is disabled unless explicitly enabled on a development deployment.
 function requireDemoTools() {
   if (process.env.ENABLE_DEMO_TOOLS !== "true") {
@@ -539,14 +552,7 @@ async function seedHandler(ctx: MutationCtx, args: { organizationId: Id<"organiz
     // 9. EMAIL TEMPLATES
     // ═══════════════════════════════════════════════════════
     const templateIds = [];
-    const templates = [
-      { name: "Welcome — New Lead", subject: "Welcome to {{agentName}}'s Real Estate Portal", body: "<h2>Welcome, {{firstName}}!</h2><p>Thank you for signing up. I'm here to help you find your perfect home in Southwest Florida.</p><p>Browse properties, save your favorites, and I'll send you updates on new listings that match your criteria.</p><p>Best regards,<br/>{{agentName}}</p>", category: "general" as const, variables: ["firstName", "agentName"] },
-      { name: "Property Alert", subject: "{{count}} New Properties Match Your Search", body: "<h2>New Listings for You</h2><p>Hi {{firstName}}, we found {{count}} new properties matching your saved search &ldquo;{{searchName}}&rdquo;.</p><p>{{listings}}</p><p>Happy house hunting!<br/>{{agentName}}</p>", category: "alert" as const, variables: ["firstName", "count", "searchName", "listings", "agentName"] },
-      { name: "Open House Follow-up", subject: "Great Meeting You at {{propertyAddress}}!", body: "<h2>Thank You for Visiting!</h2><p>Hi {{firstName}}, it was wonderful meeting you at the open house for {{propertyAddress}}.</p><p>I'd love to help you explore more options or answer any questions about this property.</p><p>Would you like to schedule a private showing?</p><p>Best,<br/>{{agentName}}</p>", category: "drip" as const, variables: ["firstName", "propertyAddress", "agentName"] },
-      { name: "Market Update — Monthly", subject: "{{month}} Market Update for Southwest Florida", body: "<h2>Southwest Florida Market Update</h2><p>Hi {{firstName}}, here's your monthly snapshot of the real estate market in our area.</p><p>{{marketStats}}</p><p>Thinking of buying or selling? Let's chat about how these trends affect your plans.</p><p>{{agentName}}</p>", category: "newsletter" as const, variables: ["firstName", "month", "marketStats", "agentName"] },
-      { name: "Just Listed", subject: "Just Listed: {{propertyAddress}}", body: "<h2>Just Listed!</h2><p>{{propertyAddress}}</p><p>{{price}} | {{beds}} BD | {{baths}} BA | {{sqft}} SF</p><p>{{description}}</p><p>Schedule a showing today!<br/>{{agentName}}</p>", category: "general" as const, variables: ["propertyAddress", "price", "beds", "baths", "sqft", "description", "agentName"] },
-    ];
-    for (const t of templates) {
+    for (const t of SEED_TEMPLATES) {
       const id = await ctx.db.insert("emailTemplates", { organizationId: orgId, ...t, createdAt: now - 60 * day });
       templateIds.push(id);
     }
@@ -720,7 +726,7 @@ async function seedHandler(ctx: MutationCtx, args: { organizationId: Id<"organiz
         contactActivity: activities.length,
         savedSearches: 3,
         favorites: 4,
-        emailTemplates: templates.length,
+        emailTemplates: SEED_TEMPLATES.length,
         dripCampaigns: 2,
         dripEnrollments: 4,
         alerts: alertsData.length,
