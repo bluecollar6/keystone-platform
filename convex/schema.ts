@@ -33,6 +33,8 @@ export const photoReading = v.object({
 
 export const writingStyle = v.union(v.literal("plain"), v.literal("warm"), v.literal("luxury"));
 export const descriptionLength = v.union(v.literal("short"), v.literal("medium"), v.literal("long"));
+/** One other person on the agent's own team, as kept in Personalize. */
+export const teamPerson = v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()) });
 export const fontStyle = v.union(
   v.literal("clean"), v.literal("classic"), v.literal("elegant"), v.literal("modern"), v.literal("bold"),
 );
@@ -920,20 +922,18 @@ export default defineSchema({
     lookSummary: v.optional(v.string()),
     lookLearnedAt: v.optional(v.number()),
     lookSpendUsd: v.optional(v.number()),
+    // The agent's own team, kept for them. Not printed on anything. At most 10 people.
+    teamName: v.optional(v.string()),
+    teamMembers: v.optional(v.array(teamPerson)),
+    // What Add property starts each new house with. Same caps as properties.cleanFields.
+    usualCity: v.optional(v.string()),
+    usualState: v.optional(v.string()),
+    usualPropertyType: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_organizationId_and_clerkUserId", ["organizationId", "clerkUserId"])
     .index("by_logoStorageId", ["logoStorageId"])
     .index("by_headshotStorageId", ["headshotStorageId"]),
-
-  propertyPhotos: defineTable({
-    organizationId: v.id("organizations"),
-    propertyId: v.id("properties"),
-    storageId: v.id("_storage"),
-    // A browser-made copy, at most 1568px on its long edge, that the assistant
-    // reads instead of the multi-megabyte original.
-    smallStorageId: v.optional(v.id("_storage")),
-    position: v.number(),
 
   // What the assistant cost for work done before a property exists (reading a
   // listing on Add property). One row per workspace, kind and month (UTC).
@@ -947,6 +947,15 @@ export default defineSchema({
     count: v.number(),
     updatedAt: v.number(),
   }).index("by_organizationId_and_kind_and_month", ["organizationId", "kind", "month"]),
+
+  propertyPhotos: defineTable({
+    organizationId: v.id("organizations"),
+    propertyId: v.id("properties"),
+    storageId: v.id("_storage"),
+    // A browser-made copy, at most 1568px on its long edge, that the assistant
+    // reads instead of the multi-megabyte original.
+    smallStorageId: v.optional(v.id("_storage")),
+    position: v.number(),
     caption: v.optional(v.string()),
     // What the assistant saw in the photo. Editable by the agent; the same
     // structure estate-vision uses to keep a video model from inventing things.
