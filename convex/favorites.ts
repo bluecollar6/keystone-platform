@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getAuthenticatedPortalClient } from "./auth";
+import { publicListing } from "./lib/publicListing";
 
 // ─── Portal client mutations ─────────────────────────────────────────────────
 
@@ -55,11 +56,11 @@ export const listByClient = query({
       .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
       .collect();
 
-    // Enrich with listing data
+    // Enrich with listing data: never the full MLS record (lib/publicListing).
     const enriched = await Promise.all(
       favorites.map(async (fav) => {
         const listing = await ctx.db.get(fav.listingId);
-        return { ...fav, listing };
+        return { ...fav, listing: listing ? publicListing(listing) : null };
       })
     );
 

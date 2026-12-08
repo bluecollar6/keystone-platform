@@ -17,7 +17,12 @@ export function callerIp(request: Request): string {
  * read as an address is used as it is.
  */
 export function limitKeyAddress(address: string): string {
-  const raw = address.trim().replace(/^\[|\]$/g, "").replace(/%.*$/, "").toLowerCase();
+  // A port never makes a fresh key: "1.2.3.4:5678" is 1.2.3.4, "[2001:db8::1]:443" is 2001:db8::1.
+  const trimmed = address.trim();
+  const unported = trimmed.startsWith("[")
+    ? trimmed.replace(/^\[([^\]]*)\](?::\d+)?$/, "$1")
+    : trimmed.replace(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/, "$1");
+  const raw = unported.replace(/%.*$/, "").toLowerCase();
   if (!raw.includes(":")) return raw;
   const groups = ipv6Groups(raw);
   if (!groups) return raw;

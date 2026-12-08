@@ -12,6 +12,7 @@ import {
   SEARCH_LIMIT_MESSAGE,
   SEARCH_NOT_RUN_MESSAGE,
   SITE_NOT_SET_UP_MESSAGE,
+  submissionLimits,
 } from "../lib/publicForms";
 import { limitKeyAddress } from "../lib/callerIp";
 import { publicListing } from "../lib/publicListing";
@@ -129,16 +130,25 @@ it("contact form: 3 a minute per address on one site; the fourth is refused; ano
   expect(saved.filter((contact) => contact.organizationId === b)).toHaveLength(1);
 });
 
-it("contact form: an unknown workspace is refused and not counted: a real one from the same address still gets its three", async () => {
+it("an unknown workspace (contact) or none (search, similar) is refused without counting anything at all", async () => {
   const t = createTestConvex();
   const org = await createTestOrg(t);
+  // Every count, under any limit and any key, goes through the limiter's limit(): none may happen.
+  const counted = vi.spyOn(submissionLimits, "limit");
   for (let i = 0; i < 10; i++) {
     const response = await post(t, "/public/contact", message(i, i % 2 ? "not-an-id" : `${org}x`));
     expect(response.status).toBe(404);
     expect((await response.json()).message).toBe(SITE_NOT_SET_UP_MESSAGE);
+    expect((await post(t, "/public/search", {})).status).toBe(200);
+    expect((await post(t, "/public/similar", { id: "anything" })).status).toBe(200);
   }
-  for (let i = 0; i < 3; i++) expect((await post(t, "/public/contact", message(20 + i, org))).status).toBe(200);
+  expect(counted).not.toHaveBeenCalled();
+  // The check can see a count: a real workspace's message is counted.
+  expect((await post(t, "/public/contact", message(20, org))).status).toBe(200);
+  expect(counted).toHaveBeenCalledWith(expect.anything(), "contactIp", { key: `${org}:203.0.113.7` });
+  for (let i = 1; i < 3; i++) expect((await post(t, "/public/contact", message(20 + i, org))).status).toBe(200);
   expect(await contacts(t)).toHaveLength(3);
+  counted.mockRestore();
 });
 
 it("a filled hidden field is answered as a success, writes nothing, and still counts toward the limit", async () => {
@@ -362,6 +372,11 @@ it("IPv6 addresses are limited by their /64 network; IPv4 written in IPv6 form i
   expect(limitKeyAddress("::ffff:cb00:7107")).toBe("203.0.113.7");
   expect(limitKeyAddress("0:0:0:0:0:ffff:203.0.113.7")).toBe("203.0.113.7");
   expect(limitKeyAddress("203.0.113.7")).toBe("203.0.113.7");
+  // A port never makes a fresh key.
+  expect(limitKeyAddress("203.0.113.7:5678")).toBe("203.0.113.7");
+  expect(limitKeyAddress("[::1]:443")).toBe("0:0:0:0::/64");
+  expect(limitKeyAddress("[2001:db8:85a3::1]:8080")).toBe("2001:db8:85a3:0::/64");
+  expect(limitKeyAddress("[::ffff:203.0.113.7]:443")).toBe("203.0.113.7");
   // Not an address: used as it is.
   expect(limitKeyAddress("1:2:3::4::5")).toBe("1:2:3::4::5");
   expect(limitKeyAddress("unknown")).toBe("unknown");
@@ -373,4 +388,32 @@ it("addresses in one IPv6 /64 share one limit; another /64 does not", async () =
   for (let i = 0; i < 3; i++) expect((await post(t, "/public/contact", message(i, org), `2001:db8:1:2::${i + 1}`)).status).toBe(200);
   expect((await post(t, "/public/contact", message(9, org), "2001:db8:1:2:ffff::9")).status).toBe(429);
   expect((await post(t, "/public/contact", message(10, org), "2001:db8:1:3::1")).status).toBe(200);
+});
+
+it("a portal client's favorites and showing requests never carry the full MLS record", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  const [listing] = await insertListings(t, org, 1);
+  await t.run(async (ctx) => {
+    const contactId = await ctx.db.insert("contacts", { organizationId: org, primaryName: "Client", portalClerkUserId: "issuer|client1", createdAt: 1 });
+    await ctx.db.insert("favorites", { organizationId: org, contactId, listingId: listing, createdAt: 2 });
+    await ctx.db.insert("showingRequests", { organizationId: org, contactId, listingId: listing, preferredDateTime: 3, status: "pending", createdAt: 3 });
+  });
+  const client = t.withIdentity({ subject: "client1", tokenIdentifier: "issuer|client1" });
+  const favorites = await client.query(api.favorites.listByClient, {});
+  const showings = await client.query(api.showings.listByClient, {});
+  expect(favorites).toHaveLength(1);
+  expect(showings).toHaveLength(1);
+  for (const answer of [favorites[0], showings[0]]) {
+    expect(answer.listing?.address).toBe("0 Shore Rd");
+    expect(answer.listing).not.toHaveProperty("rawData");
+    expect(JSON.stringify(answer)).not.toContain("PrivateRemarks");
+  }
+});
+
+it("a port on the address shares the address's limit", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  for (let i = 0; i < 3; i++) expect((await post(t, "/public/contact", message(i, org), `203.0.113.9:${5000 + i}`)).status).toBe(200);
+  expect((await post(t, "/public/contact", message(9, org), "203.0.113.9")).status).toBe(429);
 });

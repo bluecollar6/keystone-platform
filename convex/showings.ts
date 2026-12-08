@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getAuthenticatedPortalClient, getWritableOrg } from "./auth";
+import { publicListing } from "./lib/publicListing";
 
 const statusValidator = v.union(
   v.literal("pending"),
@@ -69,10 +70,11 @@ export const listByClient = query({
       .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
       .collect();
 
+    // Never the full MLS record (lib/publicListing).
     const enriched = await Promise.all(
       showings.map(async (s) => {
         const listing = await ctx.db.get(s.listingId);
-        return { ...s, listing };
+        return { ...s, listing: listing ? publicListing(listing) : null };
       })
     );
 
