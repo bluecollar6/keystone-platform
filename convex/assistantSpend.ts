@@ -1,7 +1,15 @@
 import { v } from "convex/values";
 import { internalMutation, query } from "./_generated/server";
 import { getAuthenticatedOrg } from "./auth";
-import { MAX_SPEND_MONTHS, MAX_STYLE_ROWS, SPEND_MONTH, SPEND_RECORDED_FROM, roundUsd, spendMonth } from "./lib/assistantSpend";
+import {
+  MAX_PROPERTIES_SUMMED,
+  MAX_SPEND_MONTHS,
+  MAX_STYLE_ROWS,
+  SPEND_MONTH,
+  SPEND_RECORDED_FROM,
+  roundUsd,
+  spendMonth,
+} from "./lib/assistantSpend";
 import { LISTING_IMPORT_ESTIMATE_USD } from "./lib/propertyStages";
 
 /**
@@ -41,16 +49,23 @@ export const recordListingImport = internalMutation({
 });
 
 /**
- * What the assistant has cost this workspace outside its properties: listing
- * imports this month and all time, and copying a flyer or matching a look
- * (kept per person, all time). The browser sends its current month, because a
- * query may not read the clock. Any member may read it.
+ * Everything the assistant has cost this workspace that is recorded: listing
+ * imports this month and all time, copying a flyer or matching a look (kept
+ * per person, all time), and the photo reading, descriptions and social posts
+ * on its properties (each property's running total, with no dates). Archived
+ * and closed properties are included; a deleted property's spend is gone,
+ * because Delete for good removes the row. Only the newest
+ * MAX_PROPERTIES_SUMMED properties are added up, and `capped` says when there
+ * are more. The browser sends its current month, because a query may not read
+ * the clock. Any member may read it.
  */
 export const summary = query({
   args: { month: v.string() },
   returns: v.object({
     imports: v.object({ monthUsd: v.number(), monthCount: v.number(), allUsd: v.number(), allCount: v.number() }),
     designUsd: v.number(),
+    properties: v.object({ usd: v.number(), withSpend: v.number(), capped: v.boolean() }),
+    altogetherUsd: v.number(),
     importEstimateUsd: v.number(),
     recordedFrom: v.union(v.number(), v.null()),
   }),
@@ -82,6 +97,20 @@ export const summary = query({
     let designUsd = 0;
     for (const style of styles) designUsd += style.lookSpendUsd ?? 0;
 
+    // The newest properties, archived and closed ones too; one more than the bound, to know when there are more.
+    const rows = await ctx.db
+      .query("properties")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .order("desc")
+      .take(MAX_PROPERTIES_SUMMED + 1);
+    let propertiesUsd = 0;
+    let withSpend = 0;
+    for (const property of rows.slice(0, MAX_PROPERTIES_SUMMED)) {
+      const spent = property.aiSpendUsd ?? 0;
+      propertiesUsd += spent;
+      if (spent > 0) withSpend += 1;
+    }
+
     return {
       imports: {
         monthUsd: roundUsd(thisMonth?.usd ?? 0),
@@ -90,6 +119,8 @@ export const summary = query({
         allCount,
       },
       designUsd: roundUsd(designUsd),
+      properties: { usd: roundUsd(propertiesUsd), withSpend, capped: rows.length > MAX_PROPERTIES_SUMMED },
+      altogetherUsd: roundUsd(allUsd + designUsd + propertiesUsd),
       importEstimateUsd: LISTING_IMPORT_ESTIMATE_USD,
       recordedFrom: org.createdAt < SPEND_RECORDED_FROM ? SPEND_RECORDED_FROM : null,
     };

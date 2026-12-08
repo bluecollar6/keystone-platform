@@ -15,6 +15,9 @@ export const SPEND_RECORDED_FROM = Date.UTC(2026, 11, 8);
 export const MAX_SPEND_MONTHS = 600;
 export const MAX_STYLE_ROWS = 200;
 
+/** Bound on the properties one summary adds up (the same bound properties.forContact reads). Past it the card says the real total may be higher. */
+export const MAX_PROPERTIES_SUMMED = 500;
+
 /** Dollars kept to five decimal places, so many small charges add up without drift. */
 export function roundUsd(value: number): number {
   return Number(value.toFixed(5));

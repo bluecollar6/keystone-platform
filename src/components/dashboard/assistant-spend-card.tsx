@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Receipt } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { spendMonth } from "../../../convex/lib/assistantSpend";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { PLATFORM_NAME } from "@/lib/constants";
 
 /** "$0.12"; a total above nothing but below a cent says so rather than showing $0.00. */
 export function spendText(usd: number): string {
@@ -12,34 +13,105 @@ export function spendText(usd: number): string {
   return `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-const listingsRead = (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? "listing" : "listings"} read`;
+const plural = (count: number, one: string, many: string) => `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+const listings = (count: number) => plural(count, "listing", "listings");
 
 type Summary = {
   imports: { monthUsd: number; monthCount: number; allUsd: number; allCount: number };
   designUsd: number;
+  properties: { usd: number; withSpend: number; capped: boolean };
+  altogetherUsd: number;
   importEstimateUsd: number;
   recordedFrom: number | null;
 };
 
-function Figure({ label, usd, count }: { label: string; usd: number; count: number }) {
+/**
+ * Whole cents as a row shows them. Under a cent counts as none, since the row says "under $0.01". The tiny
+ * nudge keeps a value stored as 0.33499999… from rounding down.
+ */
+export function shownCents(usd: number): number {
+  return usd < 0.005 ? 0 : Math.round(usd * 100 + 1e-9);
+}
+
+/** A row's amount in the same cents the total is added up from, so the lines always add up to the figure. */
+const rowText = (usd: number) => (shownCents(usd) === 0 ? spendText(usd) : spendText(shownCents(usd) / 100));
+
+/** One line of the breakdown: what it is and what it cost on one line, the explanation full width under them. */
+function Row({ label, usd, counted, children }: { label: string; usd: number; counted: boolean; children?: ReactNode }) {
   return (
-    <div>
-      <dt className="text-sm font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-1">
-        {count === 0 ? (
-          <span className="font-display text-3xl">Nothing yet</span>
-        ) : (
-          <>
-            <span className="block font-display text-3xl tabular-nums">{spendText(usd)}</span>
-            <span className="mt-0.5 block text-sm text-muted-foreground">{listingsRead(count)}</span>
-          </>
-        )}
-      </dd>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 py-3">
+      <dt className="text-sm font-medium">{label}</dt>
+      <dd className="text-right text-sm font-medium tabular-nums">{counted ? rowText(usd) : "Nothing yet"}</dd>
+      {children ? <dd className="col-span-2 mt-0.5 text-sm leading-6 text-muted-foreground">{children}</dd> : null}
     </div>
   );
 }
 
-/** Settings: what the assistant has cost the workspace for work done before a property exists. */
+/** The figures: one for everything, then what it is made of, then what is not in it. */
+function SpendDetails({ summary }: { summary: Summary }) {
+  const { imports, properties } = summary;
+  const anything = summary.altogetherUsd > 0 || imports.allCount > 0 || properties.withSpend > 0;
+  // The figure is the three rows as shown, added up, so what is on screen always adds up.
+  const totalCents = shownCents(properties.usd) + shownCents(imports.allUsd) + shownCents(summary.designUsd);
+  // Rows that are each under a cent add nothing; if that is all there is, the figure says so too.
+  const total = totalCents > 0 ? spendText(totalCents / 100) : summary.altogetherUsd > 0 ? "under $0.01" : spendText(0);
+  return (
+    <>
+      <div className="mt-5">
+        <p className="text-sm font-medium text-muted-foreground">Altogether so far</p>
+        <p className={`mt-1 font-display text-3xl${anything ? " tabular-nums" : ""}`}>
+          {anything ? total : "Nothing yet"}
+        </p>
+        <p className="mt-0.5 text-sm text-muted-foreground">Not split by month: only listing fills are kept with dates.</p>
+      </div>
+
+      <dl className="mt-5 divide-y divide-border border-y border-border">
+        <Row label="Photos read, descriptions and social posts" usd={properties.usd} counted={properties.withSpend > 0}>
+          {properties.withSpend > 0
+            ? `On ${plural(properties.withSpend, "property", "properties")}, archived and closed ones included. A property's own figure shows under its Photos once it has photos.`
+            : "A property's own figure shows under its Photos once it has photos."}
+        </Row>
+        <Row label="Filling in Add property from a listing" usd={imports.allUsd} counted={imports.allCount > 0}>
+          {imports.allCount > 0
+            ? `${listings(imports.allCount)} read. ${
+                imports.monthCount > 0
+                  ? `This month: ${spendText(imports.monthUsd)} for ${listings(imports.monthCount)}.`
+                  : "This month: none yet."
+              }`
+            : `Each listing the assistant reads costs about ${spendText(summary.importEstimateUsd)}.`}
+        </Row>
+        <Row
+          label="Copying a flyer's layout and matching the look of old posts"
+          usd={summary.designUsd}
+          counted={summary.designUsd > 0}
+        />
+      </dl>
+
+      <div className="mt-4 text-sm leading-6 text-muted-foreground">
+        <p className="font-medium text-foreground">Not included</p>
+        <ul className="mt-1 list-disc space-y-1 pl-5">
+          <li>Properties that have been deleted. Deleting a property deletes what it cost along with it.</li>
+          <li>
+            The promo video and messages to its film editor. Their prices show on their buttons and beside the editor&apos;s message
+            box.
+          </li>
+          <li>A try where the assistant stopped part way without an answer.</li>
+          {summary.recordedFrom !== null ? (
+            <li>
+              Listings read on Add property before counting began in{" "}
+              {new Date(summary.recordedFrom).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}.
+            </li>
+          ) : null}
+          {properties.capped ? (
+            <li>Properties older than your 500 newest. There are more than 500, so the real total may be higher.</li>
+          ) : null}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+/** Settings: everything the assistant has cost the workspace that is recorded, in one figure and its parts. */
 export function AssistantSpendCard() {
   const titleId = useId();
   // The browser's month, worked out once: a backend query may not read the clock.
@@ -57,8 +129,7 @@ export function AssistantSpendCard() {
             What the assistant has cost
           </h3>
           <p className="mt-0.5 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Each time the assistant fills in Add property from a listing, it costs a few cents. Those are added up here, for
-            everyone in this workspace.
+            {`Everything the assistant has cost that ${PLATFORM_NAME} keeps a record of, added up for everyone in this workspace.`}
           </p>
 
           {summary === undefined ? (
@@ -66,37 +137,7 @@ export function AssistantSpendCard() {
               Loading what the assistant has cost…
             </p>
           ) : (
-            <>
-              <dl className="mt-5 grid grid-cols-2 gap-6 sm:max-w-md">
-                <Figure label="This month" usd={summary.imports.monthUsd} count={summary.imports.monthCount} />
-                <Figure label="All time" usd={summary.imports.allUsd} count={summary.imports.allCount} />
-              </dl>
-              {summary.imports.allCount === 0 ? (
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-                  Each listing the assistant reads costs about {spendText(summary.importEstimateUsd)} and will be added up here.
-                </p>
-              ) : null}
-              <p className="mt-4 max-w-2xl text-sm leading-6">
-                {summary.designUsd > 0
-                  ? `Copying a flyer's layout and matching the look of old posts, for everyone in this workspace: ${spendText(summary.designUsd)} in all. These are not kept by month.`
-                  : "Copying a flyer's layout and matching the look of old posts, for everyone in this workspace: nothing spent yet."}
-              </p>
-              <div className="mt-4 space-y-1 border-t border-border pt-4 text-sm leading-6 text-muted-foreground">
-                {summary.recordedFrom !== null ? (
-                  <p>
-                    This total was added in{" "}
-                    {new Date(summary.recordedFrom).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}.
-                    Listings read before it was added were not recorded, so they are not included.
-                  </p>
-                ) : null}
-                <p>Reading photos, drafting descriptions and writing social posts are counted on each property, under its Photos.</p>
-                <p>
-                  The promo video and messages to its film editor are not added up anywhere yet; their prices show on their buttons and
-                  beside the editor&apos;s message box.
-                </p>
-                <p>A try where the assistant stopped part way without an answer is not counted.</p>
-              </div>
-            </>
+            <SpendDetails summary={summary} />
           )}
         </div>
       </div>
