@@ -916,6 +916,34 @@ describe("Back, Forward and a reload return to the list, and the screen never wr
       expect(index().getByText("1–25 of 60")).toBeInTheDocument();
     });
 
+    it("an open add form belongs to its own entry: Back to another list entry closes it, as does the menu's Contacts", async () => {
+      realHook.use = true;
+      at("/dashboard/contacts?search=Person");
+      state.params = "search=Person";
+      state.serve = () => paged(people(60), "Exhausted");
+      const nav = withNavigationApi("k1", "/dashboard/contacts?search=Person");
+      render(<ContactWorkspace />);
+      expect(searchBox().value).toBe("Person");
+      // The menu's Contacts adds an entry with a fresh list; Add Contact there.
+      fireEvent.click(link("/dashboard/contacts"));
+      await nav.go("k2", "/dashboard/contacts");
+      expect(searchBox().value).toBe("");
+      fireEvent.click(screen.getByRole("button", { name: "Add Contact" }));
+      expect(screen.getByRole("heading", { name: "New Contact" })).toBeInTheDocument();
+
+      // Back to the first entry: its search, and no form over it.
+      await nav.go("k1", "/dashboard/contacts?search=Person");
+      expect(searchBox().value).toBe("Person");
+      expect(screen.queryByRole("heading", { name: "New Contact" })).not.toBeInTheDocument();
+
+      // Forward, open the form again, then the menu's Contacts on the list itself (the same address): closed.
+      await nav.go("k2", "/dashboard/contacts");
+      fireEvent.click(screen.getByRole("button", { name: "Add Contact" }));
+      expect(screen.getByRole("heading", { name: "New Contact" })).toBeInTheDocument();
+      fireEvent.click(link("/dashboard/contacts"));
+      expect(screen.queryByRole("heading", { name: "New Contact" })).not.toBeInTheDocument();
+    });
+
     it("a reload finds the list in this tab's storage", async () => {
       realHook.use = true;
       at("/dashboard/contacts");

@@ -169,8 +169,10 @@ export function ContactWorkspace({
     // entry with a remembered list gets it back; a new one keeps the list as it is (or the menu's fresh one).
     const entryChanged = (key: string, url: string | null) => {
       let path = "";
+      let opensForm = false;
       try {
         path = url ? new URL(url).pathname : "";
+        opensForm = url ? new URL(url).searchParams.get("new") === "true" : false;
       } catch {
         path = "";
       }
@@ -182,6 +184,8 @@ export function ContactWorkspace({
       const next = recallContactList(userId, key) ?? (fresh && path === "/dashboard/contacts" ? fresh : latest.current);
       rememberContactList(userId, key, next);
       setPinned(null);
+      // The add form belongs to the entry it was opened on: another entry shows it only if its address asks.
+      setCreating(opensForm);
       adopt(next);
     };
     // The browser announces a new entry while Next is still drawing the page (its history write runs inside a
@@ -201,6 +205,8 @@ export function ContactWorkspace({
       if (url.origin !== window.location.origin || url.pathname !== "/dashboard/contacts") return;
       const fresh = contactListFromAddress(url.searchParams);
       setPinned(null);
+      // Starting fresh closes an open add form too.
+      setCreating(url.searchParams.get("new") === "true");
       if (navigation && url.pathname + url.search !== window.location.pathname + window.location.search) {
         // A new entry is on its way: this one keeps its list for Back, and the new one starts fresh.
         freshNext.current = fresh;

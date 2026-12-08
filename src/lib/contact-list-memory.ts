@@ -20,7 +20,10 @@ import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
  * finds it. A browser that refuses sessionStorage (private mode, full) keeps it
  * in memory only. Only the list's own settings are stored, the search text the
  * agent typed being the only words, and it belongs to the person signed in:
- * anyone else signing in on the tab starts with nothing.
+ * anyone else signing in on the tab starts with nothing. Signing out on any
+ * dashboard page forgets it (DashboardGuard). It is kept per person, not per
+ * workspace: after switching workspace, Back can bring back the other
+ * workspace's search or tag.
  */
 
 export type ContactSort = "name" | "createdAt" | "lastContactedAt" | "behavioralScore";
