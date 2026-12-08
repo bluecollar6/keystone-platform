@@ -156,3 +156,25 @@ Colin answered the "waiting on me" list. Each line below is his decision; items 
 | C40 | An unsubscribe stops automated email only; the agent's own one-to-one email still goes | FINISHED: communicationActions.sendEmail refusal | ready |
 | C43 | Showings and offers are kept when a house is deleted | archive, not delete | ready |
 | C41/C42 | Colin: a paper tick should count for texts, and the agent should be able to agree for a client | NOT BUILT: this is federal texting law (TCPA); the bot will not build agent-asserted consent without the attorney's written yes | needs attorney |
+
+## Colin's answers, 2026-12-08 (evening)
+
+**"Yes to all a through m"**, and **"add all the hidden screens and I'll decide what we need to take off after I see it on the page, but build them completely."**
+
+| # | Decision | What to build | State |
+|---|---|---|---|
+| E-a | The Add property button change may be made with the Edit tool (a shell script was blocked) | A3, builder-2 | ready |
+| E-b | Phone formatted on picture posts too | FINISHED: picture-post.ts | ready |
+| E-c | Grey example text under the box in the social, picture, flyer, video and reel tools | FINISHED tools, placeholder lines only | ready |
+| E-d | Property info records a price change in the history itself (Live) | properties.update + price files; also skip the "old price" net sheet line when the sheet uses an offer's price | ready |
+| E-e | Picture posts: carry over "Price change" and fill in the price it knows | FINISHED: picture posts | ready |
+| E-f | Tags: an unused tag really renames; the tags box splits on commas; existing tags suggested and matched whatever the capitals | FINISHED: tags, contact form | ready |
+| E-g | Personalize keeps unsaved typing as a tab draft (Back button cannot lose it) | FINISHED: personalize-form | ready |
+| E-h | Personalize Email filled from the sign-in the first time | ready | ready |
+| E-i | The paid "Read N photos" button becomes an outline button | FINISHED: Photos | ready |
+| E-j | After adding a contact, show that contact | FINISHED: contacts | ready |
+| E-k | A private "was withdrawn on…" note when a buyer comes back; never on the seller's page | offers | ready |
+| E-l | "First open house held" ticks itself once a sheet is typed in | stage checklist | ready |
+| E-m | A printable price history for the seller | price tool | ready |
+| E-H | ALL hidden screens: finish each one completely and switch it on (deals, templates, campaigns, newsletters, billing, agent websites, portal, QR codes, open house sign-in page, audiences, social, showings, admin, settings sub-pages, contact activity/compose). He will remove what he does not want after seeing them. | inventory first (what each needs to be complete; what needs a service he has not signed up for), then one screen at a time through plan, build, review, walk; a screen goes on READY_DASHBOARD_ROUTES only when nothing on it is untrue. The do-not-build list still stands. | inventory |
+
