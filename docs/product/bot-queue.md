@@ -30,7 +30,7 @@ bottom, then the build list.
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
 | 17 | "Property flyer" ticks itself on the Marketing checklist once the flyer is downloaded | Launch kit | small | tiny | ready |
 | 18 | A 9:16 story shape for picture posts, beside the two shapes already there | Launch kit | small | no | ready |
-| 19 | Open house QR code and sign-in sheet made from the property | Launch kit | medium | yes | slice 1 building (builder-3): paper sign-in sheet, typing in, who came; two reviews, safe to wire in; wiring now. Slice 2 (QR sign) needs the owner: real domain, bot-check keys, the sign-in page made public |
+| 19 | Open house QR code and sign-in sheet made from the property | Launch kit | medium | yes | slice 1 done 4d37369 (paper sign-in sheet, typing in, who came; three reviews, three walks: C, C, B). Follow-ups with builder-3: same-name question for name-only lines, paper visitors start with marketing email off (owner C38). Slice 2 (QR sign) needs the owner: real domain, Turnstile account, the sign-in page made public; when that page opens, change the sentences "the online sign-in form, which is not available yet" in convex/lib/openHouseVisits.ts |
 | 20 | The caption and hashtags next to each reel, with a Copy button | Launch kit | small | no | ready |
 | 21 | Content page: watch and download the film and reels, and download the flyer | Property page | medium | tiny | ready |
 | 22 | Log showings and feedback on a Live property; a drafted seller update to approve and copy | Property page / Live | large | yes | done b560c9a (2026-12-08); three reviews, walks C, C, B. Open for the owner: the get-back-to reminder on Today/Tasks; showings booked for later; five-year records on property delete (attorney) |
@@ -44,7 +44,7 @@ bottom, then the build list.
 | 32 | A plain notice on agent websites that viewing activity is shown to the agent | Research | small | no | ready (hidden pages) |
 | 33 | Accessibility test pass of the site templates | Research | medium | no | ready |
 | 34 | A record for each deal document: status, versions, history, five-year keeping | Research | large | yes | ready (hidden screen) |
-| 35 | "New price" on a Live property: price history and a relaunch with the existing posts | Build list #4 | large | yes | ready |
+| 35 | "New price" on a Live property: price history and a relaunch with the existing posts | Build list #4 | large | yes | building (builder-2): slice 1 (change the price with a record, history, list of what still shows the old price) built and twice reviewed, safe to wire in; wiring now |
 | 36 | Florida stage checklist steps (flood disclosure, condo and estoppel clocks, wire warning) | Build list #10 | medium | yes | ready (wording needs an attorney) |
 | 37 | Seller net sheet with costs the agent types | Build list #8 | medium | yes | done 555ef8c (two reviews, walks C then B; a small follow-up set from the second walk is with builder-2; county-aware part waits for title companies) |
 | 38 | Offer comparison sheet | Build list #16 | medium | yes | done 0657d27 (three reviews, walks C, C, B; seconds in the file name to follow) |

@@ -152,6 +152,7 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Try the social posts on a real listing, with a real open house and a price change
 - [ ] Direct posting to Facebook and Instagram. Needs approval from Meta first; today the agent copies and downloads
 - [ ] Open house sign-in QR code tied to the property, visitors land in contacts
+  - Done 2026-12-08: the paper half. On a Live property, "Open house" downloads a sign-in sheet with the date and takes the typed-in sign-ins into contacts, with a list of who came. The QR sign waits for the real web address, a bot-check account and the sign-in page being made public.
 - [ ] Just-listed announcement email. Needs a Resend account.
 - [x] Promo video on each property, made by the estate-vision video maker (the app on Colin's Mac, reached at its public address). Two paid steps, each with its price on the button: plan (about $3), then make (about $13 on the houses already planned). Progress is kept on the property, so the page can be closed. The finished film and its phone reels are copied onto the property
 - [ ] Run one real video from a property page end to end (only tested against a stand-in for the video maker, and against the real status of three houses already in it). Costs about $3 to plan and about $13 to make
