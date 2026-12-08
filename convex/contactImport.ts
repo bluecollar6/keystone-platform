@@ -3,15 +3,12 @@ import { type Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getWritableOrg } from "./auth";
 import { contactNameFields } from "./lib/contactPaging";
-import { contactMatchKeys } from "./lib/contactMatchKeys";
+import { contactMailingIdentity, contactMailingKey, contactMatchKeys, contactPhoneKey } from "./lib/contactMatchKeys";
 import { carryEmailStop } from "./lib/emailOptOut";
+import { dropStaleBounces } from "./lib/emailBounce";
 
 const addressValidator = v.object({ street: v.string(), city: v.string(), state: v.string(), zip: v.string() });
 const emailKey = (email?: string) => email?.trim().toLowerCase();
-const phoneKey = (phone?: string) => {
-  const digits = phone?.replace(/\D/g, "");
-  return digits?.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
-};
 
 /**
  * Import a batch of contacts with duplicate detection.
@@ -47,31 +44,53 @@ export const importBatch = mutation({
 
     if (args.contacts.length > 100) throw new Error("Import at most 100 contacts per batch");
 
-    // Load existing contacts for duplicate detection
-    const existing = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
-      .collect();
-
-    const existingByEmail = new Map<string, Doc<"contacts">>();
-    const existingByPhone = new Map<string, Doc<"contacts">>();
-    const existingByMailingIdentity = new Map<string, Doc<"contacts">>();
-    const mailingIdentity = (contact: { primaryName: string; mailingAddress?: { street: string; city: string; state: string; zip: string } }) => {
-      const address = contact.mailingAddress;
-      if (!address?.street.trim() || !address.zip.trim()) return undefined;
-      return JSON.stringify([contact.primaryName, address.street, address.city, address.state, address.zip].map((value) => value.trim().toLowerCase().replace(/\s+/g, " ")));
+    // Duplicates are found through indexes, reading only the people who share a row's email, phone or
+    // address, never the whole workspace. Each looks newest first and takes the first that really matches, so
+    // the newest of several matching contacts is chosen, as before. Contacts saved or merged earlier in this
+    // batch are found too: a mutation reads its own writes.
+    const firstMatch = async (candidates: AsyncIterable<Doc<"contacts">>, matches: (contact: Doc<"contacts">) => boolean) => {
+      for await (const candidate of candidates) if (matches(candidate)) return candidate;
+      return undefined;
     };
-    const indexContact = (contact: Doc<"contacts">) => {
-      const email = emailKey(contact.primaryEmail);
-      const phone = phoneKey(contact.primaryPhone);
-      if (email) existingByEmail.set(email, contact);
-      if (phone) existingByPhone.set(phone, contact);
-      const mailingKey = mailingIdentity(contact);
-      if (!email && !phone && mailingKey) existingByMailingIdentity.set(mailingKey, contact);
+    // The main email, as saved (every write lowercases it; older ones once normalizeLegacyEmails has run).
+    const findByEmail = (email: string) =>
+      firstMatch(
+        ctx.db
+          .query("contacts")
+          .withIndex("by_organizationId_email", (q) => q.eq("organizationId", org._id).eq("primaryEmail", email))
+          .order("desc"),
+        (candidate) => !candidate.deletedAt,
+      );
+    // The main phone only, never the spouse's, as before.
+    const findByPhone = (phone: string) =>
+      firstMatch(
+        ctx.db
+          .query("contacts")
+          .withIndex("by_organizationId_and_deletedAt_and_phoneKey", (q) =>
+            q.eq("organizationId", org._id).eq("deletedAt", undefined).eq("phoneKey", phone),
+          )
+          .order("desc"),
+        (candidate) => contactPhoneKey(candidate.primaryPhone) === phone,
+      );
+    // The same name and mailing address, only among people with no email and no phone, as before. The stored
+    // key may be cut short, so the whole name and address are compared.
+    const findByMailing = (row: { primaryName: string; mailingAddress?: { street: string; city: string; state: string; zip: string } }) => {
+      const identity = contactMailingIdentity(row);
+      const key = contactMailingKey(row);
+      if (!identity || !key) return undefined;
+      return firstMatch(
+        ctx.db
+          .query("contacts")
+          .withIndex("by_organizationId_and_deletedAt_and_mailingKey", (q) =>
+            q.eq("organizationId", org._id).eq("deletedAt", undefined).eq("mailingKey", key),
+          )
+          .order("desc"),
+        (candidate) =>
+          !emailKey(candidate.primaryEmail) &&
+          !contactPhoneKey(candidate.primaryPhone) &&
+          contactMailingIdentity(candidate) === identity,
+      );
     };
-    for (const contact of existing) if (!contact.deletedAt) indexContact(contact);
 
     let created = 0;
     let skipped = 0;
@@ -87,20 +106,16 @@ export const importBatch = mutation({
         }
 
         // Check for duplicates
-        const dupeByEmail = contact.primaryEmail
-          ? existingByEmail.get(emailKey(contact.primaryEmail) ?? "")
-          : undefined;
-        const dupeByPhone = contact.primaryPhone
-          ? existingByPhone.get(phoneKey(contact.primaryPhone) ?? "")
-          : undefined;
+        const rowEmail = emailKey(contact.primaryEmail);
+        const rowPhone = contactPhoneKey(contact.primaryPhone);
+        const dupeByEmail = rowEmail ? await findByEmail(rowEmail) : undefined;
+        const dupeByPhone = rowPhone ? await findByPhone(rowPhone) : undefined;
         if (dupeByEmail && dupeByPhone && dupeByEmail._id !== dupeByPhone._id) {
           errors.push("Skipped row: email and phone match different existing contacts; review manually");
           skipped++;
           continue;
         }
-        const mailingKey = mailingIdentity(contact);
-        const dupeByMailing = !emailKey(contact.primaryEmail) && !phoneKey(contact.primaryPhone) && mailingKey
-          ? existingByMailingIdentity.get(mailingKey) : undefined;
+        const dupeByMailing = !rowEmail && !rowPhone ? await findByMailing(contact) : undefined;
         const dupe = dupeByEmail ?? dupeByPhone ?? dupeByMailing;
 
         if (dupe) {
@@ -166,11 +181,7 @@ export const importBatch = mutation({
               await ctx.db.patch(dupe._id, patch);
               // An email address merged in that already asked to stop stops this contact too.
               if (patch.primaryEmail || patch.spouseEmail) await carryEmailStop(ctx, dupe._id, identity);
-              // Refresh the lookup after each write, including duplicate rows in this batch.
-              for (const [key, value] of existingByEmail) if (value._id === dupe._id) existingByEmail.delete(key);
-              for (const [key, value] of existingByPhone) if (value._id === dupe._id) existingByPhone.delete(key);
-              for (const [key, value] of existingByMailingIdentity) if (value._id === dupe._id) existingByMailingIdentity.delete(key);
-              indexContact({ ...dupe, ...patch });
+              if (patch.primaryEmail || patch.spouseEmail) await dropStaleBounces(ctx, dupe._id);
             }
             merged++;
             continue;
@@ -209,8 +220,6 @@ export const importBatch = mutation({
         });
         // An address that already asked to stop stays stopped on the new contact.
         await carryEmailStop(ctx, id, identity);
-        const inserted = await ctx.db.get(id);
-        if (inserted) indexContact(inserted);
         created++;
       } catch (err) {
         errors.push(

@@ -6,6 +6,7 @@ import { v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { carryEmailStop, recordEmailStop } from "./lib/emailOptOut";
+import { dropStaleBounces } from "./lib/emailBounce";
 import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameFields, contactSearchText } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
 
@@ -134,6 +135,7 @@ export const update = mutation({
     await ctx.db.patch(args.id, patch);
     // An email address given here that already asked to stop stops this contact too.
     if (updates.primaryEmail || updates.spouseEmail) await carryEmailStop(ctx, args.id, identity);
+    await dropStaleBounces(ctx, args.id); // A changed or cleared email address loses its bounce mark.
     return null;
   },
 });

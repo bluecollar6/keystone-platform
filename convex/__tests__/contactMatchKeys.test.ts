@@ -87,6 +87,15 @@ describe("every way a contact is saved stores its match keys", () => {
     expect(keysOf(await get(t, id))).toEqual({ phoneKey: undefined, spousePhoneKey: undefined, mailingKey: undefined });
   });
 
+  it("an email changed away and back loses its bounce mark (the mark belongs to the address that bounced)", async () => {
+    const { t, asA } = await workspace();
+    const id = await asA.mutation(api.contacts.create, { primaryName: "Dana", primaryEmail: "dana@example.com" });
+    await t.run((ctx) => ctx.db.patch(id, { emailBounces: [{ address: "dana@example.com", at: 1, type: "permanent" as const }] }));
+    await asA.mutation(api.contacts.update, { id, primaryEmail: "dana@new.example.com" });
+    await asA.mutation(api.contacts.update, { id, primaryEmail: "dana@example.com" });
+    expect((await get(t, id))?.emailBounces).toBeUndefined();
+  });
+
   it("importing a new person, and merging a row into someone already there", async () => {
     const { t, asA } = await workspace();
     await asA.mutation(api.contactImport.importBatch, {
