@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCanEdit } from "@/hooks/use-can-edit";
@@ -103,12 +103,49 @@ export function ContactWorkspace({
   // Written once the search box and the sent search agree, so a search still on its way is never written over
   // the entry Back has just returned to.
   const settled = contactSearchText(search) === list.search;
+  // A write while a click is still navigating would cancel it (Next handles a write by restoring the current page),
+  // so writes wait: for this screen's own navigations until the open person changes (at most 10 seconds), and for a
+  // link pressed anywhere else on the page, a moment. A write that had to wait is tried again afterwards.
+  const holdUntil = useRef(0);
+  const [retry, setRetry] = useState(0);
+  const holdForNavigation = () => {
+    holdUntil.current = Date.now() + 10_000;
+  };
+  // A plain click on one of this screen's links (not one opening a new tab).
+  const holdForClick = (event: MouseEvent) => {
+    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) holdForNavigation();
+  };
+  useEffect(() => {
+    const press = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest("a[href]")) {
+        holdUntil.current = Math.max(holdUntil.current, Date.now() + 1000);
+      }
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Enter") press(event);
+    };
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, []);
+  // The navigation landed (another person, or back to the list): nothing is pending any more.
+  useEffect(() => {
+    holdUntil.current = 0;
+  }, [selectedId]);
   useEffect(() => {
     if (!settled) return;
     const target = address ? `?${address}` : "";
     if (window.location.search === target) return;
+    const wait = holdUntil.current - Date.now();
+    if (wait > 0) {
+      const timer = setTimeout(() => setRetry((count) => count + 1), Math.min(wait, 1000) + 10);
+      return () => clearTimeout(timer);
+    }
     window.history.replaceState(null, "", `${window.location.pathname}${target}`);
-  }, [address, settled]);
+  }, [address, settled, selectedId, retry]);
   // The address changed and not because of the write above (Back, Forward, the Contacts link in the menu, a link
   // from elsewhere): the list takes its state from the address, as a fresh visit would.
   const seen = params.toString();
@@ -127,6 +164,14 @@ export function ContactWorkspace({
       setCreating(next.creating);
       setLastFor(null);
     }
+  }
+  // Opening another person, or going Back to the list, closes the add form and drops a Last still loading, as a
+  // fresh screen did when the list and the person were separate pages.
+  const [shownId, setShownId] = useState(selectedId);
+  if (selectedId !== shownId) {
+    setShownId(selectedId);
+    setCreating(params.get("new") === "true");
+    setLastFor(null);
   }
   // Judged on the search actually sent, so emptying the box never shows "No contacts yet." for a moment.
   const filtered =
@@ -226,6 +271,7 @@ export function ContactWorkspace({
     setCreating(false);
     // Open the person who was just saved, so the next step is right there, keeping the list as it is.
     if (typeof savedId === "string") {
+      holdForNavigation();
       router.push(`/dashboard/contacts/${savedId}${latestQuery.current}`);
     } else if (params.get("new") === "true") {
       router.replace(`/dashboard/contacts${queryString}`, { scroll: false });
@@ -251,6 +297,7 @@ export function ContactWorkspace({
           {writable ? (
             <Link
               href="/dashboard/contacts/import"
+              onClick={holdForClick}
               className="inline-flex h-10 items-center gap-2 rounded-lg border border-input bg-paper px-4 text-sm font-medium tracking-[0.01em] transition-colors hover:border-gold/60 hover:bg-secondary-fixed"
             >
               <Upload className="h-4 w-4" strokeWidth={1.5} />
@@ -369,6 +416,7 @@ export function ContactWorkspace({
                 <Link
                   key={contact._id}
                   href={`/dashboard/contacts/${contact._id}${queryString}`}
+                  onClick={holdForClick}
                   aria-current={active === contact._id ? "page" : undefined}
                   className="relative block border-b border-border/70 px-5 py-3.5 text-sm transition-colors before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-gold before:opacity-0 last:border-b-0 hover:bg-secondary-fixed aria-[current=page]:bg-muted aria-[current=page]:before:opacity-100"
                 >
@@ -411,6 +459,7 @@ export function ContactWorkspace({
                 {!filtered && writable && (
                   <Link
                     href="/dashboard/contacts/import"
+                    onClick={holdForClick}
                     className="inline-flex font-medium text-primary underline decoration-gold/60 lg:hidden"
                   >
                     Import my contacts
@@ -493,6 +542,7 @@ export function ContactWorkspace({
           {selectedId && (
             <Link
               href={`/dashboard/contacts${queryString}`}
+              onClick={holdForClick}
               className="mb-6 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-primary hover:underline lg:hidden"
             >
               <ArrowLeft aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
@@ -512,7 +562,8 @@ export function ContactWorkspace({
               )}
             </div>
           ) : active ? (
-            <ContactDetails key={active} contactId={active} />
+            // Keyed by the page too, so an open edit or delete question closes on Back, as it did on separate pages.
+            <ContactDetails key={`${selectedId ?? ""}:${active}`} contactId={active} />
           ) : noContactsAtAll ? (
             <div className="flex flex-col items-start px-2 py-10 sm:px-8 sm:py-16">
               <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold/25">
@@ -530,6 +581,7 @@ export function ContactWorkspace({
                 <div className="mt-7 flex flex-wrap gap-3">
                   <Link
                     href="/dashboard/contacts/import"
+                    onClick={holdForClick}
                     className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium tracking-[0.01em] text-primary-foreground shadow-sm transition-all hover:bg-forest-soft hover:shadow-md"
                   >
                     <Upload className="h-4 w-4" strokeWidth={1.5} />

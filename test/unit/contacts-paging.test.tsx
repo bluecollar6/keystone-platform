@@ -21,6 +21,8 @@ const state = vi.hoisted(() => ({
   // The workspace's id; set only by the tests that open a person, so other tests never share remembered rows.
   orgId: undefined as string | undefined,
   push: vi.fn(),
+  // How many times the open person's pane started afresh (an open edit form or delete question goes with it).
+  detailsMounts: 0,
 }));
 
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "owner" } }) }));
@@ -29,9 +31,17 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: state.push }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/components/dashboard/contact-details", () => ({
-  ContactDetails: ({ contactId }: { contactId: string }) => <p>Open contact: {contactId}</p>,
-}));
+vi.mock("@/components/dashboard/contact-details", async () => {
+  const { useEffect } = await import("react");
+  return {
+    ContactDetails: ({ contactId }: { contactId: string }) => {
+      useEffect(() => {
+        state.detailsMounts++;
+      }, []);
+      return <p>Open contact: {contactId}</p>;
+    },
+  };
+});
 // The add form: its save hands back the onSave it was given when it opened, as a save still in flight would.
 vi.mock("next/dynamic", async () => {
   const { useState } = await import("react");
@@ -77,6 +87,9 @@ vi.mock("@/hooks/use-contact-pages", async (importOriginal) => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  // A spy on the browser's history left by a failed test would miscount the next one.
+  vi.restoreAllMocks();
+  document.querySelectorAll("body > a").forEach((link) => link.remove());
   vi.useRealTimers();
   state.params = "";
   state.tags = { tags: [{ name: "Buyer", count: 37 }], complete: true };
@@ -87,6 +100,7 @@ afterEach(() => {
   state.serve = null;
   state.authenticated = true;
   state.orgId = undefined;
+  state.detailsMounts = 0;
   realHook.use = false;
 });
 
@@ -561,6 +575,113 @@ describe("a long paste, cleared and retyped fast, never leaves the list loading"
     rerender(<ContactWorkspace />);
     expect(state.pagedArgs.at(-1)).toEqual({ sort: "name", descending: false, search: "zel" });
     settled();
+  });
+});
+
+describe("one screen for the list and the person still closes what a new page used to close", () => {
+  const at = (url: string) => window.history.replaceState(null, "", url);
+
+  it("an open add form closes when a person is opened, and when Back returns to the list", () => {
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = () => paged(people(30), "Exhausted");
+    const { rerender } = render(<ContactWorkspace />);
+
+    // Desktop: Add Contact, then a person in the list.
+    fireEvent.click(screen.getByRole("button", { name: "Add Contact" }));
+    expect(screen.getByRole("heading", { name: "New Contact" })).toBeInTheDocument();
+    at("/dashboard/contacts/c3");
+    rerender(<ContactWorkspace selectedId={"c3" as never} />);
+    expect(screen.queryByRole("heading", { name: "New Contact" })).not.toBeInTheDocument();
+    expect(screen.getByText("Open contact: c3")).toBeInTheDocument();
+
+    // Phone: a person, Add Contact, then the browser's Back to the list.
+    fireEvent.click(screen.getByRole("button", { name: "Add Contact" }));
+    expect(screen.getByRole("heading", { name: "New Contact" })).toBeInTheDocument();
+    at("/dashboard/contacts");
+    rerender(<ContactWorkspace />);
+    expect(screen.queryByRole("heading", { name: "New Contact" })).not.toBeInTheDocument();
+    expect(index().getByText("1–25 of 30")).toBeInTheDocument();
+  });
+
+  it("the person's pane starts afresh on each new page, even for the same person", () => {
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = () => paged(people(30), "Exhausted");
+    const { rerender } = render(<ContactWorkspace />);
+    // The list shows its first person; opening that same person is a new page, so an open edit closes.
+    expect(screen.getByText("Open contact: c0")).toBeInTheDocument();
+    expect(state.detailsMounts).toBe(1);
+    rerender(<ContactWorkspace selectedId={"c0" as never} />);
+    expect(state.detailsMounts).toBe(2);
+    // Back to the list: again a new page.
+    rerender(<ContactWorkspace />);
+    expect(state.detailsMounts).toBe(3);
+    // The same page drawn again changes nothing.
+    rerender(<ContactWorkspace />);
+    expect(state.detailsMounts).toBe(3);
+  });
+});
+
+describe("writing the address never cancels a click that is still loading", () => {
+  const at = (url: string) => window.history.replaceState(null, "", url);
+  const type = (value: string) => fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value } });
+
+  it("a search that settles while a person is opening is written only once they are open", () => {
+    vi.useFakeTimers();
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = () => paged(people(3), "Exhausted");
+    const { rerender } = render(<ContactWorkspace />);
+    const writes = vi.spyOn(window.history, "replaceState");
+
+    type("per");
+    // Within the 300 ms, a person in the list is clicked; the route is still loading when the search is sent.
+    fireEvent.click(index().getByRole("link", { name: /^Person 2/ }));
+    act(() => { vi.advanceTimersByTime(300); });
+    act(() => { vi.advanceTimersByTime(3000); });
+    expect(writes).not.toHaveBeenCalled();
+
+    // The person's page arrives: now the address takes the search, on the person's own address.
+    at("/dashboard/contacts/c1");
+    writes.mockClear();
+    rerender(<ContactWorkspace selectedId={"c1" as never} />);
+    expect(window.location.pathname).toBe("/dashboard/contacts/c1");
+    expect(window.location.search).toBe("?search=per");
+    writes.mockRestore();
+  });
+
+  it("a click that opens a new tab does not hold the address back", () => {
+    vi.useFakeTimers();
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = () => paged(people(3), "Exhausted");
+    render(<ContactWorkspace />);
+    type("per");
+    fireEvent.click(index().getByRole("link", { name: /^Person 2/ }), { metaKey: true });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(window.location.search).toBe("?search=per");
+  });
+
+  it("a press on any other link on the page holds the write a moment, then it is written if nothing happened", () => {
+    vi.useFakeTimers();
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = () => paged(people(3), "Exhausted");
+    render(<ContactWorkspace />);
+    const menuLink = document.createElement("a");
+    menuLink.href = "/dashboard/tasks";
+    menuLink.textContent = "Tasks";
+    document.body.appendChild(menuLink);
+
+    type("per");
+    act(() => { vi.advanceTimersByTime(200); });
+    fireEvent.pointerDown(menuLink);
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(window.location.search).toBe("");
+    act(() => { vi.advanceTimersByTime(1100); });
+    expect(window.location.search).toBe("?search=per");
+    menuLink.remove();
   });
 });
 
