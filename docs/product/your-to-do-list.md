@@ -61,6 +61,8 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Grey example text in boxes is being read as real values.** Three testers took it for filled-in facts ("More facts" on a property, and the older Personalize boxes). The bot removed it from the boxes it added. Recommendation: let it replace the rest with a "For example: …" line under each box.
 - **The Save message in Personalize** says "New flyers, pictures, descriptions and posts will follow this", which made a tester think the team would be printed, and "Saves all three parts at once" is unclear now the page holds more. Recommendation: reword both.
 - **After adding a house, the biggest button in view is the paid "Read 45 photos for about $1.80"**, and "45 of 60" read as 15 photos missing. Recommendation: say "45 photos (a house holds up to 60)".
+- **The business name typed at sign-up is printed on flyers as the brokerage.** A tester typed a team name there and it went on the flyer as the brokerage. Florida requires the brokerage's own name on ads. Recommendation: ask "What is your brokerage's name?" separately, the first time a flyer is made.
+- **Leaving Personalize without pressing Save loses the changes, with no warning**, and Save is at the bottom of a long page. Recommendation: warn before leaving, or keep Save in view.
 - **If an email bounces later, should "Last contacted" still show that day?** Today it stays. Recommendation: leave it; a bounce is rare and the timeline shows it.
 - **Should a brokerage name found on your website replace the workspace name Personalize shows by default?** Today the workspace name counts as filled in, so the website's brokerage is never used.
 
