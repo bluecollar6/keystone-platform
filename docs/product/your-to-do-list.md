@@ -53,6 +53,8 @@ Still waiting from before (each needs a real listing or real money, so the bot c
   - On Today, "Add a property" opens the Properties page, where "Add property" has to be pressed again.
 - **Replace photos on a house that already has a promo video?** Today it is refused, because the film was made from the old photos and nothing can start the film over yet. Recommendation: keep refusing.
 - **"Fill in the form" clears your usual property type when the listing does not state one.** Putting your usual value back would change that paid button. Recommendation: allow it.
+- **Walkthrough order: a free button, or automatic after reading?** Your to-do line said automatic. The bot is building a free one-click button, because moving photos without a click would change how the paid reading behaves. Say if you want it automatic.
+- **Stop photos being moved or removed while a promo video's photos are being sent?** Today they can be, and the film can then skip or repeat a photo. Fixing it changes the existing photo controls. Recommendation: yes.
 - **If an email bounces later, should "Last contacted" still show that day?** Today it stays. Recommendation: leave it; a bounce is rare and the timeline shows it.
 - **Should a brokerage name found on your website replace the workspace name Personalize shows by default?** Today the workspace name counts as filled in, so the website's brokerage is never used.
 
