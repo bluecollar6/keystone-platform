@@ -564,6 +564,100 @@ describe("a long paste, cleared and retyped fast, never leaves the list loading"
   });
 });
 
+describe("First and Last in the paging footer", () => {
+  const button = (name: string) => index().getByRole("button", { name });
+
+  it("jumps to the last page at once when everyone has been looked through, and First comes back", () => {
+    realHook.use = true;
+    state.serve = () => paged(people(600), "Exhausted");
+    render(<ContactWorkspace />);
+    expect(index().getByText("1–25 of 600")).toBeInTheDocument();
+    expect(button("First")).toBeDisabled();
+    expect(button("Previous")).toBeDisabled();
+    expect(button("Last")).toBeEnabled();
+
+    fireEvent.click(button("Last"));
+    expect(index().getByText("576–600 of 600")).toBeInTheDocument();
+    expect(index().getByRole("link", { name: /^Person 600/ })).toBeInTheDocument();
+    expect(button("Last")).toBeDisabled();
+    expect(button("Next")).toBeDisabled();
+    expect(button("First")).toBeEnabled();
+
+    fireEvent.click(button("First"));
+    expect(index().getByText("1–25 of 600")).toBeInTheDocument();
+    expect(button("First")).toBeDisabled();
+  });
+
+  it("past 2,000, loads to the end with the loading status showing, then lands on the true last page", () => {
+    realHook.use = true;
+    // 3,000 contacts arriving 500 at a time, each page only when the test delivers it.
+    const total = 3000;
+    const server = {
+      results: people(500) as unknown[],
+      status: "CanLoadMore",
+      loadMore: vi.fn(() => { server.status = "LoadingMore"; }),
+    };
+    const deliver = () => {
+      if (server.status !== "LoadingMore") return;
+      const count = Math.min(server.results.length + 500, total);
+      server.results = people(count);
+      server.status = count >= total ? "Exhausted" : "CanLoadMore";
+    };
+    state.serve = () => server;
+    const { rerender } = render(<ContactWorkspace />);
+    for (let i = 0; i < 8; i++) {
+      deliver();
+      rerender(<ContactWorkspace />);
+    }
+    // Stopped at the ceiling: nothing claims an end it does not know.
+    expect(heading()).toHaveTextContent("More than 2,000 contacts");
+    expect(index().getByText("1–25 of more than 2,000")).toBeInTheDocument();
+    expect(server.status).toBe("CanLoadMore");
+
+    fireEvent.click(button("Last"));
+    expect(index().getByText("Loading more contacts…")).toBeInTheDocument();
+    expect(index().getByText("1–25 of more than 2,000")).toBeInTheDocument();
+    expect(button("Last")).toBeDisabled();
+    expect(button("Next")).toBeEnabled();
+    for (let i = 0; i < 4; i++) {
+      deliver();
+      rerender(<ContactWorkspace />);
+    }
+    expect(server.status).toBe("Exhausted");
+    expect(index().getByText("2,976–3,000 of 3,000")).toBeInTheDocument();
+    expect(heading()).toHaveTextContent("3,000 contacts");
+    expect(index().queryByText("Loading more contacts…")).not.toBeInTheDocument();
+    expect(button("Last")).toBeDisabled();
+  });
+
+  it("is off during the first load, and a new order drops a Last that is still loading", () => {
+    realHook.use = true;
+    state.serve = () => paged([], "LoadingFirstPage");
+    render(<ContactWorkspace />);
+    expect(button("Last")).toBeDisabled();
+    expect(button("First")).toBeDisabled();
+    cleanup();
+
+    const byName = { results: people(500) as unknown[], status: "CanLoadMore", loadMore: vi.fn(() => { byName.status = "LoadingMore"; }) };
+    state.serve = (args) => (args.sort === "createdAt" ? paged(people(40), "Exhausted") : byName);
+    const { rerender } = render(<ContactWorkspace />);
+    fireEvent.click(button("Last"));
+    fireEvent.change(screen.getByLabelText("Sort contacts"), { target: { value: "createdAt" } });
+    rerender(<ContactWorkspace />);
+    expect(index().getByText("1–25 of 40")).toBeInTheDocument();
+  });
+
+  it("keeps the footer to rows that wrap at phone width", () => {
+    realHook.use = true;
+    state.serve = () => paged(people(600), "Exhausted");
+    render(<ContactWorkspace />);
+    const group = button("First").parentElement!;
+    expect(group).toHaveClass("flex", "flex-wrap", "gap-2");
+    expect(group.parentElement).toHaveClass("flex", "flex-wrap");
+    expect([...group.children].map((b) => b.textContent)).toEqual(["First", "Previous", "Next", "Last"]);
+  });
+});
+
 describe("Settings → Tags", () => {
   it("says the counts are exact, or at least, with a note past 4,000 contacts", () => {
     render(<TagManagerPage />);

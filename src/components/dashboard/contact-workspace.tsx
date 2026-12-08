@@ -58,6 +58,9 @@ export function ContactWorkspace({
   });
   const [descending, setDescending] = useState(params.get("order") === "desc");
   const [page, setPage] = useState(() => Math.max(0, Number.parseInt(params.get("page") ?? "0", 10) || 0));
+  // "Last" pressed while more can still load: the list (as it was then) loads to its end, then opens its last page.
+  // It remembers whether the list had already gone past 2,000, which stays true while the rest loads.
+  const [lastFor, setLastFor] = useState<{ key: string; over: boolean } | null>(null);
   const [creating, setCreating] = useState(params.get("new") === "true");
   const writable = useCanEdit();
   // The server searches, filters and sorts everyone; the pages arrive already in order.
@@ -68,7 +71,7 @@ export function ContactWorkspace({
     source: source !== "all" ? source : undefined,
     tag: tag !== "all" ? tag : undefined,
     unsubscribedOnly: reach === "unsubscribed",
-    needed: (page + 1) * PAGE_SIZE,
+    needed: lastFor === null ? (page + 1) * PAGE_SIZE : Number.MAX_SAFE_INTEGER,
   });
   // Judged on the search actually sent, so emptying the box never shows "No contacts yet." for a moment.
   const filtered =
@@ -95,6 +98,9 @@ export function ContactWorkspace({
       }
     : list;
   const loadingFirst = firstPage && !reused;
+  // Only for the list it was pressed on: a new search, filter or order drops it.
+  const goingLast = lastFor?.key === orderKey;
+  const overCeiling = view.overCeiling || (goingLast && Boolean(lastFor?.over));
   const tagList = useAuthedQuery(api.tags.list, {}) as
     | { tags: { name: string; count: number }[]; complete: boolean }
     | undefined;
@@ -105,6 +111,12 @@ export function ContactWorkspace({
   const safePage = view.exhausted || view.staleEveryone
     ? Math.min(page, Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1))
     : page;
+  const lastPage = Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1);
+  if (lastFor !== null && (!goingLast || (view.exhausted && !loadingFirst))) {
+    // Everyone has been looked through: the last page is known now.
+    if (goingLast) setPage(lastPage);
+    setLastFor(null);
+  }
   const rows = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
   // Nothing to show for this page yet: never an empty message while the first page of an order is on its way.
   const loadingRows = loadingFirst && !rows.length;
@@ -117,7 +129,7 @@ export function ContactWorkspace({
     ? null
     : view.exhausted
       ? `${number(sorted.length)} ${sorted.length === 1 ? "contact" : "contacts"}`
-      : view.overCeiling
+      : overCeiling
         ? filtered
           ? `${number(sorted.length)} found so far`
           : `More than ${ceiling} contacts`
@@ -131,12 +143,12 @@ export function ContactWorkspace({
         : ""
       : view.exhausted
         ? `${shown} of ${number(sorted.length)}`
-        : view.overCeiling
+        : overCeiling
           ? filtered
             ? `${shown} of ${number(sorted.length)} found so far`
             : `${shown} of more than ${ceiling}`
           : shown;
-  const looking = !loadingFirst && view.stillLooking && rows.length < PAGE_SIZE;
+  const looking = !loadingFirst && view.stillLooking && (rows.length < PAGE_SIZE || goingLast);
   const active = selectedId ?? rows[0]?._id;
   const query = new URLSearchParams();
   if (search) query.set("search", search);
@@ -378,12 +390,26 @@ export function ContactWorkspace({
             <p className="text-xs tabular-nums text-muted-foreground">
               {range}
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
                 size="sm"
                 disabled={safePage === 0}
-                onClick={() => setPage((value) => Math.max(0, value - 1))}
+                onClick={() => {
+                  setLastFor(null);
+                  setPage(0);
+                }}
+              >
+                First
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={safePage === 0}
+                onClick={() => {
+                  setLastFor(null);
+                  setPage((value) => Math.max(0, value - 1));
+                }}
               >
                 Previous
               </Button>
@@ -391,9 +417,24 @@ export function ContactWorkspace({
                 variant="outline"
                 size="sm"
                 disabled={loadingFirst || (view.exhausted && (safePage + 1) * PAGE_SIZE >= sorted.length)}
-                onClick={() => setPage((value) => value + 1)}
+                onClick={() => {
+                  setLastFor(null);
+                  setPage((value) => value + 1);
+                }}
               >
                 Next
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loadingFirst || goingLast || (view.exhausted && safePage >= lastPage)}
+                onClick={() => {
+                  // Known end: go at once. Otherwise load until everyone has been looked through, then go.
+                  if (view.exhausted) setPage(lastPage);
+                  else setLastFor({ key: orderKey, over: view.overCeiling });
+                }}
+              >
+                Last
               </Button>
             </div>
           </div>
