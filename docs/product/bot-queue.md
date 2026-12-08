@@ -34,6 +34,11 @@ bottom, then the build list.
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
 | 41 | Adding a property: attach photos as they upload, so closing the tab does not leave a house with none; note an interrupted upload next time | Getting started | medium | yes | ready (changes the shared upload hook: plan carefully) |
+| 43 | Record "stop emailing me" on a contact, with who and when (building) | Contacts | small-medium | yes | building |
+| 44 | A spam complaint from the email service stops marketing email to that contact | Email, before any send | small | yes | ready (stand-in for the webhook test) |
+| 45 | Newsletters: check every recipient belongs to the workspace (found in review; screen is hidden) | Security | small | yes | ready |
+| 46 | Contacts: keep the page, search and sort when coming back from a person (one screen shared by the list and the person page) | Contacts | medium | no | ready |
+| 47 | Contacts past 10,000 (slice 3): import duplicate checks and inbound text matching by index, tag rename in batches | Contacts | medium-large | yes | ready; must be done before texting is switched on |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
 | 15 | "Check more deeply" beside the flyer's wording check (a button that only adds; a few cents, stand-in for the test) | Launch kit | medium | yes | ready (stand-in) |
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
