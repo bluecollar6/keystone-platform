@@ -5,15 +5,16 @@ and what the bot found in the code. Colin's rules for this run: work the to-do l
 order; never change how a finished feature works (flyers, promo video, social posts);
 keep the Heritage look; anything that needs him goes on `your-to-do-list.md`.
 
-## Where the bot is (2026-12-07, late evening)
+## Where the bot stopped (2026-12-07, night)
 
-The computer crashed once from too many helpers at once; run at most one builder, one reviewer and one tester together.
+Colin stopped the run for the night. Everything is committed; nothing is half-written. To pick up:
 
-- Walked and passed: "Read my website" (A), Replace all photos (B), assistant cost card (B).
-- Add property (d61461d, 0d36cbb, 1bb37bc): walked three times, C each time, every finding fixed; one more walk owed. What still drags its grade is in finished screens and is on Colin's Decide list (photos only visible on the Prep stage; stage names move the house; a listed house starts at "Win the listing").
-- Saved and reviewed, walk owed: #9 team in Personalize and #14 usual city, state and property type (e6499c4).
-- Saved, walk owed: #11 walkthrough order and #12 usual photo order. Planning: #25 contacts in pages.
-- The owner's site on port 3000 is down (not ours to restart); the bot's copy runs on port 3100.
+1. **Contacts in pages (#25 slice 1, d2f601d): saved but NOT reviewed.** A review was under way when work stopped; get a fresh review first, fix what it finds, then walk it. The walk needs a 600-row synthetic CSV imported through the real import screen (the plan describes the file; it is not made yet). Slice 2 (pickers, Today, import summary) is planned and not started; slice 3 must be done before texting is switched on (a STOP reply must always find its contact).
+2. **Walks owed:** "Put in walkthrough order" and the usual photo order (7544c96; a walk was under way), and the team and usual-values blocks again after the empty-box fix (48d74a5; first walk graded D for grey example text read as values).
+3. Then carry on with the table below. Run at most one builder, one reviewer and one tester together: the computer crashed once tonight from too many helpers.
+4. The owner's site on port 3000 went down in the crash. Only one copy of the site can run from this folder; the bot's copy on port 3100 was stopped when the run ended.
+
+Walked and passed today: "Read my website" (A), Add property (B on the fourth walk), Replace all photos (B), assistant cost card (B).
 
 ## Up next
 
@@ -35,7 +36,6 @@ bottom, then the build list.
 | 21 | Content page: watch and download the film and reels, and download the flyer | Property page | medium | tiny | ready |
 | 22 | Log showings and feedback on a Live property; a drafted seller update to approve and copy | Property page / Live | large | yes | ready |
 | 23 | Moving a property to Under contract offers to open and link a transaction checklist | Property page / Live | medium | yes | ready (the deals screen is hidden) |
-| 25 | Contacts load in pages so nobody is hidden past 500 | Old Keystone plan | medium | yes | ready |
 | 26 | Onboarding "bring contacts" step opens the working import | Old Keystone plan | small | no | ready |
 | 27 | Upload a file to a deal; download all as one file | Old Keystone plan | medium | yes | ready (hidden screen) |
 | 28 | Deal deadlines card on Today, in-app reminders, month calendar | Old Keystone plan | large | yes | ready (hidden screen) |
@@ -54,13 +54,14 @@ bottom, then the build list.
 ## Done
 | What | Saved as | Date | New-person grade |
 |------|----------|------|------------------|
+| Contacts load in pages so nobody past 500 is hidden (slice 1 of 3) | d2f601d | 2026-12-07 | NOT reviewed, not walked |
 | "Put in walkthrough order" on a property's photos, and the usual photo order in Personalize | see git log 2026-12-07 | 2026-12-07 | walk owed (Personalize half and the nothing-read state only) |
 | Security: a file that belongs to anything else cannot be attached as a photo or recorded as a deal document, and is never deleted | 1445de9, ba7efea | 2026-12-07 | not walked: no screen changed; tested |
 | Polish from the walks (phone layout of the photo swap box, plainer words) | d67a28f | 2026-12-07 | from the walks |
 | Personalize: "Your team (optional)" kept on file; "Usual city, state and property type" that Add property fills in | HEAD of 2026-12-07 after 9cc00a3 | 2026-12-07 | walk owed |
 | "Replace all photos": swap a property's photos for a new set in one step; refused while the property has a promo video | c4cd205 | 2026-12-07 | B |
 | Settings card: what the assistant's listing imports have cost, this month and all time | 12e755b | 2026-12-07 | B |
-| Add property: small pictures of the copied photos with a tick each; the "my own listing" tick kept on the property; a truthful message when a link cannot be read; opens on the photos; warns when the house is already in Properties | d61461d | 2026-12-07 | C three times, each finding fixed (1bb37bc); one more walk owed |
+| Add property: small pictures of the copied photos with a tick each; the "my own listing" tick kept on the property; a truthful message when a link cannot be read; opens on the photos; warns when the house is already in Properties | d61461d | 2026-12-07 | B (fourth walk) |
 | Personalize: "Read my website" brings in logo, colours and details where missing; "Use my logo's colours" | e9ad171 | 2026-12-07 | A (third walk) |
 | "Last contacted" updates on a logged call or a sent or received email or text; never on a note or a failed send | 7bb4414 | 2026-12-07 | not walked: no screen changed; reviewed twice |
 | A refused email is recorded and shown as failed, keeps what was typed, is not counted, is retried safely; drip, newsletter and weekly report too | 7bb4414 | 2026-12-07 | not walked: needs a real email service; reviewed twice |
@@ -104,4 +105,5 @@ try-out is there.
 - buildbot.pat.3793815+clerk_test@example.com ("Pat Rivers Realty")
 - buildbot.pat.9670364+clerk_test@example.com ("Pat Sandoval Homes"; one test house)
 - buildbot.pat.4263471+clerk_test@example.com ("Pat Heron Realty")
+- buildbot.pat.7181028+clerk_test@example.com ("Pat Rivera Homes"; one test house)
 - buildbot.pat.0997011+clerk_test@example.com (sign-up left half done when the site went down)

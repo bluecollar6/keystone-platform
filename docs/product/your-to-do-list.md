@@ -14,6 +14,8 @@ New from the bot on 2026-12-07:
 - **What the assistant has cost.** Settings: a card under Contact tags totals what "Fill in the form" on Add property has cost, this month and all time. It starts counting from now.
 - **Your team, and your usual city, state and property type.** Personalize, Contact line, at the bottom. The team is only kept on file. The usual values are filled in on Add property for each new house.
 - **Put in walkthrough order.** Open a house whose photos you already had read, go to its photos (stage "2. Prep"), press "Put in walkthrough order", then "Put back the previous order". Then in Personalize, Contact line, "Usual photo order", move "Back of the home, pool and water" up, Save, and press the button again. No new spend; if no house is read yet, reading 4 photos costs about $0.12 and is your call.
+- **Put in walkthrough order.** Open a house whose photos the assistant has already read, go to its photos (stage "2. Prep"), and press "Put in walkthrough order", then "Put back the previous order". Your own order of rooms is in Personalize, Contact line, at the bottom. Free.
+- **Contacts past 500.** The Contacts list now loads everyone, and sorting and filters cover the whole list. This one is saved but has not been reviewed yet, so treat anything odd on the Contacts page as worth telling the bot.
 - **Last contacted.** Open a contact and send them an email: "Last contacted" should show today. A plain note should not change it.
 
 Still waiting from before (each needs a real listing or real money, so the bot cannot do it):
@@ -56,6 +58,9 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **"Fill in the form" clears your usual property type when the listing does not state one.** Putting your usual value back would change that paid button. Recommendation: allow it.
 - **Walkthrough order: a free button, or automatic after reading?** Your to-do line said automatic. The bot is building a free one-click button, because moving photos without a click would change how the paid reading behaves. Say if you want it automatic.
 - **Stop photos being moved or removed while a promo video's photos are being sent?** Today they can be, and the film can then skip or repeat a photo. Fixing it changes the existing photo controls. Recommendation: yes.
+- **Grey example text in boxes is being read as real values.** Three testers took it for filled-in facts ("More facts" on a property, and the older Personalize boxes). The bot removed it from the boxes it added. Recommendation: let it replace the rest with a "For example: …" line under each box.
+- **The Save message in Personalize** says "New flyers, pictures, descriptions and posts will follow this", which made a tester think the team would be printed, and "Saves all three parts at once" is unclear now the page holds more. Recommendation: reword both.
+- **After adding a house, the biggest button in view is the paid "Read 45 photos for about $1.80"**, and "45 of 60" read as 15 photos missing. Recommendation: say "45 photos (a house holds up to 60)".
 - **If an email bounces later, should "Last contacted" still show that day?** Today it stays. Recommendation: leave it; a bounce is rare and the timeline shows it.
 - **Should a brokerage name found on your website replace the workspace name Personalize shows by default?** Today the workspace name counts as filled in, so the website's brokerage is never used.
 
