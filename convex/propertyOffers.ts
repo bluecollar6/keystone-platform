@@ -69,7 +69,15 @@ const termsOf = ({ _id, _creationTime, organizationId, propertyId, position, cre
 
 export const list = query({
   args: { propertyId: v.id("properties") },
-  returns: v.array(v.object({ _id: v.id("propertyOffers"), ...terms, updatedAt: v.number() })),
+  returns: v.array(
+    v.object({
+      _id: v.id("propertyOffers"),
+      ...terms,
+      withdrawnAt: v.optional(v.number()),
+      onSellerPage: v.optional(v.boolean()),
+      updatedAt: v.number(),
+    }),
+  ),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     await propertyIn(ctx, org._id, args.propertyId);
@@ -121,6 +129,9 @@ export const update = mutation({
       propertyId: offer.propertyId,
       position: offer.position,
       createdAt: offer.createdAt,
+      // Withdrawn is not a term: saving the terms of a withdrawn offer keeps it withdrawn (and on the page or not).
+      ...(offer.withdrawnAt !== undefined ? { withdrawnAt: offer.withdrawnAt } : {}),
+      ...(offer.onSellerPage ? { onSellerPage: true } : {}),
       ...clean,
       updatedAt: Math.max(Date.now(), offer.updatedAt + 1),
       updatedBy: identity.subject,
@@ -136,6 +147,38 @@ export const remove = mutation({
     const { org } = await getWritableOrg(ctx);
     const offer = await offerIn(ctx, org._id, args.id);
     await ctx.db.delete(offer._id);
+    return null;
+  },
+});
+
+/**
+ * Marks an offer withdrawn, or not: it stays on file and on the screen. Not a change to its terms, so updatedAt
+ * stays (an editor open elsewhere is not told the terms were saved). Un-withdrawing forgets the seller's-page tick.
+ */
+export const withdraw = mutation({
+  args: { id: v.id("propertyOffers"), withdrawn: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const offer = await offerIn(ctx, org._id, args.id);
+    if (args.withdrawn) {
+      if (offer.withdrawnAt === undefined) await ctx.db.patch(offer._id, { withdrawnAt: Date.now() });
+    } else {
+      await ctx.db.patch(offer._id, { withdrawnAt: undefined, onSellerPage: undefined });
+    }
+    return null;
+  },
+});
+
+/** Puts a withdrawn offer back on the seller's page, headed "(withdrawn)", or takes it off again. */
+export const showOnSellerPage = mutation({
+  args: { id: v.id("propertyOffers"), on: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const offer = await offerIn(ctx, org._id, args.id);
+    if (offer.withdrawnAt === undefined) throw new Error("Only a withdrawn offer can be ticked on or off the seller's page.");
+    await ctx.db.patch(offer._id, { onSellerPage: args.on ? true : undefined });
     return null;
   },
 });

@@ -52,6 +52,9 @@ import {
   sameOffer,
   type Financing,
   type OfferTerms,
+  OFFER_WITHDRAWN,
+  offersForSellerPage,
+  type OfferStanding,
 } from "../../../convex/lib/offers";
 
 export type OffersProperty = { _id: Id<"properties">; address: string; city?: string; state?: string; zip?: string };
@@ -193,6 +196,12 @@ function nextOfferName(offers: SavedOffer[]): string {
   return `Offer ${number}`;
 }
 
+/** An offer as listed: its terms, and whether it was withdrawn (not a term). */
+type ListedOffer = SavedOffer & OfferStanding;
+
+/** "December 8, 2026", on the viewer's own calendar. */
+const dayOf = (time: number) => new Date(time).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
 const errorText = (error: unknown, fallback: string) =>
   (error instanceof Error ? error.message.match(/Uncaught Error: ([^\n]+)/)?.[1]?.trim() : undefined) || fallback;
 
@@ -211,7 +220,7 @@ export function OffersSection({
   agent?: FlyerAgent | null;
   canEdit: boolean;
 }) {
-  const offers = useAuthedQuery(api.propertyOffers.list, { propertyId: property._id }) as SavedOffer[] | undefined;
+  const offers = useAuthedQuery(api.propertyOffers.list, { propertyId: property._id }) as ListedOffer[] | undefined;
   // Unsaved terms are kept for this person only, so the board waits until it knows who is signed in.
   const { user } = useUser();
   return (
@@ -255,16 +264,18 @@ function OffersBoard({
   sellerName?: string | null;
   agent?: FlyerAgent | null;
   canEdit: boolean;
-  offers: SavedOffer[];
+  offers: ListedOffer[];
   userId: string | null;
 }) {
   const moveOffer = useMutation(api.propertyOffers.move);
   const removeOffer = useMutation(api.propertyOffers.remove);
+  const withdrawOffer = useMutation(api.propertyOffers.withdraw);
+  const showOffer = useMutation(api.propertyOffers.showOnSellerPage);
   const draftKey = canEdit && userId ? userId : null;
   /** "new", an offer's id, or null: one offer is edited at a time. */
   const [editing, setEditing] = useState<string | null>(null);
   const [editorChanged, setEditorChanged] = useState(false);
-  const [removing, setRemoving] = useState<SavedOffer | null>(null);
+  const [removing, setRemoving] = useState<ListedOffer | null>(null);
   /** Terms moved from an offer removed elsewhere into a new one. */
   const [carried, setCarried] = useState<OfferForm | null>(null);
   const [busy, setBusy] = useState(false);
@@ -309,12 +320,37 @@ function OffersBoard({
     setCarried(null);
   };
 
-  async function move(offer: SavedOffer, direction: "earlier" | "later") {
+  async function move(offer: ListedOffer, direction: "earlier" | "later") {
     setBusy(true);
     try {
       await moveOffer({ id: offer._id as Id<"propertyOffers">, direction });
     } catch (error) {
       toast.error(errorText(error, "The offer could not be moved. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Withdrawn, or not: the offer stays on file either way. */
+  async function withdraw(offer: ListedOffer, withdrawn: boolean) {
+    setBusy(true);
+    try {
+      await withdrawOffer({ id: offer._id as Id<"propertyOffers">, withdrawn });
+      toast.success(withdrawn ? OFFER_WITHDRAWN.marked(offer.label) : OFFER_WITHDRAWN.unmarked(offer.label));
+    } catch (error) {
+      toast.error(errorText(error, "The offer could not be changed. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** A withdrawn offer on the seller's page, or off it. */
+  async function showOnPage(offer: ListedOffer, on: boolean) {
+    setBusy(true);
+    try {
+      await showOffer({ id: offer._id as Id<"propertyOffers">, on });
+    } catch (error) {
+      toast.error(errorText(error, "The offer could not be changed. Try again."));
     } finally {
       setBusy(false);
     }
@@ -335,12 +371,15 @@ function OffersBoard({
     }
   }
 
+  // The seller's page: every offer not withdrawn, and a withdrawn one only when ticked back on.
+  const sellerPage = offersForSellerPage(offers);
+
   async function download() {
-    if (!offers.length) return;
+    if (!sellerPage.offers.length) return;
     setPrinting(true);
     try {
       const { downloadOffersPdf } = await import("@/components/dashboard/property-offers-pdf");
-      await downloadOffersPdf({ address, sellerName, offers, agent, preparedOn: new Date() });
+      await downloadOffersPdf({ address, sellerName, offers: sellerPage.offers, agent, preparedOn: new Date() });
     } catch {
       toast.error("The PDF could not be made. Try again.");
     } finally {
@@ -353,7 +392,31 @@ function OffersBoard({
   const small = "min-h-11 sm:min-h-9";
   // From sm up the offers are columns (left, right); on a phone they are cards (up, down). Never "earlier" or
   // "later", which read as moving a date.
-  const actions = (offer: SavedOffer, index: number, layout: "columns" | "cards") =>
+  // Withdrawn, in words: under the offer's name, and for an editor the tick that puts it back on the seller's page.
+  const standing = (offer: ListedOffer) =>
+    offer.withdrawnAt ? (
+      <div className="mt-1 text-sm font-normal">
+        <p>{OFFER_WITHDRAWN.on(dayOf(offer.withdrawnAt))}</p>
+        {canEdit ? (
+          <label className="mt-1 flex min-h-11 items-center gap-2 sm:min-h-9">
+            <input
+              type="checkbox"
+              className="h-4 w-4"
+              checked={Boolean(offer.onSellerPage)}
+              disabled={busy}
+              aria-label={OFFER_WITHDRAWN.tickFor(offer.label)}
+              onChange={(e) => void showOnPage(offer, e.target.checked)}
+            />
+            <span>{OFFER_WITHDRAWN.tick}</span>
+          </label>
+        ) : offer.onSellerPage ? (
+          <p className="text-muted-foreground">On the seller&apos;s page.</p>
+        ) : (
+          <p className="text-muted-foreground">Not on the seller&apos;s page.</p>
+        )}
+      </div>
+    ) : null;
+  const actions = (offer: ListedOffer, index: number, layout: "columns" | "cards") =>
     canEdit ? (
       <div className="flex flex-wrap gap-1">
         <Button
@@ -395,6 +458,17 @@ function OffersBoard({
           size="sm"
           className={small}
           disabled={busy || editing === offer._id}
+          aria-label={offer.withdrawnAt ? OFFER_WITHDRAWN.unmarkFor(offer.label) : OFFER_WITHDRAWN.markFor(offer.label)}
+          onClick={() => void withdraw(offer, !offer.withdrawnAt)}
+        >
+          {offer.withdrawnAt ? OFFER_WITHDRAWN.unmark : OFFER_WITHDRAWN.mark}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={small}
+          disabled={busy || editing === offer._id}
           aria-label={`Remove ${offer.label}`}
           onClick={() => setRemoving(offer)}
         >
@@ -412,6 +486,7 @@ function OffersBoard({
           offerId={editing}
           saved={editedOffer}
           gone={goneElsewhere}
+          withdrawn={Boolean(editedOffer?.withdrawnAt)}
           full={offers.length >= OFFERS_MAX}
           startLabel={nextOfferName(offers)}
           start={editing === "new" ? carried : null}
@@ -441,8 +516,9 @@ function OffersBoard({
                     <span className="sr-only">Term</span>
                   </TableHead>
                   {offers.map((offer) => (
-                    <TableHead key={offer._id} scope="col" className="align-bottom font-medium text-foreground">
+                    <TableHead key={offer._id} scope="col" className="h-auto whitespace-normal py-2 align-bottom font-medium text-foreground">
                       {offer.label}
+                      {standing(offer)}
                     </TableHead>
                   ))}
                 </TableRow>
@@ -480,6 +556,7 @@ function OffersBoard({
             {offers.map((offer, index) => (
               <li key={offer._id} className="rounded-xl bg-card p-4 ring-1 ring-foreground/[0.07]">
                 <h3 className="font-medium">{offer.label}</h3>
+                {standing(offer)}
                 <dl className="mt-3 space-y-2 text-sm">
                   {columns[index].map(({ heading, value }) => (
                     <div key={heading}>
@@ -512,7 +589,7 @@ function OffersBoard({
         <Button
           type="button"
           variant="outline"
-          disabled={printing || offers.length === 0 || editorChanged}
+          disabled={printing || sellerPage.offers.length === 0 || editorChanged}
           onClick={() => void download()}
         >
           <FileText className="h-4 w-4" strokeWidth={1.5} />
@@ -526,10 +603,17 @@ function OffersBoard({
         <p className="mt-2 text-sm text-muted-foreground">
           {canEdit ? "Add an offer to make the PDF." : "There are no offers on this property yet."}
         </p>
+      ) : sellerPage.offers.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">{canEdit ? OFFER_WITHDRAWN.allOut : OFFER_WITHDRAWN.allOutViewer}</p>
       ) : editorChanged ? (
         <p className="mt-2 text-sm text-muted-foreground">Save first: the PDF shows the saved offers.</p>
       ) : null}
-      {offers.length > 0 && rowsLeftOff(offers).length > 0 ? (
+      {sellerPage.offers.length > 0 && sellerPage.leftOut > 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {canEdit ? OFFER_WITHDRAWN.leftOut(sellerPage.leftOut) : OFFER_WITHDRAWN.leftOutViewer(sellerPage.leftOut)}
+        </p>
+      ) : null}
+      {sellerPage.offers.length > 0 && rowsLeftOff(sellerPage.offers).length > 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">Rows with nothing entered are left off the PDF.</p>
       ) : null}
 
@@ -537,7 +621,10 @@ function OffersBoard({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {removing?.label}?</AlertDialogTitle>
-            <AlertDialogDescription>Its terms are deleted from this property. This cannot be undone.</AlertDialogDescription>
+            <AlertDialogDescription>
+              Its terms are deleted from this property. This cannot be undone.
+              {removing?.withdrawnAt ? null : ` ${OFFER_WITHDRAWN.removeInstead}`}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Keep it</AlertDialogCancel>
@@ -556,6 +643,7 @@ function OfferEditor({
   offerId,
   saved,
   gone,
+  withdrawn,
   full,
   startLabel,
   start,
@@ -571,6 +659,8 @@ function OfferEditor({
   saved: SavedOffer | null;
   /** The offer being changed was removed somewhere else: its terms stay on screen but cannot be saved to it. */
   gone: boolean;
+  /** The offer being changed is marked withdrawn (it stays so when its terms are saved). */
+  withdrawn: boolean;
   /** The property holds the most offers it can: nothing can be added as a new one. */
   full: boolean;
   /** The name a new offer starts with. */
@@ -751,6 +841,7 @@ function OfferEditor({
       <h3 id="offer-editor-heading" className="font-display text-lg">
         {isNew ? "A new offer" : `Changing ${saved?.label ?? loaded?.label ?? "the offer"}`}
       </h3>
+      {withdrawn ? <p className="mt-1 text-sm">{OFFER_WITHDRAWN.editing}</p> : null}
       {gone ? (
         <div role="status" className="mt-4 rounded-lg bg-warning-container px-4 py-3 text-sm text-warning">
           <p>This offer was removed somewhere else, so it cannot be saved here. Your terms are still below.</p>

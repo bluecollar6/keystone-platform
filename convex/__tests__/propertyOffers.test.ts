@@ -4,11 +4,13 @@ import type { Id } from "../_generated/dataModel";
 import {
   NO_CONTINGENCIES,
   OFFERS_MAX,
+  OFFER_WITHDRAWN,
   OFFER_ROW_HEADINGS,
   cleanOffer,
   formatOfferDate,
   isRealDate,
   offerRows,
+  offersForSellerPage,
   sameOffer,
   type OfferTerms,
 } from "../lib/offers";
@@ -154,6 +156,55 @@ describe("offers: saving and reading", () => {
     expect((await owner.query(api.propertyOffers.list, { propertyId: house }))[0].priceCents).toBe(41_000_000);
   });
 
+  it("a withdrawn offer stays on file with its terms, keeps its place, and can be ticked back on and un-withdrawn", async () => {
+    const { owner, house } = await setup();
+    const one = await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 1", 40_000_000) });
+    const two = await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 2", 41_500_000) });
+    const listed = () => owner.query(api.propertyOffers.list, { propertyId: house });
+    const [, before] = await listed();
+    await expect(owner.mutation(api.propertyOffers.showOnSellerPage, { id: two, on: true })).rejects.toThrow(
+      "Only a withdrawn offer can be ticked on or off the seller's page.",
+    );
+    await owner.mutation(api.propertyOffers.withdraw, { id: two, withdrawn: true });
+    const [first, withdrawn] = await listed();
+    expect(first._id).toBe(one);
+    expect(withdrawn).toMatchObject({ _id: two, label: "Offer 2", priceCents: 41_500_000 });
+    expect(withdrawn.withdrawnAt).toEqual(expect.any(Number));
+    expect(withdrawn.onSellerPage).toBeUndefined();
+    // Not a change to the terms: an editor open elsewhere can still save.
+    expect(withdrawn.updatedAt).toBe(before.updatedAt);
+    // Marking it again keeps the first date.
+    await owner.mutation(api.propertyOffers.withdraw, { id: two, withdrawn: true });
+    expect((await listed())[1].withdrawnAt).toBe(withdrawn.withdrawnAt);
+
+    await owner.mutation(api.propertyOffers.showOnSellerPage, { id: two, on: true });
+    expect((await listed())[1].onSellerPage).toBe(true);
+    // Saving its terms keeps it withdrawn and ticked on.
+    await owner.mutation(api.propertyOffers.update, { id: two, terms: offer("Offer 2", 41_000_000), basedOn: before.updatedAt });
+    expect((await listed())[1]).toMatchObject({ priceCents: 41_000_000, withdrawnAt: withdrawn.withdrawnAt, onSellerPage: true });
+    await owner.mutation(api.propertyOffers.showOnSellerPage, { id: two, on: false });
+    expect((await listed())[1].onSellerPage).toBeUndefined();
+
+    // Un-withdrawn: a standing offer again, the tick forgotten.
+    await owner.mutation(api.propertyOffers.showOnSellerPage, { id: two, on: true });
+    await owner.mutation(api.propertyOffers.withdraw, { id: two, withdrawn: false });
+    const [, back] = await listed();
+    expect(back.withdrawnAt).toBeUndefined();
+    expect(back.onSellerPage).toBeUndefined();
+  });
+
+  it("the seller's page: offers not withdrawn, and a withdrawn one only when ticked on, headed as withdrawn", () => {
+    const one = { ...offer("Offer 1", 1), _id: "o1" };
+    const two = { ...offer("Offer 2", 2), _id: "o2", withdrawnAt: 5 };
+    const three = { ...offer("Offer 3", 3), _id: "o3", withdrawnAt: 6, onSellerPage: true };
+    const page = offersForSellerPage([one, two, three]);
+    expect(page.offers.map((each) => [each._id, each.label])).toEqual([["o1", "Offer 1"], ["o3", "Offer 3 (withdrawn)"]]);
+    expect(page.leftOut).toBe(1);
+    expect(offersForSellerPage([one]).offers[0]).toBe(one);
+    expect(OFFER_WITHDRAWN.leftOut(1)).toBe("The PDF leaves out 1 withdrawn offer. To include it, tick Show on the seller's page under it.");
+    expect(OFFER_WITHDRAWN.leftOut(2)).toBe("The PDF leaves out 2 withdrawn offers. To include one, tick Show on the seller's page under it.");
+  });
+
   it("another workspace can do nothing with them, and nothing reaches across", async () => {
     const { owner, stranger, house, other } = await setup();
     const id = await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 1", 1) });
@@ -162,6 +213,8 @@ describe("offers: saving and reading", () => {
     await expect(stranger.mutation(api.propertyOffers.update, { id, terms: offer("x", 1), basedOn: 0 })).rejects.toThrow("Offer not found");
     await expect(stranger.mutation(api.propertyOffers.remove, { id })).rejects.toThrow("Offer not found");
     await expect(stranger.mutation(api.propertyOffers.move, { id, direction: "later" })).rejects.toThrow("Offer not found");
+    await expect(stranger.mutation(api.propertyOffers.withdraw, { id, withdrawn: true })).rejects.toThrow("Offer not found");
+    await expect(stranger.mutation(api.propertyOffers.showOnSellerPage, { id, on: true })).rejects.toThrow("Offer not found");
     await expect(owner.query(api.propertyOffers.list, { propertyId: other })).rejects.toThrow("Property not found");
     expect(await owner.query(api.propertyOffers.list, { propertyId: house })).toHaveLength(1);
   });
@@ -174,6 +227,8 @@ describe("offers: saving and reading", () => {
     await expect(helper.mutation(api.propertyOffers.update, { id, terms: offer("x", 1), basedOn: 0 })).rejects.toThrow("insufficient");
     await expect(helper.mutation(api.propertyOffers.remove, { id })).rejects.toThrow("insufficient");
     await expect(helper.mutation(api.propertyOffers.move, { id, direction: "later" })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyOffers.withdraw, { id, withdrawn: true })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyOffers.showOnSellerPage, { id, on: true })).rejects.toThrow("insufficient");
   });
 
   it("refuses the 13th offer and anything the screen refuses", async () => {

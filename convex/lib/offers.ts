@@ -77,6 +77,44 @@ export const OFFERS_NOT_ADVICE_VIEWER =
 export const OFFERS_NOT_ADVICE_PRINT =
   "The terms your agent entered, side by side. This sheet does not rank the offers or recommend one; each offer has its full terms.";
 
+/** Whether an offer was withdrawn, and whether it is still to go on the seller's page. Not terms. */
+export type OfferStanding = { withdrawnAt?: number; onSellerPage?: boolean };
+
+/** The words for a withdrawn offer, in one place (the screen and the tests read them from here). */
+export const OFFER_WITHDRAWN = {
+  mark: "Mark withdrawn",
+  unmark: "Mark not withdrawn",
+  markFor: (label: string) => `Mark ${label} withdrawn`,
+  unmarkFor: (label: string) => `Mark ${label} not withdrawn`,
+  on: (date: string) => `Withdrawn on ${date}`,
+  marked: (label: string) => `${label} is marked withdrawn.`,
+  unmarked: (label: string) => `${label} is no longer withdrawn.`,
+  tick: "Show on the seller's page",
+  tickFor: (label: string) => `Show ${label} on the seller's page`,
+  editing: "This offer is marked withdrawn.",
+  removeInstead: "To keep it on file, mark it withdrawn instead.",
+  leftOut: (count: number) =>
+    count === 1
+      ? "The PDF leaves out 1 withdrawn offer. To include it, tick Show on the seller's page under it."
+      : `The PDF leaves out ${count} withdrawn offers. To include one, tick Show on the seller's page under it.`,
+  allOut: "Every offer is withdrawn. Tick Show on the seller's page under one to print it.",
+  /** For a member who may only view: they cannot tick one on. */
+  leftOutViewer: (count: number) => `The PDF leaves out ${count === 1 ? "1 withdrawn offer" : `${count} withdrawn offers`}.`,
+  allOutViewer: "Every offer is withdrawn, so there is nothing to print.",
+  printed: (label: string) => `${label} (withdrawn)`,
+} as const;
+
+/**
+ * The offers on the seller's page, in the agent's order: every one not withdrawn, and a withdrawn one only when
+ * ticked back on, headed "(withdrawn)" so the seller is never shown it as still standing. Nothing else changes.
+ */
+export function offersForSellerPage<T extends OfferTerms & OfferStanding>(offers: T[]): { offers: T[]; leftOut: number } {
+  const shown = offers
+    .filter((offer) => !offer.withdrawnAt || offer.onSellerPage)
+    .map((offer) => (offer.withdrawnAt ? { ...offer, label: OFFER_WITHDRAWN.printed(offer.label) } : offer));
+  return { offers: shown, leftOut: offers.length - shown.length };
+}
+
 /** A real calendar date written "YYYY-MM-DD", between 2000 and 2100. */
 export function isRealDate(text: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);

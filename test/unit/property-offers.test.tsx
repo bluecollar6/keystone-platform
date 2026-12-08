@@ -8,7 +8,7 @@ import { offersPrintText } from "@/components/dashboard/property-offers-pdf";
 import type * as OffersPdf from "@/components/dashboard/property-offers-pdf";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { stageProgress, stepsFor } from "../../convex/lib/propertyStages";
-import { NO_CONTINGENCIES, OFFERS_NOT_ADVICE, OFFERS_NOT_ADVICE_VIEWER, offerRows, type OfferTerms } from "../../convex/lib/offers";
+import { NO_CONTINGENCIES, OFFERS_NOT_ADVICE, OFFERS_NOT_ADVICE_VIEWER, OFFER_WITHDRAWN, offerRows, type OfferTerms } from "../../convex/lib/offers";
 import type { Id } from "../../convex/_generated/dataModel";
 
 const state = vi.hoisted(() => ({
@@ -89,7 +89,12 @@ afterEach(() => {
 
 const agent = { name: "Sam Agent", phone: "239-555-0100", email: "sam@example.com", brokerageName: "Sample Realty" };
 const house = { _id: "p1" as Id<"properties">, address: "12 Palm Way", city: "Cape Coral", state: "FL", zip: "33904" };
-const saved = (id: string, label: string, priceCents: number, extra: Partial<OfferTerms> & { updatedAt?: number } = {}) => ({
+const saved = (
+  id: string,
+  label: string,
+  priceCents: number,
+  extra: Partial<OfferTerms> & { updatedAt?: number; withdrawnAt?: number; onSellerPage?: boolean } = {},
+) => ({
   _id: id,
   label,
   priceCents,
@@ -259,10 +264,109 @@ describe("offers: side by side", () => {
   it("a member who may only view sees the offers and can download them, nothing else", async () => {
     state.offers = three;
     render(<OffersSection property={house} agent={agent} canEdit={false} />);
-    for (const name of [/^Edit/, /^Move/, /^Remove/, "Add an offer"]) expect(section().queryAllByRole("button", { name })).toHaveLength(0);
+    for (const name of [/^Edit/, /^Move/, /^Remove/, /^Mark/, "Add an offer"]) expect(section().queryAllByRole("button", { name })).toHaveLength(0);
     fireEvent.click(section().getByRole("button", { name: "Download PDF" }));
     await waitFor(() => expect(state.pdf).toHaveBeenCalledOnce());
     expect(state.pdf.mock.calls[0][0]).toMatchObject({ address: "12 Palm Way, Cape Coral, FL 33904", offers: three });
+  });
+});
+
+describe("offers: withdrawn", () => {
+  const withdrawnOn = new Date(2026, 11, 8, 15, 0).getTime();
+
+  it("a withdrawn offer stays on the screen, marked in words, and is left off the seller's page unless ticked back on", async () => {
+    state.offers = [saved("o1", "Offer 1", 40_000_000), saved("o2", "Offer 2", 45_000_000, { withdrawnAt: withdrawnOn }), saved("o3", "Offer 3", 42_500_000)];
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    const table = within(section().getByRole("table", { name: "Offers side by side" }));
+    // Still in its place, with its terms; said in words (not a colour), on wide screens and phones alike.
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Term",
+      "Offer 1",
+      "Offer 2Withdrawn on December 8, 2026Show on the seller's page",
+      "Offer 3",
+    ]);
+    const cards = within(section().getByRole("list", { name: "Offers, one by one" }));
+    expect(cards.getByText("Withdrawn on December 8, 2026")).toBeInTheDocument();
+    expect(table.getByRole("button", { name: "Mark Offer 2 not withdrawn" })).toHaveTextContent("Mark not withdrawn");
+    expect(table.getByRole("button", { name: "Mark Offer 1 withdrawn" })).toHaveTextContent("Mark withdrawn");
+    // Left off the PDF, and said so.
+    expect(section().getByText("The PDF leaves out 1 withdrawn offer. To include it, tick Show on the seller's page under it.")).toBeInTheDocument();
+    fireEvent.click(section().getByRole("button", { name: "Download PDF" }));
+    await waitFor(() => expect(state.pdf).toHaveBeenCalledOnce());
+    expect((state.pdf.mock.calls[0][0] as { offers: { label: string }[] }).offers.map((offer) => offer.label)).toEqual(["Offer 1", "Offer 3"]);
+    // Ticking it back on, and marking or un-marking, save at once.
+    fireEvent.click(table.getByRole("checkbox", { name: "Show Offer 2 on the seller's page" }));
+    await waitFor(() => expect(callsTo("propertyOffers:showOnSellerPage")).toEqual([{ id: "o2", on: true }]));
+    fireEvent.click(table.getByRole("button", { name: "Mark Offer 2 not withdrawn" }));
+    await waitFor(() => expect(callsTo("propertyOffers:withdraw")).toEqual([{ id: "o2", withdrawn: false }]));
+    expect(toast.success).toHaveBeenCalledWith("Offer 2 is no longer withdrawn.");
+    fireEvent.click(table.getByRole("button", { name: "Mark Offer 3 withdrawn" }));
+    await waitFor(() => expect(callsTo("propertyOffers:withdraw")).toEqual([{ id: "o2", withdrawn: false }, { id: "o3", withdrawn: true }]));
+    expect(toast.success).toHaveBeenCalledWith("Offer 3 is marked withdrawn.");
+    for (const control of [...table.getAllByRole("button"), ...table.getAllByRole("checkbox").map((box) => box.closest("label")!)]) {
+      expect(control.className).toMatch(/(^| )min-h-11( |$)/);
+    }
+  });
+
+  it("ticked back on, it goes on the seller's page headed as withdrawn", async () => {
+    state.offers = [saved("o1", "Offer 1", 40_000_000), saved("o2", "Offer 2", 45_000_000, { withdrawnAt: withdrawnOn, onSellerPage: true })];
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    expect(within(section().getByRole("table", { name: "Offers side by side" })).getByRole("checkbox", { name: "Show Offer 2 on the seller's page" })).toBeChecked();
+    expect(section().queryByText(/The PDF leaves out/)).not.toBeInTheDocument();
+    fireEvent.click(section().getByRole("button", { name: "Download PDF" }));
+    await waitFor(() => expect(state.pdf).toHaveBeenCalledOnce());
+    expect((state.pdf.mock.calls[0][0] as { offers: { label: string }[] }).offers.map((offer) => offer.label)).toEqual(["Offer 1", "Offer 2 (withdrawn)"]);
+    expect(offersPrintText({ address: "12 Palm Way", offers: (state.pdf.mock.calls[0][0] as { offers: OfferTerms[] }).offers, preparedOn: new Date() }).pages[0].labels).toEqual([
+      "Offer 1",
+      "Offer 2 (withdrawn)",
+    ]);
+  });
+
+  it("every offer withdrawn and none ticked: nothing to print, and it says why", () => {
+    state.offers = [saved("o1", "Offer 1", 40_000_000, { withdrawnAt: withdrawnOn })];
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    expect(section().getByRole("button", { name: "Download PDF" })).toBeDisabled();
+    expect(section().getByText("Every offer is withdrawn. Tick Show on the seller's page under one to print it.")).toBeInTheDocument();
+  });
+
+  it("a member who may only view sees what is withdrawn and what the PDF leaves out, and can change neither", () => {
+    state.offers = [
+      saved("o1", "Offer 1", 40_000_000),
+      saved("o2", "Offer 2", 45_000_000, { withdrawnAt: withdrawnOn }),
+      saved("o3", "Offer 3", 42_500_000, { withdrawnAt: withdrawnOn, onSellerPage: true }),
+    ];
+    render(<OffersSection property={house} agent={agent} canEdit={false} />);
+    expect(section().queryAllByRole("checkbox")).toHaveLength(0);
+    expect(section().queryAllByRole("button", { name: /^Mark/ })).toHaveLength(0);
+    const table = within(section().getByRole("table", { name: "Offers side by side" }));
+    expect(table.getByText("Not on the seller's page.")).toBeInTheDocument();
+    expect(table.getByText("On the seller's page.")).toBeInTheDocument();
+    expect(section().getByText("The PDF leaves out 1 withdrawn offer.")).toBeInTheDocument();
+    cleanup();
+    state.offers = [saved("o2", "Offer 2", 45_000_000, { withdrawnAt: withdrawnOn })];
+    render(<OffersSection property={house} agent={agent} canEdit={false} />);
+    expect(section().getByText("Every offer is withdrawn, so there is nothing to print.")).toBeInTheDocument();
+  });
+
+  it("removing still deletes; for a standing offer it points to marking it withdrawn instead; editing says it is withdrawn", async () => {
+    state.offers = [saved("o1", "Offer 1", 40_000_000), saved("o2", "Offer 2", 45_000_000, { withdrawnAt: withdrawnOn })];
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    const table = within(section().getByRole("table", { name: "Offers side by side" }));
+    fireEvent.click(table.getByRole("button", { name: "Remove Offer 1" }));
+    let dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.getByText("Its terms are deleted from this property. This cannot be undone. To keep it on file, mark it withdrawn instead.")).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    fireEvent.click(table.getByRole("button", { name: "Remove Offer 2" }));
+    dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.getByText("Its terms are deleted from this property. This cannot be undone.")).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(callsTo("propertyOffers:remove")).toEqual([{ id: "o2" }]));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    fireEvent.click(table.getByRole("button", { name: "Edit Offer 2" }));
+    expect(editor().getByText(OFFER_WITHDRAWN.editing)).toBeInTheDocument();
+    // While it is open, it is not marked or un-marked from the board.
+    expect(table.getByRole("button", { name: "Mark Offer 2 not withdrawn" })).toBeDisabled();
   });
 });
 

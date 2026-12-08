@@ -1433,6 +1433,10 @@ export default defineSchema({
     escalationByCents: v.optional(v.number()),
     escalationNotes: v.optional(v.string()),
     notes: v.optional(v.string()),
+    // Withdrawn by the buyer: kept on file and on the screen, left off the seller's page unless ticked back on
+    // (onSellerPage, kept only when true). Neither is a term: changing them never changes updatedAt.
+    withdrawnAt: v.optional(v.number()),
+    onSellerPage: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
     updatedBy: v.string(),
