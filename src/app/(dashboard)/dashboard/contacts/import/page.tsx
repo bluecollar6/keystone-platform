@@ -395,7 +395,8 @@ export default function ImportContactsPage() {
           </div>
 
           {/* Insights Card */}
-          {insights && (insights.birthdaysThisWeek > 0 || developmentFeaturesEnabled) && (
+          {/* Its numbers cover at most 4,000 contacts; past that the card is left out rather than undercount. */}
+          {insights && insights.complete && (insights.birthdaysThisWeek > 0 || developmentFeaturesEnabled) && (
             <div className="space-y-4 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
               <h3 className="text-lg">
                 Quick Insights

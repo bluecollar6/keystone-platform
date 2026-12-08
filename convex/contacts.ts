@@ -296,6 +296,47 @@ export const list = query({
 });
 
 /**
+ * The first 500 contacts by name for a picker (the property page's Seller and the
+ * Tasks "Link Contact"), with `more` true when there are others past them, which
+ * the picker then offers to search for.
+ */
+export const pickList = query({
+  args: {},
+  returns: v.object({
+    contacts: v.array(v.object({ _id: v.id("contacts"), primaryName: v.string() })),
+    more: v.boolean(),
+  }),
+  handler: async (ctx) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const first = await contactsInOrder(ctx, org._id, "name").take(CONTACT_PAGE_ROWS + 1);
+    return {
+      contacts: first.slice(0, CONTACT_PAGE_ROWS).map((contact) => ({ _id: contact._id, primaryName: contact.primaryName })),
+      more: first.length > CONTACT_PAGE_ROWS,
+    };
+  },
+});
+
+/**
+ * Today's first-run steps: whether the workspace has any contact, and whether any
+ * of them has a tag. Looks for a tag among the first 4,000 by name at most.
+ */
+export const setupProgress = query({
+  args: {},
+  returns: v.object({ hasContacts: v.boolean(), hasTagged: v.boolean() }),
+  handler: async (ctx) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const first = await contactsInOrder(ctx, org._id, "name").first();
+    if (!first) return { hasContacts: false, hasTagged: false };
+    let read = 0;
+    for await (const contact of contactsInOrder(ctx, org._id, "name")) {
+      if (contact.tags?.length) return { hasContacts: true, hasTagged: true };
+      if (++read >= TAG_COUNT_CAP) break;
+    }
+    return { hasContacts: true, hasTagged: false };
+  },
+});
+
+/**
  * Toggle unsubscribe status for a contact.
  */
 export const toggleUnsubscribe = mutation({
@@ -334,18 +375,17 @@ export const updateTags = mutation({
 /**
  * Get insights after a contact import.
  * Returns: birthdays this week, contacts not reached in 90+ days, top scored contact.
+ * Looks through at most 4,000 contacts; `complete` is false when there were more,
+ * and the numbers then cover only those 4,000.
  */
 export const getImportInsights = query({
   args: {},
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    const contacts = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .collect();
-
-    const activeContacts = contacts.filter((c) => !c.deletedAt);
+    const read = await contactsInOrder(ctx, org._id, "name").take(TAG_COUNT_CAP + 1);
+    const complete = read.length <= TAG_COUNT_CAP;
+    const activeContacts = read.slice(0, TAG_COUNT_CAP);
     const now = Date.now();
     const ninetyDaysAgo = now - 90 * 24 * 60 * 60 * 1000;
 
@@ -365,6 +405,7 @@ export const getImportInsights = query({
       topScoredContact: topScored
         ? { name: topScored.primaryName, score: topScored.behavioralScore ?? 0 }
         : null,
+      complete,
     };
   },
 });

@@ -71,9 +71,7 @@ export function TestWorkspaceHome() {
     | PropertyRow[]
     | undefined;
   // Only used to tick off the first-run steps below.
-  const contacts = useAuthedQuery(api.contacts.list, {}) as
-    | { tags?: string[] }[]
-    | undefined;
+  const contacts = useAuthedQuery(api.contacts.setupProgress, {});
   const allTasks = useAuthedQuery(api.tasksCrud.list, {}) as
     | unknown[]
     | undefined;
@@ -106,7 +104,7 @@ export function TestWorkspaceHome() {
       action: "Add a property",
     },
     {
-      done: (contacts?.length ?? 0) > 0,
+      done: contacts?.hasContacts ?? false,
       title: "Bring in your contacts",
       detail:
         "Drop in an Excel or CSV file. We match the columns and you review everything before it is saved.",
@@ -114,7 +112,7 @@ export function TestWorkspaceHome() {
       action: "Import a file",
     },
     {
-      done: (contacts ?? []).some((contact) => contact.tags?.length),
+      done: contacts?.hasTagged ?? false,
       title: "Tag someone",
       detail:
         "Tags are labels like Buyer or Past Client. Open a contact and add one so you can find groups of people fast.",

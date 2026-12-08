@@ -7,6 +7,7 @@ import { useState } from "react";
 import { DUE_FILTERS, matchesDueFilter, type DueFilter } from "@/lib/task-due-filter";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { ContactSearchPicker, type PickList, type PickedContact } from "@/components/dashboard/contact-search-picker";
 import type { Doc, Id } from "../../../../../convex/_generated/dataModel";
 import { api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
@@ -476,7 +477,12 @@ function TaskForm({
   onSave: () => void;
   onCancel: () => void;
 }) {
-  const contacts = useAuthedQuery(api.contacts.list, {});
+  const pickList = useAuthedQuery(api.contacts.pickList, {}) as PickList | undefined;
+  // A contact found through "Search all your contacts", kept as an option once chosen.
+  const [found, setFound] = useState<PickedContact | null>(null);
+  const contacts = pickList && found && !pickList.contacts.some((c) => c._id === found._id)
+    ? [found, ...pickList.contacts]
+    : pickList?.contacts;
   const transactions = useAuthedQuery(
     api.transactions.list,
     developmentFeaturesEnabled ? {} : "skip",
@@ -684,7 +690,7 @@ function TaskForm({
             <Select
               items={[
                 { value: "none", label: "None" },
-                ...(contacts ?? []).map((c: Doc<"contacts">) => ({
+                ...(contacts ?? []).map((c) => ({
                   value: c._id,
                   label: c.primaryName,
                 })),
@@ -701,13 +707,23 @@ function TaskForm({
               <SelectContent>
                 <SelectItem value="none">None</SelectItem>
 
-                {contacts?.map((c: Doc<"contacts">) => (
+                {contacts?.map((c) => (
                   <SelectItem key={c._id} value={c._id}>
                     {c.primaryName}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {/* Only past the first 500 by name, which is all the list above can offer. */}
+            {pickList?.more ? (
+              <ContactSearchPicker
+                label="Search for a contact"
+                onPick={(contact) => {
+                  setFound(contact);
+                  setLinkedContactId(contact._id);
+                }}
+              />
+            ) : null}
           </div>
         )}
         {developmentFeaturesEnabled && (

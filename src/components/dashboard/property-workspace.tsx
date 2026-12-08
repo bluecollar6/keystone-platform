@@ -22,8 +22,9 @@ import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
 import { SocialSection } from "@/components/dashboard/property-social-posts";
 import { ReplaceAllPhotos } from "@/components/dashboard/property-photo-replace";
 import { WalkthroughOrder } from "@/components/dashboard/property-photo-order";
+import { ContactSearchPicker, type PickList, type PickedContact } from "@/components/dashboard/contact-search-picker";
 import { api } from "../../../convex/_generated/api";
-import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import type { Id } from "../../../convex/_generated/dataModel";
 import {
   MAX_PHOTOS_PER_PROPERTY,
   PROPERTY_STAGES,
@@ -421,7 +422,10 @@ const NUMBER_LABELS: Record<(typeof NUMBER_FIELDS)[number], string> = {
 function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
   const { property } = data;
   const update = useMutation(api.properties.update);
-  const contacts = useAuthedQuery(api.contacts.list, { limit: 500 }) as Doc<"contacts">[] | undefined;
+  const pickList = useAuthedQuery(api.contacts.pickList, {}) as PickList | undefined;
+  // A seller found through "Search all your contacts", kept as an option once chosen.
+  const [found, setFound] = useState<PickedContact | null>(null);
+  const contacts = pickList?.contacts;
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(() => ({
     address: property.address,
@@ -557,12 +561,26 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
               {data.seller && !contacts?.some((c) => c._id === data.seller?._id) ? (
                 <option value={data.seller._id}>{data.seller.name}</option>
               ) : null}
+              {found && found._id !== data.seller?._id && !contacts?.some((c) => c._id === found._id) ? (
+                <option value={found._id}>{found.primaryName}</option>
+              ) : null}
               {contacts?.map((contact) => (
                 <option key={contact._id} value={contact._id}>
                   {contact.primaryName}
                 </option>
               ))}
             </NativeSelect>
+            {/* Only past the first 500 by name, which is all the list above can offer. */}
+            {pickList?.more ? (
+              <ContactSearchPicker
+                label="Search for the seller"
+                disabled={!canEdit}
+                onPick={(contact) => {
+                  setFound(contact);
+                  set("sellerContactId")(contact._id);
+                }}
+              />
+            ) : null}
           </div>
         </div>
         {canEdit ? (

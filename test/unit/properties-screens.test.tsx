@@ -16,6 +16,9 @@ const state = vi.hoisted(() => ({
   photoOrder: undefined as unknown,
   calls: [] as { name: string; args: unknown }[],
   results: {} as Record<string, unknown>,
+  // The Seller picker's first 500 by name, and the search through everyone behind "Not in the list?".
+  pick: { contacts: [{ _id: "c1", primaryName: "Dana Seller" }], more: false } as unknown,
+  found: [] as unknown[],
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
@@ -27,7 +30,16 @@ vi.mock("convex/react", () => {
     state.calls.push({ name, args });
     return state.results[name] ?? null;
   };
-  return { useMutation: call, useAction: call };
+  return {
+    useMutation: call,
+    useAction: call,
+    useConvexAuth: () => ({ isAuthenticated: true }),
+    usePaginatedQuery: (_ref: unknown, args: { search?: string }) => ({
+      results: args.search === "zelda" ? state.found : [],
+      status: "Exhausted",
+      loadMore: () => {},
+    }),
+  };
 });
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
@@ -39,7 +51,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "properties:assistantStatus") return state.assistant;
     if (name === "propertySocial:forProperty") return state.social;
     if (name === "personalize:photoOrder") return state.photoOrder;
-    if (name === "contacts:list") return [{ _id: "c1", primaryName: "Dana Seller" }];
+    if (name === "contacts:pickList") return state.pick;
     return undefined;
   },
 }));
@@ -55,6 +67,8 @@ afterEach(() => {
   state.role = "owner";
   state.calls = [];
   state.results = {};
+  state.pick = { contacts: [{ _id: "c1", primaryName: "Dana Seller" }], more: false };
+  state.found = [];
 });
 
 function workspace(overrides: Record<string, unknown> = {}) {
@@ -833,6 +847,30 @@ describe("Property page", () => {
         extraFacts: [{ label: "Lot size", value: "0.23 acres" }], clearFields: ["listPrice"],
       },
     });
+  });
+
+  it("offers a search for a seller past the first 500 contacts only, and saves the one chosen", async () => {
+    state.workspace = workspace();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    openInfo();
+    let details = within(screen.getByRole("region", { name: "Property info" }));
+    expect(details.queryByRole("button", { name: "Not in the list? Search all your contacts" })).not.toBeInTheDocument();
+    cleanup();
+
+    state.pick = { contacts: [{ _id: "c1", primaryName: "Dana Seller" }], more: true };
+    state.found = [{ _id: "zelda", _creationTime: 1, primaryName: "Zelda Young", primaryEmail: "zelda@example.com" }];
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    openInfo();
+    details = within(screen.getByRole("region", { name: "Property info" }));
+    fireEvent.click(details.getByRole("button", { name: "Not in the list? Search all your contacts" }));
+    fireEvent.change(details.getByLabelText("Search for the seller"), { target: { value: "zelda" } });
+    fireEvent.click(details.getByRole("button", { name: "Zelda Young · zelda@example.com" }));
+    expect(details.getByLabelText("Seller")).toHaveValue("zelda");
+    expect(details.getByRole("option", { name: "Zelda Young" })).toBeInTheDocument();
+    expect(details.queryByLabelText("Search for the seller")).not.toBeInTheDocument();
+    fireEvent.click(details.getByRole("button", { name: "Save details" }));
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    expect(state.calls[0]).toMatchObject({ name: "properties:update", args: { sellerContactId: "zelda" } });
   });
 
   it("shows, under Property info, who confirmed the listing's photos are theirs, only when someone did", () => {
