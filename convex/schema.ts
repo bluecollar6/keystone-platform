@@ -325,17 +325,24 @@ export default defineSchema({
     lastContactedAt: v.optional(v.number()),
     deletedAt: v.optional(v.number()), // Soft delete timestamp
     createdAt: v.number(),
-    // The name as the list orders it (lib/contactPaging contactNameKey). Optional only until backfillNameKeys has run.
+    // The name as the list orders it, and the same turned around (lib/contactPaging). Optional only until
+    // backfillNameKeys has run.
     nameKey: v.optional(v.string()),
+    nameDesc: v.optional(v.string()),
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_email", ["organizationId", "primaryEmail"])
     .index("by_portalClerkUserId", ["portalClerkUserId"])
-    // The list's four orders. Each starts with deletedAt so the index itself leaves deleted contacts out.
+    // The list's orders. Each starts with deletedAt so the index itself leaves deleted contacts out. People who
+    // tie on the date or score stay in A to Z order: by nameKey when read lowest first, and by nameDesc
+    // when read highest first (a reversed key read backwards is A to Z).
     .index("by_organizationId_and_deletedAt_and_nameKey", ["organizationId", "deletedAt", "nameKey"])
-    .index("by_organizationId_and_deletedAt_and_createdAt", ["organizationId", "deletedAt", "createdAt"])
-    .index("by_organizationId_and_deletedAt_and_lastContactedAt", ["organizationId", "deletedAt", "lastContactedAt"])
-    .index("by_organizationId_and_deletedAt_and_behavioralScore", ["organizationId", "deletedAt", "behavioralScore"]),
+    .index("by_organizationId_and_deletedAt_and_createdAt_and_nameKey", ["organizationId", "deletedAt", "createdAt", "nameKey"])
+    .index("by_organizationId_and_deletedAt_and_createdAt_and_nameDesc", ["organizationId", "deletedAt", "createdAt", "nameDesc"])
+    .index("by_organizationId_and_deletedAt_and_lastContactedAt_and_nameKey", ["organizationId", "deletedAt", "lastContactedAt", "nameKey"])
+    .index("by_organizationId_and_deletedAt_and_lastContactedAt_and_nameDesc", ["organizationId", "deletedAt", "lastContactedAt", "nameDesc"])
+    .index("by_organizationId_and_deletedAt_and_behavioralScore_and_nameKey", ["organizationId", "deletedAt", "behavioralScore", "nameKey"])
+    .index("by_organizationId_and_deletedAt_and_behavioralScore_and_nameDesc", ["organizationId", "deletedAt", "behavioralScore", "nameDesc"]),
 
   // ─── Consent records (proof that a person agreed to be texted) ─────
   // One row per event, never edited: a grant from a form, or a withdrawal.

@@ -39,7 +39,10 @@ export function ContactWorkspace({
   const params = useSearchParams();
   const router = useRouter();
   const [search, setSearch] = useState(params.get("search") ?? "");
-  const [source, setSource] = useState(params.get("source") ?? "all");
+  const [source, setSource] = useState(() => {
+    const value = params.get("source");
+    return SOURCES.some(([known]) => known === value) ? (value as string) : "all";
+  });
   const [tag, setTag] = useState(params.get("tag") ?? "all");
   const [reach, setReach] = useState(params.get("reach") === "unsubscribed" ? "unsubscribed" : "all");
   const [sort, setSort] = useState<Sort>(() => {
@@ -50,8 +53,6 @@ export function ContactWorkspace({
   const [page, setPage] = useState(() => Math.max(0, Number.parseInt(params.get("page") ?? "0", 10) || 0));
   const [creating, setCreating] = useState(params.get("new") === "true");
   const writable = useCanEdit();
-  const filtered =
-    Boolean(search) || source !== "all" || tag !== "all" || reach !== "all";
   // The server searches, filters and sorts everyone; the pages arrive already in order.
   const list = useContactPages({
     sort,
@@ -62,40 +63,53 @@ export function ContactWorkspace({
     unsubscribedOnly: reach === "unsubscribed",
     needed: (page + 1) * PAGE_SIZE,
   });
-  const contacts = list.status === "LoadingFirstPage" ? undefined : list.results;
+  // Judged on the search actually sent, so emptying the box never shows "No contacts yet." for a moment.
+  const filtered =
+    Boolean(list.search) || source !== "all" || tag !== "all" || reach !== "all";
+  // A new order or filter keeps the previous rows on screen until its first page arrives.
+  const loadingFirst = list.status === "LoadingFirstPage";
   const tagList = useAuthedQuery(api.tags.list, {}) as
     | { tags: { name: string; count: number }[]; complete: boolean }
     | undefined;
   const tagOptions = tagList?.tags;
-  const sorted = contacts ?? [];
-  // Until everyone has been looked through, a later page may still be on its way, so it is not cut back.
-  const safePage = list.exhausted
+  const sorted = list.results;
+  // Until everyone has been looked through, a later page may still be on its way, so it is not cut back. While a
+  // new order loads, the page stays where the previous rows put it.
+  const safePage = list.exhausted || list.staleEveryone
     ? Math.min(page, Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1))
     : page;
   const rows = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  // Nothing to show for this page yet: never an empty message while the first page of an order is on its way.
+  const loadingRows = loadingFirst && !rows.length;
   const firstRow = safePage * PAGE_SIZE + 1;
   const lastRow = Math.min((safePage + 1) * PAGE_SIZE, sorted.length);
   // What the numbers can truthfully say: exact once everyone has been looked through, otherwise what is known.
-  const ceiling = CONTACT_COUNT_CEILING.toLocaleString("en-US");
-  const total = list.exhausted
-    ? `${sorted.length} ${sorted.length === 1 ? "contact" : "contacts"}`
-    : list.overCeiling
-      ? filtered
-        ? `${sorted.length} found so far`
-        : `More than ${ceiling} contacts`
-      : null;
-  const range = !rows.length
-    ? list.exhausted
-      ? "0 contacts"
-      : ""
+  const number = (n: number) => n.toLocaleString("en-US");
+  const ceiling = number(CONTACT_COUNT_CEILING);
+  const total = loadingFirst
+    ? null
     : list.exhausted
-      ? `${firstRow}–${lastRow} of ${sorted.length}`
+      ? `${number(sorted.length)} ${sorted.length === 1 ? "contact" : "contacts"}`
       : list.overCeiling
         ? filtered
-          ? `${firstRow}–${lastRow} of ${sorted.length} found so far`
-          : `${firstRow}–${lastRow} of more than ${ceiling}`
-        : `${firstRow}–${lastRow}`;
-  const looking = list.stillLooking && rows.length < PAGE_SIZE;
+          ? `${number(sorted.length)} found so far`
+          : `More than ${ceiling} contacts`
+        : null;
+  const shown = `${number(firstRow)}–${number(lastRow)}`;
+  const range = loadingFirst
+    ? "Loading…"
+    : !rows.length
+      ? list.exhausted
+        ? "0 contacts"
+        : ""
+      : list.exhausted
+        ? `${shown} of ${number(sorted.length)}`
+        : list.overCeiling
+          ? filtered
+            ? `${shown} of ${number(sorted.length)} found so far`
+            : `${shown} of more than ${ceiling}`
+          : shown;
+  const looking = !loadingFirst && list.stillLooking && rows.length < PAGE_SIZE;
   const active = selectedId ?? rows[0]?._id;
   const query = new URLSearchParams();
   if (search) query.set("search", search);
@@ -243,7 +257,7 @@ export function ContactWorkspace({
             </div>
           </div>
           <div className="max-h-[60vh] overflow-y-auto lg:max-h-[calc(100dvh-26rem)] lg:min-h-64">
-            {contacts === undefined ? (
+            {loadingRows ? (
               <p role="status" className="px-5 py-6 text-sm text-muted-foreground">
                 Loading contacts…
               </p>
@@ -334,7 +348,7 @@ export function ContactWorkspace({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={list.exhausted && (safePage + 1) * PAGE_SIZE >= sorted.length}
+                disabled={loadingFirst || (list.exhausted && (safePage + 1) * PAGE_SIZE >= sorted.length)}
                 onClick={() => setPage((value) => value + 1)}
               >
                 Next

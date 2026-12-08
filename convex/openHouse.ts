@@ -3,7 +3,7 @@ import { findPublicContactByEmail, validatePublicContact, verifyPublicChallenge,
 import { query, action, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { recordSmsConsent } from "./lib/smsConsent";
-import { contactNameKey } from "./lib/contactPaging";
+import { contactNameFields } from "./lib/contactPaging";
 
 /**
  * Register a visitor at an open house.
@@ -111,7 +111,7 @@ export const storeRegistration = internalMutation({
       const contactId = await ctx.db.insert("contacts", {
         organizationId: args.organizationId,
         primaryName: name,
-        nameKey: contactNameKey(name),
+        ...contactNameFields(name),
         primaryEmail: email,
         primaryPhone: phone,
         source: "openHouse",

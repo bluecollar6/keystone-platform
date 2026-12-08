@@ -3,7 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
-import { contactNameKey } from "../lib/contactPaging";
+import { contactNameDesc, contactNameKey } from "../lib/contactPaging";
 
 type T = ReturnType<typeof createTestConvex>;
 type Sort = "name" | "createdAt" | "lastContactedAt" | "behavioralScore";
@@ -108,6 +108,43 @@ describe("contacts.listPage: the whole list, page by page, on the server", () =>
     expect(descending.slice(0, 3).map((r) => r._id)).toEqual([await idOf(200), await idOf(300), await idOf(100)]);
   });
 
+  it("keeps people who tie on date added, last contact or score in name order, in both directions", async () => {
+    const t = createTestConvex();
+    await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+    const asA = t.withIdentity(makeIdentity("org_a"));
+    // One import batch: all three share one date added, no last contact and no score.
+    await asA.mutation(api.contactImport.importBatch, {
+      duplicateAction: "skip",
+      contacts: [{ primaryName: "Charlie" }, { primaryName: "Alice" }, { primaryName: "Bob" }],
+    });
+    const zed = await asA.mutation(api.contacts.create, { primaryName: "Zed Later" });
+    await t.run((ctx) => ctx.db.patch(zed, { createdAt: Date.now() + 60_000 }));
+    const names = async (sort: Sort, descending: boolean) => (await everything(asA, sort, descending)).map((r) => r.primaryName);
+    expect(await names("createdAt", false)).toEqual(["Alice", "Bob", "Charlie", "Zed Later"]);
+    expect(await names("createdAt", true)).toEqual(["Zed Later", "Alice", "Bob", "Charlie"]);
+    for (const sort of ["lastContactedAt", "behavioralScore"] as const) {
+      expect(await names(sort, false)).toEqual(["Alice", "Bob", "Charlie", "Zed Later"]);
+      expect(await names(sort, true)).toEqual(["Alice", "Bob", "Charlie", "Zed Later"]);
+    }
+  });
+
+  it("orders the turned-around name key exactly opposite to the name key", () => {
+    // "\uFF5E" sorts before an emoji by code point but after it by UTF-16 unit.
+    const names = ["ann", "Anna", "anne", "Émile", "emil", "zelda young", "Zoë", "b", "", "a b", "ab", "李", "😀 x", "\uFF5E", "😀"];
+    // Convex orders strings by code point (not JavaScript's UTF-16 "<"), so compare the same way.
+    const byCodePoint = (x: string, y: string) => {
+      const a = Array.from(x, (c) => c.codePointAt(0) ?? 0);
+      const b = Array.from(y, (c) => c.codePointAt(0) ?? 0);
+      for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i];
+      return a.length - b.length;
+    };
+    const ascending = [...names].sort((a, b) => byCodePoint(contactNameKey(a), contactNameKey(b)));
+    const byDesc = [...names].sort((a, b) => (contactNameDesc(a) > contactNameDesc(b) ? -1 : contactNameDesc(a) < contactNameDesc(b) ? 1 : 0));
+    expect(byDesc.map(contactNameKey)).toEqual(ascending.map(contactNameKey));
+    expect(contactNameDesc("Émile")).toBe(contactNameDesc("emile"));
+    expect(contactNameDesc("ann") > contactNameDesc("anna")).toBe(true);
+  });
+
   it("filters and searches across every page, not just the first 500", async () => {
     const { asA } = await seeded();
     const boat = await everything(asA, "name", false, { tag: "Boat Owner" });
@@ -124,15 +161,22 @@ describe("contacts.listPage: the whole list, page by page, on the server", () =>
     expect(await find("  zelda  ")).toEqual(["zelda young"]);
   });
 
-  it("refuses more than 500 at a time, a search that is too long, and anyone not signed in", async () => {
+  it("refuses more than 500 at a time and anyone not signed in, and cuts an over-long search instead of failing", async () => {
     const { t, asA } = await seeded();
     const args = { sort: "name" as const, descending: false };
     await expect(asA.query(api.contacts.listPage, { ...args, paginationOpts: { numItems: 501, cursor: null } })).rejects.toThrow(
       "Ask for fewer contacts at a time",
     );
-    await expect(
-      asA.query(api.contacts.listPage, { ...args, search: "x".repeat(201), paginationOpts: { numItems: 10, cursor: null } }),
-    ).rejects.toThrow("too long");
+    // A refusal here would take the whole dashboard down; the search is cut to 200 characters instead.
+    const long = await asA.query(api.contacts.listPage, { ...args, search: "x".repeat(5000), paginationOpts: { numItems: 10, cursor: null } });
+    expect(long.page).toEqual([]);
+    const emoji = await asA.query(api.contacts.listPage, { ...args, search: `${"x".repeat(199)}😀😀`, paginationOpts: { numItems: 10, cursor: null } });
+    expect(emoji.page).toEqual([]);
+    const cut = await everything(asA, "name", false, { search: `zelda${" ".repeat(10)}${"q".repeat(300)}` });
+    expect(cut).toEqual([]);
+    expect((await everything(asA, "name", false, { search: `${"zelda young".padEnd(200, " ")}zzz` })).map((r) => r.primaryName)).toEqual([
+      "zelda young",
+    ]);
     await expect(t.query(api.contacts.listPage, { ...args, paginationOpts: { numItems: 10, cursor: null } })).rejects.toThrow();
   });
 
@@ -205,6 +249,7 @@ describe("nameKey is kept wherever a name is written, and backfilled for older c
 
     const id = await asA.mutation(api.contacts.create, { primaryName: "  Ángela Ruiz " });
     expect(await keyOf(id)).toBe("angela ruiz");
+    expect((await t.run((ctx) => ctx.db.get(id)))?.nameDesc).toBe(contactNameDesc("angela ruiz"));
     await asA.mutation(api.contacts.update, { id, primaryName: "Zoë Brand" });
     expect(await keyOf(id)).toBe("zoe brand");
     await asA.mutation(api.contacts.update, { id, notes: "No name change" });
@@ -219,6 +264,11 @@ describe("nameKey is kept wherever a name is written, and backfilled for older c
     expect((await byEmail("visitor@example.com")).nameKey).toBe("open house");
     await t.mutation(internal.portalData.storeContactForm, { organizationId: org, name: "Web Lead", email: "lead@example.com" });
     expect((await byEmail("lead@example.com")).nameKey).toBe("web lead");
+    for (const email of ["iris@example.com", "visitor@example.com", "lead@example.com"]) {
+      const contact = await byEmail(email);
+      expect(contact.nameDesc).toBe(contactNameDesc(contact.primaryName));
+    }
+    expect((await t.run((ctx) => ctx.db.get(id)))?.nameDesc).toBe(contactNameDesc("Zoë Brand"));
   });
 
   it("backfillNameKeys fills every contact without one and carries on by itself until done", async () => {
@@ -236,7 +286,7 @@ describe("nameKey is kept wherever a name is written, and backfilled for older c
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     vi.useRealTimers();
     const all = await t.run((ctx) => ctx.db.query("contacts").collect());
-    expect(all.every((c) => c.nameKey === contactNameKey(c.primaryName))).toBe(true);
+    expect(all.every((c) => c.nameKey === contactNameKey(c.primaryName) && c.nameDesc === contactNameDesc(c.primaryName))).toBe(true);
     expect(all.find((c) => c.primaryName === "Stale")?.nameKey).toBe("stale");
   });
 });

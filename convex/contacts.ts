@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameKey } from "./lib/contactPaging";
+import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameFields, contactSearchText } from "./lib/contactPaging";
 
 const addressValidator = v.optional(
   v.object({
@@ -50,7 +50,7 @@ export const create = mutation({
     return await ctx.db.insert("contacts", {
       organizationId: org._id,
       primaryName: args.primaryName,
-      nameKey: contactNameKey(args.primaryName),
+      ...contactNameFields(args.primaryName),
       spouseName: args.spouseName,
       primaryPhone: args.primaryPhone,
       spousePhone: args.spousePhone,
@@ -116,7 +116,7 @@ export const update = mutation({
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
     }
-    if (updates.primaryName !== undefined) patch.nameKey = contactNameKey(updates.primaryName);
+    if (updates.primaryName !== undefined) Object.assign(patch, contactNameFields(updates.primaryName));
 
     for (const field of clearFields ?? []) {
       if (updates[field] !== undefined)
@@ -167,28 +167,45 @@ const contactSort = v.union(
 );
 
 /**
- * A workspace's contacts that are not deleted, in one of the list's orders.
- * The index itself leaves deleted contacts out, so nothing is filtered after reading.
+ * A workspace's contacts that are not deleted, in one of the list's orders, ready
+ * to be read with `.order(descending ? "desc" : "asc")`. The index itself leaves
+ * deleted contacts out, so nothing is filtered after reading. People who tie on
+ * the date or score come in A to Z order either way: read lowest first, the index
+ * ends with the name key; read highest first, it ends with the name key turned
+ * around, which read backwards is A to Z again.
  */
 export function contactsInOrder(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
   sort: "name" | "createdAt" | "lastContactedAt" | "behavioralScore",
+  descending = false,
 ) {
   const contacts = ctx.db.query("contacts");
   switch (sort) {
     case "createdAt":
-      return contacts.withIndex("by_organizationId_and_deletedAt_and_createdAt", (q) =>
-        q.eq("organizationId", organizationId).eq("deletedAt", undefined),
-      );
+      return descending
+        ? contacts.withIndex("by_organizationId_and_deletedAt_and_createdAt_and_nameDesc", (q) =>
+            q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+          )
+        : contacts.withIndex("by_organizationId_and_deletedAt_and_createdAt_and_nameKey", (q) =>
+            q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+          );
     case "lastContactedAt":
-      return contacts.withIndex("by_organizationId_and_deletedAt_and_lastContactedAt", (q) =>
-        q.eq("organizationId", organizationId).eq("deletedAt", undefined),
-      );
+      return descending
+        ? contacts.withIndex("by_organizationId_and_deletedAt_and_lastContactedAt_and_nameDesc", (q) =>
+            q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+          )
+        : contacts.withIndex("by_organizationId_and_deletedAt_and_lastContactedAt_and_nameKey", (q) =>
+            q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+          );
     case "behavioralScore":
-      return contacts.withIndex("by_organizationId_and_deletedAt_and_behavioralScore", (q) =>
-        q.eq("organizationId", organizationId).eq("deletedAt", undefined),
-      );
+      return descending
+        ? contacts.withIndex("by_organizationId_and_deletedAt_and_behavioralScore_and_nameDesc", (q) =>
+            q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+          )
+        : contacts.withIndex("by_organizationId_and_deletedAt_and_behavioralScore_and_nameKey", (q) =>
+            q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+          );
     default:
       return contacts.withIndex("by_organizationId_and_deletedAt_and_nameKey", (q) =>
         q.eq("organizationId", organizationId).eq("deletedAt", undefined),
@@ -240,9 +257,9 @@ export const listPage = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     if (args.paginationOpts.numItems > CONTACT_PAGE_ROWS) throw new Error("Ask for fewer contacts at a time");
-    const search = args.search?.trim();
-    if (search && search.length > 200) throw new Error("That search is too long");
-    const result = await contactsInOrder(ctx, org._id, args.sort)
+    // An over-long search is cut, never refused: a refusal here would take down the whole page.
+    const search = args.search === undefined ? undefined : contactSearchText(args.search);
+    const result = await contactsInOrder(ctx, org._id, args.sort, args.descending)
       .order(args.descending ? "desc" : "asc")
       .paginate(args.paginationOpts);
     const filter = { search, source: args.source, tag: args.tag, unsubscribedOnly: args.unsubscribedOnly };
@@ -370,10 +387,12 @@ export const normalizeLegacyEmails = internalMutation({
 });
 
 /**
- * One-time backfill of nameKey, which orders the contact list by name. Run once
- * after deploy with `{ cursor: null }`; it goes on by itself, 200 contacts at a
- * time, until every contact has one. Until it finishes, older contacts sort at
- * the top of the name order; none are hidden.
+ * One-time backfill of nameKey and nameDesc, which order the contact
+ * list by name and keep ties in name order. Run once after deploy with
+ * `{ cursor: null }`; it goes on by itself, 200 contacts at a time, until every
+ * contact has both. Safe to run again: it changes only what is missing or out of
+ * date. Until it finishes, older contacts sort at the top of the name order;
+ * none are hidden.
  */
 export const backfillNameKeys = internalMutation({
   args: { cursor: v.union(v.null(), v.string()) },
@@ -382,9 +401,9 @@ export const backfillNameKeys = internalMutation({
     const page = await ctx.db.query("contacts").paginate({ cursor, numItems: 200 });
     let updated = 0;
     for (const contact of page.page) {
-      const nameKey = contactNameKey(contact.primaryName);
-      if (contact.nameKey !== nameKey) {
-        await ctx.db.patch(contact._id, { nameKey });
+      const fields = contactNameFields(contact.primaryName);
+      if (contact.nameKey !== fields.nameKey || contact.nameDesc !== fields.nameDesc) {
+        await ctx.db.patch(contact._id, fields);
         updated++;
       }
     }
