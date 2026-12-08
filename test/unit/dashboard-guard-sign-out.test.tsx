@@ -76,3 +76,13 @@ it("signing out also forgets every unsaved showing and the seller update choices
   expect(window.sessionStorage.getItem("realplatform.showingDraft.v1:owner:p1:s2")).toBeNull();
   expect(window.sessionStorage.getItem("realplatform.sellerUpdate.v1:owner:p1")).toBeNull();
 });
+
+it("signing out also forgets the open house visitor half typed in this tab", () => {
+  window.sessionStorage.setItem("realplatform.openHouseDraft.v1:owner:p1", "{}");
+  auth.isSignedIn = true;
+  const { rerender } = render(<DashboardGuard><p>Tasks</p></DashboardGuard>);
+  expect(window.sessionStorage.getItem("realplatform.openHouseDraft.v1:owner:p1")).toBe("{}");
+  auth.isSignedIn = false;
+  rerender(<DashboardGuard><p>Tasks</p></DashboardGuard>);
+  expect(window.sessionStorage.getItem("realplatform.openHouseDraft.v1:owner:p1")).toBeNull();
+});

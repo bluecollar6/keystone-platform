@@ -103,6 +103,7 @@ const ACTIVITY_CONFIG: Record<
     label: "scanned a QR code",
     color: "text-primary",
   },
+  open_house_paper_sign_in: { icon: Building2, label: "came to the open house (paper sign-in)", color: "text-primary" },
 };
 
 /* ─── Helpers ─── */

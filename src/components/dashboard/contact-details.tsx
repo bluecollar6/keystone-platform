@@ -532,7 +532,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               activities.map((item) => (
                 <div key={item._id} className="border-b pb-4 text-sm">
                   <p className="font-medium capitalize">
-                    {item.activityType.replaceAll("_", " ")}
+                    {item.activityType === "open_house_paper_sign_in" ? `open house visit (paper sign-in)${typeof item.metadata?.address === "string" ? `: ${item.metadata.address}` : ""}` : item.activityType.replaceAll("_", " ")}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {date(item.timestamp)}

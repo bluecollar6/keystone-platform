@@ -1,0 +1,352 @@
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { contactNameFields } from "./lib/contactPaging";
+import { contactMatchKeys, contactPhoneKey } from "./lib/contactMatchKeys";
+import { tagsAsChanged } from "./lib/tagChanges";
+import { carryEmailStop } from "./lib/emailOptOut";
+import {
+  OPEN_HOUSE_VISITS_MAX,
+  VISITOR_TEXTING,
+  cleanVisitor,
+  firstWordMatches,
+  paperVisitStamp,
+  sameName,
+  utcDay,
+  visitDateLabel,
+  visitorProblems,
+  type VisitorTexting,
+} from "./lib/openHouseVisits";
+
+/**
+ * Who came to the open houses at a property, typed in by the agent from the paper sign-in sheet. Anyone in the
+ * workspace may read the list; only members who may edit can add or remove. Adding a visitor never sends anything,
+ * never enrols them in a campaign, never records consent and never raises an alert. A visitor who is already a
+ * contact keeps every detail as it is: only the visit is added.
+ */
+
+async function propertyIn(ctx: QueryCtx | MutationCtx, organizationId: Id<"organizations">, propertyId: Id<"properties">) {
+  const property = await ctx.db.get(propertyId);
+  if (!property || property.organizationId !== organizationId) throw new Error("Property not found");
+  return property;
+}
+
+/** The property's visits, newest open house first; one more than the limit, so a full list is noticed. */
+async function visitsOf(ctx: QueryCtx | MutationCtx, propertyId: Id<"properties">) {
+  return await ctx.db
+    .query("openHouseVisits")
+    .withIndex("by_propertyId_and_visitedOn", (q) => q.eq("propertyId", propertyId))
+    .order("desc")
+    .take(OPEN_HOUSE_VISITS_MAX + 1);
+}
+
+/** The most contacts read for one email or one phone number (a household, an office line): the index range only. */
+const HOLDERS_READ = 25;
+
+type Holder = { contact: Doc<"contacts">; holds: "email" | "phone" };
+
+/**
+ * The living contacts in the workspace holding this main email (newest first), then those holding this main phone
+ * that do not already hold the email: by index only, and bounded.
+ */
+async function holdersOf(ctx: MutationCtx, organizationId: Id<"organizations">, email?: string, phone?: string) {
+  const holders: Holder[] = [];
+  /** Whether a read stopped at its limit: there may be more holders than were read. */
+  let more = false;
+  if (email) {
+    const withEmail = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId_email", (q) => q.eq("organizationId", organizationId).eq("primaryEmail", email))
+      .order("desc")
+      .take(HOLDERS_READ);
+    if (withEmail.length === HOLDERS_READ) more = true;
+    for (const contact of withEmail) if (!contact.deletedAt) holders.push({ contact, holds: "email" });
+  }
+  const phoneKey = contactPhoneKey(phone);
+  if (phoneKey) {
+    const withPhone = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId_and_deletedAt_and_phoneKey", (q) =>
+        q.eq("organizationId", organizationId).eq("deletedAt", undefined).eq("phoneKey", phoneKey),
+      )
+      .order("desc")
+      .take(HOLDERS_READ);
+    if (withPhone.length === HOLDERS_READ) more = true;
+    for (const contact of withPhone) {
+      // The stored key may be cut short: the whole number is compared.
+      if (contactPhoneKey(contact.primaryPhone) !== phoneKey) continue;
+      if (holders.some((holder) => holder.contact._id === contact._id)) continue;
+      holders.push({ contact, holds: "phone" });
+    }
+  }
+  return { holders, more };
+}
+
+/**
+ * Whether this contact agreed to texts, in the same order of reasons as smsBlockReason (convex/lib/smsConsent.ts).
+ * Whether the workspace can text at all is said once for the whole list (textingSetUp).
+ */
+function texting(contact: Doc<"contacts">): VisitorTexting {
+  if (contact.smsConsent === "revoked") return "askedNot";
+  if (contact.unsubscribed) return "marketingStopped";
+  if (contact.smsConsent !== "granted") return "notAgreed";
+  return "agreed";
+}
+
+const visitor = v.object({
+  _id: v.id("openHouseVisits"),
+  visitedOn: v.string(),
+  /** Null once the contact has been removed. */
+  contactId: v.union(v.id("contacts"), v.null()),
+  name: v.string(),
+  /** The name written on the sheet, when the contact goes by another one; null otherwise. */
+  sheetName: v.union(v.string(), v.null()),
+  email: v.union(v.string(), v.null()),
+  phone: v.union(v.string(), v.null()),
+  /** The sheet's email or phone, while it still differs from the contact's; null once the contact holds it. */
+  sheetEmail: v.union(v.string(), v.null()),
+  sheetPhone: v.union(v.string(), v.null()),
+  texting: v.union(...VISITOR_TEXTING.map((state) => v.literal(state))),
+});
+
+/** The sheet's email, when the contact does not hold it. */
+function differentEmail(email: string | undefined, contact: Doc<"contacts">): string | null {
+  return email && email !== contact.primaryEmail?.trim().toLowerCase() ? email : null;
+}
+
+/** The sheet's phone, when the contact does not hold that number (compared on the whole number). */
+function differentPhone(phone: string | undefined, contact: Doc<"contacts">): string | null {
+  return phone && contactPhoneKey(phone) !== contactPhoneKey(contact.primaryPhone) ? phone : null;
+}
+
+export const list = query({
+  args: { propertyId: v.id("properties") },
+  returns: v.object({
+    visitors: v.array(visitor),
+    full: v.boolean(),
+    /** Whether the workspace can send texts at all (texting set up and approved by the carriers). */
+    textingSetUp: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    await propertyIn(ctx, org._id, args.propertyId);
+    const visits = (await visitsOf(ctx, args.propertyId)).filter((visit) => visit.organizationId === org._id);
+    const visitors = await Promise.all(
+      visits.slice(0, OPEN_HOUSE_VISITS_MAX).map(async (visit) => {
+        const contact = await ctx.db.get(visit.contactId);
+        if (!contact || contact.deletedAt || contact.organizationId !== org._id) {
+          // Removed means removed: not even the name on the sheet is shown.
+          return {
+            _id: visit._id,
+            visitedOn: visit.visitedOn,
+            contactId: null,
+            name: "Removed contact",
+            sheetName: null,
+            email: null,
+            phone: null,
+            sheetEmail: null,
+            sheetPhone: null,
+            texting: "removed" as const,
+          };
+        }
+        return {
+          _id: visit._id,
+          visitedOn: visit.visitedOn,
+          contactId: contact._id,
+          name: contact.primaryName,
+          sheetName: sameName(visit.sheetName, contact.primaryName) ? null : visit.sheetName,
+          email: contact.primaryEmail ?? null,
+          phone: contact.primaryPhone ?? null,
+          sheetEmail: differentEmail(visit.sheetEmail, contact),
+          sheetPhone: differentPhone(visit.sheetPhone, contact),
+          texting: texting(contact),
+        };
+      }),
+    );
+    return { visitors, full: visits.length >= OPEN_HOUSE_VISITS_MAX, textingSetUp: org.twilio10dlcStatus === "approved" };
+  },
+});
+
+/** Whether anyone is on the property's list: for the stage card's link, which shows anywhere once there are visits. */
+export const hasVisits = query({
+  args: { propertyId: v.id("properties") },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    await propertyIn(ctx, org._id, args.propertyId);
+    const first = await ctx.db
+      .query("openHouseVisits")
+      .withIndex("by_propertyId_and_visitedOn", (q) => q.eq("propertyId", args.propertyId))
+      .first();
+    return first !== null;
+  },
+});
+
+export const addFromPaper = mutation({
+  args: {
+    propertyId: v.id("properties"),
+    name: v.string(),
+    email: v.string(),
+    phone: v.string(),
+    visitedOn: v.string(),
+    /**
+     * The agent's answer when the name on the sheet is not the name of the contact holding the email or phone:
+     * a new contact, or the same person as that contact. Without it, such a visitor is not added: the question
+     * comes back instead.
+     */
+    choice: v.optional(
+      v.union(v.object({ kind: v.literal("new") }), v.object({ kind: v.literal("same"), contactId: v.id("contacts") })),
+    ),
+    /**
+     * The agent said the sheet has no email or phone they can read: the visitor is added with the name only.
+     * Without it, one of the two is asked for.
+     */
+    nameOnly: v.optional(v.boolean()),
+  },
+  returns: v.union(
+    v.object({
+      contactId: v.id("contacts"),
+      name: v.string(),
+      /** "new": a contact was made; "matched": an existing contact got the visit; "already": they were on the list. */
+      outcome: v.union(v.literal("new"), v.literal("matched"), v.literal("already")),
+      /** What the sheet says that the matched contact does not (never written to the contact). */
+      sheetEmail: v.union(v.string(), v.null()),
+      sheetPhone: v.union(v.string(), v.null()),
+    }),
+    v.object({
+      /** Nothing was written: the agent is asked who this is. */
+      outcome: v.literal("ask"),
+      sheetName: v.string(),
+      /**
+       * Every contact read holding the email or the phone (up to 25): those whose first or last word is the
+       * sheet's first word first, then the email's holders newest first, then the phone's.
+       */
+      candidates: v.array(v.object({ contactId: v.id("contacts"), name: v.string() })),
+      /** What they hold that the sheet has: the email, the phone number, or some one and some the other. */
+      holds: v.union(v.literal("email"), v.literal("phone"), v.literal("both")),
+      /** More contacts may hold them than were read. */
+      more: v.boolean(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getWritableOrg(ctx);
+    const property = await propertyIn(ctx, org._id, args.propertyId);
+    const form = { name: args.name, email: args.email, phone: args.phone, date: args.visitedOn };
+    // The server's clock is not the agent's time zone: a day past today is allowed.
+    const problem = Object.values(visitorProblems(form, utcDay(Date.now() + 86_400_000), { nameOnly: args.nameOnly === true }))[0];
+    if (problem) throw new Error(problem);
+    const clean = cleanVisitor(form);
+
+    // Who this is: a contact holding the email or phone with the same name, or the contact the agent said; a
+    // holder by another name is never assumed (a couple or a family share an email or a phone).
+    const { holders, more } = await holdersOf(ctx, org._id, clean.email, clean.phone);
+    let matched: Doc<"contacts"> | null = null;
+    if (args.choice?.kind === "same") {
+      const chosen = args.choice.contactId;
+      matched = holders.find((holder) => holder.contact._id === chosen)?.contact ?? null;
+      if (!matched) throw new Error("That contact no longer has this email or phone number. Add the visitor again.");
+    } else if (args.choice?.kind !== "new") {
+      matched = holders.find((holder) => sameName(holder.contact.primaryName, clean.name))?.contact ?? null;
+      if (!matched && holders.length > 0) {
+        const likelier = holders.filter((holder) => firstWordMatches(clean.name, holder.contact.primaryName));
+        const ordered = [...likelier, ...holders.filter((holder) => !likelier.includes(holder))];
+        const holds = new Set(holders.map((holder) => holder.holds));
+        return {
+          outcome: "ask" as const,
+          sheetName: clean.name,
+          candidates: ordered.slice(0, HOLDERS_READ).map((holder) => ({ contactId: holder.contact._id, name: holder.contact.primaryName })),
+          holds: holds.size > 1 ? ("both" as const) : [...holds][0],
+          more: more || ordered.length > HOLDERS_READ,
+        };
+      }
+    }
+
+    const visits = await visitsOf(ctx, args.propertyId);
+    // Typed twice from the same sheet: one visit per person per open house (said even when the list is full).
+    if (matched && visits.some((visit) => visit.contactId === matched._id && visit.visitedOn === clean.visitedOn)) {
+      return { contactId: matched._id, name: matched.primaryName, outcome: "already" as const, sheetEmail: null, sheetPhone: null };
+    }
+    // A name only, typed twice for the same open house: the visitor already on the list under that name, whose
+    // contact still has no email or phone, is the same line of the sheet (nothing else could tell them apart).
+    if (!clean.email && !clean.phone) {
+      for (const visit of visits) {
+        if (visit.visitedOn !== clean.visitedOn || !sameName(visit.sheetName, clean.name)) continue;
+        const contact = await ctx.db.get(visit.contactId);
+        if (contact && !contact.deletedAt && contact.organizationId === org._id && !contact.primaryEmail && !contact.primaryPhone) {
+          return { contactId: contact._id, name: contact.primaryName, outcome: "already" as const, sheetEmail: null, sheetPhone: null };
+        }
+      }
+    }
+    if (visits.length >= OPEN_HOUSE_VISITS_MAX) {
+      throw new Error(`A property holds up to ${OPEN_HOUSE_VISITS_MAX} visitors. Remove one to add another.`);
+    }
+
+    const now = Date.now();
+    let contactId: Id<"contacts">;
+    if (matched) {
+      contactId = matched._id;
+    } else {
+      contactId = await ctx.db.insert("contacts", {
+        organizationId: org._id,
+        primaryName: clean.name,
+        ...contactNameFields(clean.name),
+        ...contactMatchKeys({ primaryName: clean.name, primaryPhone: clean.phone }),
+        primaryEmail: clean.email,
+        primaryPhone: clean.phone,
+        source: "openHouse",
+        tags: await tagsAsChanged(ctx, org._id, ["Open House"]),
+        createdAt: now,
+      });
+      // An address that already asked to stop marketing emails stays stopped (also at an address shared with
+      // another contact who stopped it: a new contact is new at the address).
+      await carryEmailStop(ctx, contactId, identity);
+    }
+
+    // The sheet's email or phone, when it differs from the contact's: kept on the visit and shown under the visitor
+    // until the contact holds it. Never written to the contact.
+    const sheetEmail = matched ? differentEmail(clean.email, matched) : null;
+    const sheetPhone = matched ? differentPhone(clean.phone, matched) : null;
+    await ctx.db.insert("openHouseVisits", {
+      organizationId: org._id,
+      propertyId: property._id,
+      contactId,
+      visitedOn: clean.visitedOn,
+      sheetName: clean.name,
+      ...(sheetEmail ? { sheetEmail } : {}),
+      ...(sheetPhone ? { sheetPhone } : {}),
+      enteredBy: identity.subject,
+      createdAt: now,
+    });
+    // On the contact's activity, dated the open house day. Its own kind, which scoring gives no weight, and dated
+    // outside the scoring job's look-back: a typed-in sheet never changes a score and never raises an alert.
+    await ctx.db.insert("contactActivity", {
+      organizationId: org._id,
+      contactId,
+      activityType: "open_house_paper_sign_in",
+      timestamp: paperVisitStamp(clean.visitedOn, now),
+      metadata: {
+        address: property.address,
+        propertyAddress: property.address,
+        visitedOn: visitDateLabel(clean.visitedOn),
+        via: "paper",
+      },
+    });
+
+    if (!matched) return { contactId, name: clean.name, outcome: "new" as const, sheetEmail: null, sheetPhone: null };
+    return { contactId, name: matched.primaryName, outcome: "matched" as const, sheetEmail, sheetPhone };
+  },
+});
+
+/** Takes a visit off the list. The contact stays in the contacts. */
+export const remove = mutation({
+  args: { id: v.id("openHouseVisits") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const visit = await ctx.db.get(args.id);
+    if (!visit || visit.organizationId !== org._id) throw new Error("This visitor is no longer on the list.");
+    await ctx.db.delete(visit._id);
+    return null;
+  },
+});

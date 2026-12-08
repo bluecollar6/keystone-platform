@@ -506,7 +506,9 @@ export default defineSchema({
       v.literal("email_open"),
       v.literal("email_click"),
       v.literal("open_house_visit"),
-      v.literal("qr_scan")
+      v.literal("qr_scan"),
+      // A visit typed in from the paper sign-in sheet: shown, never scored (scoring has no weight for it).
+      v.literal("open_house_paper_sign_in")
     ),
     timestamp: v.number(),
     sessionId: v.optional(v.string()),
@@ -1457,4 +1459,21 @@ export default defineSchema({
     updatedAt: v.number(),
     updatedBy: v.string(),
   }).index("by_propertyId_and_date_and_time", ["propertyId", "date", "time"]),
+
+  // ─── Open house visitors on a property ─────────────────────────────
+  // Typed in by the agent from the paper sign-in sheet (convex/openHouseVisits.ts), up to 500 per property. The
+  // visitor's details live on the contact; a visit is only who came, to which property, on which day.
+  openHouseVisits: defineTable({
+    organizationId: v.id("organizations"),
+    propertyId: v.id("properties"),
+    contactId: v.id("contacts"),
+    visitedOn: v.string(), // the open house date, "YYYY-MM-DD"
+    sheetName: v.string(), // the name as written on the sheet (the contact may go by another)
+    // The sheet's email or phone, kept only when it differed from the contact's when the visit was added. Shown
+    // under the visitor while it still differs; never written to the contact by the program.
+    sheetEmail: v.optional(v.string()),
+    sheetPhone: v.optional(v.string()),
+    enteredBy: v.string(),
+    createdAt: v.number(),
+  }).index("by_propertyId_and_visitedOn", ["propertyId", "visitedOn"]),
 });

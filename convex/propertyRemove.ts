@@ -1,12 +1,16 @@
 import { v } from "convex/values";
 import { mutation } from "./_generated/server";
 import { getWritableOrg } from "./auth";
+import { OPEN_HOUSE_VISITS_MAX } from "./lib/openHouseVisits";
 
 const MAX_PHOTOS = 500;
 const MAX_POSTS = 200;
 const MAX_TASKS = 2000;
 const MAX_OFFERS = 50;
 const MAX_SHOWINGS = 400;
+/** Open house visits go in batches of 100, enough batches to pass the 500 a property can hold. */
+const OPEN_HOUSE_BATCH = 100;
+const OPEN_HOUSE_BATCHES = Math.ceil(OPEN_HOUSE_VISITS_MAX / OPEN_HOUSE_BATCH) + 1;
 
 /**
  * Delete a property for good, with everything made for it: its photos, its
@@ -66,6 +70,17 @@ export const remove = mutation({
       .withIndex("by_propertyId_and_date_and_time", (q) => q.eq("propertyId", property._id))
       .take(MAX_SHOWINGS);
     for (const showing of showings) await ctx.db.delete(showing._id);
+
+    // The list of who came to its open houses (at most 500), in batches. The visitors stay in the contacts, with
+    // the visit on their activity.
+    for (let batch = 0; batch < OPEN_HOUSE_BATCHES; batch++) {
+      const visits = await ctx.db
+        .query("openHouseVisits")
+        .withIndex("by_propertyId_and_visitedOn", (q) => q.eq("propertyId", property._id))
+        .take(OPEN_HOUSE_BATCH);
+      for (const visit of visits) await ctx.db.delete(visit._id);
+      if (visits.length < OPEN_HOUSE_BATCH) break;
+    }
 
     for (const storageId of [video?.filmStorageId, video?.posterStorageId, ...(video?.reels ?? []).map((reel) => reel.storageId)]) {
       if (storageId) await ctx.storage.delete(storageId);

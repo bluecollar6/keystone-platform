@@ -103,7 +103,7 @@ describe("where the net sheet sits on the property page", () => {
       render(<PropertyWorkspace id={"p1" as never} />);
       const row = screen.queryByRole("group", { name: "Tools for this stage" });
       expect(row && within(row).getAllByRole("button").map((button) => button.textContent)).toEqual(
-        stage === "live" ? ["Showings", "Net sheet", "Offers"] : null,
+        stage === "live" ? ["Showings", "Net sheet", "Offers", "Open house"] : null,
       );
       if (row) fireEvent.click(within(row).getByRole("button", { name: "Net sheet" }));
       expect(screen.getByRole("heading", { name: "Seller net sheet" })).toBeInTheDocument();
@@ -461,7 +461,7 @@ describe("deleting a property", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete this property" }));
     expect(
       await screen.findByText(
-        /^Its net sheet, offers, showings, photos, description, social posts, flyer and promo video are deleted with it\. This cannot be undone\./,
+        /^Its net sheet, offers, showings, open house list, photos, description, social posts, flyer and promo video are deleted with it\. The open house visitors stay in your contacts\. This cannot be undone\./,
       ),
     ).toBeInTheDocument();
   });

@@ -63,7 +63,7 @@ type StepDefinition = {
   /** Present when the data itself proves the step; absent for a manual tick. */
   auto?: (property: PropertySnapshot) => boolean;
   /** Where in the workspace this step is done, when the app has a tool for it. */
-  tool?: "details" | "photos" | "assistant" | "description" | "video" | "flyer" | "social" | "showings";
+  tool?: "details" | "photos" | "assistant" | "description" | "video" | "flyer" | "social" | "showings" | "openHouse";
   /** True when the tool for this step is planned but not built yet. */
   comingSoon?: boolean;
 };
@@ -182,6 +182,8 @@ export const PROPERTY_STEPS: StepDefinition[] = [
     stage: "live",
     label: "First open house held",
     hint: "Tick this after your first open house.",
+    // Still ticked by hand: the Open house tool prints the sheet and lists who came.
+    tool: "openHouse",
   },
   {
     key: "seller_updated",

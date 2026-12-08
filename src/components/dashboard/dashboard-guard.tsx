@@ -8,6 +8,7 @@ import { forgetContactLists } from "@/lib/contact-list-memory";
 import { forgetNetSheetDrafts } from "@/lib/net-sheet-drafts";
 import { forgetOfferDrafts } from "@/lib/offer-drafts";
 import { forgetShowingDrafts } from "@/lib/showing-drafts";
+import { forgetOpenHouseDrafts } from "@/lib/open-house-drafts";
 import { api } from "../../../convex/_generated/api";
 
 const ONBOARDING_PATH = "/dashboard/onboarding";
@@ -33,6 +34,7 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
       forgetNetSheetDrafts();
       forgetOfferDrafts();
       forgetShowingDrafts();
+      forgetOpenHouseDrafts();
     }
   }, [isSignedIn]);
   const org = useQuery(

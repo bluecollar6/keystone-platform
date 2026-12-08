@@ -74,4 +74,29 @@ describe("deleting a property", () => {
     await expect(t.mutation(api.propertyRemove.remove, { id })).rejects.toThrow();
     expect(await asA.query(api.properties.get, { id })).not.toBeNull();
   });
+
+  it("deletes the list of who came to its open houses, all 500 of a full one, and keeps the visitors in the contacts", async () => {
+    const { t, asA } = await setup();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    const other = await asA.mutation(api.properties.create, { address: "2 B St" });
+    const added = await asA.mutation(api.openHouseVisits.addFromPaper, { propertyId: id, name: "Ana Ruiz", email: "ana@example.com", phone: "", visitedOn: "2026-01-10" });
+    await asA.mutation(api.openHouseVisits.addFromPaper, { propertyId: other, name: "Bo Lee", email: "bo@example.com", phone: "", visitedOn: "2026-01-10" });
+    if (added.outcome === "ask") throw new Error("not asked");
+    // Filled to the most a property holds.
+    await t.run(async (ctx) => {
+      const property = (await ctx.db.get(id))!;
+      for (let i = 1; i < 500; i++) {
+        await ctx.db.insert("openHouseVisits", {
+          organizationId: property.organizationId, propertyId: id, contactId: added.contactId, visitedOn: "2026-01-03", sheetName: "Ana", enteredBy: "x", createdAt: i,
+        });
+      }
+    });
+    expect(await asA.query(api.openHouseVisits.hasVisits, { propertyId: id })).toBe(true);
+
+    expect(await asA.mutation(api.propertyRemove.remove, { id })).toEqual({ ok: true });
+    const left = await t.run(async (ctx) => (await ctx.db.query("openHouseVisits").collect()).map((visit) => visit.propertyId));
+    expect(left).toEqual([other]);
+    expect(await t.run((ctx) => ctx.db.get(added.contactId))).not.toBeNull();
+    expect(await asA.query(api.openHouseVisits.hasVisits, { propertyId: other })).toBe(true);
+  });
 });

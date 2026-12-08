@@ -768,7 +768,7 @@ describe("offers on the property page", () => {
     state.workspace = workspace("live");
     render(<PropertyWorkspace id={"p1" as never} />);
     const row = within(screen.getByRole("group", { name: "Tools for this stage" }));
-    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["Showings", "Net sheet", "Offers"]);
+    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["Showings", "Net sheet", "Offers", "Open house"]);
     expect(row.getByRole("button", { name: "Showings" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(row.getByRole("button", { name: "Net sheet" }));
     expect(screen.getByRole("heading", { name: "Seller net sheet" })).toBeInTheDocument();
