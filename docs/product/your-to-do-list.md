@@ -30,6 +30,8 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - Import contacts from a real Follow Up Boss, kvCORE or Google Contacts export file.
 - Open the flyer editor and the new screens on your phone and say what feels wrong.
 
+- **Seller net sheet (new, 2026-12-08).** 1. Click **Properties**, open a house (or add one: only the street address is needed). 2. Under the stage name, click **Seller net sheet: what the seller walks away with** (on other stages the link reads **Open the seller net sheet**). 3. Type the sale price, press **Start with the usual lines**, fill in the ones you know (for commission press **% of price** and type 6), press **Save**, then **Download PDF**. What should happen: the big figure is the price less your costs plus any credits, and the PDF is one clean page with "ESTIMATE" at the top, "not a closing statement" at the bottom and your contact line. Nothing is looked up: it uses only your numbers. Still awkward: a cost you do not know yet is simply left off the page (a "not yet known" option is being added). To undo: tell the bot "undo the net sheet".
+
 ## 2. Decide
 
 - **Which hidden screens should agents see?** Deals, templates, campaigns, newsletters, billing, the open house sign-in page and agent websites are built but switched off for everyone. Recommendation: switch on Deals first, because linking a property to its deal checklist is waiting on it. Several items on the bot's list build things on these screens that nobody can see until you choose.

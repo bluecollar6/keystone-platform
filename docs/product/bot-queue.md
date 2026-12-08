@@ -46,8 +46,8 @@ bottom, then the build list.
 | 34 | A record for each deal document: status, versions, history, five-year keeping | Research | large | yes | ready (hidden screen) |
 | 35 | "New price" on a Live property: price history and a relaunch with the existing posts | Build list #4 | large | yes | ready |
 | 36 | Florida stage checklist steps (flood disclosure, condo and estoppel clocks, wire warning) | Build list #10 | medium | yes | ready (wording needs an attorney) |
-| 37 | Seller net sheet with costs the agent types | Build list #8 | medium | yes | building (builder-2; built, uncommitted; in review and a walk; the county-aware part left out, waits for title companies) |
-| 38 | Offer comparison sheet | Build list #16 | medium | yes | planned and approved (builder-2); build after #37 is saved; no buyer-agent pay field, no ranking |
+| 37 | Seller net sheet with costs the agent types | Build list #8 | medium | yes | done 555ef8c (two reviews, walks C then B; a small follow-up set from the second walk is with builder-2; county-aware part waits for title companies) |
+| 38 | Offer comparison sheet | Build list #16 | medium | yes | building (builder-2), after the #37 follow-up set; no buyer-agent pay field, no ranking |
 | 39 | Homestead filing reminder step on Closed | Build list #19 | small | tiny | ready |
 
 ## Done
