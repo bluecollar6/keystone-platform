@@ -34,6 +34,8 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 
 - **Offer comparison sheet (new, 2026-12-08).** 1. Click **Properties** and open a house that is at the **Live** stage (click **4. Live** on a test house). 2. Press **Offers** in the "Net sheet | Offers" row. 3. Press **Add an offer**, fill in what you were told (for a 20% down payment press **% of price** and type 20), press **Add this offer**; repeat for each offer. 4. Use **Move left / Move right** to set the order, then **Download PDF**. What should happen: one landscape page with a column per offer, every cell in the same type, "In the order your agent listed them." under the title and a line saying it does not rank or recommend. Try typing 20 in the dollars box: at Save it asks whether you meant 20 percent. Still awkward: a withdrawn offer can only be deleted, and the net sheet cannot start from an offer's price (both are on your Decide list). To undo: tell the bot "undo the offers sheet".
 
+- **Stopping marketing emails, and your mailing address (new, 2026-12-08).** 1. Click **Settings**, find **Mailing address for your emails**, type your business address and press **Save mailing address** (if you filled in an office address in Personalize, press **Use your office address**). 2. Click **Contacts**, open a pretend contact, scroll to **Marketing emails**, press **Stop marketing emails**, type how they asked, press **Yes, stop emails**. 3. Add a second pretend contact with the same email address and open it. What should happen: the address saves and the line "Until this is filled in, no newsletter or follow-up email is sent." goes away; the first contact reads "Marketing emails stopped on (today)." with your note; the second starts stopped by itself and says who asked. The public unsubscribe page cannot be tried by you until the email service is connected (a tester opened it with a test link: one press, nothing asked). To undo: tell the bot "undo the unsubscribe work".
+
 ## 2. Decide
 
 - **Which hidden screens should agents see?** Deals, templates, campaigns, newsletters, billing, the open house sign-in page and agent websites are built but switched off for everyone. Recommendation: switch on Deals first, because linking a property to its deal checklist is waiting on it. Several items on the bot's list build things on these screens that nobody can see until you choose.
@@ -114,6 +116,11 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **The yellow banner on a stopped contact** says "Unsubscribed from marketing. Contact details remain available for reference." beside newer, plainer wording on the same page. A tester said it reads like a lawyer. It is older, finished wording, so the bot left it. Recommendation: let the bot reword it to "Marketing emails are stopped for this contact."
 - **When you connect the email service (Resend): leave click tracking OFF.** It rewrites links and makes emails longer after they were measured against Gmail's size limit.
 
+- **Ask the attorney (records):** are showing logs and offers received on a listing records a broker must keep for five years? Today deleting a property deletes its offers (and, when built, its showings). If they must be kept, the bot will make delete archive them instead.
+- **Ask the attorney (fair housing wording):** the showings log will say under the feedback box "Write what was said about the house, not about the people." Is that the right instruction?
+- **Check your showing service's terms** (ShowingTime or similar): may feedback that agents gave through it be passed to your seller word for word?
+- **"Seller update sent this week" on the Live checklist** is still marked coming soon. The showings tool being built is where that update is made. Decide: connect the step to the tool (it would then count toward "1 of 3 done" on Live). Recommendation: yes, once you have tried the tool.
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
@@ -127,6 +134,8 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Four conversations to book** (questions are written out in `reports/Estate Vision product legal tools.md`): a Florida real estate attorney (texting law first; also whether an agent's own listing may be read from Zillow by link, and the wording of the Florida checklist steps), a trademark attorney, an insurance broker, and a tax adviser (including one sentence we may say about deducting the subscription).
 - **Ask Florida Realtors** what a vendor forms licence costs.
 - **Someone qualified** to read the flyer wording check's phrase list and the assistant's output for fair housing.
+
+- **Before any newsletter or follow-up email can be sent, three things, all yours:** (1) an email service account (Resend) and its key on the backend, with click tracking left OFF; (2) the unsubscribe link secret on the real backend (the bot can set a random one in ten seconds when you say so: it costs nothing); (3) your mailing address typed into Settings. Until all three are there the program refuses to send and says which is missing. The bot set a random link secret on the TEST backend only on 2026-12-08, for a tester's walk; say if you want it removed.
 
 ## 4. The bot got stuck on
 

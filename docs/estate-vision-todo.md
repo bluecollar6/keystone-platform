@@ -280,7 +280,7 @@ session opened in the `murging` worktree:
 - [x] **Failed emails are probably recorded as sent.** Check against a real Resend account, then record failures and retry. (Fixed 2026-12-07 against a stand-in for the email service: recorded as failed, the agent is told, not counted, retried safely. Still to check with a real Resend account.)
 - [ ] Contact list stops at 500 people. Load in pages so nobody is hidden.
 - [x] "Last contact" date never updates when an email, text or call is logged. (Built 2026-12-07: updates on a logged call or a sent or received email or text; not on a note or a failed send.)
-- [ ] Unsubscribe link and mailing-address footer on every marketing email. Needed before any campaign or newsletter is sent.
+- [x] Unsubscribe link and mailing-address footer on every marketing email. Needed before any campaign or newsletter is sent. (Built 2026-12-08, e50c1ee. Before any email can go out the owner must set the link secret, connect the email service and type a mailing address in Settings: see docs/product/your-to-do-list.md.)
 - [ ] Campaigns: turning one off must stop its sends; add a contact to a campaign and pause or stop it from the contact page; edit a campaign after it is made. Do the unsubscribe link first.
 - [ ] Newsletters: fill in name fields, record opens and clicks, a proper editor instead of an HTML box.
 - [ ] Deal documents: upload a file instead of pasting a link; download all as one file.
