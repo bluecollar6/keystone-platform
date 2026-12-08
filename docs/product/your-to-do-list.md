@@ -125,6 +125,10 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Property search on agent websites: drop the exact "N listings found" count and numbered pages?** Today every search reads every listing in the workspace, which gets slow and costly with a full MLS feed. Reading in pages fixes it, but the page would then say "Showing 1 to 20" with Next and Back, not a total, and lose the sort by square feet. The screen is hidden. Recommendation: yes.
 - **What an unsubscribe by link stops.** It stops newsletters and follow-up emails, and also your one-to-one emails through the program to that person, and texts. The public page asks only about "newsletters and other marketing emails". Decide: (a) keep as is, (b) say the fuller list on the page, or (c) let one-to-one emails still go to someone who unsubscribed from marketing. Recommendation: (c) is how most programs work, but ask the attorney first; until then keep as is.
 
+- **Showings: should "I need to follow up" appear on Today?** A tester ticked it on two showings and expected Today to remind them; Today still said "Nothing is due". Today is a finished screen, so the bot did not change it; the tick now says "A reminder on this list only." Recommendation: yes, show them on Today, once you have tried the showings tool.
+- **Showings booked for later.** The log only takes showings that have happened. A tester wanted a place for one booked for Thursday. Recommendation: not yet; see if you miss it.
+- **Per-visitor limits are counted per agent's site.** One visitor gets the full allowance (3 contact messages, 60 searches a minute) on each agent's site separately, so traffic on one site can never block another's. Recommendation: keep.
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
