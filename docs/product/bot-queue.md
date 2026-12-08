@@ -116,3 +116,43 @@ try-out is there.
 - buildbot.pat.4263471+clerk_test@example.com ("Pat Heron Realty")
 - buildbot.pat.7181028+clerk_test@example.com ("Pat Rivera Homes"; one test house)
 - buildbot.pat.0997011+clerk_test@example.com (sign-up left half done when the site went down)
+
+## Colin's answers, 2026-12-08 (afternoon): work these are now allowed to change
+
+Colin answered the "waiting on me" list. Each line below is his decision; items marked FINISHED SCREEN are finished features he has now said may change for that one purpose only.
+
+| # | Decision | What to build | State |
+|---|---|---|---|
+| A2 | Grey example text out of boxes, older screens too | "For example: …" under the box (FINISHED SCREENS: Property info "More facts", Personalize, contact stop boxes, portal forms) | ready |
+| A3 | Paid "Fill in the form" button below the address box, outline (he plans to move away from showing prices on task buttons later) | FINISHED SCREEN: Add property form | ready |
+| A4 | Ask "Is this already listed?" when a house comes in from a live listing; start it further along | FINISHED SCREEN: Add property | ready |
+| A5 | Photos visible on any stage, but tidy: not every picture dumped on the page | plan needed (a compact strip that opens the photo tool) | plan |
+| A6 | "Add a property" on Today opens the form | FINISHED SCREEN: Today | ready |
+| A7 | Phone numbers printed as (201) 555-0102 | FINISHED: flyer, net sheet, seller update, offers PDF, open house sheet | ready |
+| A8 | Banner reads "Marketing emails are stopped for this contact." | FINISHED SCREEN: contact page | ready |
+| A9 | Warn before leaving Personalize unsaved | FINISHED SCREEN: Personalize | ready |
+| A10 | Ask the brokerage's name separately the first time a flyer is made | FINISHED: flyer flow | plan |
+| A11 | Photos attach as they upload (queue #41) | plan exists (builder-2, 2026-12-08) | ready |
+| A12 | No moving/removing photos while a promo video's photos are being sent | FINISHED: photo controls | ready |
+| A13 | Showings "get back to" and open house follow-ups on Today | FINISHED SCREEN: Today | plan |
+| A14 | An open house visit shows on the contact's main page; and (his question) people interested in a house listed on the property | plan needed | plan |
+| A15 | Offers: "withdrawn" mark | ready | ready |
+| A16 | Net sheet can start from an offer's price | ready | ready |
+| A17 | "3 offers" on the Properties list | FINISHED SCREEN: Properties list | ready |
+| A18 | Open house sign-in limit 20 a minute per open house, 60 across | change OPEN_HOUSE_SIGN_INS_PER_MINUTE and the page's own limiter; CLAUDE.md rule 5 line is Colin's to edit (ask him to, or to say "edit it") | ready |
+| A19 | Search: drop exact count and numbered pages; index and page the read | hidden screen | ready |
+| A21 | Clear the testers' pretend workspaces | do at the end of the session with removePeople | ready |
+| A23 | Delete the old hidden "Property flyers" screen | ready | ready |
+| A24 | Block a picture post download with no brokerage name | FINISHED: picture posts | ready |
+| A25 | Keep what a deleted house cost in the Settings total; never on the net sheet | ready | ready |
+| B26 | All hidden screens eventually, held cleanly so the menu is not overloaded | needs a menu plan for Colin to approve | plan for owner |
+| B28 | A note does not count as "contact" (it may be the agent's own reminder) | ready | ready |
+| B29 | Sends stop at the plan's number unless the agent has a higher plan or bought more | ready (hidden screens) | ready |
+| B33 | Push murging to GitHub: Colin said yes; the bot's push was blocked by its permissions, so Colin runs it | owner | owner |
+| B36 | Fewer links in the Live box | plan (a short list, or drop the links since the tool row is right below) | plan |
+| B37 | New price: a message to the seller confirming the price, to copy | after New price slice 1 | ready |
+| C38 | Marketing email only to people who opted in (check Florida and federal law) | paper open house visitors and imported contacts start with marketing email OFF | ready |
+| C39 | Email footer carries the brokerage's licensed name | needs the brokerage name field (A10) | ready after A10 |
+| C40 | An unsubscribe stops automated email only; the agent's own one-to-one email still goes | FINISHED: communicationActions.sendEmail refusal | ready |
+| C43 | Showings and offers are kept when a house is deleted | archive, not delete | ready |
+| C41/C42 | Colin: a paper tick should count for texts, and the agent should be able to agree for a client | NOT BUILT: this is federal texting law (TCPA); the bot will not build agent-asserted consent without the attorney's written yes | needs attorney |
