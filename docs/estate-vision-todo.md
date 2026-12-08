@@ -31,7 +31,7 @@ bottom of the section they belong to. Last updated 2026-12-06 (Design section an
 - [x] Keep a record on the property that the agent confirmed the listing and its photos are theirs (today the tick is checked but not stored) (Built 2026-12-07: kept with the date, who and where from; shown under Property info.)
 - [ ] Try the saved page in the browser, signed in: save a real listing page, choose the file, tick the box, and see the photos arrive. Not yet clicked through. Safari's own save format (.webarchive) and saved pages from Realtor.com and Redfin are untested
 - [x] Show small pictures of the photos about to be brought in, so a wrong one can be unticked before it is saved (Built 2026-12-07: each has a tick; unticked ones are left out.)
-- [ ] Replace imported photos in one step when better ones arrive later ("use these instead").
+- [x] Replace imported photos in one step when better ones arrive later ("use these instead"). (Built 2026-12-07: "Replace all photos" beside "Add photos". Refused while the property has a promo video or a plan for one.)
 - [x] If the agent is signed out when the button opens Estate Vision, the listing is lost after sign-in. Keep it across sign-in. (No longer applies, checked 2026-12-07: the browser button this was about has been removed.)
 - [ ] **Try a real PDF and a real long screenshot** through the import; so far only pasted text has been run against the real assistant.
 
@@ -58,7 +58,7 @@ Colin, 2026-12-03: agents will want flyers made their way, and their style repea
 Who they are
 - [x] Contact details: name, phone, email, brokerage, licence number, website. Used on flyers and posts (a Personalize page in the menu)
 - [x] Headshot and brokerage logo (in the Design section of Personalize; saved the moment they are chosen)
-- [ ] Team details, when the listing is shared by more than one agent
+- [ ] Team details, when the listing is shared by more than one agent The team name and people are kept in Personalize since 2026-12-07 (Contact line, "Your team"). Printing them on flyers is still to do: it changes the finished flyer, so it waits for your say.
 - [x] Small print line on flyers, typed by the agent
 - [ ] Required small print added automatically by state and brokerage rules
 
@@ -86,7 +86,7 @@ How they work
 - [ ] Which launch kit pieces they want made for every listing, and in what order
 - [ ] How often sellers get an update, and on which day
 - [ ] Spending: a monthly assistant budget, and whether small costs still need a click each time
-- [ ] Defaults for a new property: property type, city and state they mostly work in
+- [x] Defaults for a new property: property type, city and state they mostly work in (Built 2026-12-07: Personalize, Contact line, "Usual city, state and property type".)
 
 How they hear from Estate Vision
 - [ ] What to be reminded about, and by email or text

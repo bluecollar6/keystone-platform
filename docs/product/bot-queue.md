@@ -10,7 +10,7 @@ keep the Heritage look; anything that needs him goes on `your-to-do-list.md`.
 The computer crashed once from too many helpers at once; run at most one builder, one reviewer and one tester together.
 
 - Saved and reviewed, new-person walk owed (one tester is walking all four): "Read my website" (e9ad171, e2c4061), Add property (d61461d, 0d36cbb), Replace all photos (c4cd205), assistant cost card in Settings (12e755b).
-- Building, uncommitted: #9 team in Personalize (done, awaiting review) and #14 usual city, state and property type.
+- Saved and reviewed, walk owed: #9 team in Personalize and #14 usual city, state and property type.
 - The owner's site on port 3000 is down (not ours to restart); the bot's copy runs on port 3100.
 
 ## Up next
@@ -21,11 +21,9 @@ bottom, then the build list.
 | # | What | Section | Size | Needs backend change | State |
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
-| 9 | Team name and members kept in Personalize (not printed on flyers yet) | Personalize | medium | yes | ready |
 | 11 | "Put in walkthrough order" button for a property's photos | Personalize / Assistant quality | small | no | ready |
 | 12 | The agent's usual photo order saved in Personalize and applied once photos are read | Personalize | medium | yes | ready |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
-| 14 | Defaults for a new property: property type, city and state | Personalize | small | yes | ready |
 | 15 | "Check more deeply" beside the flyer's wording check (a button that only adds; a few cents, stand-in for the test) | Launch kit | medium | yes | ready (stand-in) |
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
 | 17 | "Property flyer" ticks itself on the Marketing checklist once the flyer is downloaded | Launch kit | small | tiny | ready |
@@ -54,10 +52,11 @@ bottom, then the build list.
 ## Done
 | What | Saved as | Date | New-person grade |
 |------|----------|------|------------------|
+| Personalize: "Your team (optional)" kept on file; "Usual city, state and property type" that Add property fills in | HEAD of 2026-12-07 after 9cc00a3 | 2026-12-07 | walk owed |
 | "Replace all photos": swap a property's photos for a new set in one step; refused while the property has a promo video | c4cd205 | 2026-12-07 | walk owed |
 | Settings card: what the assistant's listing imports have cost, this month and all time | 12e755b | 2026-12-07 | walk owed |
 | Add property: small pictures of the copied photos with a tick each; the "my own listing" tick kept on the property; a truthful message when a link cannot be read; opens on the photos; warns when the house is already in Properties | d61461d | 2026-12-07 | C on the first walk, fixed; re-walk owed |
-| Personalize: "Read my website" brings in logo, colours and details where missing; "Use my logo's colours" | e9ad171 | 2026-12-07 | walk and second review owed |
+| Personalize: "Read my website" brings in logo, colours and details where missing; "Use my logo's colours" | e9ad171 | 2026-12-07 | A (third walk) |
 | "Last contacted" updates on a logged call or a sent or received email or text; never on a note or a failed send | 7bb4414 | 2026-12-07 | not walked: no screen changed; reviewed twice |
 | A refused email is recorded and shown as failed, keeps what was typed, is not counted, is retried safely; drip, newsletter and weekly report too | 7bb4414 | 2026-12-07 | not walked: needs a real email service; reviewed twice |
 
@@ -99,4 +98,5 @@ try-out is there.
 - buildbot.pat.2227411+clerk_test@example.com ("Pat Rivers Realty"; one test house)
 - buildbot.pat.3793815+clerk_test@example.com ("Pat Rivers Realty")
 - buildbot.pat.9670364+clerk_test@example.com ("Pat Sandoval Homes"; one test house)
+- buildbot.pat.4263471+clerk_test@example.com ("Pat Heron Realty")
 - buildbot.pat.0997011+clerk_test@example.com (sign-up left half done when the site went down)
