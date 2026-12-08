@@ -7,7 +7,7 @@ import { NET_SHEET_MAX_LINES, type NetSheetLine } from "../../convex/lib/netShee
  */
 
 /** One line as it is on the screen: what was typed, before it is read as money. */
-export type NetSheetRow = { key: string; label: string; credit: boolean; percent: boolean; value: string };
+export type NetSheetRow = { key: string; label: string; credit: boolean; percent: boolean; value: string; unknown?: boolean };
 export type SavedNetSheet = { salePriceCents: number | null; lines: NetSheetLine[]; updatedAt: number };
 /** The boxes as typed, and the saved copy they were started from (so a newer save elsewhere is noticed). */
 export type NetSheetDraft = { priceText: string; rows: NetSheetRow[]; loaded: SavedNetSheet | null };
@@ -18,15 +18,16 @@ const TEXT_MAX = 100;
 
 const text = (value: unknown, max = TEXT_MAX): value is string => typeof value === "string" && value.length <= max;
 const count = (value: unknown) => value === undefined || (typeof value === "number" && Number.isFinite(value));
+const flag = (value: unknown) => value === undefined || typeof value === "boolean";
 
 function isRow(value: unknown): value is NetSheetRow {
   const row = value as NetSheetRow;
-  return Boolean(row) && text(row.key, 40) && text(row.label) && typeof row.credit === "boolean" && typeof row.percent === "boolean" && text(row.value);
+  return Boolean(row) && text(row.key, 40) && text(row.label) && typeof row.credit === "boolean" && typeof row.percent === "boolean" && text(row.value) && flag(row.unknown);
 }
 
 function isLine(value: unknown): value is NetSheetLine {
   const line = value as NetSheetLine;
-  return Boolean(line) && text(line.key, 40) && text(line.label) && typeof line.credit === "boolean" && count(line.amountCents) && count(line.percentHundredths);
+  return Boolean(line) && text(line.key, 40) && text(line.label) && typeof line.credit === "boolean" && count(line.amountCents) && count(line.percentHundredths) && flag(line.showUnknown);
 }
 
 function isSaved(value: unknown): value is SavedNetSheet {

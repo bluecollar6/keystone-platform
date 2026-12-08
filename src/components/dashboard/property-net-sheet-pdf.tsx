@@ -30,7 +30,7 @@ export function preparedAt(when: Date): string {
 /**
  * Everything the seller's copy says, in order. Only what the agent typed, the arithmetic on it, the not-advice
  * line and the agent's own contact block: no tax rate, no county custom, no advice, no platform name. Lines with
- * no amount are left off: they are not counted, so the page is clean and nothing is hidden.
+ * no amount are left off (they are not counted), unless the agent asked for one to print as not yet known.
  */
 export function netSheetPrintText({ address, sellerName, salePriceCents, lines, agent, preparedOn }: NetSheetPrint) {
   const totals = netSheetTotals(salePriceCents, lines);
@@ -41,7 +41,8 @@ export function netSheetPrintText({ address, sellerName, salePriceCents, lines, 
     preparedFor: sellerName?.trim() ? `Prepared for ${sellerName.trim()}` : null,
     preparedOn: `Prepared ${preparedAt(preparedOn)}`,
     price: { label: "Sale price", amount: formatCents(salePriceCents) },
-    rows: totals.lines.flatMap(({ line, cents }) => (cents === null ? [] : [{ line, cents }])).map(({ line, cents }) => ({
+    // A blank line prints only when the agent asked for it to show as not yet known.
+    rows: totals.lines.filter(({ line, cents }) => cents !== null || line.showUnknown).map(({ line, cents }) => ({
       label: line.label,
       detail: [
         line.percentHundredths !== undefined ? `${formatPercent(line.percentHundredths)}% of the price` : "",
@@ -49,7 +50,7 @@ export function netSheetPrintText({ address, sellerName, salePriceCents, lines, 
       ]
         .filter(Boolean)
         .join(", "),
-      amount: lineAmount(cents, line.credit),
+      amount: cents === null ? "not yet known, not included" : lineAmount(cents, line.credit),
     })),
     net: { label: "Estimated net to the seller", amount: formatCents(net) },
     short: net < 0 ? shortfallText(net, totals.creditsCents) : null,

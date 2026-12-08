@@ -187,7 +187,8 @@ describe("filling in the net sheet", () => {
     fireEvent.click(section().getByRole("button", { name: "Add a line" }));
     fireEvent.change(section().getByLabelText("Amount in dollars"), { target: { value: "-50" } });
     fireEvent.click(section().getByRole("button", { name: "Save" }));
-    expect(section().getAllByText("Enter an amount in dollars, like 412,345.67.")).toHaveLength(2);
+    expect(section().getByText("Enter an amount in dollars, like 412,345.67.")).toBeInTheDocument();
+    expect(section().getByText("Leave off the minus sign: costs are taken off for you.")).toBeInTheDocument();
     expect(section().getByText("Give this line a description.")).toBeInTheDocument();
     expect(saved()).toHaveLength(0);
   });
@@ -728,6 +729,127 @@ describe("after the re-review", () => {
     rerender(<PropertyWorkspace id={"p1" as never} show="flyer" />);
     rerender(<PropertyWorkspace id={"p1" as never} show="netSheet" />);
     expect(scroll).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("after the second walk", () => {
+  const addLine = (label: string) => {
+    fireEvent.click(section().getByRole("button", { name: "Add a line" }));
+    const boxes = section().getAllByRole("textbox", { name: /^Description, line/ });
+    fireEvent.change(boxes[boxes.length - 1], { target: { value: label } });
+    return boxes.length;
+  };
+
+  it("shows no net while a figure cannot be read, and says what to do instead", () => {
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "425,000" } });
+    const n = addLine("Mortgage payoff");
+    fireEvent.change(section().getByRole("textbox", { name: `Amount in dollars, line ${n}` }), { target: { value: "61,513.8o" } });
+    expect(section().getByText("Fix the figure that cannot be read to see the seller's net.")).toBeInTheDocument();
+    expect(section().queryByText("Estimated net to the seller")).not.toBeInTheDocument();
+    expect(section().queryByText("$425,000.00")).not.toBeInTheDocument();
+    const m = addLine("Repairs");
+    fireEvent.change(section().getByRole("textbox", { name: `Amount in dollars, line ${m}` }), { target: { value: "x" } });
+    expect(section().getByText("Fix the figures that cannot be read to see the seller's net.")).toBeInTheDocument();
+  });
+
+  it("a blank line can print as not yet known; the tick is there only while the line has no amount, and the total is unchanged", async () => {
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "425,000" } });
+    addLine("Repairs");
+    addLine("Seller concessions");
+    const tick = section().getByRole("checkbox", { name: "Show on the PDF as not yet known, line 1" });
+    fireEvent.click(tick);
+    expect(section().getByText("not yet known")).toBeInTheDocument();
+    expect(section().getByText("$425,000.00")).toBeInTheDocument();
+    // Typing an amount hides the tick and the line no longer asks to print as unknown.
+    const amount = section().getByRole("textbox", { name: "Amount in dollars, line 2" });
+    fireEvent.change(amount, { target: { value: "500" } });
+    expect(section().queryByRole("checkbox", { name: "Show on the PDF as not yet known, line 2" })).not.toBeInTheDocument();
+    fireEvent.click(section().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    const [sent] = saved() as { lines: Record<string, unknown>[] }[];
+    expect(sent.lines[0]).toMatchObject({ label: "Repairs", showUnknown: true });
+    expect(sent.lines[1]).not.toHaveProperty("showUnknown");
+  });
+
+  it("by Download, counts what prints as not yet known and what is left off; the PDF prints the ticked line", () => {
+    const lines = [
+      { key: "a", label: "Commission", credit: false, percentHundredths: 600 },
+      { key: "b", label: "Repairs", credit: false, showUnknown: true },
+      { key: "c", label: "Seller concessions", credit: false },
+      { key: "d", label: "Property tax proration", credit: false },
+    ];
+    state.sheet = { salePriceCents: 42_500_000, lines, updatedAt: 1 };
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    expect(section().getByText("1 line prints as not yet known. 2 lines with no amount are left off the PDF.")).toBeInTheDocument();
+    const text = netSheetPrintText({ address: "x", salePriceCents: 42_500_000, lines, preparedOn: new Date() });
+    expect(text.rows).toEqual([
+      { label: "Commission", detail: "6% of the price", amount: "-$25,500.00" },
+      { label: "Repairs", detail: "", amount: "not yet known, not included" },
+    ]);
+    expect(text.net.amount).toBe("$399,500.00");
+  });
+
+  it("under a percent of 20 or more, says what it works out to, without guessing", () => {
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "389,900" } });
+    addLine("Commission");
+    fireEvent.click(within(section().getByRole("group", { name: "How Commission is entered" })).getByRole("button", { name: "% of price" }));
+    const percent = section().getByRole("textbox", { name: "Percent of the sale price, line 1" });
+    fireEvent.change(percent, { target: { value: "55" } });
+    expect(section().getByText("55% of the price is $214,445.00.")).toBeInTheDocument();
+    expect(percent).toHaveAccessibleDescription("Like 6 or 0.70 55% of the price is $214,445.00.");
+    fireEvent.change(percent, { target: { value: "20" } });
+    expect(section().getByText("20% of the price is $77,980.00.")).toBeInTheDocument();
+    fireEvent.change(percent, { target: { value: "19.99" } });
+    expect(section().queryByText(/of the price is/)).not.toBeInTheDocument();
+  });
+
+  it("says what to do about a minus sign or a percent sign in a dollar box", () => {
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    addLine("Repairs");
+    const amount = section().getByRole("textbox", { name: "Amount in dollars, line 1" });
+    fireEvent.blur(amount);
+    for (const [typed, message] of [
+      ["-500", "Leave off the minus sign: costs are taken off for you."],
+      ["$-500", "Leave off the minus sign: costs are taken off for you."],
+      ["6%", "For a percent, press % of price."],
+    ]) {
+      fireEvent.change(amount, { target: { value: typed } });
+      expect(section().getByText(message)).toBeInTheDocument();
+    }
+    fireEvent.click(section().getByRole("checkbox", { name: "Adds to what the seller receives, line 1" }));
+    fireEvent.change(amount, { target: { value: "-250" } });
+    expect(section().getByText("Leave off the minus sign: credits are added for you.")).toBeInTheDocument();
+  });
+
+  it("the Amount / % of price switch is a pair of pressable buttons, 44 px tall on a phone", () => {
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    addLine("Repairs");
+    const group = section().getByRole("group", { name: "How Repairs is entered" });
+    for (const button of within(group).getAllByRole("button")) expect(button.className).toMatch(/(^| )min-h-11( |$)/);
+    expect(within(group).getByRole("button", { name: "Amount" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: "% of price" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("says 'Save to make the PDF.' while a price is typed but unsaved", () => {
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    expect(section().getByText("Add the sale price and save to make the PDF.")).toBeInTheDocument();
+    fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "425,000" } });
+    expect(section().getByText("Save to make the PDF.")).toBeInTheDocument();
+    expect(section().queryByText("Add the sale price and save to make the PDF.")).not.toBeInTheDocument();
+  });
+
+  it("warns beside Save when the sheet has lines and the price box is empty, and still lets it be saved", async () => {
+    state.sheet = { salePriceCents: 42_500_000, lines: [{ key: "a", label: "Repairs", credit: false, amountCents: 500 }], updatedAt: 1 };
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    expect(section().queryByText(/The sale price is empty/)).not.toBeInTheDocument();
+    fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "" } });
+    expect(section().getByText("The sale price is empty: the PDF cannot be made without it.")).toBeInTheDocument();
+    fireEvent.click(section().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    expect(saved()[0]).toMatchObject({ salePriceCents: null });
   });
 });
 

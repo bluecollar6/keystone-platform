@@ -217,4 +217,24 @@ describe("seller net sheet: saving and reading", () => {
     const left = await t.run((ctx) => ctx.db.query("sellerNetSheets").collect());
     expect(left.map((sheet) => sheet.propertyId)).toEqual([second]);
   });
+
+  it("keeps 'not yet known' only on a blank line that asks for it, and compares it like any other field", async () => {
+    const { owner, house } = await setup();
+    await owner.mutation(api.netSheets.save, {
+      propertyId: house,
+      salePriceCents: 42_500_000,
+      lines: [
+        line("repairs", { showUnknown: true }),
+        line("payoff", { amountCents: 100, showUnknown: true }),
+        line("commission", { percentHundredths: 600, showUnknown: true }),
+        line("concessions", { showUnknown: false }),
+      ],
+      basedOn: null,
+    });
+    const sheet = (await owner.query(api.netSheets.get, { propertyId: house }))!;
+    expect(sheet.lines.map((entry) => entry.showUnknown)).toEqual([true, undefined, undefined, undefined]);
+    expect(sameNetSheet({ salePriceCents: 1, lines: [line("a", { showUnknown: true })] }, { salePriceCents: 1, lines: [line("a")] })).toBe(false);
+    expect(sameNetSheet({ salePriceCents: 1, lines: [line("a", { showUnknown: false })] }, { salePriceCents: 1, lines: [line("a")] })).toBe(true);
+  });
 });
+

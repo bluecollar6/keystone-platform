@@ -14,6 +14,8 @@ export type NetSheetLine = {
   /** A line is an amount, or a percent of the sale price, or still blank: never both. */
   amountCents?: number;
   percentHundredths?: number;
+  /** Still blank, and printed on the PDF as "not yet known, not included" rather than left off. Only on a blank line. */
+  showUnknown?: boolean;
 };
 
 export const NET_SHEET_MAX_LINES = 30;
@@ -102,7 +104,14 @@ export function sameNetSheet(
   a: { salePriceCents: number | null; lines: NetSheetLine[] },
   b: { salePriceCents: number | null; lines: NetSheetLine[] },
 ): boolean {
-  const flat = (line: NetSheetLine) => [line.key, line.label, line.credit, line.amountCents ?? null, line.percentHundredths ?? null];
+  const flat = (line: NetSheetLine) => [
+    line.key,
+    line.label,
+    line.credit,
+    line.amountCents ?? null,
+    line.percentHundredths ?? null,
+    line.showUnknown === true,
+  ];
   return (
     a.salePriceCents === b.salePriceCents &&
     a.lines.length === b.lines.length &&

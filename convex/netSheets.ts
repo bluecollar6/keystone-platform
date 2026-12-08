@@ -15,6 +15,7 @@ const line = v.object({
   credit: v.boolean(),
   amountCents: v.optional(v.number()),
   percentHundredths: v.optional(v.number()),
+  showUnknown: v.optional(v.boolean()),
 });
 
 async function propertyIn(ctx: QueryCtx | MutationCtx, organizationId: Id<"organizations">, propertyId: Id<"properties">) {
@@ -57,7 +58,12 @@ export const save = mutation({
   handler: async (ctx, args) => {
     const { org, identity } = await getWritableOrg(ctx);
     await propertyIn(ctx, org._id, args.propertyId);
-    const lines = args.lines.map((entry) => ({ ...entry, label: entry.label.trim() }));
+    // "Not yet known" belongs only to a blank line, and only when ticked: dropped otherwise, never stored as false.
+    const lines = args.lines.map(({ showUnknown, ...entry }) => ({
+      ...entry,
+      label: entry.label.trim(),
+      ...(showUnknown && entry.amountCents === undefined && entry.percentHundredths === undefined ? { showUnknown: true } : {}),
+    }));
     const problem = netSheetProblem(args.salePriceCents, lines);
     if (problem) throw new Error(problem);
     const fields = {

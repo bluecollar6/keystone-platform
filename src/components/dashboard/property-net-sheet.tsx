@@ -54,6 +54,7 @@ const rowOf = (line: NetSheetLine): Row => ({
   key: line.key,
   label: line.label,
   credit: line.credit,
+  unknown: line.showUnknown === true,
   percent: line.percentHundredths !== undefined,
   value:
     line.percentHundredths !== undefined
@@ -82,10 +83,19 @@ function read(priceText: string, rows: Row[]) {
         if ("error" in percent) errors[`${row.key}-value`] = percent.error;
         else line.percentHundredths = percent.hundredths;
       } else {
+        const typed = row.value.trim();
         const amount = parseDollars(row.value);
-        if ("error" in amount) errors[`${row.key}-value`] = amount.error;
+        // Say what to do, not only that it is wrong.
+        if (/^\$?\s*-/.test(typed)) {
+          errors[`${row.key}-value`] = row.credit
+            ? "Leave off the minus sign: credits are added for you."
+            : "Leave off the minus sign: costs are taken off for you.";
+        } else if (typed.includes("%")) errors[`${row.key}-value`] = "For a percent, press % of price.";
+        else if ("error" in amount) errors[`${row.key}-value`] = amount.error;
         else line.amountCents = amount.cents;
       }
+    } else if (row.unknown) {
+      line.showUnknown = true;
     }
     return line;
   });
@@ -95,11 +105,18 @@ function read(priceText: string, rows: Row[]) {
 const PRICE = "net-sheet-price";
 const NUMBER_WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 
-/** Under a percent from 0.01 to 0.10: what it works out to and the likely slip, echoing the value as typed. */
-function percentSlip(typed: string, hundredths: number, priceCents: number | null): string {
+/**
+ * Under a percent that is often a slip: from 0.01 to 0.10, what it works out to and the likely slip; 20 or more,
+ * only what it works out to (no guess). The value is echoed as typed.
+ */
+function percentHint(typed: string, hundredths: number, priceCents: number | null): string | null {
   const shown = `${typed.trim().replace(/%$/, "").trim()}%`;
-  const worth = priceCents !== null ? `${shown} of the price is ${formatCents(percentOf(priceCents, hundredths))}.` : `${shown} is less than one percent.`;
-  return `${worth} For ${NUMBER_WORDS[hundredths]} percent, type ${hundredths}.`;
+  if (hundredths > 0 && hundredths <= 10) {
+    const worth = priceCents !== null ? `${shown} of the price is ${formatCents(percentOf(priceCents, hundredths))}.` : `${shown} is less than one percent.`;
+    return `${worth} For ${NUMBER_WORDS[hundredths]} percent, type ${hundredths}.`;
+  }
+  if (hundredths >= 2_000 && priceCents !== null) return `${shown} of the price is ${formatCents(percentOf(priceCents, hundredths))}.`;
+  return null;
 }
 const EMPTY = { salePriceCents: null, lines: [] };
 /** Field by field, never as text: the backend may hand a line's fields back in another order. */
@@ -221,7 +238,9 @@ function NetSheetEditor({
     sheet.salePriceCents === null ? sheet.lines.filter((line) => line.percentHundredths !== undefined).length : 0;
   const empty = totals.blank - unreadable - needsPrice;
   // What the PDF (made from the saved sheet) leaves off.
-  const leftOff = saved?.salePriceCents ? netSheetTotals(saved.salePriceCents, saved.lines).blank : 0;
+  const savedBlank = saved?.salePriceCents ? netSheetTotals(saved.salePriceCents, saved.lines).lines.filter(({ cents }) => cents === null) : [];
+  const printsUnknown = savedBlank.filter(({ line }) => line.showUnknown).length;
+  const leftOff = savedBlank.length - printsUnknown;
 
   // Keep the unsaved figures in this tab; forget them once they match what is saved.
   useEffect(() => {
@@ -361,8 +380,8 @@ function NetSheetEditor({
               const cents = totals.lines[index]?.cents ?? null;
               const line = `line ${index + 1}`;
               const hundredths = sheet.lines[index]?.percentHundredths;
-              const slip =
-                hundredths !== undefined && hundredths > 0 && hundredths <= 10 ? percentSlip(row.value, hundredths, sheet.salePriceCents) : null;
+              const slip = hundredths !== undefined ? percentHint(row.value, hundredths, sheet.salePriceCents) : null;
+              const blank = !row.value.trim();
               return (
                 <li key={row.key} className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-start sm:gap-4">
                   <div className="min-w-0">
@@ -416,7 +435,12 @@ function NetSheetEditor({
                       </p>
                     ) : null}
                     {error(`${row.key}-value`)}
-                    <div role="group" aria-label={`How ${row.label.trim() || line} is entered`} className="mt-2 flex gap-4 text-sm">
+                    {/* Joined pressable buttons, as the flyer's size pickers; 44 px tall to the finger on a phone. */}
+                    <div
+                      role="group"
+                      aria-label={`How ${row.label.trim() || line} is entered`}
+                      className="mt-2 inline-flex overflow-hidden rounded-md border border-input bg-paper"
+                    >
                       {([false, true] as const).map((percent) => (
                         <button
                           key={String(percent)}
@@ -424,14 +448,27 @@ function NetSheetEditor({
                           aria-pressed={row.percent === percent}
                           disabled={!canEdit}
                           onClick={() => change(row.key, { percent })}
-                          className={`border-b-2 pb-0.5 transition-colors disabled:opacity-60 ${
-                            row.percent === percent ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+                          className={`min-h-11 border-r border-input px-3 text-sm transition-colors last:border-r-0 disabled:opacity-60 sm:min-h-8 ${
+                            row.percent === percent ? "bg-primary text-primary-foreground" : "hover:bg-accent"
                           }`}
                         >
                           {percent ? "% of price" : "Amount"}
                         </button>
                       ))}
                     </div>
+                    {blank ? (
+                      <label className="mt-2.5 flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 shrink-0"
+                          checked={row.unknown === true}
+                          disabled={!canEdit}
+                          aria-label={`Show on the PDF as not yet known, ${line}`}
+                          onChange={(e) => change(row.key, { unknown: e.target.checked })}
+                        />
+                        Show on the PDF as not yet known
+                      </label>
+                    ) : null}
                   </div>
                   <div className="flex items-center justify-between gap-3 sm:block sm:pt-7 sm:text-right">
                     <p className="text-sm tabular-nums">
@@ -441,6 +478,8 @@ function NetSheetEditor({
                         <span className="text-error">Cannot read this figure</span>
                       ) : hundredths !== undefined ? (
                         <span className="text-muted-foreground">Needs the sale price</span>
+                      ) : row.unknown ? (
+                        <span className="text-muted-foreground">not yet known</span>
                       ) : (
                         <span className="text-muted-foreground">not entered</span>
                       )}
@@ -485,6 +524,12 @@ function NetSheetEditor({
       <div className="mt-8 border-t pt-6" aria-live="polite">
         {sheet.errors[PRICE] ? (
           <p className="text-sm text-muted-foreground">Fix the sale price to see the seller&apos;s net.</p>
+        ) : unreadable > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {unreadable === 1
+              ? "Fix the figure that cannot be read to see the seller's net."
+              : "Fix the figures that cannot be read to see the seller's net."}
+          </p>
         ) : totals.netCents === null ? (
           <p className="text-sm text-muted-foreground">Enter the sale price to see the seller&apos;s net.</p>
         ) : (
@@ -524,14 +569,26 @@ function NetSheetEditor({
         </Button>
       </div>
       {canEdit && changed ? <p className="mt-2 text-sm">These figures are not saved yet.</p> : null}
-      {saved?.salePriceCents && leftOff > 0 ? (
+      {canEdit && rows.length > 0 && !priceText.trim() ? (
+        <p className="mt-2 text-sm">The sale price is empty: the PDF cannot be made without it.</p>
+      ) : null}
+      {saved?.salePriceCents && (printsUnknown > 0 || leftOff > 0) ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          {leftOff} {leftOff === 1 ? "line with no amount is" : "lines with no amount are"} left off the PDF.
+          {[
+            printsUnknown > 0 ? `${printsUnknown} ${printsUnknown === 1 ? "line prints" : "lines print"} as not yet known.` : "",
+            leftOff > 0 ? `${leftOff} ${leftOff === 1 ? "line with no amount is" : "lines with no amount are"} left off the PDF.` : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
         </p>
       ) : null}
       {!saved?.salePriceCents ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          {canEdit ? "Add the sale price and save to make the PDF." : "There is no sale price on this net sheet yet."}
+          {!canEdit
+            ? "There is no sale price on this net sheet yet."
+            : sheet.salePriceCents !== null
+              ? "Save to make the PDF."
+              : "Add the sale price and save to make the PDF."}
         </p>
       ) : changed ? (
         <p className="mt-2 text-sm text-muted-foreground">Save first: the PDF shows the saved sheet.</p>

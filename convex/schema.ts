@@ -1334,6 +1334,8 @@ export default defineSchema({
         credit: v.boolean(),
         amountCents: v.optional(v.number()),
         percentHundredths: v.optional(v.number()),
+        // A blank line the PDF prints as "not yet known, not included". Never kept once the line has a figure.
+        showUnknown: v.optional(v.boolean()),
       }),
     ),
     updatedAt: v.number(),
