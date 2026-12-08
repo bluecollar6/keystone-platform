@@ -1,6 +1,6 @@
 import type { Id } from "../_generated/dataModel";
 
-import { RateLimiter, MINUTE } from "@convex-dev/rate-limiter";
+import { RateLimiter, MINUTE, HOUR } from "@convex-dev/rate-limiter";
 import { components } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 
@@ -25,6 +25,13 @@ export const submissionLimits = new RateLimiter(components.rateLimiter, {
   qrScan: { kind: "fixed window", rate: 30, period: MINUTE },
   publicOrganization: { kind: "fixed window", rate: 100, period: 10 * MINUTE },
   publicEmail: { kind: "fixed window", rate: 3, period: 10 * MINUTE },
+  // The unsubscribe link. A valid link is never refused: past this many uses of one link a minute, the stop it
+  // already made stands and nothing more is written. Only links that fail verification count per IP.
+  unsubscribeToken: { kind: "fixed window", rate: 10, period: MINUTE },
+  unsubscribeBadLinkIp: { kind: "fixed window", rate: 30, period: MINUTE },
+  // "Email me again" sends an email: at most one an hour and three a day to an address.
+  emailAgainHour: { kind: "fixed window", rate: 1, period: HOUR },
+  emailAgainDay: { kind: "fixed window", rate: 3, period: 24 * HOUR },
 });
 
 export async function limitPublicSubmission(ctx: MutationCtx, organizationId: string, email: string) {

@@ -319,6 +319,8 @@ export default defineSchema({
     tags: v.optional(v.array(v.string())),
     notes: v.optional(v.string()),
     unsubscribed: v.optional(v.boolean()),
+    // When an agent last sent "Ask them to confirm" after the person unsubscribed with the link (once per 30 days).
+    emailConfirmAskedAt: v.optional(v.number()),
     // Addresses the email service reported as a hard (permanent) bounce, one entry per address (lib/emailBounce).
     // Not a request to stop: senders skip the address only while it is still on the contact, so editing it clears it.
     // dripAlerted: the agent was told once that a follow-up email is waiting for this address.
@@ -442,13 +444,54 @@ export default defineSchema({
     // "agent": an agent recorded it. "carried": a new contact whose email address had already asked to stop
     // in this workspace (lib/emailOptOut carryEmailStop). "spam_complaint": the email service reported that
     // they marked one of our emails as spam (Resend webhook); only they can ask to be emailed again.
-    // Later: the unsubscribe link.
-    source: v.union(v.literal("agent"), v.literal("carried"), v.literal("spam_complaint")),
+    // "link": the person used the unsubscribe link in one of our emails (and its copies on same-address contacts,
+    // and the person's own confirmed "email me again"); only they can ask to be emailed again.
+    source: v.union(v.literal("agent"), v.literal("carried"), v.literal("spam_complaint"), v.literal("link")),
     clerkUserId: v.string(),
     byName: v.optional(v.string()), // their name at the time, so it survives them leaving the team
     note: v.optional(v.string()),
+    // The address the change was about (trimmed, lower-cased): the contact's main email then, or the address a
+    // link or a complaint came from; "" when the contact had no email. Unset only on rows from before it was kept
+    // (emailOptOut:backfillAddressDecisions fills it).
+    address: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_contactId", ["contactId"]),
+
+  // ─── Email address decisions ──────────────────────────────────────
+  // Stops and switch-backs about an email ADDRESS in a workspace, kept apart from the contacts that hold it,
+  // so a stop stays with the address when a contact's email changes, is cleared, or the contact is deleted,
+  // and a new contact at that address is stopped too (lib/emailOptOut). Each contact's own history stays in
+  // emailOptOutRecords; contacts.unsubscribed stays the flag every sender reads.
+  emailAddressDecisions: defineTable({
+    organizationId: v.id("organizations"),
+    address: v.string(), // trimmed, lower-cased
+    decision: v.union(v.literal("stopped"), v.literal("on")),
+    // On a stop: what made it. "carried": from history, origin not known (the backfill).
+    source: v.optional(v.union(v.literal("link"), v.literal("spam_complaint"), v.literal("agent"), v.literal("carried"))),
+    // On a switch back on: the person's own "Email me again", their confirmation after the agent asked, or an
+    // agent with a written reason.
+    lift: v.optional(v.union(v.literal("person"), v.literal("agent_asked"), v.literal("agent"))),
+    contactId: v.optional(v.id("contacts")), // the contact it came through, for the card's dates and wording
+    recordId: v.optional(v.id("emailOptOutRecords")), // the contact record it goes with
+    createdAt: v.number(),
+  })
+    .index("by_organizationId_address_createdAt", ["organizationId", "address", "createdAt"])
+    // The addresses a record was filed under (a backfilled lift reuses its stop's).
+    .index("by_recordId", ["recordId"]),
+
+  // Where each address stands now: one row per workspace and address, set from its newest decision on every
+  // decision (emailAddressDecisions stays the record). A send reads only the stopped ones.
+  emailAddressStates: defineTable({
+    organizationId: v.id("organizations"),
+    address: v.string(), // trimmed, lower-cased
+    stopped: v.boolean(),
+    // The newest decision's kind: what made the stop, or who switched it back on.
+    source: v.optional(v.union(v.literal("link"), v.literal("spam_complaint"), v.literal("agent"), v.literal("carried"))),
+    lift: v.optional(v.union(v.literal("person"), v.literal("agent_asked"), v.literal("agent"))),
+    at: v.number(), // when the newest decision was made
+  })
+    .index("by_organizationId_address", ["organizationId", "address"])
+    .index("by_organizationId_stopped", ["organizationId", "stopped"]),
 
   // ─── Contact Activity (behavioral tracking) ────────────────────────
   contactActivity: defineTable({
@@ -1117,7 +1160,21 @@ export default defineSchema({
     // Closed after it stopped part-way: stats.sent of recipientCount went out, the rest did not.
     stoppedEarly: v.optional(v.boolean()),
     // Why nothing was sent: no one chosen could get it, or the sending did not go through.
-    failedReason: v.optional(v.union(v.literal("no_recipients"), v.literal("not_sent"))),
+    failedReason: v.optional(
+      v.union(
+        v.literal("no_recipients"),
+        v.literal("not_sent"),
+        // Marketing email needs the unsubscribe link (set up on the server) and the workspace's mailing address.
+        v.literal("link_not_set_up"),
+        v.literal("no_mailing_address"),
+        // More stop records in the workspace than one send can check at once (lib/emailOptOut SEND_CHECK_MAX).
+        v.literal("too_many_stops"),
+        // The prepared email is longer than Gmail shows whole (lib/marketingEmail MAX_EMAIL_BYTES).
+        v.literal("too_long"),
+        // The email service (RESEND_API_KEY) is not set up on the server (lib/marketingReady emailServiceReady).
+        v.literal("email_not_set_up"),
+      ),
+    ),
     stats: v.optional(
       v.object({
         sent: v.number(),

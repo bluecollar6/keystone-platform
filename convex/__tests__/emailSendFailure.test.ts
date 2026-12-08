@@ -6,6 +6,7 @@ import {
   createTestOrg,
   createTestContact,
   makeIdentity,
+  stubMarketingEnv,
 } from "./helpers.test";
 import {
   emailNotSentMessage,
@@ -14,6 +15,7 @@ import {
   type ResendError,
 } from "../lib/resendSend";
 import { EMAIL_NOT_SET_UP_ALERT } from "../dripProcessor";
+import { COMPOSE_EMAIL_SERVICE_REFUSAL } from "../lib/marketingReady";
 
 type T = ReturnType<typeof createTestConvex>;
 
@@ -36,6 +38,7 @@ const dropped = (): Response => {
 
 function stubResend(...responses: Array<() => Response>) {
   vi.stubEnv("RESEND_API_KEY", "re_test_key");
+  stubMarketingEnv();
   let call = 0;
   const fetch = vi.fn(async (_url: string, _init?: RequestInit) => responses[Math.min(call++, responses.length - 1)]());
   vi.stubGlobal("fetch", fetch);
@@ -127,6 +130,18 @@ describe("communicationActions.sendEmail when the email is refused", () => {
     const email = { contactId, to: "maria@example.test", subject: "Saturday showing", body: "<p>See you at 10.</p>" };
     return { t, orgA, contactId, asA, email };
   }
+
+  it("with no email service: refused in plain words before anything is recorded or counted", async () => {
+    const { t, orgA, contactId, asA, email } = await setup();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    vi.stubEnv("RESEND_API_KEY", "");
+    expect(await asA.action(api.communicationActions.sendEmail, email)).toEqual({ ok: false, message: COMPOSE_EMAIL_SERVICE_REFUSAL });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await emailRecords(t, contactId)).toHaveLength(0);
+    expect(await lastContacted(t, contactId)).toBeNull();
+    expect(await emailsSent(t, orgA)).toBe(0);
+  });
 
   it("records it as failed, says why, and does not count it as contact or toward the plan", async () => {
     const { t, orgA, contactId, asA, email } = await setup();

@@ -74,6 +74,40 @@ it("says how far a send has got, and what happened when it stopped part-way or s
   expect(screen.getAllByRole("button", { name: "Edit and try again" })).toHaveLength(2);
 });
 
+it("says why nothing was sent when the unsubscribe link or the mailing address is missing", () => {
+  state.newsletters = [
+    { ...base, _id: "n5", status: "failed", failedReason: "link_not_set_up", recipientCount: 10 },
+    { ...base, _id: "n6", status: "failed", failedReason: "no_mailing_address", recipientCount: 10 },
+  ];
+  render(<NewslettersPage />);
+  expect(
+    screen.getByText("Nothing was sent: the unsubscribe link every email must carry is not set up on the server yet."),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Nothing was sent: add your mailing address in Settings → Mailing address for your emails first."),
+  ).toBeInTheDocument();
+});
+
+it("says plainly when there were too many stop records to check", () => {
+  state.newsletters = [{ ...base, _id: "n7", status: "failed", failedReason: "too_many_stops", recipientCount: 10 }];
+  render(<NewslettersPage />);
+  expect(screen.getByText("This workspace has too many stop records to check in one go. Nothing was sent.")).toBeInTheDocument();
+});
+
+it("says plainly when the email service is not set up", () => {
+  state.newsletters = [{ ...base, _id: "n9", status: "failed", failedReason: "email_not_set_up", recipientCount: 10 }];
+  render(<NewslettersPage />);
+  expect(screen.getByText("The email service is not set up on the server, so nothing was sent.")).toBeInTheDocument();
+});
+
+it("says plainly when a newsletter was too long for Gmail", () => {
+  state.newsletters = [{ ...base, _id: "n8", status: "failed", failedReason: "too_long", recipientCount: 10 }];
+  render(<NewslettersPage />);
+  expect(
+    screen.getByText("This newsletter is too long for Gmail to show whole, so its unsubscribe link could be cut off. Shorten it and send again. Nothing was sent."),
+  ).toBeInTheDocument();
+});
+
 it("opens a failed newsletter that sent nothing as a draft to edit and send again", async () => {
   state.newsletters = [{ ...base, _id: "n3", status: "failed", failedReason: "not_sent", recipientCount: 10, stats: stats(0) }];
   render(<NewslettersPage />);

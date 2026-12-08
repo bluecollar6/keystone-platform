@@ -3,7 +3,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { RECIPIENT_COUNT_CAP, STALLED_AFTER_MS } from "../newsletters";
 import { mergeFields, substituteVariables } from "../templates";
-import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv, emailBody } from "./helpers.test";
 
 // The email service is a stubbed fetch: nothing is sent to anyone.
 afterEach(() => {
@@ -17,6 +17,7 @@ type Email = { to: string; subject: string; html: string };
 
 function stubResend() {
   vi.stubEnv("RESEND_API_KEY", "re_test_key");
+  stubMarketingEnv();
   const sent: Email[] = [];
   const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
     const emails = JSON.parse(String(init?.body)) as Email[];
@@ -68,7 +69,8 @@ describe("Send now", () => {
     expect(await get(t, id)).toMatchObject({ status: "sent", recipientCount: 3, stats: { sent: 3 } });
     const toP0 = sent.find((email) => email.to === "p0@example.com");
     // Known fields filled as drips fill them (the agent is the workspace owner).
-    expect(toP0).toMatchObject({ subject: "Hi Person0", html: "<p>Dear Person0, from Sam Agent</p>" });
+    expect(toP0?.subject).toBe("Hi Person0");
+    expect(emailBody(toP0?.html ?? "")).toBe("<p>Dear Person0, from Sam Agent</p>");
     // The history keeps the subject this person got.
     const rows = await t.run(async (ctx) => (await ctx.db.query("communications").collect()).filter((row) => row.newsletterId === id));
     expect(rows.map((row) => row.subject).sort()).toEqual(["Hi Person0", "Hi Person1", "Hi Person2"]);

@@ -1,5 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { MAILING_ADDRESS_MAX } from "./lib/marketingReady";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 
 /**
@@ -57,6 +58,27 @@ export const updateBranding = mutation({
     if (Object.keys(patch).length > 0) {
       await ctx.db.patch(org._id, patch);
     }
+  },
+});
+
+/**
+ * The workspace's mailing address, printed at the bottom of every marketing
+ * email (the law requires one). Marketing email is not sent while it is empty.
+ */
+export const updateMailingAddress = mutation({
+  args: { physicalAddress: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx, "admin");
+    // Lines typed in the box become one line joined with ", " (as it is printed in the footer).
+    const address = args.physicalAddress
+      .split(/\r?\n/)
+      .map((line) => line.replace(/\s+/g, " ").trim().replace(/,+$/, "").trim())
+      .filter(Boolean)
+      .join(", ");
+    if (address.length > MAILING_ADDRESS_MAX) throw new Error("Keep the mailing address to 300 characters.");
+    await ctx.db.patch(org._id, { physicalAddress: address || undefined });
+    return null;
   },
 });
 

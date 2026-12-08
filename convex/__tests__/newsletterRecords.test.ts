@@ -3,7 +3,7 @@ import { Webhook } from "svix";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { countsAsContact } from "../lib/lastContacted";
-import { createTestContact, createTestConvex, createTestOrg } from "./helpers.test";
+import { createTestContact, createTestConvex, createTestOrg, stubMarketingEnv } from "./helpers.test";
 
 /** These tests seed hundreds or thousands of rows: on a loaded machine they can take longer than the 5 s default. */
 const HEAVY_TEST_MS = 60_000;
@@ -21,6 +21,7 @@ type Behaviour = "ok" | "refuse" | "drop" | "short";
 /** Answers each batch by its number (from the idempotency key): ids in the order sent, unless told otherwise. */
 function stubResend(byBatch: Record<number, Behaviour> = {}) {
   vi.stubEnv("RESEND_API_KEY", "re_test_key");
+  stubMarketingEnv();
   const sent: Array<Array<{ to: string; tags?: Array<{ name: string; value: string }> }>> = [];
   const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
     const key = new Headers(init?.headers).get("Idempotency-Key") ?? "";

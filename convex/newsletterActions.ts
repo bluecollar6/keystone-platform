@@ -4,11 +4,14 @@ import { verifiedEmail } from "./lib/verifiedDomains";
 
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
 import { mergeFields, substituteVariables } from "./templates";
 import { unknownMergeFields } from "./lib/mergeFields";
+import { marketingProblem } from "./lib/marketingReady";
+import { MAX_EMAIL_BYTES, prepareMarketingEmail, tooLongForGmail } from "./lib/marketingEmail";
+import { linkKeysFromEnv } from "./lib/unsubscribeToken";
 
 /**
  * Send a newsletter to all recipients via Resend.
@@ -58,19 +61,57 @@ export const sendNewsletter = internalAction({
       logger.error(`Org not found for newsletter ${args.newsletterId}`);
       return;
     }
+    // Never sent without its unsubscribe link, the email service and the workspace's mailing address: each is
+    // checked before any batch, so a missing one is a plain reason, not a failed call to the email service.
+    const problem = marketingProblem(org);
+    const keys = await linkKeysFromEnv();
+    if (problem || !keys) {
+      if (problem === "email_not_set_up") logger.error(`Newsletter ${args.newsletterId} was not sent: the email service is not set up (RESEND_API_KEY)`);
+      else if (problem !== "no_mailing_address") logger.error(`Newsletter ${args.newsletterId} was not sent: the unsubscribe link is not set up`);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await ctx.runMutation((internal as any).newsletters.markFailed, {
+        id: args.newsletterId,
+        reason: problem ?? "link_not_set_up",
+      });
+      return;
+    }
 
     // Get recipients
      
-    const recipients = await ctx.runQuery(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (internal as any).newsletters.getRecipients,
-      {
-        organizationId: newsletter.organizationId,
-        recipientFilter: newsletter.recipientFilter ?? "all",
-        recipientTags: newsletter.recipientTags,
-        recipientContactIds: newsletter.recipientContactIds,
+    let recipients;
+    try {
+      const list = await ctx.runQuery(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (internal as any).newsletters.getSendList,
+        {
+          organizationId: newsletter.organizationId,
+          recipientFilter: newsletter.recipientFilter ?? "all",
+          recipientTags: newsletter.recipientTags,
+          recipientContactIds: newsletter.recipientContactIds,
+        }
+      );
+      recipients = list.recipients;
+      // Left out because their address reads stopped while their flag did not: recorded as stopped now. The
+      // recipients are already filtered, so a failure here is logged and the newsletter still goes.
+      if (list.stoppedButOn.length > 0) {
+        try {
+          await ctx.runMutation(internal.emailOptOut.carryStopsFoundAtSend, { contactIds: list.stoppedButOn, send: "newsletter" });
+        } catch (carryError) {
+          logger.error(`Newsletter ${args.newsletterId}: recording stops found at send failed; sending to the filtered list`, {
+            error: String(carryError),
+          });
+        }
       }
-    );
+    } catch (error) {
+      // Too many stop records to check every recipient's address in one go: nothing is sent, and the agent is told.
+      if (error instanceof ConvexError && error.data === "too_many_stops") {
+        logger.error(`Newsletter ${args.newsletterId} was not sent: too many address stop records to check in one go`);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await ctx.runMutation((internal as any).newsletters.markFailed, { id: args.newsletterId, reason: "too_many_stops" });
+        return;
+      }
+      throw error;
+    }
 
     if (recipients.length === 0) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -87,6 +128,33 @@ export const sendNewsletter = internalAction({
       { organizationId: newsletter.organizationId }
     );
 
+    // Each person's email: {{firstName}} and the other merge fields filled for them, exactly as drips fill them
+    // (every value escaped, so a name can never become a link or markup), with the footer (mailing address,
+    // unsubscribe link) and one-click headers for their address.
+    type Recipient = { _id: string; primaryEmail: string; primaryName: string; spouseName?: string };
+    const prepare = async (contact: Recipient) => {
+      const fields = mergeFields(contact, agent, org);
+      const ready = await prepareMarketingEmail({
+        keys,
+        org,
+        contactId: contact._id,
+        address: contact.primaryEmail,
+        html: substituteVariables(newsletter.body, fields, "html"),
+      });
+      return { fields, ready };
+    };
+
+    // Too long for Gmail to show whole (it would cut off the footer and its unsubscribe link): checked for every
+    // person before anything is sent, so nothing goes out.
+    for (const contact of recipients as Recipient[]) {
+      if (tooLongForGmail((await prepare(contact)).ready.html)) {
+        logger.error(`Newsletter ${args.newsletterId} was not sent: longer than ${MAX_EMAIL_BYTES} bytes once prepared`);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await ctx.runMutation((internal as any).newsletters.markFailed, { id: args.newsletterId, reason: "too_long" });
+        return;
+      }
+    }
+
     // Send via Resend in batches
     let sentCount = 0;
     const BATCH_SIZE = 50;
@@ -101,21 +169,20 @@ export const sendNewsletter = internalAction({
       for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
         const batch = recipients.slice(i, i + BATCH_SIZE);
 
-        const emails = batch.map(
-          (contact: { _id: string; primaryEmail: string; primaryName: string; spouseName?: string }) => {
-            // {{firstName}} and the other merge fields filled for this person, exactly as drips fill them.
-            const fields = mergeFields(contact, agent, org);
+        const emails = await Promise.all(batch.map(
+          async (contact: Recipient) => {
+            const { fields, ready } = await prepare(contact);
             return {
             from: fromEmail,
             to: contact.primaryEmail,
             subject: substituteVariables(newsletter.subject, fields, "text"),
-            // Every value escaped, so a name can never become a link or markup in the email.
-            html: substituteVariables(newsletter.body, fields, "html"),
+            html: ready.html,
+            headers: ready.headers,
             // Comes back on the email service's events: only cross-checked against our own record.
             tags: [{ name: "contact", value: contact._id }],
             };
           }
-        );
+        ));
 
         try {
           // Resend reports a refused batch in `result.error` instead of

@@ -42,7 +42,7 @@ type Newsletter = {
   sentAt?: number;
   stats?: { sent: number; opens: number; clicks: number; bounces: number };
   stoppedEarly?: boolean;
-  failedReason?: "no_recipients" | "not_sent";
+  failedReason?: "no_recipients" | "not_sent" | "link_not_set_up" | "no_mailing_address" | "too_many_stops" | "too_long" | "email_not_set_up";
   createdAt: number;
 };
 
@@ -58,9 +58,25 @@ function sendingLine(nl: Newsletter): string | null {
   if (nl.status === "sending") return `Sending: ${sent} of ${total}.`;
   if (nl.status === "sent" && (nl.stoppedEarly || sent < total)) return `${sent} of ${total} were sent. The rest were not sent.`;
   if (nl.status === "failed") {
-    return nl.failedReason === "no_recipients"
-      ? "Nothing was sent: no one chosen can get it (no email address, asked to stop, or their address bounced)."
-      : "Nothing was sent.";
+    if (nl.failedReason === "no_recipients") {
+      return "Nothing was sent: no one chosen can get it (no email address, asked to stop, or their address bounced).";
+    }
+    if (nl.failedReason === "link_not_set_up") {
+      return "Nothing was sent: the unsubscribe link every email must carry is not set up on the server yet.";
+    }
+    if (nl.failedReason === "too_many_stops") {
+      return "This workspace has too many stop records to check in one go. Nothing was sent.";
+    }
+    if (nl.failedReason === "email_not_set_up") {
+      return "The email service is not set up on the server, so nothing was sent.";
+    }
+    if (nl.failedReason === "too_long") {
+      return "This newsletter is too long for Gmail to show whole, so its unsubscribe link could be cut off. Shorten it and send again. Nothing was sent.";
+    }
+    if (nl.failedReason === "no_mailing_address") {
+      return "Nothing was sent: add your mailing address in Settings → Mailing address for your emails first.";
+    }
+    return "Nothing was sent.";
   }
   return null;
 }

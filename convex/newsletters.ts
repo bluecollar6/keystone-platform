@@ -1,12 +1,14 @@
 import { query, mutation, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { bounceFor } from "./lib/emailBounce";
+import { stoppedAddresses } from "./lib/emailOptOut";
 import { incrementUsage } from "./communications";
 import { logger } from "./lib/logger";
 import { refuseUnknownMergeFields } from "./lib/mergeFields";
+import { marketingProblem, marketingProblemMessage } from "./lib/marketingReady";
 import { TAG_COUNT_CAP } from "./lib/contactPaging";
 import { contactsInOrder } from "./contacts";
 
@@ -189,6 +191,13 @@ export const schedule = mutation({
     }
     // A {{field}} nothing can fill is refused, never sent as typed or quietly taken out.
     refuseUnknownMergeFields(newsletter.subject, newsletter.body);
+    // Every newsletter carries an unsubscribe link and the workspace's mailing address, or it is not sent.
+    const problem = marketingProblem(org);
+    if (problem) {
+      if (problem === "link_not_set_up") logger.error("Newsletter refused: the unsubscribe link is not set up (UNSUBSCRIBE_LINK_SECRET or CONVEX_SITE_URL)");
+      if (problem === "email_not_set_up") logger.error("Newsletter refused: the email service is not set up (RESEND_API_KEY)");
+      throw new Error(marketingProblemMessage(problem));
+    }
 
     // Calculate recipient count
     let recipientCount = 0;
@@ -365,7 +374,17 @@ export const markSent = internalMutation({
 export const markFailed = internalMutation({
   args: {
     id: v.id("newsletters"),
-    reason: v.optional(v.union(v.literal("no_recipients"), v.literal("not_sent"))),
+    reason: v.optional(
+      v.union(
+        v.literal("no_recipients"),
+        v.literal("not_sent"),
+        v.literal("link_not_set_up"),
+        v.literal("no_mailing_address"),
+        v.literal("too_many_stops"),
+        v.literal("too_long"),
+        v.literal("email_not_set_up"),
+      ),
+    ),
   },
   handler: async (ctx, args) => {
     const newsletter = await ctx.db.get(args.id);
@@ -556,33 +575,74 @@ export const getRecipients = internalQuery({
     recipientTags: v.optional(v.array(v.string())),
     recipientContactIds: v.optional(v.array(v.id("contacts"))),
   },
-  handler: async (ctx, args) => {
-    if (args.recipientFilter === "manual" && args.recipientContactIds) {
-      // Checked again at send time: only this newsletter's own workspace, never a deleted or unsubscribed person.
-      return await namedRecipients(ctx, args.organizationId, args.recipientContactIds);
-    }
-
-    const allContacts = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", args.organizationId)
-      )
-      .collect();
-
-    const eligible = allContacts.filter(
-      (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail && !bounceFor(c, c.primaryEmail)
-    );
-
-    if (args.recipientFilter === "tags" && args.recipientTags) {
-      const recipientTags = args.recipientTags;
-      return eligible.filter((c) =>
-        c.tags?.some((t) => recipientTags.includes(t))
-      );
-    }
-
-    return eligible;
-  },
+  handler: async (ctx, args) => (await sendList(ctx, args)).recipients,
 });
+
+/**
+ * The send's list (getRecipients), and the contacts it left out because their main address reads stopped while
+ * their flag says they get emails: the send carries those (emailOptOut.carryStopsFoundAtSend).
+ */
+export const getSendList = internalQuery({
+  args: {
+    organizationId: v.id("organizations"),
+    recipientFilter: v.union(v.literal("all"), v.literal("tags"), v.literal("manual")),
+    recipientTags: v.optional(v.array(v.string())),
+    recipientContactIds: v.optional(v.array(v.id("contacts"))),
+  },
+  handler: async (ctx, args) => await sendList(ctx, args),
+});
+
+async function sendList(
+  ctx: QueryCtx,
+  args: {
+    organizationId: Id<"organizations">;
+    recipientFilter: "all" | "tags" | "manual";
+    recipientTags?: string[];
+    recipientContactIds?: Id<"contacts">[];
+  },
+): Promise<{ recipients: Doc<"contacts">[]; stoppedButOn: Id<"contacts">[] }> {
+  // A backstop to the flag: whose main address reads stopped is never sent to, even if its flag says otherwise.
+  // One range read of the workspace's stopped addresses, not one read per recipient; past SEND_CHECK_MAX of them
+  // the newsletter is refused (ConvexError "too_many_stops"), never sent unchecked.
+  const stopped = await stoppedAddresses(ctx, args.organizationId);
+  if (!stopped) throw new ConvexError("too_many_stops");
+  const stoppedButOn: Id<"contacts">[] = [];
+  const notStopped = (list: Doc<"contacts">[]) => {
+    const kept = list.filter((c) => {
+      if (!stopped.has(c.primaryEmail?.trim().toLowerCase() ?? "")) return true;
+      stoppedButOn.push(c._id);
+      return false;
+    });
+    if (kept.length < list.length) {
+      logger.warn(`Newsletter recipients: ${list.length - kept.length} left out because their address reads stopped while the contact did not`);
+    }
+    return kept;
+  };
+
+  if (args.recipientFilter === "manual" && args.recipientContactIds) {
+    // Checked again at send time: only this newsletter's own workspace, never a deleted or unsubscribed person.
+    const recipients = notStopped(await namedRecipients(ctx, args.organizationId, args.recipientContactIds));
+    return { recipients, stoppedButOn };
+  }
+
+  const allContacts = await ctx.db
+    .query("contacts")
+    .withIndex("by_organizationId", (q) =>
+      q.eq("organizationId", args.organizationId)
+    )
+    .collect();
+
+  const eligible = notStopped(allContacts.filter(
+    (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail && !bounceFor(c, c.primaryEmail)
+  ));
+
+  if (args.recipientFilter === "tags" && args.recipientTags) {
+    const recipientTags = args.recipientTags;
+    return { recipients: eligible.filter((c) => c.tags?.some((t) => recipientTags.includes(t))), stoppedButOn };
+  }
+
+  return { recipients: eligible, stoppedButOn };
+}
 
 /**
  * Get newsletters that are scheduled and due to send.

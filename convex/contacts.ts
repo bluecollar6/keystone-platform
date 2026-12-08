@@ -136,7 +136,10 @@ export const update = mutation({
     Object.assign(patch, contactMatchKeys({ ...contact, ...patch } as Doc<"contacts">));
     await ctx.db.patch(args.id, patch);
     // An email address given here that already asked to stop stops this contact too.
-    if (updates.primaryEmail || updates.spouseEmail) await carryEmailStop(ctx, args.id, identity);
+    // Newly at an address only when the main email itself changed (not re-saved, or only the household email).
+    if (updates.primaryEmail || updates.spouseEmail) {
+      await carryEmailStop(ctx, args.id, identity, { newAtAddress: (updates.primaryEmail ?? null) !== (contact.primaryEmail?.trim().toLowerCase() || null) && Boolean(updates.primaryEmail) });
+    }
     await dropStaleBounces(ctx, args.id); // A changed or cleared email address loses its bounce mark.
     return null;
   },
@@ -439,6 +442,9 @@ export const normalizeLegacyEmails = internalMutation({
       const email = contact.primaryEmail?.trim().toLowerCase();
       if (email !== contact.primaryEmail) {
         await ctx.db.patch(contact._id, { primaryEmail: email || undefined });
+        // Its main email changed: a stop kept for that address now reaches it (recorded under the system).
+        // Only a stop already on the address: the same mailbox re-spelled is not a contact newly at it.
+        if (email) await carryEmailStop(ctx, contact._id, null, { newAtAddress: false });
         updated++;
       }
     }

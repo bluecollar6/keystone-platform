@@ -259,7 +259,7 @@ export default function OpenHouseRegistrationPage({
 
         <p className="text-center text-xs text-muted-foreground">
           By registering, you agree to receive communications from your agent.
-          You can unsubscribe at any time.
+          You can unsubscribe at any time with the link at the bottom of every email.
         </p>
       </form>
     </div>

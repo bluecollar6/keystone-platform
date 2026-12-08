@@ -182,7 +182,11 @@ export const importBatch = mutation({
               Object.assign(patch, contactMatchKeys({ ...dupe, ...patch }));
               await ctx.db.patch(dupe._id, patch);
               // An email address merged in that already asked to stop stops this contact too.
-              if (patch.primaryEmail || patch.spouseEmail) await carryEmailStop(ctx, dupe._id, identity);
+              if (patch.primaryEmail || patch.spouseEmail) {
+                // Newly at an address only when the merge changed its main email.
+                const mainChanged = Boolean(patch.primaryEmail) && String(patch.primaryEmail).trim().toLowerCase() !== dupe.primaryEmail?.trim().toLowerCase();
+                await carryEmailStop(ctx, dupe._id, identity, { newAtAddress: mainChanged });
+              }
               if (patch.primaryEmail || patch.spouseEmail) await dropStaleBounces(ctx, dupe._id);
             }
             merged++;

@@ -6,6 +6,7 @@ import {
   developmentFeaturesEnabled,
   isFeatureRouteAvailable,
 } from "@/lib/feature-readiness";
+import { agentSiteRoute } from "@/lib/agent-site-routing";
 
 const PLATFORM_DOMAIN = process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? "realplatform.com";
 
@@ -91,12 +92,17 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
     }
   }
 
-  // Withheld features are unavailable by direct URL as well as navigation.
-  if (
-    !isFeatureRouteAvailable(request.nextUrl.pathname) ||
-    (!developmentFeaturesEnabled && routeType === "agent-site" && !request.nextUrl.pathname.startsWith("/api/"))
-  ) {
+  // Withheld features are unavailable by direct URL as well as navigation. On an agent's site the
+  // development switch withholds everything but the API and the unsubscribe pages (lib/agent-site-routing).
+  const agentRoute = routeType === "agent-site" ? agentSiteRoute(request.nextUrl.pathname, developmentFeaturesEnabled) : null;
+  if (!isFeatureRouteAvailable(request.nextUrl.pathname) || agentRoute === "not_found") {
     return new NextResponse("Not found", { status: 404 });
+  }
+
+  // The unsubscribe pages are served as they are, outside the portal: they find the workspace from the
+  // link's token, never from the host.
+  if (agentRoute === "unsubscribe") {
+    return NextResponse.next();
   }
 
   // For agent sites, store the hostname for downstream resolution
@@ -104,11 +110,7 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
     const headers = new Headers(request.headers);
     headers.set("x-agent-hostname", hostname);
     const url = request.nextUrl.clone();
-    if (
-      !url.pathname.startsWith("/portal") &&
-      !url.pathname.startsWith("/api") &&
-      !url.pathname.startsWith("/qr/")
-    ) {
+    if (agentRoute === "rewrite") {
       url.pathname = `/portal${url.pathname === "/" ? "" : url.pathname}`;
       return NextResponse.rewrite(url, { request: { headers } });
     }

@@ -11,7 +11,7 @@ Configure preview and production independently. Match the Clerk application, Con
 | Vercel / frontend build | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` |
 | Convex authentication | `CLERK_JWT_ISSUER_DOMAIN`, `CLERK_WEBHOOK_SECRET`; verify the Clerk Convex JWT template/organization claims and membership webhook events |
 | Convex billing | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, all approved price IDs below |
-| Convex email | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` |
+| Convex email | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `UNSUBSCRIBE_LINK_SECRET` (see below); `UNSUBSCRIBE_LINK_SECRET_PREVIOUS` only while rotating |
 | Convex domains/forms | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_CNAME_TARGET`, `TURNSTILE_SECRET_KEY` |
 | Convex application | `NEXT_PUBLIC_APP_URL`; `CONVEX_SITE_URL` is supplied by the deployment |
 
@@ -21,6 +21,25 @@ Leave `ENABLE_DEMO_TOOLS`, `STRIPE_BYPASS_MODE`, and `NEXT_PUBLIC_STRIPE_BYPASS_
 
 Register backend webhook URLs `/clerk-webhook`, `/stripe-webhook`, and `/resend-webhook` on the deployment's `https://<deployment>.convex.site` origin. Include Clerk membership created/updated/deleted events. Configure Turnstile's allowed hostnames. Verify actual domain DNS and SSL via Settings → Domain; legacy client-asserted verification flags are ignored until provider reverification succeeds.
 
+## The unsubscribe link secret
+
+Every newsletter and follow-up email carries a signed unsubscribe link and the one-click `List-Unsubscribe` headers. Without `UNSUBSCRIBE_LINK_SECRET` on the Convex deployment, **no marketing email is sent**: newsletters are refused with a plain message, follow-up email steps wait, and the server log and `release:readiness` (`unsubscribeLink: "missing"`) say why. Agents are not alerted, because they cannot set it.
+
+Set it once per deployment (development and production separately), as base64 of at least 32 random bytes:
+
+```sh
+pnpm exec convex env set UNSUBSCRIBE_LINK_SECRET "$(openssl rand -base64 32)"
+```
+
+Never change it casually: every link already sent was signed with it. To rotate, without breaking links already sent:
+
+1. Copy the current value to `UNSUBSCRIBE_LINK_SECRET_PREVIOUS`.
+2. Set a new `UNSUBSCRIBE_LINK_SECRET` (the command above).
+3. Links carry a key id, so links signed with either secret still work; new emails are signed with the new one.
+4. Keep the previous secret for as long as old emails should keep working (at least a year is sensible). Removing it makes every link signed with it show "This link is not complete" (and its one-click POST fail). Rotating never changes who is stopped: stops are kept by the plain address (below), not by anything signed with the secret.
+
+The footer link points at the workspace's `<subdomain>.realplatform.com` page `/unsubscribe/<token>`, never its custom domain; the header points at `https://<deployment>.convex.site/unsubscribe/one-click`. Both work while the development switch is off.
+
 ## Validate and release
 
 ```sh
@@ -29,6 +48,8 @@ pnpm run test:ci
 pnpm run audit:production
 pnpm run build:ci
 ```
+
+The rendered check of marketing emails (`test/unit/marketing-footer-render.test.ts`) needs Playwright's Chromium, which CI does not install, so it is **skipped in CI**; the string checks of the email body cleaner still run there. Run it locally before changing the cleaner (`convex/lib/marketingEmail.ts`): `pnpm exec playwright install chromium`, then `pnpm exec vitest run test/unit/marketing-footer-render.test.ts`.
 
 CI needs the intended public Clerk/Convex build variables. Builds and development use webpack because the upgraded Turbopack font resolver failed with this app's font imports. Restart an existing dev server to switch bundlers; refresh existing browser tabs after provider/backend updates.
 
@@ -78,5 +99,7 @@ Before enabling writes on an existing deployment, reconcile active Clerk members
 **Before agents import contacts:** run `contacts:normalizeLegacyEmails` and `contacts:backfillNameKeys` (both described below) to completion on that deployment. Until both have finished, an import can add a second copy of a contact whose email was saved with capitals or spaces, or of an older contact that only matches by phone or by name and address.
 
 To normalize legacy contact emails, run the internal mutation `contacts:normalizeLegacyEmails` on the intended deployment with `{"cursor":null}`, then pass each returned cursor until `isDone` is true. Run it before relying on a marketing-email stop following the address: a stop carries to a new or edited contact only through the lower-case main email, so a legacy address saved with capitals is not found until this backfill has run. For custom domains configured before provider resource tracking, confirm ownership in the provider dashboard before manually removing the old Cloudflare hostname or Resend domain.
+
+**Marketing-email stops kept by address.** Stops and switch-backs are kept for each email address in a workspace (the `emailAddressDecisions` table), so a stop stays with the address when a contact's email changes, is cleared or the contact is deleted, and a contact that later gets that address is stopped too. Rows recorded before that release have no address yet. Once that release is deployed, run, in this order, on each deployment (add `--prod` only for production): first `npx convex run contacts:normalizeLegacyEmails '{"cursor":null}'`, passing the returned cursor until `isDone` is true, so every contact's email is trimmed and lower-cased; then `npx convex run emailOptOut:backfillAddressDecisions '{"phase":"emails","cursor":null}'`. The backfill first reads every contact (200 at a time) and refuses to go on, saying so in its result and the log, while any email is not yet trimmed and lower-cased, as it finds who shares an address by its exact form. It gives every older record the address it was about. For a spam complaint: the address of that contact's complained-about email nearest the record's time, or none ("") when no such email is found, so the record then holds only its own contact. For any other stop: the newest email sent to that contact at or before it is compared with the contact's main email now; with no such email, the main email; when they are the same, that address; when they differ, the main email, and the address the email went to as well unless another contact has that as their main email now (their own records then decide it; the record names the main email). A switch back on goes under the same address(es) as the stop it lifted, reusing those the stop was already filed under. It writes the matching decision for each address at the record's own time, then gives every contact whose flag was set with no record at all (older data, and seed data) a stop row and its address an agent's stop, then gives every address its current-state row (the `emailAddressStates` table, which sends read). It works through 100 rows at a time and schedules the next batch itself; the log shows each batch. It is safe to run again: rows already done are skipped. Until it has finished, a stop recorded earlier still holds its own contact, and adding or editing a contact at that address brings that address's older rows up to date first, but a link pressed for an address whose contacts have all moved away finds no older decision there.
 
 To fill in the contact name keys, run the internal mutation `contacts:backfillNameKeys` once on each deployment after the release that added the `nameKey` and `nameDesc` contact fields is deployed: `npx convex run contacts:backfillNameKeys '{"cursor":null}'` (add `--prod` only for the production deployment). It works through 200 contacts at a time and schedules the next batch itself until every contact has both keys; no cursor needs to be passed by hand. It is safe to run again at any time: it changes only contacts whose keys are missing or out of date. Until it has finished, the Contacts list still shows everyone, but contacts added before that release sort at the top of the list going A to Z and at the bottom going Z to A, and people who share a date added, last contact or score may not be in name order among themselves. The same run also fills the match keys (`phoneKey`, `spousePhoneKey`, `mailingKey`) that a newcomer is matched by, so run it again after the release that added them; until it has finished, contacts added before that release are not yet found by those keys.

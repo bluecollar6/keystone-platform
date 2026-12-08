@@ -205,14 +205,18 @@ describe("after a spam complaint", () => {
     await expectLocked(t, asA, orgA, sam);
   });
 
-  it("refuses a switch back on for a contact whose address's newest decision is a complaint, however it was stopped", async () => {
+  it("refuses a switch back on for a contact whose main address's newest decision is a complaint, however it was stopped", async () => {
     const { t, orgA, asA } = await setup();
-    // A contact the agent stopped by hand at another address, later given the complained address as its household email.
+    // A contact the agent stopped by hand at another address, later given the complained address as its MAIN email.
     const lee = await createTestContact(t, orgA, { primaryName: "Lee", primaryEmail: "lee@example.com" });
     await asA.mutation(api.emailOptOut.stop, { contactId: lee });
     await post(t, complaint("email_a1"));
-    await t.run((ctx) => ctx.db.patch(lee, { spouseEmail: "dana@example.com" }));
+    await t.run((ctx) => ctx.db.patch(lee, { primaryEmail: "dana@example.com" }));
     await expect(asA.mutation(api.emailOptOut.restart, { contactId: lee, reason: "They asked on a call" })).rejects.toThrow(REFUSAL);
     expect(await flag(t, lee)).toBe(true);
+    // As a household email only, the complaint does not hold Lee: Lee's own agent stop can be switched back on.
+    await t.run((ctx) => ctx.db.patch(lee, { primaryEmail: "lee@example.com", spouseEmail: "dana@example.com" }));
+    await asA.mutation(api.emailOptOut.restart, { contactId: lee, reason: "They asked on a call" });
+    expect(await flag(t, lee)).toBe(false);
   });
 });

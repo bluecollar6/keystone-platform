@@ -9,6 +9,7 @@ import { api as _api } from "../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { AssistantSpendCard } from "@/components/dashboard/assistant-spend-card";
+import { MailingAddressSettings } from "@/components/dashboard/mailing-address-settings";
 import { toast } from "sonner";
 import {
   CreditCard,
@@ -136,6 +137,8 @@ function FullSettingsPage() {
         );
       })}
       </div>
+
+      <MailingAddressSettings />
 
       <AssistantSpendCard />
 
@@ -274,6 +277,7 @@ export default function SettingsPage() {
         <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground transition-all group-hover:translate-x-0.5 group-hover:text-gold-deep" strokeWidth={1.5} />
       </Link>
     </section>
+    <MailingAddressSettings />
     <AssistantSpendCard />
     </div>
   );

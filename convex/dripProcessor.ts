@@ -1,8 +1,10 @@
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { addressStopped } from "./lib/emailOptOut";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { NOT_SENT_BECAUSE } from "./lib/resendSend";
 import { unknownMergeFieldsMessage } from "./lib/mergeFields";
+import { NO_MAILING_ADDRESS_MESSAGE } from "./lib/marketingReady";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -58,6 +60,8 @@ export const getEnrollmentData = internalQuery({
       step,
       template,
       agent,
+      // A backstop to the flag: whether the contact's main address reads stopped (one indexed read).
+      mainStopped: await addressStopped(ctx, org._id, contact.primaryEmail),
     };
   },
 });
@@ -182,6 +186,68 @@ export const alertUnknownMergeFields = internalMutation({
       isRead: false,
       createdAt: Date.now(),
     });
+    return null;
+  },
+});
+
+export const MAILING_ADDRESS_ALERT = `Follow-up emails are waiting and have not been sent. ${NO_MAILING_ADDRESS_MESSAGE}`;
+
+/** Follow-up emails wait for the workspace's mailing address: the agent is told once a day. */
+export const alertMailingAddressMissing = internalMutation({
+  args: { organizationId: v.id("organizations") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await alertOnceADay(ctx, args.organizationId, MAILING_ADDRESS_ALERT);
+    return null;
+  },
+});
+
+/**
+ * A system alert for the agent, unless the same one was raised in this workspace in the last day: the agent is
+ * told once a day, not on every run or for every contact.
+ */
+export async function alertOnceADay(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  message: string,
+  contactId?: Id<"contacts">,
+): Promise<void> {
+  const since = Date.now() - DAY_MS;
+  for await (const alert of ctx.db
+    .query("alerts")
+    .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))
+    .order("desc")) {
+    if (alert._creationTime < since) break;
+    if (alert.type === "system" && alert.message === message) return;
+  }
+  await ctx.db.insert("alerts", { organizationId, contactId, type: "system", message, isRead: false, createdAt: Date.now() });
+}
+
+export const DRIP_EMAIL_SERVICE_ALERT = "Follow-up emails are waiting and have not been sent: the email service is not set up on the server.";
+
+/** Follow-up emails wait for the email service to be set up on the server: the agent is told once a day. */
+export const alertDripEmailNotSetUp = internalMutation({
+  args: { organizationId: v.id("organizations") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await alertOnceADay(ctx, args.organizationId, DRIP_EMAIL_SERVICE_ALERT);
+    return null;
+  },
+});
+
+/** The alert when a follow-up email is too long for Gmail to show whole. */
+export function dripTooLongAlert(templateName: string): string {
+  return `Follow-up emails that use the template "${templateName}" are waiting and have not been sent: the email is too long for Gmail to show whole, so its unsubscribe link could be cut off. Shorten the template.`;
+}
+
+/** A follow-up email step was too long to send: it waits, and the agent is told once a day per template. */
+export const alertDripTooLong = internalMutation({
+  args: { templateId: v.id("emailTemplates") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const template = await ctx.db.get(args.templateId);
+    if (!template) return null;
+    await alertOnceADay(ctx, template.organizationId, dripTooLongAlert(template.name));
     return null;
   },
 });

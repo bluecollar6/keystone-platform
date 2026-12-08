@@ -1,7 +1,21 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
+
+// A deployment ready to send marketing email: the unsubscribe link secret, the site URL and the email service
+// are set. Nothing can reach the network: these tests only schedule.
+beforeEach(() => {
+  stubMarketingEnv();
+  vi.stubEnv("RESEND_API_KEY", "re_test_key");
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    throw new Error("No network in tests");
+  }));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 type Extra = { tags?: string[]; unsubscribed?: boolean; deletedAt?: number; primaryEmail?: string | null };
 

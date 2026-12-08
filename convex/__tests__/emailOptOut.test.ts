@@ -1,9 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 type T = ReturnType<typeof createTestConvex>;
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 async function setup() {
   const t = createTestConvex();
@@ -107,7 +112,10 @@ describe("marketing emails: switching back on", () => {
     const { t, dana, asA } = await setup();
     await t.run((ctx) => ctx.db.patch(dana, { unsubscribed: true }));
     expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({
-      unsubscribed: true, since: null, carried: false, spam: false, original: null, records: [], sameAddress: { count: 0, toStop: 0, names: [] },
+      unsubscribed: true, since: null, carried: false, spam: false, spamAt: null, link: false, linkAt: null, linkByOther: false, alsoStopped: false,
+      askToConfirm: { available: false, lastAskedAt: null },
+      original: null, copied: false, stoppedBy: null, note: null, noteBy: null,
+      records: [], sameAddress: { count: 0, toStop: 0, names: [], sharing: [] },
     });
     await asA.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked on a call on Dec 8" });
     expect(await flag(t, dana)).toBe(false);
@@ -240,14 +248,28 @@ describe("marketing emails: a stop stays with the address", () => {
     expect(records?.map((row) => row.source)).toEqual(["carried"]);
   });
 
-  it("carries over from a household email, and to a new contact whose household email asked to stop", async () => {
+  it("a stop concerns the main address only: a household email does not stop the contact, and one-to-one email will not copy it in", async () => {
     const { t, orgA, dana, asA } = await setup();
     await asA.mutation(api.emailOptOut.stop, { contactId: dana });
     const id = await asA.mutation(api.contacts.create, {
       primaryName: "Alex Partner", primaryEmail: "alex@example.com", spouseName: "Dana Seller", spouseEmail: "dana@example.com", source: "manual",
     });
-    expect(await flag(t, id)).toBe(true);
-    expect((await rowsOf(t, id))[0]).toMatchObject({ source: "carried" });
+    expect(await flag(t, id)).toBeFalsy();
+    expect(await rowsOf(t, id)).toHaveLength(0);
+    // Alex's own address can be written to; the stopped household address cannot be copied in or emailed.
+    vi.stubEnv("RESEND_API_KEY", "re_test_key");
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ id: "re_1" }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetch);
+    const email = { contactId: id, to: "alex@example.com", subject: "Hi", body: "<p>Hi</p>" };
+    expect(await asA.action(api.communicationActions.sendEmail, { ...email, cc: "Dana@Example.com" })).toEqual({
+      ok: false, message: "dana@example.com asked not to get emails, so it cannot be copied in.",
+    });
+    expect(await asA.action(api.communicationActions.sendEmail, { ...email, to: "dana@example.com" })).toEqual({
+      ok: false, message: "dana@example.com asked not to get emails, so it cannot be emailed.",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await asA.action(api.communicationActions.sendEmail, email)).toMatchObject({ ok: true });
+    expect(orgA).toBeTruthy();
   });
 
   it("carries over when the address comes back through the website contact form", async () => {
@@ -292,12 +314,13 @@ describe("marketing emails: a stop stays with the address", () => {
     expect((await rowsOf(t, sam))[0]).toMatchObject({ action: "stopped", source: "carried", note: CARRIED, byName: "Sam Agent" });
     const recipients = await t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "all" });
     expect(recipients.some((r: { primaryEmail?: string }) => r.primaryEmail === "dana@example.com")).toBe(false);
-    // A household email set by hand carries too; an edit that gives no email changes nothing.
+    // An edit that gives no email changes nothing, and a household email set by hand does not stop the contact
+    // (a stop concerns the main address only).
     const lee = await createTestContact(t, orgA, { primaryName: "Lee", primaryEmail: "lee@example.com" });
     await asA.mutation(api.contacts.update, { id: lee, primaryName: "Lee Park" });
     expect(await flag(t, lee)).toBeFalsy();
     await asA.mutation(api.contacts.update, { id: lee, spouseEmail: "dana@example.com" });
-    expect(await flag(t, lee)).toBe(true);
+    expect(await flag(t, lee)).toBeFalsy();
   });
 
   it("carries when an import merges a stopped address into an existing contact found by phone", async () => {
@@ -359,7 +382,7 @@ describe("marketing emails: a stop stays with the address", () => {
     const again = await asA.mutation(api.contacts.create, { primaryName: "Dana Seller", primaryEmail: "dana@example.com", source: "manual" });
     const card = await asA.query(api.emailOptOut.forContact, { contactId: again });
     expect(card?.carried).toBe(true);
-    expect(card?.original).toEqual({ createdAt: asked, byName: "Sam Agent", note: "She rang me and asked to stop.", spam: false });
+    expect(card?.original).toEqual({ createdAt: asked, byName: "Sam Agent", note: "She rang me and asked to stop.", spam: false, link: false });
     // Carried again from the copy: still the person's own request, not the copy.
     await asA.mutation(api.contacts.remove, { id: again });
     const third = await asA.mutation(api.contacts.create, { primaryName: "Dana S.", primaryEmail: "dana@example.com", source: "manual" });
@@ -371,13 +394,14 @@ describe("marketing emails: a stop stays with the address", () => {
     // Workspace B has a stop recorded at Dana's address, with a note that must never be shown in A.
     const inB = await createTestContact(t, orgB, { primaryName: "Dana in B", primaryEmail: "dana@example.com" });
     await asB.mutation(api.emailOptOut.stop, { contactId: inB, note: "B's private note" });
-    // In A, a stop on the household address of a new contact comes from A's own Dana.
+    // In A, a stop at Dana's address does not reach a new contact that has it only as a household email, so
+    // there is no stop and no original to show.
     await asA.mutation(api.emailOptOut.stop, { contactId: dana, note: "On a call" });
     const household = await asA.mutation(api.contacts.create, {
       primaryName: "Lee", primaryEmail: "lee@example.com", spouseEmail: "dana@example.com", source: "manual",
     });
     const card = await asA.query(api.emailOptOut.forContact, { contactId: household });
-    expect(card?.original).toMatchObject({ note: "On a call", byName: "Sam Agent" });
+    expect(card).toMatchObject({ unsubscribed: false, original: null });
     // B's own re-add only ever sees B's request.
     await asB.mutation(api.contacts.remove, { id: inB });
     const backInB = await asB.mutation(api.contacts.create, { primaryName: "Dana in B", primaryEmail: "dana@example.com", source: "manual" });
@@ -403,7 +427,7 @@ describe("marketing emails: a stop covers every contact at that address", () => 
     const gone = await createTestContact(t, orgA, { primaryName: "Gone Seller", primaryEmail: "dana@example.com" });
     await asA.mutation(api.contacts.remove, { id: gone });
     // Before: the confirmation can name who will stop too (the already-stopped and deleted ones are not among them).
-    expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.sameAddress).toEqual({ count: 2, toStop: 1, names: ["Alex"] });
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.sameAddress).toEqual({ count: 2, toStop: 1, names: ["Alex"], sharing: ["Alex Seller", "Sam Seller"] });
 
     await asA.mutation(api.emailOptOut.stop, { contactId: dana, note: "On a call" });
     expect(await flag(t, dana)).toBe(true);
@@ -414,10 +438,11 @@ describe("marketing emails: a stop covers every contact at that address", () => 
     // Already stopped: still its single row. Deleted: untouched.
     expect((await rowsOf(t, already)).map((row) => row.note)).toEqual(["Earlier"]);
     expect(await rowsOf(t, gone)).toHaveLength(0);
-    // The twin's card shows the stop as its own, by the agent, with the note.
+    // The twin's card shows the stop as a copy of Dana's (by the agent, with the note in the record), naming her.
     const card = await asA.query(api.emailOptOut.forContact, { contactId: twin });
     expect(card?.records[0]).toMatchObject({ byName: "Sam Agent", note: NOTE });
-    expect(card?.sameAddress).toEqual({ count: 2, toStop: 0, names: [] });
+    expect(card).toMatchObject({ copied: true, stoppedBy: "Dana Seller", note: null });
+    expect(card?.sameAddress).toEqual({ count: 2, toStop: 0, names: [], sharing: ["Dana Seller", "Sam Seller"] });
   });
 
   it("never touches another workspace's contact at the address", async () => {
@@ -433,7 +458,7 @@ describe("marketing emails: a stop covers every contact at that address", () => 
     const { t, orgA, asA } = await setup();
     const noEmail = await t.run((ctx) => ctx.db.insert("contacts", { organizationId: orgA, primaryName: "No Email", createdAt: 1 }));
     const other = await createTestContact(t, orgA, { primaryName: "Someone", primaryEmail: "someone@example.com" });
-    expect((await asA.query(api.emailOptOut.forContact, { contactId: noEmail }))?.sameAddress).toEqual({ count: 0, toStop: 0, names: [] });
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: noEmail }))?.sameAddress).toEqual({ count: 0, toStop: 0, names: [], sharing: [] });
     await asA.mutation(api.emailOptOut.stop, { contactId: noEmail });
     expect(await flag(t, noEmail)).toBe(true);
     expect(await flag(t, other)).toBeFalsy();
@@ -455,7 +480,7 @@ describe("marketing emails: a stop covers every contact at that address", () => 
       await createTestContact(t, orgA, { primaryName: name, primaryEmail: "dana@example.com" });
     }
     expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.sameAddress).toEqual({
-      count: 4, toStop: 4, names: ["Alex", "Blair", "Casey"],
+      count: 4, toStop: 4, names: ["Alex", "Blair", "Casey"], sharing: ["Alex One", "Blair Two", "Casey Three"],
     });
   });
 });

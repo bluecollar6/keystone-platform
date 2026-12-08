@@ -3,7 +3,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { fillMergeFields, refuseUnknownMergeFields, unknownMergeFields, unknownMergeFieldsMessage } from "../lib/mergeFields";
 import { SEED_TEMPLATES } from "../seedTestData";
-import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv, emailBody } from "./helpers.test";
 
 // The email service is a stubbed fetch: nothing is sent to anyone.
 afterEach(() => {
@@ -18,6 +18,7 @@ type Email = { to: string | string[]; subject: string; html: string };
 /** Answers both the newsletter batch call (an array) and a single drip email. */
 function stubResend() {
   vi.stubEnv("RESEND_API_KEY", "re_test_key");
+  stubMarketingEnv();
   const sent: Email[] = [];
   const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
     const payload = JSON.parse(String(init?.body)) as Email | Email[];
@@ -33,6 +34,9 @@ function stubResend() {
 // A name anyone can type into the public website form.
 const LINK_NAME = '<a/href="https://evil.example/claim">Claim_your_closing_credit</a> Smith';
 const LINK_ESCAPED = "&lt;a/href=&quot;https://evil.example/claim&quot;&gt;Claim_your_closing_credit&lt;/a&gt;";
+// As it reaches the inbox: the body is cleaned before the footer is added, and the cleaner writes a quote inside
+// text as a plain quote (harmless there). The angle brackets stay escaped, so it is still text, never a link.
+const LINK_SENT = LINK_ESCAPED.replace(/&quot;/g, '"');
 const FIELD_NAME = "{{agentPhone}} X";
 const KNOWN = "{{firstName}}, {{lastName}}, {{spouseName}}, {{agentName}}, {{agentPhone}}, {{agentEmail}}, {{companyName}}";
 
@@ -82,11 +86,11 @@ describe("newsletters", () => {
     await asA.mutation(api.newsletters.schedule, { id });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const to = (address: string) => sent.find((email) => email.to === address);
-    expect(to("linky@example.com")?.html).toBe(`<p>Hi ${LINK_ESCAPED}, call Sam Agent</p>`);
-    expect(to("linky@example.com")?.html).not.toContain("<a");
+    expect(emailBody(to("linky@example.com")?.html ?? "")).toBe(`<p>Hi ${LINK_SENT}, call Sam Agent</p>`);
+    expect(emailBody(to("linky@example.com")?.html ?? "")).not.toContain("<a");
     // The subject is plain text, as the email service shows it: not escaped.
     expect(to("linky@example.com")?.subject).toBe('For <a/href="https://evil.example/claim">Claim_your_closing_credit</a>');
-    expect(to("fieldy@example.com")?.html).toBe("<p>Hi {{agentPhone}}, call Sam Agent</p>");
+    expect(emailBody(to("fieldy@example.com")?.html ?? "")).toBe("<p>Hi {{agentPhone}}, call Sam Agent</p>");
     expect(to("fieldy@example.com")?.subject).toBe("For {{agentPhone}}");
   });
 
@@ -146,8 +150,9 @@ describe("drips", () => {
     const { sent } = stubResend();
     await run(t);
     const to = (address: string) => sent.find((email) => (email.to as string[])[0] === address);
-    expect(to("linky@example.com")?.html).toBe(`<p>Hi ${LINK_ESCAPED}</p>`);
-    expect(to("fieldy@example.com")).toMatchObject({ html: "<p>Hi {{agentPhone}}</p>", subject: "Welcome {{agentPhone}}" });
+    expect(emailBody(to("linky@example.com")?.html ?? "")).toBe(`<p>Hi ${LINK_SENT}</p>`);
+    expect(emailBody(to("fieldy@example.com")?.html ?? "")).toBe("<p>Hi {{agentPhone}}</p>");
+    expect(to("fieldy@example.com")?.subject).toBe("Welcome {{agentPhone}}");
   });
 
   it("does not send a step whose template uses a field nothing can fill, leaves the enrollment, and tells the agent once", async () => {

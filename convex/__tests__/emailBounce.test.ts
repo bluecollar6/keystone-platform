@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Webhook } from "svix";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 import { dropStaleBounces } from "../lib/emailBounce";
 
 // The same stand-in the other webhook tests use: events signed with a test secret, sent to the real route.
@@ -35,6 +35,7 @@ const hard = (emailId: string, extra: Record<string, unknown> = {}) => ({
 
 function stubResend() {
   vi.stubEnv("RESEND_API_KEY", "re_test_key");
+  stubMarketingEnv();
   let n = 0;
   const fetch = vi.fn(async () =>
     new Response(JSON.stringify({ id: `re_sent_${++n}` }), { status: 200, headers: { "content-type": "application/json" } }),

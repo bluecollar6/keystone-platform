@@ -12,6 +12,9 @@ import { sendFailureKind, sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
 import { bounceFor } from "./lib/emailBounce";
 import { unknownMergeFields } from "./lib/mergeFields";
+import { marketingProblem } from "./lib/marketingReady";
+import { MAX_EMAIL_BYTES, prepareMarketingEmail, tooLongForGmail } from "./lib/marketingEmail";
+import { linkKeysFromEnv } from "./lib/unsubscribeToken";
 
 /**
  * Process all due drip enrollments.
@@ -51,6 +54,19 @@ export const processDueEnrollments = internalAction({
           continue;
         }
 
+        // A backstop to the flag: an email step to a main address that reads stopped is never sent. The contact
+        // is recorded as stopped (the flag and the address's record disagreed); the enrollment ends as it does
+        // for any stopped contact only if the contact reads unsubscribed after that, and otherwise waits on this step.
+        if (data.step.channel === "email" && data.mainStopped) {
+          logger.warn(`Drip email for contact ${data.contact._id} not sent: its address reads stopped but the contact was not marked unsubscribed`);
+          const unsubscribed: string[] = await ctx.runMutation(internal.emailOptOut.carryStopsFoundAtSend, { contactIds: [data.contact._id], send: "drip" });
+          if (unsubscribed.includes(data.contact._id)) {
+            await ctx.runMutation(internal.dripProcessor.markUnsubscribed, { enrollmentId: enrollment._id });
+          }
+          skipped++;
+          continue;
+        }
+
         // An email step to an address that hard-bounced waits, unchanged, until the address is changed or
         // cleared. The agent is told once per contact and address, not on every daily run.
         if (data.step.channel === "email" && bounceFor(data.contact, data.contact.primaryEmail)) {
@@ -83,64 +99,103 @@ export const processDueEnrollments = internalAction({
 
         if (data.step.channel === "email" && data.contact.primaryEmail) {
           const recipientEmail = data.contact.primaryEmail;
+          // Never sent without its unsubscribe link, the email service and the workspace's mailing address: the
+          // step waits as it is, never advanced without an email handed to the service. A missing address is
+          // the agent's to fill in, and a missing email service stops every follow-up, so each is one alert a
+          // day; a missing link is set up on the server, so it goes to the server log and the readiness check.
+          const problem = marketingProblem(data.org);
+          const keys = await linkKeysFromEnv();
+          if (problem || !keys) {
+            if (problem === "no_mailing_address") {
+              await ctx.runMutation(internal.dripProcessor.alertMailingAddressMissing, { organizationId: data.org._id });
+            } else if (problem === "email_not_set_up") {
+              await ctx.runMutation(internal.dripProcessor.alertDripEmailNotSetUp, { organizationId: data.org._id });
+              logger.error(`Drip email for enrollment ${enrollment._id} waits: the email service is not set up (RESEND_API_KEY)`);
+            } else {
+              logger.error(`Drip email for enrollment ${enrollment._id} waits: the unsubscribe link is not set up`);
+            }
+            skipped++;
+            continue;
+          }
+          // The footer (mailing address, unsubscribe link) and one-click headers. The history keeps the body
+          // without the footer, so the agent's own timeline holds no live unsubscribe link.
+          const ready = await prepareMarketingEmail({
+            keys,
+            org: data.org,
+            contactId: data.contact._id,
+            address: recipientEmail,
+            html: body,
+          });
+          // Too long for Gmail to show whole (it would cut off the footer and its unsubscribe link): the step
+          // waits as it is, and the agent is told once a day.
+          if (tooLongForGmail(ready.html)) {
+            await ctx.runMutation(internal.dripProcessor.alertDripTooLong, { templateId: data.template._id });
+            logger.warn(`Drip email for enrollment ${enrollment._id} waits: longer than ${MAX_EMAIL_BYTES} bytes once prepared`);
+            skipped++;
+            continue;
+          }
           // Send email via Resend
           const { Resend } = await import("resend");
+          // Checked above (marketingProblem); read again so this path can never send, or advance, without it.
           const apiKey = process.env.RESEND_API_KEY;
-          if (apiKey) {
-            const resend = new Resend(apiKey);
-            let from = `${data.org.name} <${data.org.subdomain}@mail.realplatform.com>`;
-            if (verifiedEmail(data.org) && data.org.customDomain) {
-              from = `${data.org.name} <noreply@${data.org.customDomain}>`;
-            }
+          if (!apiKey) {
+            skipped++;
+            continue;
+          }
+          const resend = new Resend(apiKey);
+          let from = `${data.org.name} <${data.org.subdomain}@mail.realplatform.com>`;
+          if (verifiedEmail(data.org) && data.org.customDomain) {
+            from = `${data.org.name} <noreply@${data.org.customDomain}>`;
+          }
 
-            // One key per enrollment, step and counted try: a retry after a
-            // dropped connection (now or on the next run) is not a second email.
-            const idempotencyKey = `drip-${enrollment._id}-step-${data.enrollment.currentStep}-try-${data.enrollment.failedSends ?? 0}`;
-            const result = await sendWithRetry(idempotencyKey, (requestOptions) =>
-              resend.emails.send(
-                {
-                  from,
-                  to: [recipientEmail],
-                  subject,
-                  html: body,
-                },
-                requestOptions
-              )
+          // One key per enrollment, step and counted try: a retry after a
+          // dropped connection (now or on the next run) is not a second email.
+          const idempotencyKey = `drip-${enrollment._id}-step-${data.enrollment.currentStep}-try-${data.enrollment.failedSends ?? 0}`;
+          const result = await sendWithRetry(idempotencyKey, (requestOptions) =>
+            resend.emails.send(
+              {
+                from,
+                to: [recipientEmail],
+                subject,
+                html: ready.html,
+                headers: ready.headers,
+              },
+              requestOptions
+            )
+          );
+
+          const externalId =
+            result.data && "id" in result.data
+              ? result.data.id
+              : undefined;
+
+          // Log communication. Resend reports a refused email in
+          // `result.error` instead of throwing, so it is recorded as failed.
+          await ctx.runMutation(internal.communications.createRecord, {
+            contactId: data.contact._id,
+            channel: "email",
+            direction: "outbound",
+            subject,
+            body,
+            status: result.error ? "failed" : "sent",
+            externalId,
+            toEmail: recipientEmail,
+          });
+
+          // Not sent: stay on this step so the next run tries it again.
+          // recordFailedSend decides what the failure means for this
+          // contact (only a refusal counts toward pausing their drip).
+          if (result.error) {
+            const { outcome } = await ctx.runMutation(
+              internal.dripProcessor.recordFailedSend,
+              { enrollmentId: enrollment._id, kind: sendFailureKind(result.error) }
             );
-
-            const externalId =
-              result.data && "id" in result.data
-                ? result.data.id
-                : undefined;
-
-            // Log communication. Resend reports a refused email in
-            // `result.error` instead of throwing, so it is recorded as failed.
-            await ctx.runMutation(internal.communications.createRecord, {
-              contactId: data.contact._id,
-              channel: "email",
-              direction: "outbound",
-              subject,
-              body,
-              status: result.error ? "failed" : "sent",
-              externalId,
-              toEmail: recipientEmail,
-            });
-
-            // Not sent: stay on this step so the next run tries it again.
-            // recordFailedSend decides what the failure means for this
-            // contact (only a refusal counts toward pausing their drip).
-            if (result.error) {
-              const { outcome } = await ctx.runMutation(
-                internal.dripProcessor.recordFailedSend,
-                { enrollmentId: enrollment._id, kind: sendFailureKind(result.error) }
-              );
-              logger.error(
-                `Drip email for enrollment ${enrollment._id} was not sent (${outcome})`,
-                { error: result.error.message }
-              );
-              failed++;
-              continue;
-            }
+            logger.error(
+              `Drip email for enrollment ${enrollment._id} was not sent (${outcome})`,
+              { error: result.error.message }
+            );
+            failed++;
+            continue;
           }
         } else if (
           data.step.channel === "sms" &&

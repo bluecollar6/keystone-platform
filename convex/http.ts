@@ -1,6 +1,6 @@
 import { tierForPrice } from "./lib/billingCatalog";
 import { httpRouter } from "convex/server";
-import { httpAction } from "./_generated/server";
+import { httpAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { Webhook } from "svix";
 import { logger } from "./lib/logger";
@@ -388,6 +388,61 @@ http.route({
   }),
 });
 
+// ─── Unsubscribe link: one-click (RFC 8058) ─────────────────────────
+// Every marketing email's List-Unsubscribe header points here. A mail service posts
+// "List-Unsubscribe=One-Click" (as a form, either encoding) and the person is unsubscribed at once;
+// there is no redirect on POST. A valid link is never refused (mail services post from shared
+// addresses); only requests whose link fails verification are limited per IP. GET changes nothing:
+// it only sends a person who opened the link to the page with the button.
+
+/**
+ * The caller's IP, only used to limit links that do not verify. Convex does not document which
+ * x-forwarded-for entry its edge sets (docs.convex.dev/functions/http-actions says nothing about it,
+ * checked 2026-12-08). The first entry is whatever the caller sent when a proxy appends, so the LAST
+ * entry (the one the nearest proxy added) is used. To verify on a real deployment.
+ */
+function callerIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",").map((entry) => entry.trim()).filter(Boolean);
+  return forwarded?.[forwarded.length - 1] || request.headers.get("x-real-ip")?.trim() || "unknown";
+}
+
+async function refuseBadLink(ctx: ActionCtx, request: Request) {
+  const allowed = await ctx.runMutation(internal.unsubscribe.limitBadLink, { ip: callerIp(request) });
+  return new Response(allowed ? "This unsubscribe link is not valid." : "Too many requests", { status: allowed ? 400 : 429 });
+}
+
+http.route({
+  path: "/unsubscribe/one-click",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const token = new URL(request.url).searchParams.get("t") ?? "";
+    let field: FormDataEntryValue | null = null;
+    try {
+      field = (await request.formData()).get("List-Unsubscribe");
+    } catch {
+      field = null;
+    }
+    if (field !== "One-Click") return new Response("Expected List-Unsubscribe=One-Click", { status: 400 });
+    const result = await ctx.runMutation(internal.unsubscribe.oneClickStop, { token });
+    if (result === "invalid") return await refuseBadLink(ctx, request);
+    // A link for an address no longer on file changes nothing, and says so.
+    return new Response(result === "moved" ? "This link is for an address that is no longer on file. Nothing was changed." : "Unsubscribed.", {
+      status: 200,
+    });
+  }),
+});
+
+http.route({
+  path: "/unsubscribe/one-click",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const token = new URL(request.url).searchParams.get("t") ?? "";
+    const page = await ctx.runQuery(internal.unsubscribe.pageUrlFor, { token });
+    if (!page) return await refuseBadLink(ctx, request);
+    return new Response(null, { status: 303, headers: { Location: page } });
+  }),
+});
+
 // ─── QR Code Scan Handler ───────────────────────────────────────────
 http.route({
   pathPrefix: "/qr/",
@@ -401,12 +456,10 @@ http.route({
       return new Response("Invalid QR code", { status: 400 });
     }
 
-    const ip =
-      request.headers.get("x-forwarded-for") ??
-      request.headers.get("x-real-ip") ??
-      "unknown";
+    // Keyed on one address (callerIp: the last x-forwarded-for entry), never the whole header, which a
+    // caller can change on every request to dodge the 30-a-minute limit (CLAUDE.md rule 5).
     const allowed = await ctx.runMutation(internal.rateLimit.checkQrScan, {
-      key: `qr:${ip}`,
+      key: `qr:${callerIp(request)}`,
     });
     if (!allowed) {
       return new Response("Rate limit exceeded", { status: 429 });

@@ -7,6 +7,8 @@ import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
 import { emailNotSentMessage, sendWithRetry } from "./lib/resendSend";
 import { bounceFor, bounceRefusal } from "./lib/emailBounce";
+import { COMPOSE_EMAIL_SERVICE_REFUSAL, emailServiceReady } from "./lib/marketingReady";
+import { logger } from "./lib/logger";
 
 /**
  * Send an email via Resend and log it as a communication.
@@ -46,6 +48,20 @@ export const sendEmail = action({
       const bounce = bounceFor(contact, email);
       if (bounce) return { ok: false as const, message: bounceRefusal(bounce), bouncedAt: bounce.at };
     }
+    // A stop concerns the main address only, so the household address is the one way a stopped address could be
+    // written to: one that asked not to get emails is neither emailed nor copied in.
+    for (const [email, copied] of [[args.to, false], [args.cc, true]] as const) {
+      const address = email?.trim().toLowerCase();
+      if (!address) continue;
+      if (await ctx.runQuery(internal.emailOptOut.addressReadsStopped, { organizationId: org._id, address })) {
+        return {
+          ok: false as const,
+          message: copied
+            ? `${address} asked not to get emails, so it cannot be copied in.`
+            : `${address} asked not to get emails, so it cannot be emailed.`,
+        };
+      }
+    }
 
     // Build from address
     let from = `${org.name} <${org.subdomain}@mail.realplatform.com>`;
@@ -53,10 +69,14 @@ export const sendEmail = action({
       from = `${org.name} <noreply@${org.customDomain}>`;
     }
 
+    // Before anything is recorded or counted: with no email service nothing could go, said in plain words.
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!emailServiceReady() || !apiKey) {
+      logger.error("One-to-one email not sent: the email service is not set up (RESEND_API_KEY)");
+      return { ok: false as const, message: COMPOSE_EMAIL_SERVICE_REFUSAL };
+    }
     // Import Resend dynamically (Node.js action)
     const { Resend } = await import("resend");
-    const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) throw new Error("RESEND_API_KEY is not set");
     const resend = new Resend(apiKey);
 
     // Send via Resend, retrying only when the service is busy or down. One

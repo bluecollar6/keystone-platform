@@ -111,9 +111,9 @@ describe("Marketing emails, on a contact's page", () => {
   it("shows the date of the stop and, on Show record, who stopped emails and their note", () => {
     state.choice = STOPPED;
     show();
-    expect(card().getByText(/^Asked not to get marketing emails since /)).toHaveTextContent(
-      `since ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`,
-    );
+    // What is known: when it was recorded, not when the person asked.
+    expect(card().getByText(`Marketing emails stopped on ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`)).toBeInTheDocument();
+    expect(card().queryByText(/Asked not to get marketing emails/)).toBeNull();
     expect(card().queryByRole("button", { name: "Stop marketing emails" })).toBeNull();
     fireEvent.click(card().getByRole("button", { name: "Show record" }));
     expect(card().getByText(/Stopped by Sam Agent/)).toBeInTheDocument();
@@ -152,7 +152,7 @@ describe("Marketing emails, on a contact's page", () => {
   it("says when an older stop has no date", () => {
     state.choice = { unsubscribed: true, since: null, carried: false, records: [] };
     show();
-    expect(card().getByText("Asked not to get marketing emails")).toBeInTheDocument();
+    expect(card().getByText("Marketing emails stopped.")).toBeInTheDocument();
     expect(card().getByText("When this was set was not recorded.")).toBeInTheDocument();
     expect(card().getByRole("button", { name: "Switch emails back on…" })).toBeInTheDocument();
   });
@@ -250,7 +250,7 @@ describe("Marketing emails, on a contact's page", () => {
     expect(card().queryByText(/^Asked not to get marketing emails/)).toBeNull();
     expect(
       card().getByText(
-        `Stopped automatically since ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}: an email address on this contact had already asked to stop.`,
+        `Stopped automatically on ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}: an email address on this contact had already asked to stop.`,
       ),
     ).toBeInTheDocument();
     fireEvent.click(card().getByRole("button", { name: "Show record" }));
@@ -309,6 +309,24 @@ describe("Marketing emails, on a contact's page", () => {
     fireEvent.click(card().getByRole("button", { name: "Show record" }));
     expect(card().getByText(/· Marked one of your emails as spam\./)).toBeInTheDocument();
     expect(card().queryByText(/^Note:/)).toBeNull();
+  });
+
+  it("follows the lock: a complaint on top of a newer link stop shows as the complaint, on its own date", () => {
+    const complained = AT - 3 * 24 * 60 * 60 * 1000;
+    state.choice = {
+      unsubscribed: true,
+      since: AT,
+      carried: false,
+      spam: true,
+      spamAt: complained,
+      link: false,
+      records: [{ _id: "r1", action: "stopped", source: "link", byName: null, note: "Unsubscribed with the link in an email.", createdAt: AT }],
+    };
+    show();
+    const line = card().getByText(/^Marked one of your emails as spam on .*\. Marketing emails are stopped\.$/);
+    expect(line.textContent).toContain(new Date(complained).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
+    expect(card().queryByRole("button", { name: "Switch emails back on…" })).toBeNull();
+    expect(card().queryByRole("button", { name: "Ask them to confirm" })).toBeNull();
   });
 
   it("names where a carried complaint came from in the record", () => {
@@ -412,12 +430,146 @@ describe("other contacts at the same email address", () => {
     state.choice = { ...STOPPED, sameAddress: { count: 2, toStop: 0, names: [] } };
     const view = show();
     fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
-    const line = card().getByText("This is for Dana Seller only: the 2 other contacts with this email address are not changed.");
+    const line = card().getByText(
+      "This is for Dana Seller only: the 2 other contacts with this email address are not changed. They share this email address, so the other people will see these emails too.",
+    );
     expect(card().getByLabelText("Why?").getAttribute("aria-describedby")?.split(" ")).toContain(line.id);
     view.unmount();
     state.choice = { ...STOPPED, sameAddress: { count: 1, toStop: 0, names: [] } };
     show();
     fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
-    expect(card().getByText("This is for Dana Seller only: the other contact with this email address is not changed.")).toBeInTheDocument();
+    expect(
+      card().getByText(
+        "This is for Dana Seller only: the other contact with this email address is not changed. They share this email address, so the other person will see these emails too.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names who shares the inbox when they are contacts here", () => {
+    state.choice = { ...STOPPED, copied: true, stoppedBy: "Rosa Delgado", sameAddress: { count: 1, toStop: 0, names: [], sharing: ["Rosa Delgado"] } };
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
+    expect(
+      card().getByText(
+        "This is for Dana Seller only: the other contact with this email address is not changed. They share this email address, so Rosa Delgado will see these emails too.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says a stop copied from another contact at the address was theirs, naming them when they are here", () => {
+    state.choice = { ...STOPPED, copied: true, stoppedBy: "Rosa Delgado" };
+    const view = show();
+    expect(card().getByText(`Stopped on ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} because Rosa Delgado, who uses this email address, asked to stop.`)).toBeInTheDocument();
+    expect(card().queryByText(/Asked not to get/)).toBeNull();
+    view.unmount();
+    state.choice = { ...STOPPED, copied: true, stoppedBy: null };
+    show();
+    expect(card().getByText(`Stopped on ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} because another contact with this email address asked to stop.`)).toBeInTheDocument();
+  });
+
+  it("names who an automatic stop came from when they are here", () => {
+    state.choice = { ...STOPPED, carried: true, stoppedBy: "Rosa Delgado" };
+    show();
+    expect(
+      card().getByText(`Stopped automatically on ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} because Rosa Delgado, who uses this email address, had asked to stop.`),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the agent's note under the stop without opening the record", () => {
+    state.choice = { ...STOPPED, note: "Mr Tran asked last month", noteBy: "Sam Agent" };
+    show();
+    expect(card().getByText("Note from Sam Agent: Mr Tran asked last month")).toBeInTheDocument();
+  });
+
+  it("gives Switch emails back on a 44 px touch height on a phone", () => {
+    state.choice = STOPPED;
+    show();
+    expect(card().getByRole("button", { name: "Switch emails back on…" }).className).toMatch(/\bmin-h-11\b/);
+  });
+});
+
+describe("after the person used the unsubscribe link", () => {
+  const LINKED = {
+    unsubscribed: true,
+    since: AT,
+    carried: false,
+    spam: false,
+    link: true,
+    askToConfirm: { available: true, lastAskedAt: null },
+    original: null,
+    records: [{ _id: "r1", action: "stopped", source: "link", byName: null, note: "Unsubscribed with the link in an email.", createdAt: AT }],
+    sameAddress: { count: 0, toStop: 0, names: [] },
+  };
+
+  it("says so, offers no switch back on, and offers to ask them to confirm instead", async () => {
+    state.choice = LINKED;
+    show();
+    expect(card().getByText(/^Unsubscribed with the link in an email on .*\. Marketing emails are stopped\.$/)).toBeInTheDocument();
+    expect(card().getByText(/Only they can switch emails back on\./)).toBeInTheDocument();
+    expect(card().queryByRole("button", { name: "Switch emails back on…" })).toBeNull();
+    fireEvent.click(card().getByRole("button", { name: "Ask them to confirm" }));
+    await waitFor(() => expect(state.calls).toEqual([{ name: "emailOptOut:askToConfirm", args: { contactId: "c1" } }]));
+    expect(toast.success).toHaveBeenCalledWith("We emailed Dana Seller a link to confirm. Nothing changes unless they press its button.");
+  });
+
+  it("shows when they were last asked, and no button until 30 days have passed", () => {
+    const asked = Date.now() - 2 * 24 * 60 * 60 * 1000;
+    state.choice = { ...LINKED, askToConfirm: { available: true, lastAskedAt: asked } };
+    show();
+    expect(card().getByText(/^Asked to confirm on .*\. You can ask again on .*\.$/)).toBeInTheDocument();
+    expect(card().queryByRole("button", { name: "Ask them to confirm" })).toBeNull();
+  });
+
+  it("offers nothing to a read-only member, or when the server says it cannot be asked", () => {
+    state.choice = LINKED;
+    show({ canEdit: false });
+    expect(card().queryByRole("button", { name: "Ask them to confirm" })).toBeNull();
+    cleanup();
+    state.choice = { ...LINKED, askToConfirm: { available: false, lastAskedAt: null } };
+    show();
+    expect(card().queryByRole("button", { name: "Ask them to confirm" })).toBeNull();
+    expect(card().queryByRole("button", { name: "Switch emails back on…" })).toBeNull();
+  });
+
+  it("shows the server's refusal as it is", async () => {
+    state.choice = LINKED;
+    state.fail = "Emails to this address bounced, so it cannot be asked. Change the address first.";
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Ask them to confirm" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Emails to this address bounced, so it cannot be asked. Change the address first."),
+    );
+  });
+
+  it("when their link stands on top of your own stop, says both are lifted only by their confirmation", () => {
+    state.choice = { ...LINKED, alsoStopped: true, linkAt: AT };
+    show();
+    expect(card().getByText(/^Your own stop stands as well, but only they can switch emails back on now\./)).toHaveTextContent(
+      "If they press it, both stops are lifted; if not, nothing changes.",
+    );
+    expect(card().getByRole("button", { name: "Ask them to confirm" })).toBeEnabled();
+    expect(card().queryByRole("button", { name: "Switch emails back on…" })).toBeNull();
+  });
+
+  it("names the press and its date when another contact with the address used the link, not this one's carry", () => {
+    const pressed = AT - 20 * 24 * 60 * 60 * 1000;
+    state.choice = {
+      ...LINKED,
+      linkAt: pressed,
+      linkByOther: true,
+      records: [{ _id: "r1", action: "stopped", source: "link", byName: null, note: "Carried over: this email address unsubscribed with the link in an email.", createdAt: AT }],
+    };
+    show();
+    const line = card().getByText(/^Another contact with this email address unsubscribed with the link on .*\. Marketing emails are stopped\.$/);
+    expect(line.textContent).toContain(new Date(pressed).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
+    expect(card().queryByText(/^Unsubscribed with the link in an email on/)).toBeNull();
+  });
+
+  it("writes the link's own line in the record, without repeating it as a note", () => {
+    state.choice = LINKED;
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Show record" }));
+    expect(card().getAllByText(/Unsubscribed with the link in an email\./).length).toBeGreaterThan(0);
+    expect(card().queryByText(/^Note:/)).toBeNull();
   });
 });
