@@ -860,6 +860,149 @@ describe("Property page", () => {
     expect(state.calls).toEqual([{ name: "propertyAssistantActions:readPhoto", args: { photoId: "ph2" } }]);
   });
 
+  describe("replacing all the photos", () => {
+    const image = (name: string) => new File([new Uint8Array(10)], name, { type: "image/jpeg" });
+    function stubUploads(failOn?: number) {
+      let n = 0;
+      vi.stubGlobal("fetch", vi.fn(async () => {
+        n += 1;
+        return n === failOn ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => ({ storageId: `new${n}` }) };
+      }));
+    }
+    const choose = (files: File[]) => fireEvent.change(screen.getByLabelText("Choose the new photos"), { target: { files } });
+
+    it("shows the new photos and what goes and stays, then swaps them in one step", async () => {
+      const { toast } = await import("sonner");
+      state.workspace = withPhotos();
+      state.results["propertyPhotoReplace:generateUploadUrl"] = { ok: true, url: "https://upload.test/u" };
+      state.results["propertyPhotoReplace:replaceAll"] = { ok: true, removed: 2, added: 2 };
+      stubUploads();
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      choose([image("a.jpg"), image("b.jpg"), new File(["x"], "notes.pdf", { type: "application/pdf" })]);
+      expect(await screen.findByText("Replace all 2 photos with these 2?")).toBeInTheDocument();
+      expect(screen.getByText("notes.pdf is not a photo and is left out.")).toBeInTheDocument();
+      expect(screen.getByText(/and what the assistant wrote about the 1 it read/)).toBeInTheDocument();
+      expect(screen.getByText("This stays as it is")).toBeInTheDocument();
+      expect(within(screen.getByRole("list", { name: "New photos" })).getAllByRole("checkbox")).toHaveLength(2);
+      expect(state.calls).toEqual([]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Use these instead" }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("2 new photos are in. The 2 old ones were removed."));
+      const replace = state.calls.find((call) => call.name === "propertyPhotoReplace:replaceAll");
+      expect(replace?.args).toEqual({
+        propertyId: "p1", oldPhotoIds: ["ph1", "ph2"], storageIds: ["new1", "new2"], smallStorageIds: [null, null],
+      });
+      vi.unstubAllGlobals();
+    });
+
+    it("changes nothing when a new photo does not upload, and keeps the choice for another try", async () => {
+      state.workspace = withPhotos();
+      state.results["propertyPhotoReplace:generateUploadUrl"] = { ok: true, url: "https://upload.test/u" };
+      stubUploads(2);
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      choose([image("a.jpg"), image("b.jpg")]);
+      fireEvent.click(await screen.findByRole("button", { name: "Use these instead" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("b.jpg did not upload, so nothing was changed.");
+      expect(state.calls.find((call) => call.name === "propertyPhotoReplace:discardUploads")?.args).toEqual({
+        propertyId: "p1", storageIds: ["new1"],
+      });
+      expect(state.calls.some((call) => call.name === "propertyPhotoReplace:replaceAll")).toBe(false);
+      expect(screen.getByRole("button", { name: "Use these instead" })).toBeEnabled();
+      vi.unstubAllGlobals();
+    });
+
+    it("is not offered once the property has a promo video, and says truthfully why for its state", () => {
+      const base = withPhotos();
+      for (const [videoState, sentence] of [
+        ["ready", "This property's promo video was made from these photos, so they cannot all be replaced at once."],
+        ["making", "A promo video is being made from these photos, so they cannot all be replaced."],
+        ["sending", "A promo video is being made from these photos, so they cannot all be replaced."],
+        ["planned", "A promo video has been planned from these photos, so they cannot all be replaced at once."],
+        ["planning", "A promo video has been planned from these photos, so they cannot all be replaced at once."],
+        ["stopped", "A promo video was started from these photos, so they cannot all be replaced at once."],
+      ]) {
+        cleanup();
+        state.workspace = { ...base, property: { ...base.property, video: { state: videoState } } };
+        render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+        expect(screen.queryByRole("button", { name: "Replace all photos" })).not.toBeInTheDocument();
+        const said = screen.getByText(sentence);
+        // The upload hint still sits right after "Add photos"; the sentence comes after it.
+        const hint = screen.getByText("JPG or PNG, up to 25 MB each.");
+        expect(screen.getByRole("button", { name: "Add photos" }).nextElementSibling).toBe(hint);
+        expect(hint.nextElementSibling).toBe(said);
+      }
+    });
+
+    it("refuses, and removes nothing, when a teammate adds a photo during the upload", async () => {
+      const { toast } = await import("sonner");
+      const base = withPhotos();
+      state.workspace = base;
+      state.results["propertyPhotoReplace:generateUploadUrl"] = { ok: true, url: "https://upload.test/u" };
+      const refusal = "The photos on this property changed while the new ones were uploading. Nothing was changed. Look at them again and try once more.";
+      state.results["propertyPhotoReplace:replaceAll"] = { ok: false, message: refusal };
+      let n = 0;
+      vi.stubGlobal("fetch", vi.fn(async () => {
+        n += 1;
+        // A teammate's photo arrives while these upload; the page shows it straight away.
+        state.workspace = { ...base, photos: [...base.photos, { _id: "ph3", position: 2, url: "https://files.test/3.jpg" }] };
+        return { ok: true, json: async () => ({ storageId: `new${n}` }) };
+      }));
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      choose([image("a.jpg"), image("b.jpg")]);
+      fireEvent.click(await screen.findByRole("button", { name: "Use these instead" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
+      // Exactly the photos the agent was looking at when they pressed, not the ones that arrived after.
+      expect(state.calls.find((call) => call.name === "propertyPhotoReplace:replaceAll")?.args).toMatchObject({
+        oldPhotoIds: ["ph1", "ph2"],
+      });
+      expect(toast.success).not.toHaveBeenCalled();
+      vi.unstubAllGlobals();
+    });
+
+    it("holds the ticks as they were while the new photos upload", async () => {
+      state.workspace = withPhotos();
+      state.results["propertyPhotoReplace:generateUploadUrl"] = { ok: true, url: "https://upload.test/u" };
+      state.results["propertyPhotoReplace:replaceAll"] = { ok: true, removed: 2, added: 2 };
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let n = 0;
+      vi.stubGlobal("fetch", vi.fn(async () => {
+        n += 1;
+        if (n === 1) await held;
+        return { ok: true, json: async () => ({ storageId: `new${n}` }) };
+      }));
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      choose([image("a.jpg"), image("b.jpg")]);
+      fireEvent.click(await screen.findByRole("button", { name: "Use these instead" }));
+      const box = await screen.findByRole("checkbox", { name: "Photo 2, keep" });
+      await waitFor(() => expect(box).toBeDisabled());
+      fireEvent.click(box);
+      expect(box).toBeChecked();
+      expect(screen.getByText("Replace all 2 photos with these 2?")).toBeInTheDocument();
+      release();
+      // Both go in, as ticked when the button was pressed.
+      await waitFor(() => expect(state.calls.find((call) => call.name === "propertyPhotoReplace:replaceAll")?.args).toMatchObject({
+        storageIds: ["new1", "new2"],
+      }));
+      vi.unstubAllGlobals();
+    });
+
+    it("says how many of the new photos the assistant limit can still read", async () => {
+      state.workspace = withPhotos({ spentUsd: 4.9 });
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      choose(["a", "b", "c", "d", "e"].map((n) => image(`${n}.jpg`)));
+      expect(await screen.findByText(/Reading them is a separate step, about \$0\.20\./)).toBeInTheDocument();
+      expect(screen.getByText(/enough to read about 2 of them/)).toBeInTheDocument();
+    });
+
+    it("is not offered to someone who may only look", () => {
+      state.workspace = withPhotos();
+      state.role = "viewer";
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+      expect(screen.queryByRole("button", { name: "Replace all photos" })).not.toBeInTheDocument();
+    });
+  });
+
   it("shows the assistant's reason when it refuses, and offers no button when it is not connected", async () => {
     const { toast } = await import("sonner");
     state.workspace = withPhotos();

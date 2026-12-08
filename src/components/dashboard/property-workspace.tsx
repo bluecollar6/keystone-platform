@@ -20,6 +20,7 @@ import { VideoSection } from "@/components/dashboard/property-video";
 import { FlyerEditor } from "@/components/dashboard/property-flyer-editor";
 import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
 import { SocialSection } from "@/components/dashboard/property-social-posts";
+import { ReplaceAllPhotos } from "@/components/dashboard/property-photo-replace";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
@@ -698,6 +699,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
           <label htmlFor="photo-files" className="text-sm text-muted-foreground">
             JPG or PNG, up to 25 MB each.
           </label>
+          {photos.length > 0 ? <ReplaceAllPhotos data={data} disabled={progress !== null || reading !== null || busy} /> : null}
         </div>
       ) : null}
 

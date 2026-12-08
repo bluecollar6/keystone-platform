@@ -863,7 +863,7 @@ export function PropertyAddForm({
  * One copied photo, small, with a tick to keep it. The picture is read straight from the file in the
  * browser; its address is let go when the photo changes or leaves the screen.
  */
-function CopiedPhoto({ file, number, kept, onKeep }: { file: File; number: number; kept: boolean; onKeep: (keep: boolean) => void }) {
+export function CopiedPhoto({ file, number, kept, onKeep }: { file: File; number: number; kept: boolean; onKeep: (keep: boolean) => void }) {
   const picture = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const img = picture.current;

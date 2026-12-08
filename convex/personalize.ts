@@ -362,7 +362,7 @@ export const generateDesignUploadUrl = mutation({
  * never deleted by designUploadProblem; the editor copies' ids are never sent to
  * a browser.
  */
-async function alreadyAttached(ctx: MutationCtx, storageId: Id<"_storage">): Promise<boolean> {
+export async function alreadyAttached(ctx: MutationCtx, storageId: Id<"_storage">): Promise<boolean> {
   const found = await Promise.all([
     ctx.db.query("propertyPhotos").withIndex("by_storageId", (q) => q.eq("storageId", storageId)).first(),
     ctx.db.query("propertyPhotos").withIndex("by_smallStorageId", (q) => q.eq("smallStorageId", storageId)).first(),
