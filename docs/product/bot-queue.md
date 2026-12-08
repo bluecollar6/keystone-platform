@@ -9,8 +9,8 @@ keep the Heritage look; anything that needs him goes on `your-to-do-list.md`.
 
 Run at most one builder, one reviewer and one tester together where possible. New helper panes often fail to start (the Mac is short of memory): reuse the helpers already open.
 
-- **Contacts Back/address (ee9ef8e, cb1781d) is saved but still drops a menu click about 2 times in 27** when clicking within a fraction of a second of typing a search. Two attempts to fix it by writing the address differently failed a real-browser check (the second, uncommitted in contact-workspace.tsx, also let Next reset the address). New direction with builder-2: keep the list state out of the address altogether (session memory per history entry). Bar: 50 of 50 type-then-click in a real browser before saving.
-- **Unsubscribe link** (to-do line 283): plan reviewed (9 must-fixes folded in); builder-3 is building; needs a full code review and a walk; needs the owner afterwards (mailing address, one backend secret).
+- **Contacts Back: done.** The list is remembered per history step with no history writes (0c6ea0d, 6b00bf7): real-browser walks on both paths passed (140 type-then-click tries, no miss; Back restored every time) and the code review said safe. A try in real Safari is on Colin's list.
+- **Unsubscribe link** (to-do line 283): UNCOMMITTED, in its fourth round with builder-3. Three reviews each found real holes; the design now keeps decisions by ADDRESS (table emailAddressDecisions) and a contact is stopped only by its MAIN address. Do not save without a clean review; then a walk; then the owner (mailing address, UNSUBSCRIBE_LINK_SECRET). builder-3 also applies builder-2's QR limit key change in convex/http.ts with that set (test: convex/__tests__/qrScanLimit.test.ts, failing until applied).
 - **Onboarding "bring your contacts" (#26)**: builder-2, paused behind the Back fix.
 - Walks owed: "Put in walkthrough order" with read photos (only Colin can: paid reading).
 - The site runs on port 3000, started by the bot on 2026-12-08.
@@ -24,6 +24,8 @@ bottom, then the build list.
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
 | 41 | Adding a property: attach photos as they upload, so closing the tab does not leave a house with none; note an interrupted upload next time | Getting started | medium | yes | ready (changes the shared upload hook: plan carefully) |
+| 41 | (waiting for Colin's yes: it changes the Photos tool's upload) Attach photos as they upload; say when an upload was interrupted; clean up leftovers. Plan written by builder-2 on 2026-12-08 | Getting started | medium | yes | needs the owner |
+| 52 | True per-visitor limits on the public forms and property search (rule 5): route them through HTTP actions or Next handlers | Security, before those pages are public | medium | yes | ready (hidden pages) |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
 | 15 | "Check more deeply" beside the flyer's wording check (a button that only adds; a few cents, stand-in for the test) | Launch kit | medium | yes | ready (stand-in) |
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
