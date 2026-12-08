@@ -1,6 +1,8 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { contactsInOrder } from "./contacts";
+import { TAG_COUNT_CAP } from "./lib/contactPaging";
 
 /**
  * Pre-defined tags seeded for new organizations.
@@ -16,23 +18,29 @@ export const PREDEFINED_TAGS = [
 ] as const;
 
 /**
- * List all unique tags in the organization with contact counts.
+ * List all unique tags in the organization with contact counts. Deleted
+ * contacts are not counted. Looks through at most 4,000 contacts by name;
+ * `complete` says whether that was everyone, so the counts are exact.
  */
 export const list = query({
   args: {},
+  returns: v.object({
+    tags: v.array(v.object({ name: v.string(), count: v.number() })),
+    complete: v.boolean(),
+  }),
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    const contacts = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
-      .collect();
-
     // Build tag → count map
     const tagCounts = new Map<string, number>();
-    for (const contact of contacts) {
+    let read = 0;
+    let complete = true;
+    for await (const contact of contactsInOrder(ctx, org._id, "name")) {
+      if (read >= TAG_COUNT_CAP) {
+        complete = false;
+        break;
+      }
+      read++;
       for (const tag of contact.tags ?? []) {
         tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
       }
@@ -45,9 +53,10 @@ export const list = query({
       }
     }
 
-    return Array.from(tagCounts.entries())
+    const tags = Array.from(tagCounts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    return { tags, complete };
   },
 });
 

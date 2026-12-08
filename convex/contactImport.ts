@@ -2,6 +2,7 @@ import { mutation } from "./_generated/server";
 import { type Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getWritableOrg } from "./auth";
+import { contactNameKey } from "./lib/contactPaging";
 
 const addressValidator = v.object({ street: v.string(), city: v.string(), state: v.string(), zip: v.string() });
 const emailKey = (email?: string) => email?.trim().toLowerCase();
@@ -113,6 +114,7 @@ export const importBatch = mutation({
 
             if (args.duplicateAction === "overwrite") {
               patch.primaryName = contact.primaryName.trim();
+              patch.nameKey = contactNameKey(contact.primaryName);
             }
 
             const fieldsToMerge = [
@@ -181,6 +183,7 @@ export const importBatch = mutation({
         const id = await ctx.db.insert("contacts", {
           organizationId: org._id,
           primaryName: contact.primaryName.trim(),
+          nameKey: contactNameKey(contact.primaryName),
           spouseName: contact.spouseName?.trim() || undefined,
           primaryPhone: contact.primaryPhone?.trim() || undefined,
           spousePhone: contact.spousePhone?.trim() || undefined,

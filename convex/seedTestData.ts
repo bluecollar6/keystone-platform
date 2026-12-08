@@ -3,6 +3,7 @@ import type { Id } from "./_generated/dataModel";
 import { mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getWritableOrg } from "./auth";
+import { contactNameKey } from "./lib/contactPaging";
 
 // Destructive demo tooling is disabled unless explicitly enabled on a development deployment.
 function requireDemoTools() {
@@ -291,6 +292,7 @@ async function seedHandler(ctx: MutationCtx, args: { organizationId: Id<"organiz
       const id = await ctx.db.insert("contacts", {
         organizationId: orgId,
         ...c,
+        nameKey: contactNameKey(c.primaryName),
         createdAt: now - (90 - i * 5) * day,
       });
       contactIds.push(id);

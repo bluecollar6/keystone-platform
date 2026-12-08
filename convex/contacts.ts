@@ -1,6 +1,11 @@
 import { internalMutation, query, mutation } from "./_generated/server";
+import type { QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import { v } from "convex/values";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameKey } from "./lib/contactPaging";
 
 const addressValidator = v.optional(
   v.object({
@@ -45,6 +50,7 @@ export const create = mutation({
     return await ctx.db.insert("contacts", {
       organizationId: org._id,
       primaryName: args.primaryName,
+      nameKey: contactNameKey(args.primaryName),
       spouseName: args.spouseName,
       primaryPhone: args.primaryPhone,
       spousePhone: args.spousePhone,
@@ -110,6 +116,7 @@ export const update = mutation({
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
     }
+    if (updates.primaryName !== undefined) patch.nameKey = contactNameKey(updates.primaryName);
 
     for (const field of clearFields ?? []) {
       if (updates[field] !== undefined)
@@ -152,8 +159,101 @@ export const get = query({
   },
 });
 
+const contactSort = v.union(
+  v.literal("name"),
+  v.literal("createdAt"),
+  v.literal("lastContactedAt"),
+  v.literal("behavioralScore"),
+);
+
 /**
- * List contacts for the current org (excluding soft-deleted).
+ * A workspace's contacts that are not deleted, in one of the list's orders.
+ * The index itself leaves deleted contacts out, so nothing is filtered after reading.
+ */
+export function contactsInOrder(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+  sort: "name" | "createdAt" | "lastContactedAt" | "behavioralScore",
+) {
+  const contacts = ctx.db.query("contacts");
+  switch (sort) {
+    case "createdAt":
+      return contacts.withIndex("by_organizationId_and_deletedAt_and_createdAt", (q) =>
+        q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+      );
+    case "lastContactedAt":
+      return contacts.withIndex("by_organizationId_and_deletedAt_and_lastContactedAt", (q) =>
+        q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+      );
+    case "behavioralScore":
+      return contacts.withIndex("by_organizationId_and_deletedAt_and_behavioralScore", (q) =>
+        q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+      );
+    default:
+      return contacts.withIndex("by_organizationId_and_deletedAt_and_nameKey", (q) =>
+        q.eq("organizationId", organizationId).eq("deletedAt", undefined),
+      );
+  }
+}
+
+/** Only what the list draws for each person. */
+const contactRow = v.object({
+  _id: v.id("contacts"),
+  _creationTime: v.number(),
+  primaryName: v.string(),
+  spouseName: v.optional(v.string()),
+  primaryEmail: v.optional(v.string()),
+  primaryPhone: v.optional(v.string()),
+  tags: v.optional(v.array(v.string())),
+  unsubscribed: v.optional(v.boolean()),
+});
+
+const toRow = (contact: Doc<"contacts">) => ({
+  _id: contact._id,
+  _creationTime: contact._creationTime,
+  primaryName: contact.primaryName,
+  ...(contact.spouseName !== undefined ? { spouseName: contact.spouseName } : {}),
+  ...(contact.primaryEmail !== undefined ? { primaryEmail: contact.primaryEmail } : {}),
+  ...(contact.primaryPhone !== undefined ? { primaryPhone: contact.primaryPhone } : {}),
+  ...(contact.tags !== undefined ? { tags: contact.tags } : {}),
+  ...(contact.unsubscribed !== undefined ? { unsubscribed: contact.unsubscribed } : {}),
+});
+
+/**
+ * One page of the contact list, in the chosen order, for the whole workspace.
+ * Each page reads at most 500 contacts in index order and returns the ones that
+ * match the search and filters, so the browser joins pages that are already in
+ * order and never sorts or filters a partial list. A page may come back with
+ * fewer rows than asked (even none) while more remain: keep loading until isDone.
+ */
+export const listPage = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    sort: contactSort,
+    descending: v.boolean(),
+    search: v.optional(v.string()),
+    source: sourceValidator,
+    tag: v.optional(v.string()),
+    unsubscribedOnly: v.optional(v.boolean()),
+  },
+  returns: paginationResultValidator(contactRow),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    if (args.paginationOpts.numItems > CONTACT_PAGE_ROWS) throw new Error("Ask for fewer contacts at a time");
+    const search = args.search?.trim();
+    if (search && search.length > 200) throw new Error("That search is too long");
+    const result = await contactsInOrder(ctx, org._id, args.sort)
+      .order(args.descending ? "desc" : "asc")
+      .paginate(args.paginationOpts);
+    const filter = { search, source: args.source, tag: args.tag, unsubscribedOnly: args.unsubscribedOnly };
+    return { ...result, page: result.page.filter((contact) => contactMatches(contact, filter)).map(toRow) };
+  },
+});
+
+/**
+ * Up to 500 contacts by name for the current org (excluding soft-deleted), for
+ * the pickers and setup steps. Reads in name order and stops as soon as it has
+ * enough matches, or after 4,000 contacts, so it never reads the whole workspace.
  */
 export const list = query({
   args: {
@@ -164,43 +264,17 @@ export const list = query({
   },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-
-    let contacts = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .collect();
-
-    // Exclude soft-deleted
-    contacts = contacts.filter((c) => !c.deletedAt);
-
-    // Filter by tag
-    if (args.tag) {
-      const tag = args.tag;
-      contacts = contacts.filter((c) => c.tags?.includes(tag));
+    const wanted = Math.max(0, Math.min(args.limit ?? CONTACT_PAGE_ROWS, CONTACT_PAGE_ROWS));
+    const filter = { search: args.search, tag: args.tag, source: args.source };
+    const found: Doc<"contacts">[] = [];
+    let read = 0;
+    if (wanted === 0) return found;
+    for await (const contact of contactsInOrder(ctx, org._id, "name")) {
+      if (contactMatches(contact, filter)) found.push(contact);
+      read++;
+      if (found.length >= wanted || read >= TAG_COUNT_CAP) break;
     }
-
-    // Filter by source
-    if (args.source) {
-      contacts = contacts.filter((c) => c.source === args.source);
-    }
-
-    // Search by name, email, phone
-    if (args.search) {
-      const term = args.search.toLowerCase();
-      contacts = contacts.filter(
-        (c) =>
-          c.primaryName.toLowerCase().includes(term) ||
-          (c.spouseName?.toLowerCase().includes(term) ?? false) ||
-          (c.primaryEmail?.toLowerCase().includes(term) ?? false) ||
-          (c.primaryPhone?.includes(term) ?? false),
-      );
-    }
-
-    // Sort by name
-    contacts.sort((a, b) => a.primaryName.localeCompare(b.primaryName));
-
-    const maxResults = args.limit ?? 500;
-    return contacts.slice(0, maxResults);
+    return found;
   },
 });
 
@@ -292,5 +366,31 @@ export const normalizeLegacyEmails = internalMutation({
       }
     }
     return { cursor: page.continueCursor, isDone: page.isDone, updated };
+  },
+});
+
+/**
+ * One-time backfill of nameKey, which orders the contact list by name. Run once
+ * after deploy with `{ cursor: null }`; it goes on by itself, 200 contacts at a
+ * time, until every contact has one. Until it finishes, older contacts sort at
+ * the top of the name order; none are hidden.
+ */
+export const backfillNameKeys = internalMutation({
+  args: { cursor: v.union(v.null(), v.string()) },
+  returns: v.object({ updated: v.number(), isDone: v.boolean() }),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query("contacts").paginate({ cursor, numItems: 200 });
+    let updated = 0;
+    for (const contact of page.page) {
+      const nameKey = contactNameKey(contact.primaryName);
+      if (contact.nameKey !== nameKey) {
+        await ctx.db.patch(contact._id, { nameKey });
+        updated++;
+      }
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.contacts.backfillNameKeys, { cursor: page.continueCursor });
+    }
+    return { updated, isDone: page.isDone };
   },
 });

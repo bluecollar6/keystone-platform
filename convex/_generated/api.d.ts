@@ -50,6 +50,7 @@ import type * as lib_agentTeam from "../lib/agentTeam.js";
 import type * as lib_assistantSpend from "../lib/assistantSpend.js";
 import type * as lib_billingCatalog from "../lib/billingCatalog.js";
 import type * as lib_brandWebsite from "../lib/brandWebsite.js";
+import type * as lib_contactPaging from "../lib/contactPaging.js";
 import type * as lib_flyer from "../lib/flyer.js";
 import type * as lib_flyerCopy from "../lib/flyerCopy.js";
 import type * as lib_lastContacted from "../lib/lastContacted.js";
@@ -172,6 +173,7 @@ declare const fullApi: ApiFromModules<{
   "lib/assistantSpend": typeof lib_assistantSpend;
   "lib/billingCatalog": typeof lib_billingCatalog;
   "lib/brandWebsite": typeof lib_brandWebsite;
+  "lib/contactPaging": typeof lib_contactPaging;
   "lib/flyer": typeof lib_flyer;
   "lib/flyerCopy": typeof lib_flyerCopy;
   "lib/lastContacted": typeof lib_lastContacted;

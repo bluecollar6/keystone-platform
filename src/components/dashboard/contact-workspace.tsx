@@ -1,13 +1,15 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { ArrowDownUp, ArrowLeft, Plus, Upload, Users } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
-import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { useContactPages } from "@/hooks/use-contact-pages";
+import { CONTACT_COUNT_CEILING } from "../../../convex/lib/contactPaging";
 import { NativeSelect } from "@/components/ui/native-select";
 import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { Input } from "@/components/ui/input";
@@ -50,32 +52,50 @@ export function ContactWorkspace({
   const writable = useCanEdit();
   const filtered =
     Boolean(search) || source !== "all" || tag !== "all" || reach !== "all";
-  const contacts = useAuthedQuery(api.contacts.list, {
-    search: search.trim() || undefined,
+  // The server searches, filters and sorts everyone; the pages arrive already in order.
+  const list = useContactPages({
+    sort,
+    descending,
+    search,
     source: source !== "all" ? source : undefined,
     tag: tag !== "all" ? tag : undefined,
-  }) as Doc<"contacts">[] | undefined;
-  const tagOptions = useAuthedQuery(api.tags.list, {}) as
-    | { name: string; count: number }[]
+    unsubscribedOnly: reach === "unsubscribed",
+    needed: (page + 1) * PAGE_SIZE,
+  });
+  const contacts = list.status === "LoadingFirstPage" ? undefined : list.results;
+  const tagList = useAuthedQuery(api.tags.list, {}) as
+    | { tags: { name: string; count: number }[]; complete: boolean }
     | undefined;
-  const sorted = useMemo(
-    () =>
-      (contacts ?? [])
-        .filter((contact) => reach === "all" || contact.unsubscribed)
-        .sort((a, b) => {
-        const result =
-          sort === "name"
-            ? a.primaryName.localeCompare(b.primaryName)
-            : (a[sort] ?? 0) - (b[sort] ?? 0);
-        return descending ? -result : result;
-      }),
-    [contacts, sort, descending, reach],
-  );
-  const safePage = Math.min(
-    page,
-    Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1),
-  );
+  const tagOptions = tagList?.tags;
+  const sorted = contacts ?? [];
+  // Until everyone has been looked through, a later page may still be on its way, so it is not cut back.
+  const safePage = list.exhausted
+    ? Math.min(page, Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1))
+    : page;
   const rows = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const firstRow = safePage * PAGE_SIZE + 1;
+  const lastRow = Math.min((safePage + 1) * PAGE_SIZE, sorted.length);
+  // What the numbers can truthfully say: exact once everyone has been looked through, otherwise what is known.
+  const ceiling = CONTACT_COUNT_CEILING.toLocaleString("en-US");
+  const total = list.exhausted
+    ? `${sorted.length} ${sorted.length === 1 ? "contact" : "contacts"}`
+    : list.overCeiling
+      ? filtered
+        ? `${sorted.length} found so far`
+        : `More than ${ceiling} contacts`
+      : null;
+  const range = !rows.length
+    ? list.exhausted
+      ? "0 contacts"
+      : ""
+    : list.exhausted
+      ? `${firstRow}–${lastRow} of ${sorted.length}`
+      : list.overCeiling
+        ? filtered
+          ? `${firstRow}–${lastRow} of ${sorted.length} found so far`
+          : `${firstRow}–${lastRow} of more than ${ceiling}`
+        : `${firstRow}–${lastRow}`;
+  const looking = list.stillLooking && rows.length < PAGE_SIZE;
   const active = selectedId ?? rows[0]?._id;
   const query = new URLSearchParams();
   if (search) query.set("search", search);
@@ -101,9 +121,9 @@ export function ContactWorkspace({
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <h1 className="text-2xl tracking-tight">Contacts</h1>
-            {contacts !== undefined && (
+            {total && (
               <span className="text-sm tabular-nums text-muted-foreground">
-                {sorted.length} {sorted.length === 1 ? "contact" : "contacts"}
+                {total}
               </span>
             )}
           </div>
@@ -177,7 +197,7 @@ export function ContactWorkspace({
                 )}
                 {(tagOptions ?? []).map((option) => (
                   <option key={option.name} value={option.name}>
-                    {option.name} ({option.count})
+                    {tagList?.complete ? `${option.name} (${option.count})` : option.name}
                   </option>
                 ))}
               </NativeSelect>
@@ -227,8 +247,9 @@ export function ContactWorkspace({
               <p role="status" className="px-5 py-6 text-sm text-muted-foreground">
                 Loading contacts…
               </p>
-            ) : rows.length ? (
-              rows.map((contact) => (
+            ) : rows.length || looking ? (
+              <>
+              {rows.map((contact) => (
                 <Link
                   key={contact._id}
                   href={`/dashboard/contacts/${contact._id}${queryString}`}
@@ -257,7 +278,13 @@ export function ContactWorkspace({
                     </span>
                   ) : null}
                 </Link>
-              ))
+              ))}
+              {looking && (
+                <p role="status" className="px-5 py-6 text-sm text-muted-foreground">
+                  {filtered ? "Still looking through your contacts…" : "Loading more contacts…"}
+                </p>
+              )}
+              </>
             ) : (
               <div className="space-y-3 px-5 py-8 text-sm leading-6 text-muted-foreground">
                 <p>
@@ -292,16 +319,8 @@ export function ContactWorkspace({
             )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-secondary-fixed/60 px-4 py-3 sm:px-5">
-            {contacts?.length === 500 && (
-              <p role="status" className="w-full rounded-md bg-warning-container px-3 py-2 text-xs leading-5 text-warning">
-                Showing the first 500 matches by name. Search or filter to
-                find anyone not shown.
-              </p>
-            )}
             <p className="text-xs tabular-nums text-muted-foreground">
-              {sorted.length
-                ? `${safePage * PAGE_SIZE + 1}–${Math.min((safePage + 1) * PAGE_SIZE, sorted.length)} of ${sorted.length}`
-                : "0 contacts"}
+              {range}
             </p>
             <div className="flex gap-2">
               <Button
@@ -315,7 +334,7 @@ export function ContactWorkspace({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={(safePage + 1) * PAGE_SIZE >= sorted.length}
+                disabled={list.exhausted && (safePage + 1) * PAGE_SIZE >= sorted.length}
                 onClick={() => setPage((value) => value + 1)}
               >
                 Next

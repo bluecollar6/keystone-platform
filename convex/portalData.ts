@@ -4,6 +4,7 @@ import { query, action, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { recordSmsConsent } from "./lib/smsConsent";
+import { contactNameKey } from "./lib/contactPaging";
 
 /**
  * Get public website settings for an org (used by portal pages).
@@ -113,6 +114,7 @@ export const storeContactForm = internalMutation({
     const contactId = await ctx.db.insert("contacts", {
       organizationId: args.organizationId,
       primaryName: args.name.trim(),
+      nameKey: contactNameKey(args.name),
       primaryEmail: args.email.trim().toLowerCase(),
       primaryPhone: args.phone,
       source: "website",

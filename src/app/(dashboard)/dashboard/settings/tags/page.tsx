@@ -22,7 +22,12 @@ export default function TagManagerPage() {
   const canEdit = useCanEdit();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const tags = useAuthedQuery(api.tags.list);
+  const tagList = useAuthedQuery(api.tags.list) as
+    | { tags: { name: string; count: number }[]; complete: boolean }
+    | undefined;
+  const tags = tagList?.tags;
+  // Past 4,000 contacts the counts stop at the first 4,000 by name, so they are "at least".
+  const counted = tagList?.complete !== false;
   const renameMutation = useMutation(api.tags.rename);
   const removeMutation = useMutation(api.tags.remove);
 
@@ -103,6 +108,12 @@ export default function TagManagerPage() {
       {!canEdit && (
         <p className="mt-5 text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Read-only access</p>
       )}
+      {!counted && (
+        <p className="mt-5 max-w-2xl text-sm leading-6 text-muted-foreground">
+          You have more than 4,000 contacts, so these counts stop at the first
+          4,000 by name. A tag used only further down is not listed here.
+        </p>
+      )}
       <fieldset disabled={!canEdit || saving} className="mt-8 min-w-0 divide-y divide-border overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07] empty:hidden">
         {tags.map((tag: { name: string; count: number }) => (
           <div
@@ -112,7 +123,7 @@ export default function TagManagerPage() {
             <div className="flex min-w-0 items-center gap-3">
               <TagBadge name={tag.name} />
               <span className="text-sm tabular-nums text-muted-foreground">
-                {tag.count} {tag.count === 1 ? "contact" : "contacts"}
+                {`${counted ? "" : "At least "}${tag.count} ${tag.count === 1 ? "contact" : "contacts"}`}
               </span>
             </div>
 

@@ -194,7 +194,7 @@ describe("Phase 1: Tags", () => {
         tags: ["Seller"],
       });
 
-      const tags = await asOrgA.query(api.tags.list, {});
+      const { tags } = await asOrgA.query(api.tags.list, {});
 
       // Should include all predefined tags
       const tagNames = tags.map((t: any) => t.name);

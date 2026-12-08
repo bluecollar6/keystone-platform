@@ -325,10 +325,17 @@ export default defineSchema({
     lastContactedAt: v.optional(v.number()),
     deletedAt: v.optional(v.number()), // Soft delete timestamp
     createdAt: v.number(),
+    // The name as the list orders it (lib/contactPaging contactNameKey). Optional only until backfillNameKeys has run.
+    nameKey: v.optional(v.string()),
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_email", ["organizationId", "primaryEmail"])
-    .index("by_portalClerkUserId", ["portalClerkUserId"]),
+    .index("by_portalClerkUserId", ["portalClerkUserId"])
+    // The list's four orders. Each starts with deletedAt so the index itself leaves deleted contacts out.
+    .index("by_organizationId_and_deletedAt_and_nameKey", ["organizationId", "deletedAt", "nameKey"])
+    .index("by_organizationId_and_deletedAt_and_createdAt", ["organizationId", "deletedAt", "createdAt"])
+    .index("by_organizationId_and_deletedAt_and_lastContactedAt", ["organizationId", "deletedAt", "lastContactedAt"])
+    .index("by_organizationId_and_deletedAt_and_behavioralScore", ["organizationId", "deletedAt", "behavioralScore"]),
 
   // ─── Consent records (proof that a person agreed to be texted) ─────
   // One row per event, never edited: a grant from a form, or a withdrawal.
