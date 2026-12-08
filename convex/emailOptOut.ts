@@ -3,7 +3,15 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
-import { EMAIL_NOTE_MAX, SPAM_RESTART_REFUSAL, recordEmailRestart, recordEmailStop, spamLocked } from "./lib/emailOptOut";
+import {
+  EMAIL_NOTE_MAX,
+  SPAM_RESTART_REFUSAL,
+  isOwnRequest,
+  originalRequest,
+  recordEmailRestart,
+  recordEmailStop,
+  spamLocked,
+} from "./lib/emailOptOut";
 
 /** How many changes the contact page shows in its record. */
 const RECORDS_SHOWN = 25;
@@ -20,7 +28,9 @@ const recordValidator = v.object({
 
 /**
  * Whether a contact asked not to get marketing emails, since when, and the
- * record of every change (newest first). Null when the contact is not in this
+ * record of every change (newest first). When the stop was carried over from
+ * the same address, also the request it came from, so the agent can still show
+ * when and how the person asked. Null when the contact is not in this
  * workspace or was deleted. Any member may read it.
  */
 export const forContact = query({
@@ -34,6 +44,17 @@ export const forContact = query({
       carried: v.boolean(),
       // True when the current stop is a spam complaint (its own or carried): marketing emails stay off.
       spam: v.boolean(),
+      // When the current stop was not this person's own (carried over, or another contact's complaint): the
+      // request it came from, on another contact in this workspace with the same address. Null otherwise.
+      original: v.union(
+        v.null(),
+        v.object({
+          createdAt: v.number(),
+          byName: v.union(v.string(), v.null()),
+          note: v.union(v.string(), v.null()),
+          spam: v.boolean(),
+        }),
+      ),
       records: v.array(recordValidator),
     }),
   ),
@@ -57,12 +78,17 @@ export const forContact = query({
         createdAt: row.createdAt,
       }));
     const unsubscribed = Boolean(contact.unsubscribed);
-    const stopped = unsubscribed ? records.find((row) => row.action === "stopped") : undefined;
+    const stoppedRow = unsubscribed ? rows.find((row) => row.organizationId === org._id && row.action === "stopped") : undefined;
+    const stopped = stoppedRow ? records.find((row) => row._id === stoppedRow._id) : undefined;
+    const from = stoppedRow && !isOwnRequest(stoppedRow) ? await originalRequest(ctx, contact, stoppedRow._creationTime) : null;
     return {
       unsubscribed,
       since: stopped?.createdAt ?? null,
       carried: stopped?.source === "carried",
       spam: stopped?.source === "spam_complaint",
+      original: from
+        ? { createdAt: from.createdAt, byName: from.byName ?? null, note: from.note ?? null, spam: from.source === "spam_complaint" }
+        : null,
       records,
     };
   },

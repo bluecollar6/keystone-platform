@@ -1,6 +1,6 @@
 import type { UserIdentity } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { getOrgUser } from "../auth";
 
 // A contact asking not to get marketing emails, and switching emails back on.
@@ -195,4 +195,52 @@ export async function recordSpamComplaint(ctx: MutationCtx, message: Doc<"commun
     }
   }
   return !already;
+}
+
+/** A row that is someone's own request to stop: an agent's record, or the person's own spam complaint. */
+export function isOwnRequest(row: Doc<"emailOptOutRecords">): boolean {
+  return row.action === "stopped" && (row.source === "agent" || (row.source === "spam_complaint" && row.note === SPAM_NOTE));
+}
+
+/** Bound on the records read per other contact when looking for the request a carried stop came from. */
+const ORIGINAL_ROWS_READ = 25;
+
+/**
+ * The request a stop that was not this contact's own came from: the newest
+ * own request to stop (an agent's record or a spam complaint), made before
+ * `before` (a _creationTime), by another contact in this workspace, deleted
+ * ones included, whose main email is one of this contact's addresses. The
+ * same bounded lookup the carry uses: SAME_ADDRESS_READ contacts per address,
+ * ORIGINAL_ROWS_READ records each. Null when none is found.
+ */
+export async function originalRequest(
+  ctx: QueryCtx,
+  contact: Doc<"contacts">,
+  before: number,
+): Promise<Doc<"emailOptOutRecords"> | null> {
+  let best: Doc<"emailOptOutRecords"> | null = null;
+  const seen = new Set<Id<"contacts">>();
+  for (const email of [contact.primaryEmail, contact.spouseEmail]) {
+    const address = email?.trim().toLowerCase();
+    if (!address) continue;
+    const same = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId_email", (q) => q.eq("organizationId", contact.organizationId).eq("primaryEmail", address))
+      .take(SAME_ADDRESS_READ);
+    for (const other of same) {
+      if (other._id === contact._id || seen.has(other._id)) continue;
+      seen.add(other._id);
+      const rows = await ctx.db
+        .query("emailOptOutRecords")
+        .withIndex("by_contactId", (q) => q.eq("contactId", other._id))
+        .order("desc")
+        .take(ORIGINAL_ROWS_READ);
+      // Newest first: the first own request made before the stop is this contact's newest.
+      const found = rows.find(
+        (row) => row.organizationId === contact.organizationId && row._creationTime < before && isOwnRequest(row),
+      );
+      if (found && (!best || found._creationTime > best._creationTime)) best = found;
+    }
+  }
+  return best;
 }

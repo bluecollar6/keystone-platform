@@ -26,6 +26,8 @@ export type EmailChoice = {
   carried: boolean;
   /** The current stop is a spam complaint: marketing emails stay off, so there is no switch back. */
   spam?: boolean;
+  /** When the current stop was carried over: the request it came from, on another contact with the same address. */
+  original?: { createdAt: number; byName: string | null; note: string | null; spam: boolean } | null;
   records: EmailRecord[];
 };
 
@@ -80,10 +82,12 @@ export function ContactEmailChoice({
   const fieldId = useId();
   const questionId = useId();
   const explainId = useId();
+  const exampleId = useId();
+  const hintId = useId();
   const field = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   // The cursor goes into the box when a confirmation opens. On Cancel, or once the change is saved, it goes to
-  // the button now showing ("Stop marketing emails" or "They asked to get emails again"), never the page body.
+  // the button now showing ("Stop marketing emails" or "Switch emails back on…"), never the page body.
   const focusField = useRef(false);
   const focusOpener = useRef(false);
   useEffect(() => {
@@ -188,12 +192,14 @@ export function ContactEmailChoice({
             ref={field}
             id={fieldId}
             className="mt-1.5"
-            placeholder="On a call today"
-            aria-describedby={`${questionId} ${explainId}`}
+            aria-describedby={`${questionId} ${explainId} ${exampleId}`}
             maxLength={NOTE_MAX}
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
+          <p id={exampleId} className="mt-1 text-xs leading-5 text-muted-foreground">
+            For example: On a call today.
+          </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button size="sm" disabled={saving} onClick={() => void confirmStop()}>
               Yes, stop emails
@@ -220,17 +226,20 @@ export function ContactEmailChoice({
             ref={field}
             id={fieldId}
             className="mt-1.5"
-            placeholder="They asked on a call on Dec 8"
-            aria-describedby={`${questionId} ${explainId}`}
+            aria-describedby={`${questionId} ${explainId} ${exampleId}`}
             maxLength={NOTE_MAX}
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
-          <div className="mt-3 flex flex-wrap gap-2">
+          <p id={exampleId} className="mt-1 text-xs leading-5 text-muted-foreground">
+            For example: They asked on a call to get the newsletter again.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
               disabled={saving || text.trim().length < REASON_MIN}
+              aria-describedby={hintId}
               onClick={() => void confirmRestart()}
             >
               Switch emails back on
@@ -238,6 +247,10 @@ export function ContactEmailChoice({
             <Button variant="ghost" size="sm" disabled={saving} onClick={cancel}>
               Cancel
             </Button>
+            {/* Said in words, and announced, while the button cannot be pressed yet. */}
+            <p id={hintId} role="status" className="text-xs leading-5">
+              {text.trim().length < REASON_MIN ? "Type your reason first." : ""}
+            </p>
           </div>
         </div>
       ) : (
@@ -254,7 +267,7 @@ export function ContactEmailChoice({
               className="text-sm font-medium text-primary hover:underline"
               onClick={() => open("restarting")}
             >
-              They asked to get emails again
+              Switch emails back on…
             </button>
           ) : null}
           {choice.records.length > 0 ? (
@@ -267,8 +280,13 @@ export function ContactEmailChoice({
 
       {showRecord && choice.records.length > 0 ? (
         <ul className="mt-3 space-y-3 border-t pt-3 text-xs leading-5">
-          {choice.records.map((record) => {
+          {choice.records.map((record, index) => {
             const carried = record.source === "carried";
+            // The current stop, when it came from another contact's request, shows that request under it.
+            const original =
+              choice.unsubscribed && choice.original && index === choice.records.findIndex((row) => row.action === "stopped")
+                ? choice.original
+                : null;
             const spam = record.source === "spam_complaint";
             const what = record.action === "stopped" ? "Stopped" : "Switched back on";
             return (
@@ -285,6 +303,22 @@ export function ContactEmailChoice({
                       : what}
                 </p>
                 {record.note && !carried && !spam ? <p className="mt-1 text-muted-foreground">Note: {record.note}</p> : null}
+                {original ? (
+                  <div className="mt-1.5 border-l-2 pl-2.5">
+                    <p>
+                      Original request: <span className="font-medium">{when(original.createdAt)}</span>
+                      {" · "}
+                      {original.spam
+                        ? "Marked one of your emails as spam."
+                        : original.byName
+                          ? `Stopped by ${original.byName}`
+                          : "Stopped"}
+                    </p>
+                    {original.note && !original.spam ? (
+                      <p className="mt-1 text-muted-foreground">Note: {original.note}</p>
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             );
           })}

@@ -179,6 +179,10 @@ describe("after a spam complaint", () => {
     const again = await asA.mutation(api.contacts.create, { primaryName: "Dana Seller", primaryEmail: "dana@example.com", source: "manual" });
     expect((await rowsOf(t, again))[0]).toMatchObject({ action: "stopped", source: "spam_complaint", note: CARRIED_SPAM });
     await expectLocked(t, asA, orgA, again);
+    // The card can still show the complaint it came from.
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: again }))?.original).toMatchObject({
+      byName: null, note: "Marked one of your emails as spam.", spam: true,
+    });
   });
 
   it("locks a second contact added at the address while the first is still there", async () => {

@@ -106,7 +106,7 @@ describe("marketing emails: switching back on", () => {
   it("gives an older flag with no record no date and no rows, and still lets it be switched back with a reason", async () => {
     const { t, dana, asA } = await setup();
     await t.run((ctx) => ctx.db.patch(dana, { unsubscribed: true }));
-    expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({ unsubscribed: true, since: null, carried: false, spam: false, records: [] });
+    expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({ unsubscribed: true, since: null, carried: false, spam: false, original: null, records: [] });
     await asA.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked on a call on Dec 8" });
     expect(await flag(t, dana)).toBe(false);
     expect(await rowsOf(t, dana)).toHaveLength(1);
@@ -345,5 +345,45 @@ describe("marketing emails: a stop stays with the address", () => {
     expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.carried).toBe(false);
     const copy = await asA.mutation(api.contacts.create, { primaryName: "Alex", primaryEmail: "dana@example.com", source: "manual" });
     expect((await asA.query(api.emailOptOut.forContact, { contactId: copy }))?.carried).toBe(true);
+  });
+
+  it("keeps the proof: a carried stop shows the original request, its date, who recorded it and their note", async () => {
+    const { t, dana, asA } = await setup();
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana, note: "She rang me and asked to stop." });
+    const asked = (await rowsOf(t, dana))[0].createdAt;
+    // Her own card shows her own request, with no separate original.
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.original).toBeNull();
+    await asA.mutation(api.contacts.remove, { id: dana });
+    const again = await asA.mutation(api.contacts.create, { primaryName: "Dana Seller", primaryEmail: "dana@example.com", source: "manual" });
+    const card = await asA.query(api.emailOptOut.forContact, { contactId: again });
+    expect(card?.carried).toBe(true);
+    expect(card?.original).toEqual({ createdAt: asked, byName: "Sam Agent", note: "She rang me and asked to stop.", spam: false });
+    // Carried again from the copy: still the person's own request, not the copy.
+    await asA.mutation(api.contacts.remove, { id: again });
+    const third = await asA.mutation(api.contacts.create, { primaryName: "Dana S.", primaryEmail: "dana@example.com", source: "manual" });
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: third }))?.original).toMatchObject({ createdAt: asked, byName: "Sam Agent" });
+  });
+
+  it("finds the original through a household email, and never shows another workspace's request", async () => {
+    const { t, orgB, dana, asA, asB } = await setup();
+    // Workspace B has a stop recorded at Dana's address, with a note that must never be shown in A.
+    const inB = await createTestContact(t, orgB, { primaryName: "Dana in B", primaryEmail: "dana@example.com" });
+    await asB.mutation(api.emailOptOut.stop, { contactId: inB, note: "B's private note" });
+    // In A, a stop on the household address of a new contact comes from A's own Dana.
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana, note: "On a call" });
+    const household = await asA.mutation(api.contacts.create, {
+      primaryName: "Lee", primaryEmail: "lee@example.com", spouseEmail: "dana@example.com", source: "manual",
+    });
+    const card = await asA.query(api.emailOptOut.forContact, { contactId: household });
+    expect(card?.original).toMatchObject({ note: "On a call", byName: "Sam Agent" });
+    // B's own re-add only ever sees B's request.
+    await asB.mutation(api.contacts.remove, { id: inB });
+    const backInB = await asB.mutation(api.contacts.create, { primaryName: "Dana in B", primaryEmail: "dana@example.com", source: "manual" });
+    expect((await asB.query(api.emailOptOut.forContact, { contactId: backInB }))?.original).toMatchObject({ note: "B's private note" });
+    // A contact in A at an address only B stopped has no stop and no original.
+    const onlyB = await createTestContact(t, orgB, { primaryName: "Only B", primaryEmail: "onlyb@example.com" });
+    await asB.mutation(api.emailOptOut.stop, { contactId: onlyB, note: "B only" });
+    const inA = await asA.mutation(api.contacts.create, { primaryName: "Only B", primaryEmail: "onlyb@example.com", source: "manual" });
+    expect(await asA.query(api.emailOptOut.forContact, { contactId: inA })).toMatchObject({ unsubscribed: false, original: null });
   });
 });

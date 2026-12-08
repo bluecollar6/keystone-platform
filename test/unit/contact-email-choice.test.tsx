@@ -89,6 +89,10 @@ describe("Marketing emails, on a contact's page", () => {
     const note = card().getByLabelText("How did they ask? (optional)");
     expect(document.activeElement).toBe(note);
     expect(note).toHaveAttribute("maxlength", "300");
+    // No example inside the box, where it looks like an answer: it sits under it, read out with the box.
+    expect(note).not.toHaveAttribute("placeholder");
+    const example = card().getByText("For example: On a call today.");
+    expect(note.getAttribute("aria-describedby")?.split(" ")).toContain(example.id);
     fireEvent.change(note, { target: { value: "On a call today" } });
     fireEvent.click(card().getByRole("button", { name: "Yes, stop emails" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Marketing emails stopped for Dana Seller."));
@@ -120,17 +124,26 @@ describe("Marketing emails, on a contact's page", () => {
   it("keeps Switch emails back on disabled until a reason of five letters, then switches back with it", async () => {
     state.choice = STOPPED;
     show();
-    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
     expect(card().getByText("Email Dana Seller again?")).toBeInTheDocument();
     expect(card().getByText(/A person's request to stop must be respected/)).toBeInTheDocument();
     const why = card().getByLabelText("Why?");
     expect(document.activeElement).toBe(why);
+    expect(why).not.toHaveAttribute("placeholder");
+    const example = card().getByText("For example: They asked on a call to get the newsletter again.");
+    expect(why.getAttribute("aria-describedby")?.split(" ")).toContain(example.id);
     const button = card().getByRole("button", { name: "Switch emails back on" });
     expect(button).toBeDisabled();
+    // Why it cannot be pressed is said in words, announced, and tied to the button.
+    const hint = card().getByRole("status");
+    expect(hint).toHaveTextContent("Type your reason first.");
+    expect(button).toHaveAttribute("aria-describedby", hint.id);
     fireEvent.change(why, { target: { value: " oops " } });
     expect(button).toBeDisabled();
+    expect(hint).toHaveTextContent("Type your reason first.");
     fireEvent.change(why, { target: { value: "I marked the wrong person" } });
     expect(button).toBeEnabled();
+    expect(hint).toHaveTextContent("");
     fireEvent.click(button);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Marketing emails switched back on for Dana Seller."));
     expect(state.calls).toEqual([{ name: "emailOptOut:restart", args: { contactId: "c1", reason: "I marked the wrong person" } }]);
@@ -141,13 +154,13 @@ describe("Marketing emails, on a contact's page", () => {
     show();
     expect(card().getByText("Asked not to get marketing emails")).toBeInTheDocument();
     expect(card().getByText("When this was set was not recorded.")).toBeInTheDocument();
-    expect(card().getByRole("button", { name: "They asked to get emails again" })).toBeInTheDocument();
+    expect(card().getByRole("button", { name: "Switch emails back on…" })).toBeInTheDocument();
   });
 
   it("shows a read-only member the state and the record, with no buttons to change it", () => {
     state.choice = STOPPED;
     const view = show({ canEdit: false });
-    expect(card().queryByRole("button", { name: "They asked to get emails again" })).toBeNull();
+    expect(card().queryByRole("button", { name: "Switch emails back on…" })).toBeNull();
     fireEvent.click(card().getByRole("button", { name: "Show record" }));
     expect(card().getByText(/Stopped by Sam Agent/)).toBeInTheDocument();
     state.choice = ON;
@@ -194,12 +207,12 @@ describe("Marketing emails, on a contact's page", () => {
     fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
     const note = card().getByLabelText("How did they ask? (optional)");
     expect(note).toHaveAccessibleDescription(
-      expect.stringMatching(/^Stop marketing emails to Dana Seller and Alex Seller\? .* will not send them newsletters.*notes stay here\.$/),
+      expect.stringMatching(/^Stop marketing emails to Dana Seller and Alex Seller\? .* will not send them newsletters.*notes stay here\. For example: On a call today\.$/),
     );
     view.unmount();
     state.choice = STOPPED;
     show();
-    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
     expect(card().getByLabelText("Why?")).toHaveAccessibleDescription(
       expect.stringMatching(/^Email Dana Seller again\? Only do this if Dana Seller asked you to/),
     );
@@ -211,10 +224,10 @@ describe("Marketing emails, on a contact's page", () => {
     show();
     fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
     fireEvent.click(card().getByRole("button", { name: "Yes, stop emails" }));
-    await waitFor(() => expect(document.activeElement).toBe(card().getByRole("button", { name: "They asked to get emails again" })));
+    await waitFor(() => expect(document.activeElement).toBe(card().getByRole("button", { name: "Switch emails back on…" })));
 
     state.after = ON;
-    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
     fireEvent.change(card().getByLabelText("Why?"), { target: { value: "I marked the wrong person" } });
     fireEvent.click(card().getByRole("button", { name: "Switch emails back on" }));
     await waitFor(() => expect(document.activeElement).toBe(card().getByRole("button", { name: "Stop marketing emails" })));
@@ -244,7 +257,7 @@ describe("Marketing emails, on a contact's page", () => {
     expect(card().getByText(/Stopped automatically: this address had already asked to stop\./)).toBeInTheDocument();
     expect(card().queryByText(/^Note:/)).toBeNull();
     // Switching back on also allows for an address that is someone else's.
-    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
     expect(card().getByLabelText("Why?")).toHaveAccessibleDescription(
       expect.stringContaining(
         "Only do this if Dana Seller asked you to, or if you marked the wrong person, or if the address belongs to someone else. A person's request",
@@ -255,7 +268,7 @@ describe("Marketing emails, on a contact's page", () => {
   it("leaves out the extra reason for the agent's own stop", () => {
     state.choice = STOPPED;
     show();
-    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
     expect(card().getByLabelText("Why?")).toHaveAccessibleDescription(
       expect.stringContaining("Only do this if Dana Seller asked you to, or if you marked the wrong person. A person's request"),
     );
@@ -291,7 +304,7 @@ describe("Marketing emails, on a contact's page", () => {
     expect(
       card().getByText(`After a spam complaint, marketing emails stay off. ${PLATFORM_NAME} has no way to switch them back on.`),
     ).toBeInTheDocument();
-    expect(card().queryByRole("button", { name: "They asked to get emails again" })).toBeNull();
+    expect(card().queryByRole("button", { name: "Switch emails back on…" })).toBeNull();
     expect(card().queryByRole("button", { name: "Stop marketing emails" })).toBeNull();
     fireEvent.click(card().getByRole("button", { name: "Show record" }));
     expect(card().getByText(/· Marked one of your emails as spam\./)).toBeInTheDocument();
@@ -314,7 +327,7 @@ describe("Marketing emails, on a contact's page", () => {
   it("closes the switch-back panel when a complaint arrives while it is open", () => {
     state.choice = STOPPED;
     const view = show();
-    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
     expect(card().getByLabelText("Why?")).toBeInTheDocument();
     state.choice = {
       ...STOPPED, spam: true,
@@ -330,11 +343,37 @@ describe("Marketing emails, on a contact's page", () => {
     state.choice = STOPPED;
     show();
     state.fail = "[CONVEX M(emailOptOut:restart)] Uncaught Error: This person marked your email as spam, so marketing emails to them stay off.";
-    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
     fireEvent.change(card().getByLabelText("Why?"), { target: { value: "They asked on a call" } });
     fireEvent.click(card().getByRole("button", { name: "Switch emails back on" }));
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("This person marked your email as spam, so marketing emails to them stay off."),
     );
+  });
+
+  it("shows, under a carried stop, the original request with its date, who recorded it and their note", () => {
+    const original = AT - 86_400_000;
+    state.choice = {
+      unsubscribed: true, since: AT, carried: true, spam: false,
+      original: { createdAt: original, byName: "Pat Rivers", note: "She rang me and asked to stop.", spam: false },
+      records: [{ _id: "r1", action: "stopped", source: "carried", byName: null, note: "Carried over: this email address had already asked to stop.", createdAt: AT }],
+    };
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Show record" }));
+    const stamp = new Date(original).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+    expect(card().getByText(/^Original request:/)).toHaveTextContent(`Original request: ${stamp} · Stopped by Pat Rivers`);
+    expect(card().getByText("Note: She rang me and asked to stop.")).toBeInTheDocument();
+  });
+
+  it("shows a carried complaint's original as the spam line, with no note", () => {
+    state.choice = {
+      unsubscribed: true, since: AT, carried: false, spam: true,
+      original: { createdAt: AT - 1000, byName: null, note: "Marked one of your emails as spam.", spam: true },
+      records: [{ _id: "r1", action: "stopped", source: "spam_complaint", byName: null, note: "Carried over: this email address marked one of your emails as spam.", createdAt: AT }],
+    };
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Show record" }));
+    expect(card().getByText(/^Original request:/)).toHaveTextContent(/· Marked one of your emails as spam\.$/);
+    expect(card().queryByText(/^Note:/)).toBeNull();
   });
 });

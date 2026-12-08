@@ -716,6 +716,12 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                   Remove {contact.primaryName} and their notes for good? This
                   cannot be undone.
                 </p>
+                {contact.unsubscribed && contact.primaryEmail ? (
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Their request to stop marketing emails is kept: if this email address is added again, emails to it stay
+                    stopped.
+                  </p>
+                ) : null}
                 <Button
                   variant="destructive"
                   size="sm"

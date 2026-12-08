@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   development: false,
   save: vi.fn().mockResolvedValue("note"),
   push: vi.fn(),
+  contact: {} as Record<string, unknown>,
 }));
 vi.mock("@/lib/feature-readiness", () => ({ get developmentFeaturesEnabled() { return state.development; } }));
 vi.mock("@clerk/nextjs", () => ({
@@ -49,6 +50,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
         createdAt: 1,
         notes: "Additional family details",
         tags: ["SOI"],
+        ...state.contact,
       };
     if (name === "organizations:getCurrent") return { ownerId: "owner" };
     if (name === "users:getCurrent") return { role: state.role };
@@ -67,6 +69,7 @@ afterEach(() => {
   cleanup();
   state.role = "agent";
   state.development = false;
+  state.contact = {};
   vi.clearAllMocks();
 });
 it("shows both people and both addresses without inventing communication consent", () => {
@@ -159,4 +162,26 @@ it("shows an assistant the marketing emails state with no button to change it", 
   expect(screen.getByRole("heading", { name: "Marketing emails" })).toBeInTheDocument();
   expect(screen.getByText("Can get your newsletters and follow-up emails.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Stop marketing emails" })).not.toBeInTheDocument();
+});
+
+const KEPT = "Their request to stop marketing emails is kept: if this email address is added again, emails to it stay stopped.";
+const openDelete = () => {
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.click(screen.getByRole("button", { name: "Delete contact" }));
+  expect(screen.getByRole("button", { name: "Yes, remove" })).toBeInTheDocument();
+};
+
+it("says, before deleting a contact who asked to stop, that the request is kept for their email address", () => {
+  state.contact = { unsubscribed: true };
+  openDelete();
+  expect(screen.getByText(KEPT)).toBeInTheDocument();
+});
+
+it("says nothing about a kept request when they never asked to stop, or have no main email", () => {
+  openDelete();
+  expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
+  cleanup();
+  state.contact = { unsubscribed: true, primaryEmail: undefined };
+  openDelete();
+  expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
 });
