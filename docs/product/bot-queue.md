@@ -10,6 +10,15 @@ keep the Heritage look; anything that needs him goes on `your-to-do-list.md`.
 Colin stopped the run for the night. Everything is committed; nothing is half-written. To pick up:
 
 1. **Contacts in pages (#25 slice 1, d2f601d): saved but NOT reviewed.** A review was under way when work stopped; get a fresh review first, fix what it finds, then walk it. The walk needs a 600-row synthetic CSV imported through the real import screen (the plan describes the file; it is not made yet). Slice 2 (pickers, Today, import summary) is planned and not started; slice 3 must be done before texting is switched on (a STOP reply must always find its contact).
+   The review finished after work stopped. Verdict: NOT safe as is. Fix these first (send them to the builder, then a fresh reviewer checks the fixes):
+   - MUST: a search longer than 200 characters makes the server refuse and the whole dashboard shows "Something went wrong!" (convex/contacts.ts ~244; src/hooks/use-contact-pages.ts ~33). Cap the search in the hook or return an empty finished page.
+   - MUST: the name-order fill-in (contacts:backfillNameKeys) was run on the dev backend (9 contacts) but is written down nowhere. Add it to docs/deployment-guide.md beside normalizeLegacyEmails, so any other backend gets it; until it runs, older contacts sort at the top.
+   - MUST: after a search with no matches, "Clear search and filters" shows "No contacts yet." and "0 contacts" for 300 ms (contact-workspace.tsx ~53; the hook sends the search 300 ms late). Send an empty search at once, or work out the empty messages from what was sent.
+   - SHOULD: changing the sort, its direction or "Unsubscribed only" blanks the list and drops the open contact while it reloads; keep the previous rows and the open contact until the new first page arrives.
+   - SHOULD: people with the same "Date added" or "Last contact" used to stay in name order; now they follow creation order. Add nameKey as the last field of those three indexes.
+   - SHOULD: the hook's count of pages loaded goes stale after a quick double change of sort, so an exact count becomes "More than 2,000" or "found so far". Reset it whenever the paged query restarts.
+   - Small: Next is enabled during the first load (it was disabled before); counts above 999 need a comma.
+   - Not checked by the review: the other test files that call contacts.list (auth, phase7, security, productionBlockers), and the screen on a live backend and at phone width.
 2. **Walks owed:** "Put in walkthrough order" and the usual photo order (7544c96; a walk was under way), and the team and usual-values blocks again after the empty-box fix (48d74a5; first walk graded D for grey example text read as values).
 3. Then carry on with the table below. Run at most one builder, one reviewer and one tester together: the computer crashed once tonight from too many helpers.
 4. The owner's site on port 3000 went down in the crash. Only one copy of the site can run from this folder; the bot's copy on port 3100 was stopped when the run ended.
