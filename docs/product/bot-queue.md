@@ -33,7 +33,6 @@ bottom, then the build list.
 | # | What | Section | Size | Needs backend change | State |
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
-| 40 | One figure for everything the assistant has cost across all properties (the cost card's "All time" is only listing fills) | Assistant quality | medium | yes | ready |
 | 41 | Adding a property: attach photos as they upload, so closing the tab does not leave a house with none; note an interrupted upload next time | Getting started | medium | yes | ready (changes the shared upload hook: plan carefully) |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
 | 15 | "Check more deeply" beside the flyer's wording check (a button that only adds; a few cents, stand-in for the test) | Launch kit | medium | yes | ready (stand-in) |
@@ -63,7 +62,8 @@ bottom, then the build list.
 ## Done
 | What | Saved as | Date | New-person grade |
 |------|----------|------|------------------|
-| Contacts load in pages so nobody past 500 is hidden (slice 1 of 3) | d2f601d | 2026-12-07 | NOT reviewed, not walked |
+| Settings cost card: one figure for everything the assistant has cost, with a breakdown that adds up | see git log 2026-12-08 | 2026-12-08 | walk owed |
+| Contacts load in pages so nobody past 500 is hidden (slice 1 of 3) | d2f601d | 2026-12-07 | reviewed twice, fixed (3e619af); walk under way |
 | "Put in walkthrough order" on a property's photos, and the usual photo order in Personalize | see git log 2026-12-07 | 2026-12-07 | walk owed (Personalize half and the nothing-read state only) |
 | Security: a file that belongs to anything else cannot be attached as a photo or recorded as a deal document, and is never deleted | 1445de9, ba7efea | 2026-12-07 | not walked: no screen changed; tested |
 | Polish from the walks (phone layout of the photo swap box, plainer words) | d67a28f | 2026-12-07 | from the walks |

@@ -63,6 +63,7 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **After adding a house, the biggest button in view is the paid "Read 45 photos for about $1.80"**, and "45 of 60" read as 15 photos missing. Recommendation: say "45 photos (a house holds up to 60)".
 - **The business name typed at sign-up is printed on flyers as the brokerage.** A tester typed a team name there and it went on the flyer as the brokerage. Florida requires the brokerage's own name on ads. Recommendation: ask "What is your brokerage's name?" separately, the first time a flyer is made.
 - **Leaving Personalize without pressing Save loses the changes, with no warning**, and Save is at the bottom of a long page. Recommendation: warn before leaving, or keep Save in view.
+- **Keep what a house cost after it is deleted for good?** Today deleting a house deletes the record of what the assistant cost on it, so the Settings total goes down. Keeping it means one change inside "Delete for good". Recommendation: yes, keep it.
 - **If an email bounces later, should "Last contacted" still show that day?** Today it stays. Recommendation: leave it; a bounce is rare and the timeline shows it.
 - **Should a brokerage name found on your website replace the workspace name Personalize shows by default?** Today the workspace name counts as filled in, so the website's brokerage is never used.
 
