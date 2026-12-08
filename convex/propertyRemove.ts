@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation } from "./_generated/server";
 import { getWritableOrg } from "./auth";
 import { OPEN_HOUSE_VISITS_MAX } from "./lib/openHouseVisits";
+import { PRICE_CHANGES_MAX } from "./lib/priceChange";
 
 const MAX_PHOTOS = 500;
 const MAX_POSTS = 200;
@@ -81,6 +82,13 @@ export const remove = mutation({
       for (const visit of visits) await ctx.db.delete(visit._id);
       if (visits.length < OPEN_HOUSE_BATCH) break;
     }
+
+    // Its price history (a property holds at most 100 changes).
+    const priceChanges = await ctx.db
+      .query("propertyPriceChanges")
+      .withIndex("by_propertyId_and_at", (q) => q.eq("propertyId", property._id))
+      .take(PRICE_CHANGES_MAX);
+    for (const change of priceChanges) await ctx.db.delete(change._id);
 
     for (const storageId of [video?.filmStorageId, video?.posterStorageId, ...(video?.reels ?? []).map((reel) => reel.storageId)]) {
       if (storageId) await ctx.storage.delete(storageId);

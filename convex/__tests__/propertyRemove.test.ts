@@ -99,4 +99,24 @@ describe("deleting a property", () => {
     expect(await t.run((ctx) => ctx.db.get(added.contactId))).not.toBeNull();
     expect(await asA.query(api.openHouseVisits.hasVisits, { propertyId: other })).toBe(true);
   });
+
+  it("deletes its price history, all 100 changes of a full one, and leaves other properties' history alone", async () => {
+    const { t, asA } = await setup();
+    const id = await asA.mutation(api.properties.create, { address: "1 A St" });
+    const other = await asA.mutation(api.properties.create, { address: "2 B St" });
+    await t.run(async (ctx) => {
+      const property = (await ctx.db.get(id))!;
+      const change = (propertyId: typeof id, at: number) =>
+        ctx.db.insert("propertyPriceChanges", {
+          organizationId: property.organizationId, propertyId, fromCents: 48_900_000, toCents: 47_500_000, at, by: "x",
+        });
+      // Filled to the most a property holds.
+      for (let at = 1; at <= 100; at++) await change(id, at);
+      await change(other, 1);
+    });
+
+    expect(await asA.mutation(api.propertyRemove.remove, { id })).toEqual({ ok: true });
+    const left = await t.run(async (ctx) => (await ctx.db.query("propertyPriceChanges").collect()).map((row) => row.propertyId));
+    expect(left).toEqual([other]);
+  });
 });

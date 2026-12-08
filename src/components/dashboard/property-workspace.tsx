@@ -26,6 +26,7 @@ import { NetSheetSection } from "@/components/dashboard/property-net-sheet";
 import { OffersSection } from "@/components/dashboard/property-offers";
 import { ShowingsSection } from "@/components/dashboard/property-showings";
 import { OpenHouseSection } from "@/components/dashboard/property-open-house";
+import { PriceChange, PriceHistory } from "@/components/dashboard/property-price";
 import { offerDraftTimes, offerDraftsFor, subscribeOfferDrafts } from "@/lib/offer-drafts";
 import { showingDraftTimes, subscribeShowingDrafts } from "@/lib/showing-drafts";
 import { netSheetDraftAt } from "@/lib/net-sheet-drafts";
@@ -105,6 +106,7 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
   // Whether there are offers, for the stage card's link to them (asked only once the property is known).
   const offerList = useAuthedQuery(api.propertyOffers.list, data ? { propertyId: id } : "skip") as { _id: string }[] | undefined;
   const canEdit = useCanEdit();
+  const router = useRouter();
   // Offers with unsaved terms kept in this tab for this person ("new" for one not added yet). Read without waiting
   // for edit rights, which arrive later: arriving decides once.
   const { user } = useUser();
@@ -339,6 +341,16 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
         {!info ? (
           <span className="mt-3 block text-sm text-muted-foreground sm:ml-4 sm:mt-0 sm:inline">Address, price, beds and baths, seller, more facts.</span>
         ) : null}
+        {/* On Live the description, flyer and posts are not in the row: they open through the address, as from Content. */}
+        <PriceChange
+          property={property}
+          canEdit={canEdit}
+          onOpenTool={(tool) => {
+            router.push(`/dashboard/properties/${property._id}?show=${tool}`, { scroll: false });
+            window.setTimeout(() => document.getElementById("tools")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
+          }}
+          flyer={{ property, agent: data.agent }}
+        />
       </div>
       {property.archivedAt ? (
         <p className="mt-6 rounded-lg bg-warning-container px-4 py-3 text-sm text-warning">
@@ -803,6 +815,9 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
           {photoSourceLabel(data.photoRights.source)}).
         </p>
       ) : null}
+      <div className="mt-8 border-t pt-6">
+        <PriceHistory property={property} canEdit={canEdit} />
+      </div>
     </section>
   );
 }

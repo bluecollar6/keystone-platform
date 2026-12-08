@@ -1476,4 +1476,22 @@ export default defineSchema({
     enteredBy: v.string(),
     createdAt: v.number(),
   }).index("by_propertyId_and_visitedOn", ["propertyId", "visitedOn"]),
+
+  // ─── Price changes on a property ──────────────────────────────────
+  // Kept for the record (convex/propertyPrices.ts), up to 100 per property, never edited or deleted on their own: a
+  // mistake is put right by another change. Money in whole cents; the property's own price stays in whole dollars.
+  propertyPriceChanges: defineTable({
+    organizationId: v.id("organizations"),
+    propertyId: v.id("properties"),
+    fromCents: v.number(),
+    toCents: v.number(),
+    at: v.number(),
+    by: v.string(),
+    /** Written from Price history for a price changed in Property info: when it really changed is not known. */
+    recordedAfterwards: v.optional(v.boolean()),
+    /** The reminders after this change the agent ticked as done (lib/priceChange PRICE_REMINDERS). */
+    doneItems: v.optional(
+      v.array(v.union(v.literal("flyer"), v.literal("pictures"), v.literal("reels"), v.literal("otherPosts"), v.literal("mls"))),
+    ),
+  }).index("by_propertyId_and_at", ["propertyId", "at"]),
 });

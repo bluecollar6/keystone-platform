@@ -72,7 +72,7 @@ export function PropertyDeleteButton({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {address} for good?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its net sheet, offers, showings, open house list, photos, description, social posts, flyer and promo video are deleted with it.
+              Its net sheet, offers, showings, open house list, price history, photos, description, social posts, flyer and promo video are deleted with it.
               The open house visitors stay in your contacts. This cannot be undone. To
               only hide it from your list, archive it instead.
             </AlertDialogDescription>

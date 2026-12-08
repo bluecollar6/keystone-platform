@@ -461,7 +461,7 @@ describe("deleting a property", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete this property" }));
     expect(
       await screen.findByText(
-        /^Its net sheet, offers, showings, open house list, photos, description, social posts, flyer and promo video are deleted with it\. The open house visitors stay in your contacts\. This cannot be undone\./,
+        /^Its net sheet, offers, showings, open house list, price history, photos, description, social posts, flyer and promo video are deleted with it\. The open house visitors stay in your contacts\. This cannot be undone\./,
       ),
     ).toBeInTheDocument();
   });
