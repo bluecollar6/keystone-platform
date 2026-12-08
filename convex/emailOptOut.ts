@@ -5,13 +5,18 @@ import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import {
   EMAIL_NOTE_MAX,
+  SAME_ADDRESS_STOP_NOTE,
   SPAM_RESTART_REFUSAL,
   isOwnRequest,
   originalRequest,
   recordEmailRestart,
   recordEmailStop,
+  sameAddressContacts,
   spamLocked,
 } from "./lib/emailOptOut";
+
+/** How many first names the confirmation lists of the other contacts that will stop too. */
+const NAMES_SHOWN = 3;
 
 /** How many changes the contact page shows in its record. */
 const RECORDS_SHOWN = 25;
@@ -56,6 +61,9 @@ export const forContact = query({
         }),
       ),
       records: v.array(recordValidator),
+      // The other contacts in this workspace with the same main email: how many, and of those still getting
+      // emails (who would stop too) how many and the first names of the first few.
+      sameAddress: v.object({ count: v.number(), toStop: v.number(), names: v.array(v.string()) }),
     }),
   ),
   handler: async (ctx, args) => {
@@ -81,6 +89,8 @@ export const forContact = query({
     const stoppedRow = unsubscribed ? rows.find((row) => row.organizationId === org._id && row.action === "stopped") : undefined;
     const stopped = stoppedRow ? records.find((row) => row._id === stoppedRow._id) : undefined;
     const from = stoppedRow && !isOwnRequest(stoppedRow) ? await originalRequest(ctx, contact, stoppedRow._creationTime) : null;
+    const others = await sameAddressContacts(ctx, contact);
+    const toStop = others.filter((other) => !other.unsubscribed);
     return {
       unsubscribed,
       since: stopped?.createdAt ?? null,
@@ -90,6 +100,11 @@ export const forContact = query({
         ? { createdAt: from.createdAt, byName: from.byName ?? null, note: from.note ?? null, spam: from.source === "spam_complaint" }
         : null,
       records,
+      sameAddress: {
+        count: others.length,
+        toStop: toStop.length,
+        names: toStop.slice(0, NAMES_SHOWN).map((other) => other.primaryName.trim().split(/\s+/)[0]),
+      },
     };
   },
 });
@@ -105,7 +120,10 @@ async function writableContact(ctx: MutationCtx, contactId: Id<"contacts">) {
 
 /**
  * Record that a contact asked not to get marketing emails. Agents and above.
- * Nothing is sent to them. Stopping twice writes no second row.
+ * Nothing is sent to them. Stopping twice writes no second row. The request
+ * belongs to the address, so every other contact in this workspace with the
+ * same main email that still gets emails stops too, each with its own row
+ * under the agent's name and a note saying why.
  */
 export const stop = mutation({
   args: { contactId: v.id("contacts"), note: v.optional(v.string()) },
@@ -114,12 +132,16 @@ export const stop = mutation({
     const { contact, clerkUserId, byName } = await writableContact(ctx, args.contactId);
     if (contact.unsubscribed) return { already: true };
     await recordEmailStop(ctx, { contact, clerkUserId, byName, note: args.note });
+    for (const other of await sameAddressContacts(ctx, contact)) {
+      if (!other.unsubscribed) await recordEmailStop(ctx, { contact: other, clerkUserId, byName, note: SAME_ADDRESS_STOP_NOTE });
+    }
     return { already: false };
   },
 });
 
 /**
- * Switch marketing emails back on, with a written reason kept alongside the
+ * Switch marketing emails back on for this contact only (other contacts with
+ * the same address keep their own state), with a written reason kept alongside the
  * name and date. Agents and above. For now the agent may do this, because
  * there is no form yet through which a person can ask to be emailed again and
  * a mistaken stop needs a way back. A stop from a spam complaint is the

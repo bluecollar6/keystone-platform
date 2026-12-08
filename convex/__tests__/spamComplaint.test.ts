@@ -117,8 +117,11 @@ describe("a spam complaint from the email service", () => {
   it("stops every other contact in the workspace at that main email, each with its own row, and not another workspace's", async () => {
     const { t, orgA, dana, danaB, asA } = await setup();
     const twin = await createTestContact(t, orgA, { primaryName: "Dana (second card)", primaryEmail: "dana@example.com" });
-    const stoppedBefore = await createTestContact(t, orgA, { primaryName: "Dana (already off)", primaryEmail: "dana@example.com" });
+    // Stopped by the agent at another address, then given this one directly (an agent's stop now covers the
+    // whole address, so stopping it here would stop the others too).
+    const stoppedBefore = await createTestContact(t, orgA, { primaryName: "Dana (already off)", primaryEmail: "off@example.com" });
     await asA.mutation(api.emailOptOut.stop, { contactId: stoppedBefore });
+    await t.run((ctx) => ctx.db.patch(stoppedBefore, { primaryEmail: "dana@example.com" }));
     await post(t, complaint("email_a1"));
     expect(await flag(t, dana)).toBe(true);
     expect(await flag(t, twin)).toBe(true);

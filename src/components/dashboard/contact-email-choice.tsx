@@ -29,6 +29,8 @@ export type EmailChoice = {
   /** When the current stop was carried over: the request it came from, on another contact with the same address. */
   original?: { createdAt: number; byName: string | null; note: string | null; spam: boolean } | null;
   records: EmailRecord[];
+  /** Other contacts with the same main email: how many, and how many (and who) still get emails and would stop too. */
+  sameAddress?: { count: number; toStop: number; names: string[] };
 };
 
 const NOTE_MAX = 300;
@@ -44,6 +46,13 @@ const KNOWN_ERRORS = [
 const day = (value: number) => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 const when = (value: number) =>
   new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** "Alex", "Alex and Sam", "Alex, Sam and Lee", or "Alex, Sam, Lee and 2 more". */
+function listNames(names: string[], total: number): string {
+  const more = total - names.length;
+  const shown = more > 0 ? [...names, `${more} more`] : names;
+  return shown.length <= 1 ? (shown[0] ?? "") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+}
 
 function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
@@ -84,6 +93,7 @@ export function ContactEmailChoice({
   const explainId = useId();
   const exampleId = useId();
   const hintId = useId();
+  const othersId = useId();
   const field = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   // The cursor goes into the box when a confirmation opens. On Cancel, or once the change is saved, it goes to
@@ -101,6 +111,17 @@ export function ContactEmailChoice({
   });
 
   if (!choice) return null;
+
+  const toStop = choice.sameAddress?.toStop ?? 0;
+  const sharing = choice.sameAddress?.count ?? 0;
+  const stopOthers =
+    toStop > 0
+      ? `${toStop} other ${toStop === 1 ? "contact uses" : "contacts use"} this email address and will stop too: ${listNames(choice.sameAddress?.names ?? [], toStop)}.`
+      : null;
+  const restartOthers =
+    sharing > 0
+      ? `This is for ${name} only: the ${sharing === 1 ? "other contact" : `${sharing} other contacts`} with this email address ${sharing === 1 ? "is" : "are"} not changed.`
+      : null;
 
   const open = (next: "stopping" | "restarting") => {
     setText("");
@@ -185,6 +206,11 @@ export function ContactEmailChoice({
             {PLATFORM_NAME} stop too. Nothing is sent to them. You can still write to them from your own email, and their details
             and notes stay here.
           </p>
+          {stopOthers ? (
+            <p id={othersId} className="mt-1 text-xs leading-5">
+              {stopOthers}
+            </p>
+          ) : null}
           <Label htmlFor={fieldId} className="mt-3 block text-xs">
             How did they ask? (optional)
           </Label>
@@ -192,7 +218,7 @@ export function ContactEmailChoice({
             ref={field}
             id={fieldId}
             className="mt-1.5"
-            aria-describedby={`${questionId} ${explainId} ${exampleId}`}
+            aria-describedby={[questionId, explainId, stopOthers && othersId, exampleId].filter(Boolean).join(" ")}
             maxLength={NOTE_MAX}
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -219,6 +245,11 @@ export function ContactEmailChoice({
             {choice.carried ? ", or if the address belongs to someone else" : ""}. A person&apos;s request to stop must be
             respected, so your reason is kept with your name and today&apos;s date.
           </p>
+          {restartOthers ? (
+            <p id={othersId} className="mt-1 text-xs leading-5">
+              {restartOthers}
+            </p>
+          ) : null}
           <Label htmlFor={fieldId} className="mt-3 block text-xs">
             Why?
           </Label>
@@ -226,7 +257,7 @@ export function ContactEmailChoice({
             ref={field}
             id={fieldId}
             className="mt-1.5"
-            aria-describedby={`${questionId} ${explainId} ${exampleId}`}
+            aria-describedby={[questionId, explainId, restartOthers && othersId, exampleId].filter(Boolean).join(" ")}
             maxLength={NOTE_MAX}
             value={text}
             onChange={(event) => setText(event.target.value)}

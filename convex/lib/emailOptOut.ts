@@ -16,6 +16,7 @@ export const CARRIED_NOTE = "Carried over: this email address had already asked 
 export const SPAM_NOTE = "Marked one of your emails as spam.";
 export const SPAM_CARRIED_NOTE = "Carried over: this email address marked one of your emails as spam.";
 export const SPAM_SAME_ADDRESS_NOTE = "Another contact with this email address marked one of your emails as spam.";
+export const SAME_ADDRESS_STOP_NOTE = "Another contact with this email address asked to stop.";
 export const SPAM_RESTART_REFUSAL = "This person marked your email as spam, so marketing emails to them stay off.";
 /** Bound on the contacts read per address when looking for an earlier stop. */
 const SAME_ADDRESS_READ = 50;
@@ -243,4 +244,18 @@ export async function originalRequest(
     }
   }
   return best;
+}
+
+/**
+ * The other contacts in this workspace, not deleted, whose main email is this
+ * contact's main email (bounded: SAME_ADDRESS_READ). None when it has no main email.
+ */
+export async function sameAddressContacts(ctx: QueryCtx, contact: Doc<"contacts">): Promise<Doc<"contacts">[]> {
+  const address = contact.primaryEmail?.trim().toLowerCase();
+  if (!address) return [];
+  const same = await ctx.db
+    .query("contacts")
+    .withIndex("by_organizationId_email", (q) => q.eq("organizationId", contact.organizationId).eq("primaryEmail", address))
+    .take(SAME_ADDRESS_READ);
+  return same.filter((other) => other._id !== contact._id && !other.deletedAt);
 }

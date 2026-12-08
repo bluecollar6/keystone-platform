@@ -377,3 +377,47 @@ describe("Marketing emails, on a contact's page", () => {
     expect(card().queryByText(/^Note:/)).toBeNull();
   });
 });
+
+describe("other contacts at the same email address", () => {
+  it("names, before Yes, the other contacts that will stop too, and reads it out with the box", () => {
+    state.choice = { ...ON, sameAddress: { count: 2, toStop: 2, names: ["Alex", "Sam"] } };
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
+    const line = card().getByText("2 other contacts use this email address and will stop too: Alex and Sam.");
+    expect(card().getByLabelText("How did they ask? (optional)").getAttribute("aria-describedby")?.split(" ")).toContain(line.id);
+  });
+
+  it("says it in the singular, and counts the rest past three names", () => {
+    state.choice = { ...ON, sameAddress: { count: 1, toStop: 1, names: ["Alex"] } };
+    const view = show();
+    fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
+    expect(card().getByText("1 other contact uses this email address and will stop too: Alex.")).toBeInTheDocument();
+    view.unmount();
+    state.choice = { ...ON, sameAddress: { count: 5, toStop: 5, names: ["Alex", "Blair", "Casey"] } };
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
+    expect(
+      card().getByText("5 other contacts use this email address and will stop too: Alex, Blair, Casey and 2 more."),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing about others when none would stop", () => {
+    state.choice = { ...ON, sameAddress: { count: 1, toStop: 0, names: [] } };
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
+    expect(card().queryByText(/will stop too/)).toBeNull();
+  });
+
+  it("says a switch back on is for this contact only when others share the address", () => {
+    state.choice = { ...STOPPED, sameAddress: { count: 2, toStop: 0, names: [] } };
+    const view = show();
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
+    const line = card().getByText("This is for Dana Seller only: the 2 other contacts with this email address are not changed.");
+    expect(card().getByLabelText("Why?").getAttribute("aria-describedby")?.split(" ")).toContain(line.id);
+    view.unmount();
+    state.choice = { ...STOPPED, sameAddress: { count: 1, toStop: 0, names: [] } };
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on…" }));
+    expect(card().getByText("This is for Dana Seller only: the other contact with this email address is not changed.")).toBeInTheDocument();
+  });
+});

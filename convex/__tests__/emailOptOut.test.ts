@@ -106,7 +106,9 @@ describe("marketing emails: switching back on", () => {
   it("gives an older flag with no record no date and no rows, and still lets it be switched back with a reason", async () => {
     const { t, dana, asA } = await setup();
     await t.run((ctx) => ctx.db.patch(dana, { unsubscribed: true }));
-    expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({ unsubscribed: true, since: null, carried: false, spam: false, original: null, records: [] });
+    expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({
+      unsubscribed: true, since: null, carried: false, spam: false, original: null, records: [], sameAddress: { count: 0, toStop: 0, names: [] },
+    });
     await asA.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked on a call on Dec 8" });
     expect(await flag(t, dana)).toBe(false);
     expect(await rowsOf(t, dana)).toHaveLength(1);
@@ -385,5 +387,75 @@ describe("marketing emails: a stop stays with the address", () => {
     await asB.mutation(api.emailOptOut.stop, { contactId: onlyB, note: "B only" });
     const inA = await asA.mutation(api.contacts.create, { primaryName: "Only B", primaryEmail: "onlyb@example.com", source: "manual" });
     expect(await asA.query(api.emailOptOut.forContact, { contactId: inA })).toMatchObject({ unsubscribed: false, original: null });
+  });
+});
+
+describe("marketing emails: a stop covers every contact at that address", () => {
+  const NOTE = "Another contact with this email address asked to stop.";
+
+  it("stops the other contacts in the workspace with that main email, each with its own row under the agent's name", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    const twin = await createTestContact(t, orgA, { primaryName: "Alex Seller", primaryEmail: "dana@example.com" });
+    // Stopped earlier at another address, then given this one directly (no fan-out, no carry).
+    const already = await createTestContact(t, orgA, { primaryName: "Sam Seller", primaryEmail: "sam.seller@example.com" });
+    await asA.mutation(api.emailOptOut.stop, { contactId: already, note: "Earlier" });
+    await t.run((ctx) => ctx.db.patch(already, { primaryEmail: "dana@example.com" }));
+    const gone = await createTestContact(t, orgA, { primaryName: "Gone Seller", primaryEmail: "dana@example.com" });
+    await asA.mutation(api.contacts.remove, { id: gone });
+    // Before: the confirmation can name who will stop too (the already-stopped and deleted ones are not among them).
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.sameAddress).toEqual({ count: 2, toStop: 1, names: ["Alex"] });
+
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana, note: "On a call" });
+    expect(await flag(t, dana)).toBe(true);
+    expect(await flag(t, twin)).toBe(true);
+    const twinRows = await rowsOf(t, twin);
+    expect(twinRows).toHaveLength(1);
+    expect(twinRows[0]).toMatchObject({ action: "stopped", source: "agent", clerkUserId: "user_test_default", byName: "Sam Agent", note: NOTE });
+    // Already stopped: still its single row. Deleted: untouched.
+    expect((await rowsOf(t, already)).map((row) => row.note)).toEqual(["Earlier"]);
+    expect(await rowsOf(t, gone)).toHaveLength(0);
+    // The twin's card shows the stop as its own, by the agent, with the note.
+    const card = await asA.query(api.emailOptOut.forContact, { contactId: twin });
+    expect(card?.records[0]).toMatchObject({ byName: "Sam Agent", note: NOTE });
+    expect(card?.sameAddress).toEqual({ count: 2, toStop: 0, names: [] });
+  });
+
+  it("never touches another workspace's contact at the address", async () => {
+    const { t, orgB, dana, asA } = await setup();
+    const inB = await createTestContact(t, orgB, { primaryName: "Dana in B", primaryEmail: "dana@example.com" });
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.sameAddress.count).toBe(0);
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana });
+    expect(await flag(t, inB)).toBeFalsy();
+    expect(await rowsOf(t, inB)).toHaveLength(0);
+  });
+
+  it("stops only itself when it has no main email", async () => {
+    const { t, orgA, asA } = await setup();
+    const noEmail = await t.run((ctx) => ctx.db.insert("contacts", { organizationId: orgA, primaryName: "No Email", createdAt: 1 }));
+    const other = await createTestContact(t, orgA, { primaryName: "Someone", primaryEmail: "someone@example.com" });
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: noEmail }))?.sameAddress).toEqual({ count: 0, toStop: 0, names: [] });
+    await asA.mutation(api.emailOptOut.stop, { contactId: noEmail });
+    expect(await flag(t, noEmail)).toBe(true);
+    expect(await flag(t, other)).toBeFalsy();
+  });
+
+  it("switches back on only the one contact, the others stay stopped", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    const twin = await createTestContact(t, orgA, { primaryName: "Alex Seller", primaryEmail: "dana@example.com" });
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana });
+    await asA.mutation(api.emailOptOut.restart, { contactId: twin, reason: "Alex asked on a call" });
+    expect(await flag(t, twin)).toBe(false);
+    expect(await flag(t, dana)).toBe(true);
+    expect(await rowsOf(t, dana)).toHaveLength(1);
+  });
+
+  it("lists at most three first names", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    for (const name of ["Alex One", "Blair Two", "Casey Three", "Drew Four"]) {
+      await createTestContact(t, orgA, { primaryName: name, primaryEmail: "dana@example.com" });
+    }
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.sameAddress).toEqual({
+      count: 4, toStop: 4, names: ["Alex", "Blair", "Casey"],
+    });
   });
 });
