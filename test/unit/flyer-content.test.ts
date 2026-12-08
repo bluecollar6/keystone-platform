@@ -18,7 +18,7 @@ describe("what goes on a property flyer", () => {
       headline: "Bright home",
       description: "A fine home.",
       points: ["Lanai", "a", "b", "c", "d", "e"],
-      agentLines: ["Sam Agent · Sample Realty", "239-555-0100 · sam@example.com", "License SL1"],
+      agentLines: ["Sam Agent · Sample Realty", "(239) 555-0100 · sam@example.com", "License SL1"],
       smallPrint: "",
       accentColor: "#17403a",
       secondColor: "#17403a",
@@ -62,6 +62,23 @@ describe("what goes on a property flyer", () => {
     expect(agentLinesOf(null)).toEqual([]);
   });
 
+  it("A7: prints a US phone as (201) 555-0102 however it was typed, the office phone too; anything else as typed; never changes what is saved", () => {
+    const line = (phone: string, officePhone?: string) => agentLinesOf({ phone, officePhone })[0];
+    expect(line("+12015550102")).toBe("(201) 555-0102");
+    expect(line("2015550102")).toBe("(201) 555-0102");
+    expect(line(" 1 201 555 0102 ")).toBe("(201) 555-0102");
+    expect(line("201.555.0102")).toBe("(201) 555-0102");
+    expect(line("+12015550102", "+1 (239) 555-0199")).toBe("(201) 555-0102 · Office (239) 555-0199");
+    // Another country, a short number, an extension: as typed.
+    expect(line("+44 20 7946 0958")).toBe("+44 20 7946 0958");
+    expect(line("555-0102")).toBe("555-0102");
+    expect(line("239-555-0100 ext 12")).toBe("239-555-0100 ext 12");
+    // The flyer gets the same lines, and the agent passed in is left as it was.
+    const agent = { ...AGENT, phone: "+12015550102" };
+    expect(flyerContent(FULL, agent).agentLines[1]).toBe("(201) 555-0102 · sam@example.com");
+    expect(agent.phone).toBe("+12015550102");
+  });
+
   it("cuts a long description at the end of a sentence so it fits the page", () => {
     const long = "This sentence is about the home. ".repeat(60);
     const { description } = flyerContent({ address: "9 Bay St", description: long }, null);
@@ -74,7 +91,7 @@ describe("what goes on a property flyer", () => {
       ...AGENT, website: "https://samagent.com/", accentColor: "#1f3a5f", flyerShowPrice: false, flyerSmallPrint: " Equal Housing Opportunity. ",
     });
     expect(content).toMatchObject({ price: null, accentColor: "#1f3a5f", smallPrint: "Equal Housing Opportunity." });
-    expect(content.agentLines[1]).toBe("239-555-0100 · sam@example.com · samagent.com");
+    expect(content.agentLines[1]).toBe("(239) 555-0100 · sam@example.com · samagent.com");
     // A colour that is not a colour never reaches the PDF.
     expect(flyerContent(FULL, { accentColor: "red" }).accentColor).toBe("#17403a");
     // The look from the Design section reaches the flyer, and a pale colour is darkened for words on white.

@@ -93,7 +93,7 @@ describe("open house sign-in sheet", () => {
       "EMAIL",
       "PHONE",
       "Sam Agent, Broker Associate · Sample Realty",
-      "239-555-0100 · sam@example.com",
+      "(239) 555-0100 · sam@example.com",
       "License BK1234567",
     ]) {
       expect(text).toContain(squash(words));

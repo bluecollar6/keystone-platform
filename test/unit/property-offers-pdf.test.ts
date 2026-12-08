@@ -71,7 +71,7 @@ const labelsOn = (page: { text: string }, offers: OfferTerms[]) =>
  */
 const FOOTER_TEXT = squash(
   "The terms your agent entered, side by side. This sheet does not rank the offers or recommend one; each offer has its full terms." +
-    "Sam Agent, Broker Associate · Sample Realty 239-555-0100 · Office 239-555-0199 sam@example.com 100 Main Street, Suite 200, Cape Coral, FL 33904 License BK1234567",
+    "Sam Agent, Broker Associate · Sample Realty (239) 555-0100 · Office (239) 555-0199 sam@example.com 100 Main Street, Suite 200, Cape Coral, FL 33904 License BK1234567",
 );
 function clearOfFooter(page: { items: { str: string; y: number }[] }) {
   const footerTop = page.items.find((item) => item.str.startsWith("The terms your agent entered"))!.y;

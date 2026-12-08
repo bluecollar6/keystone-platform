@@ -18,6 +18,7 @@ import {
   isFlyerSize,
 } from "../../convex/lib/flyer";
 import { type FlyerCopy, cleanFlyerCopy, copyDescriptionRoom, copyPhotoCount, copyPointsRoom } from "../../convex/lib/flyerCopy";
+import { displayPhone } from "../../convex/lib/openHouseVisits";
 
 /**
  * What goes on a property flyer, worked out from what is saved on the property.
@@ -45,14 +46,15 @@ export type FlyerProperty = {
 /**
  * The agent's contact block, one printed line each: who they are, how to reach
  * them, where the office is, and their licence. Anything not known is left out.
- * With an office phone the numbers get a line of their own, so no line runs long.
+ * With an office phone the numbers get a line of their own, so no line runs long. A US number prints as
+ * "(201) 555-0102" however it was typed; anything else as typed. Display only: what is saved is not changed.
  */
 export function agentLinesOf(agent: FlyerAgent | null | undefined): string[] {
   if (!agent) return [];
   const clean = (value: string | undefined) => value?.trim() ?? "";
   const name = [clean(agent.name), clean(agent.title)].filter(Boolean).join(", ");
-  const officePhone = clean(agent.officePhone);
-  const phones = [clean(agent.phone), officePhone ? `Office ${officePhone}` : ""].filter(Boolean);
+  const officePhone = displayPhone(clean(agent.officePhone));
+  const phones = [displayPhone(clean(agent.phone)), officePhone ? `Office ${officePhone}` : ""].filter(Boolean);
   const online = [clean(agent.email), clean(agent.website).replace(/^https?:\/\//i, "").replace(/\/$/, "")].filter(Boolean);
   return [
     [name, clean(agent.brokerageName)].filter(Boolean).join(" · "),

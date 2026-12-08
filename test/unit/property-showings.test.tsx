@@ -534,7 +534,7 @@ describe("showings: the seller update", () => {
       "December 2, 2026, 10:30 AM\nNot interested · Price came up\nFelt priced above the street.",
       "December 7, 2026, 2:00 PM\nInterested\nLoved the lanai.",
       SELLER_UPDATE_NOT_ADVICE,
-      "Sam Agent · Sample Realty\n239-555-0100 · sam@example.com",
+      "Sam Agent · Sample Realty\n(239) 555-0100 · sam@example.com",
     ]);
     expect(preview()).not.toMatch(/Pat Jones|Gulf Realty|get back|follow/i);
     expect(preview()).not.toContain(PLATFORM_NAME);

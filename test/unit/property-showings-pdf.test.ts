@@ -75,7 +75,7 @@ const squash = (text: string) => text.replace(/\s+/g, "");
 const NOT_ADVICE = "This lists what showing agents told your agent, as written.";
 const FOOTER_TEXT = squash(
   "This lists what showing agents told your agent, as written. It is not advice and does not value the house." +
-    "Sam Agent, Broker Associate · Sample Realty 239-555-0100 · Office 239-555-0199 sam@example.com 100 Main Street, Suite 200, Cape Coral, FL 33904 License BK1234567",
+    "Sam Agent, Broker Associate · Sample Realty (239) 555-0100 · Office (239) 555-0199 sam@example.com 100 Main Street, Suite 200, Cape Coral, FL 33904 License BK1234567",
 );
 const footerTop = (page: { items: Item[] }) => page.items.find((item) => item.str.startsWith("This lists what showing agents"))!.y;
 /** Nothing in the body reaches the footer (PDF heights count up from the foot of the page). */
