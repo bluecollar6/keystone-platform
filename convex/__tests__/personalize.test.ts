@@ -158,3 +158,100 @@ describe("properties on a contact", () => {
     expect(await asB.query(api.properties.forContact, { contactId: seller })).toEqual([]);
   });
 });
+
+describe("team", () => {
+  const person = (name: string, extra: Record<string, string> = {}) => ({ name, ...extra });
+
+  it("trims and caps the team, drops a person with no name, and keeps at most ten", async () => {
+    const { asA } = await setup();
+    await asA.mutation(api.personalize.save, {
+      teamName: `  ${"P".repeat(130)}  `,
+      teamMembers: [
+        person(" Jordan Lee ", { phone: " (239) 555-0101 ", email: " jordan@example.com " }),
+        person("   ", { phone: "239-555-0000" }),
+        person("Riley Park", { phone: "  ", email: "" }),
+        ...Array.from({ length: 10 }, (_, i) => person(`Person ${i + 3}`)),
+      ],
+    });
+    const got = await asA.query(api.personalize.get, {});
+    expect(got.teamName).toBe("P".repeat(120));
+    expect(got.teamMembers).toHaveLength(10);
+    expect(got.teamMembers[0]).toEqual({ name: "Jordan Lee", phone: "(239) 555-0101", email: "jordan@example.com" });
+    // An empty phone or email is not stored at all.
+    expect(got.teamMembers[1]).toEqual({ name: "Riley Park" });
+    expect(got.teamMembers[9].name).toBe("Person 10");
+  });
+
+  it("is left alone by a Save that does not mention it, and cleared by a blank one", async () => {
+    const { asA } = await setup();
+    await asA.mutation(api.personalize.save, { teamName: "The Palmetto Group", teamMembers: [person("Jordan Lee")] });
+    await asA.mutation(api.personalize.save, { name: "Sam" });
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ name: "Sam", teamName: "The Palmetto Group", teamMembers: [{ name: "Jordan Lee" }] });
+    await asA.mutation(api.personalize.save, { teamName: "", teamMembers: [] });
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ teamName: "", teamMembers: [] });
+  });
+
+  it("belongs to one person: a teammate and another workspace see none of it, and their Saves never touch it", async () => {
+    const { asA, asA2, asB, t } = await setup();
+    await asA.mutation(api.personalize.save, { teamName: "The Palmetto Group", teamMembers: [person("Jordan Lee")] });
+    expect(await asA2.query(api.personalize.get, {})).toMatchObject({ teamName: "", teamMembers: [] });
+    expect(await asB.query(api.personalize.get, {})).toMatchObject({ teamName: "", teamMembers: [] });
+    await asA2.mutation(api.personalize.save, { teamName: "", teamMembers: [] });
+    await asB.mutation(api.personalize.save, { teamName: "Other Team", teamMembers: [person("Pat")] });
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({ teamName: "The Palmetto Group", teamMembers: [{ name: "Jordan Lee" }] });
+    expect(await asB.query(api.personalize.get, {})).toMatchObject({ teamName: "Other Team" });
+    await expect(t.mutation(api.personalize.save, { teamName: "x" })).rejects.toThrow("Not authenticated");
+  });
+
+  it("is never printed: what a property's flyers use has no team in it", async () => {
+    const { asA } = await setup();
+    await asA.mutation(api.personalize.save, { name: "Sam Agent", teamName: "The Palmetto Group", teamMembers: [person("Jordan Lee")] });
+    const id = await asA.mutation(api.properties.create, { address: "12 Palm Way" });
+    const agent = (await asA.query(api.properties.get, { id }))?.agent as Record<string, unknown>;
+    expect(agent.name).toBe("Sam Agent");
+    expect(Object.keys(agent).some((key) => /team/i.test(key))).toBe(false);
+    expect(JSON.stringify(agent)).not.toContain("Palmetto");
+  });
+});
+
+describe("usual values for a new property", () => {
+  const USUAL = { usualCity: " Cape Coral ", usualState: " FL ", usualPropertyType: " Single family " };
+
+  it("trims and keeps them, and hands them to Add property", async () => {
+    const { asA } = await setup();
+    expect(await asA.query(api.personalize.newPropertyDefaults, {})).toBeNull();
+    await asA.mutation(api.personalize.save, USUAL);
+    expect(await asA.query(api.personalize.get, {})).toMatchObject({
+      usualCity: "Cape Coral", usualState: "FL", usualPropertyType: "Single family",
+    });
+    expect(await asA.query(api.personalize.newPropertyDefaults, {})).toEqual({ city: "Cape Coral", state: "FL", propertyType: "Single family" });
+  });
+
+  it("is kept by a Save that leaves it out, and cleared by blank values", async () => {
+    const { asA } = await setup();
+    await asA.mutation(api.personalize.save, USUAL);
+    await asA.mutation(api.personalize.save, { name: "Sam", teamName: "" });
+    expect(await asA.query(api.personalize.newPropertyDefaults, {})).toMatchObject({ city: "Cape Coral" });
+    await asA.mutation(api.personalize.save, { usualCity: "", usualState: "  " });
+    expect(await asA.query(api.personalize.newPropertyDefaults, {})).toEqual({ city: "", state: "", propertyType: "Single family" });
+    await asA.mutation(api.personalize.save, { usualPropertyType: "" });
+    expect(await asA.query(api.personalize.newPropertyDefaults, {})).toBeNull();
+  });
+
+  it("caps them so Add property always accepts them", async () => {
+    const { asA } = await setup();
+    await asA.mutation(api.personalize.save, { usualCity: "C".repeat(200), usualState: "S".repeat(200), usualPropertyType: "T".repeat(200) });
+    const usual = (await asA.query(api.personalize.newPropertyDefaults, {}))!;
+    expect([usual.city.length, usual.state.length, usual.propertyType.length]).toEqual([120, 60, 80]);
+    const id = await asA.mutation(api.properties.create, { address: "12 Palm Way", ...usual });
+    expect((await asA.query(api.properties.get, { id }))?.property).toMatchObject({ city: usual.city, state: usual.state, propertyType: usual.propertyType });
+  });
+
+  it("belongs to one person: a teammate and another workspace get nothing, and signed-out callers are refused", async () => {
+    const { t, asA, asA2, asB } = await setup();
+    await asA.mutation(api.personalize.save, USUAL);
+    expect(await asA2.query(api.personalize.newPropertyDefaults, {})).toBeNull();
+    expect(await asB.query(api.personalize.newPropertyDefaults, {})).toBeNull();
+    await expect(t.query(api.personalize.newPropertyDefaults, {})).rejects.toThrow("Not authenticated");
+  });
+});

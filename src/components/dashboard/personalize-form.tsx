@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
@@ -17,6 +17,8 @@ import { FlyerCopyPanel } from "@/components/dashboard/property-flyer-copy";
 import type { FlyerCopy } from "../../../convex/lib/flyerCopy";
 import { LOOK_FONTS, cssFont, loadLookFonts } from "@/lib/look-fonts";
 import { api } from "../../../convex/_generated/api";
+import { MAX_TEAM_PEOPLE, TEAM_MAX } from "../../../convex/lib/agentTeam";
+import { USUAL_MAX } from "../../../convex/lib/usualProperty";
 import {
   FONT_STYLES,
   FONT_STYLE_LABELS,
@@ -40,6 +42,126 @@ const LEGEND = "text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-
 const CHOICE =
   "cursor-pointer rounded-lg border border-input bg-paper transition-colors hover:border-gold/60 has-[:checked]:border-gold has-[:checked]:bg-gold-wash/60 has-[:checked]:shadow-[inset_0_0_0_1px_var(--color-gold)] has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/40";
 
+/** One other person on the agent's team, as typed. `key` stays on screen and is never saved. */
+type TeamRow = { key: number; name: string; phone: string; email: string };
+let teamRowKeys = 0;
+const teamRow = (person: { name?: string; phone?: string; email?: string } = {}): TeamRow => ({
+  key: ++teamRowKeys,
+  name: person.name ?? "",
+  phone: person.phone ?? "",
+  email: person.email ?? "",
+});
+const hasAnything = (row: TeamRow) => Boolean(row.name.trim() || row.phone.trim() || row.email.trim());
+
+/**
+ * The agent's own team: its name and the other people on it. Kept for them,
+ * never printed. Fields stay as plain text boxes: a native email or required
+ * check on a hidden part would make Save silently do nothing.
+ */
+function TeamBlock({
+  teamName,
+  onTeamName,
+  people,
+  onPeople,
+  onAdded,
+  onRemoved,
+}: {
+  teamName: string;
+  onTeamName: (value: string) => void;
+  people: TeamRow[];
+  onPeople: (update: (rows: TeamRow[]) => TeamRow[]) => void;
+  onAdded: () => void;
+  /** After a person is removed: where the cursor goes, since their Remove button is gone. */
+  onRemoved: (next: number | "add") => void;
+}) {
+  const full = people.length >= MAX_TEAM_PEOPLE;
+  const change = (key: number, part: "name" | "phone" | "email", value: string) =>
+    onPeople((rows) => rows.map((row) => (row.key === key ? { ...row, [part]: value } : row)));
+  return (
+    <div role="group" aria-labelledby="team-heading" className="mt-10 border-t pt-10">
+      <h3 id="team-heading" className="text-xl">Your team (optional)</h3>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        If you work on a team, keep its name and the other people on it here. It is only kept: it is not printed on your flyers,
+        pictures or posts, and nobody listed is sent anything.
+      </p>
+      <div className="mt-7 space-y-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
+        <div>
+          <Label htmlFor="me-teamName">Team name</Label>
+          <Input
+            id="me-teamName"
+            className="mt-1.5"
+            maxLength={TEAM_MAX.teamName}
+            value={teamName}
+            placeholder="The Palmetto Group"
+            onChange={(e) => onTeamName(e.target.value)}
+          />
+        </div>
+        {people.map((row, index) => (
+          <fieldset key={row.key} aria-labelledby={`team-person-${row.key}`} className="border-t pt-5">
+            <div className="flex items-center justify-between gap-4">
+              <span id={`team-person-${row.key}`} className={LEGEND}>Person {index + 1}</span>
+              <button
+                type="button"
+                className="text-sm font-medium text-primary hover:underline"
+                aria-label={`Remove ${row.name.trim() || `person ${index + 1}`}`}
+                onClick={() => {
+                  // The cursor moves to the next person, else the one before, else "Add a person".
+                  const next = people[index + 1] ?? people[index - 1];
+                  onPeople((rows) => rows.filter((other) => other.key !== row.key));
+                  onRemoved(next ? next.key : "add");
+                }}
+              >
+                Remove
+              </button>
+            </div>
+            <div className="mt-3 grid gap-4 sm:grid-cols-3">
+              <div>
+                <Label htmlFor={`team-name-${row.key}`}>Their name</Label>
+                <Input
+                  id={`team-name-${row.key}`}
+                  className="mt-1.5"
+                  maxLength={TEAM_MAX.name}
+                  value={row.name}
+                  onChange={(e) => change(row.key, "name", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor={`team-phone-${row.key}`}>Their phone (optional)</Label>
+                <Input
+                  id={`team-phone-${row.key}`}
+                  className="mt-1.5"
+                  maxLength={TEAM_MAX.phone}
+                  value={row.phone}
+                  placeholder="(239) 555-0101"
+                  onChange={(e) => change(row.key, "phone", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor={`team-email-${row.key}`}>Their email (optional)</Label>
+                <Input
+                  id={`team-email-${row.key}`}
+                  type="text"
+                  inputMode="email"
+                  className="mt-1.5"
+                  maxLength={TEAM_MAX.email}
+                  value={row.email}
+                  onChange={(e) => change(row.key, "email", e.target.value)}
+                />
+              </div>
+            </div>
+          </fieldset>
+        ))}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button id="team-add" type="button" variant="outline" size="sm" disabled={full} onClick={onAdded}>
+            Add a person
+          </Button>
+          {full ? <span className="text-sm text-muted-foreground">Up to {MAX_TEAM_PEOPLE} people.</span> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Personalize: set once, used on every new listing. The agent's contact line,
  * the look of their flyers and how the assistant writes for them.
@@ -48,7 +170,10 @@ const CHOICE =
 const PARTS = { contact: "Contact line", design: "Design", writing: "Writing style" } as const;
 type Part = keyof typeof PARTS;
 
-/** `show` names the part to open first ("design"), which is how other screens link to one. */
+/**
+ * `show` names the part to open first ("design"), which is how other screens link to one.
+ * "usual" opens Contact line with the cursor in the usual city box.
+ */
 export function PersonalizeForm({ show }: { show?: string } = {}) {
   const saved = useAuthedQuery(api.personalize.get, {}) as Saved | undefined;
   if (saved === undefined) {
@@ -58,10 +183,10 @@ export function PersonalizeForm({ show }: { show?: string } = {}) {
       </p>
     );
   }
-  return <Loaded saved={saved} first={show && show in PARTS ? (show as Part) : "contact"} />;
+  return <Loaded saved={saved} first={show && show in PARTS ? (show as Part) : "contact"} focusUsual={show === "usual"} />;
 }
 
-function Loaded({ saved, first }: { saved: Saved; first: Part }) {
+function Loaded({ saved, first, focusUsual = false }: { saved: Saved; first: Part; focusUsual?: boolean }) {
   const save = useMutation(api.personalize.save);
   const [part, setPart] = useState<Part>(first);
   const [form, setForm] = useState({
@@ -72,8 +197,27 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
     flyerShowPrice: saved.flyerShowPrice, flyerSmallPrint: saved.flyerSmallPrint,
     writingStyle: saved.writingStyle ?? "", descriptionLength: saved.descriptionLength,
     closingLine: saved.closingLine, avoidWords: saved.avoidWords.join(", "), hashtags: saved.hashtags,
+    usualCity: saved.usualCity ?? "", usualState: saved.usualState ?? "", usualPropertyType: saved.usualPropertyType ?? "",
   });
+  // Sent here from Add property: start in the usual city box.
+  useEffect(() => {
+    if (focusUsual) document.getElementById("me-usualCity")?.focus();
+  }, [focusUsual]);
   const [saving, setSaving] = useState(false);
+  // The agent's team. People are kept apart from `form` so their on-screen keys never reach Save.
+  const [teamName, setTeamName] = useState(saved.teamName ?? "");
+  const [people, setPeople] = useState<TeamRow[]>(() => (saved.teamMembers ?? []).map((person) => teamRow(person)));
+  // The name box to move to once it is on screen: a new person's, or one that needs a name.
+  const focusName = useRef<number | "add" | null>(null);
+  const focusWhenShown = () => {
+    const target = focusName.current;
+    const box = target === null ? null : document.getElementById(target === "add" ? "team-add" : `team-name-${target}`);
+    if (box && !box.closest("[hidden]")) {
+      box.focus();
+      focusName.current = null;
+    }
+  };
+  useEffect(focusWhenShown);
   // Copying the agent's own flyer: the panel is open, and a layout that was read but not yet kept.
   const [copying, setCopying] = useState(false);
   const [trial, setTrial] = useState<FlyerCopy | null>(null);
@@ -111,6 +255,14 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const unnamed = people.find((row) => !row.name.trim() && hasAnything(row));
+    if (unnamed) {
+      setPart("contact");
+      toast.error("Give each person on your team a name, or remove them.");
+      focusName.current = unnamed.key;
+      focusWhenShown();
+      return;
+    }
     setSaving(true);
     try {
       await save({
@@ -118,6 +270,11 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
         writingStyle: form.writingStyle === "" ? null : (form.writingStyle as "plain" | "warm" | "luxury"),
         avoidWords: form.avoidWords.split(/[,\n]/).map((word) => word.trim()).filter(Boolean),
         ...(coloursChosen ? { colorsChosen: true } : {}),
+        teamName,
+        // Rows left completely blank are dropped quietly.
+        teamMembers: people
+          .filter(hasAnything)
+          .map(({ name, phone, email }) => ({ name: name.trim(), phone: phone.trim(), email: email.trim() })),
       });
       toast.success("Saved. New flyers, pictures, descriptions and posts will follow this.");
     } catch (error) {
@@ -137,6 +294,20 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
     <div className={wide ? "sm:col-span-2" : undefined}>
       <Label htmlFor={`me-${key}`}>{label}</Label>
       <Input id={`me-${key}`} className="mt-1.5" value={form[key]} placeholder={hint} onChange={(e) => set(key)(e.target.value)} />
+    </div>
+  );
+
+  const usualField = (key: "usualCity" | "usualState" | "usualPropertyType", label: string, hint: string, max: number) => (
+    <div>
+      <Label htmlFor={`me-${key}`}>{label}</Label>
+      <Input
+        id={`me-${key}`}
+        className="mt-1.5"
+        maxLength={max}
+        value={form[key]}
+        placeholder={hint}
+        onChange={(e) => set(key)(e.target.value)}
+      />
     </div>
   );
 
@@ -198,6 +369,31 @@ function Loaded({ saved, first }: { saved: Saved; first: Part }) {
         >
           Have a website? Fill these in from it
         </button>
+        <TeamBlock
+          teamName={teamName}
+          onTeamName={setTeamName}
+          people={people}
+          onPeople={setPeople}
+          onAdded={() => {
+            const row = teamRow();
+            focusName.current = row.key;
+            setPeople((rows) => (rows.length >= MAX_TEAM_PEOPLE ? rows : [...rows, row]));
+          }}
+          onRemoved={(next) => {
+            focusName.current = next;
+          }}
+        />
+        <div role="group" aria-labelledby="usual-heading" className="mt-10 border-t pt-10">
+          <h3 id="usual-heading" className="text-xl">Usual city, state and property type</h3>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Add property fills these in for each new house. A listing you bring in comes first, and you can change them on any house.
+          </p>
+          <div className="mt-7 grid gap-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:grid-cols-2 sm:p-7">
+            {usualField("usualCity", "City", "Cape Coral", USUAL_MAX.city)}
+            {usualField("usualState", "State", "FL", USUAL_MAX.state)}
+            {usualField("usualPropertyType", "Property type", "Single family", USUAL_MAX.propertyType)}
+          </div>
+        </div>
       </section>
 
       <section hidden={part !== "design"} id="design" aria-labelledby="look-heading" className="mt-10">

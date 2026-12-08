@@ -5,7 +5,9 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser } from "./auth";
-import { descriptionLength, fontStyle, postLayout, writingStyle } from "./schema";
+import { descriptionLength, fontStyle, postLayout, teamPerson, writingStyle } from "./schema";
+import { TEAM_MAX, cleanTeamPeople } from "./lib/agentTeam";
+import { USUAL_MAX } from "./lib/usualProperty";
 import {
   DEFAULT_ACCENT,
   LOOK_ESTIMATE_USD,
@@ -148,8 +150,30 @@ export const get = query({
       closingLine: style?.closingLine ?? "",
       avoidWords: style?.avoidWords ?? [],
       hashtags: style?.hashtags ?? "",
+      // The agent's own team: kept for them, never printed.
+      teamName: style?.teamName ?? "",
+      teamMembers: style?.teamMembers ?? [],
+      // What Add property starts each new house with.
+      usualCity: style?.usualCity ?? "",
+      usualState: style?.usualState ?? "",
+      usualPropertyType: style?.usualPropertyType ?? "",
       saved: style !== null,
     };
+  },
+});
+
+/**
+ * The caller's own usual city, state and property type, for Add property to
+ * start a new house with. Null when none is set. Reads only the caller's row.
+ */
+export const newPropertyDefaults = query({
+  args: {},
+  returns: v.union(v.null(), v.object({ city: v.string(), state: v.string(), propertyType: v.string() })),
+  handler: async (ctx) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const style = await styleOf(ctx, org._id, identity.subject);
+    const usual = { city: style?.usualCity ?? "", state: style?.usualState ?? "", propertyType: style?.usualPropertyType ?? "" };
+    return usual.city || usual.state || usual.propertyType ? usual : null;
   },
 });
 
@@ -182,6 +206,13 @@ export const save = mutation({
     hashtags: v.optional(v.string()),
     /** True when the agent picked a colour on the form. Only ever turns the mark on; leaving it out changes nothing. */
     colorsChosen: v.optional(v.boolean()),
+    /** The agent's own team. Touched only when given; the form always sends them, so blank clears. */
+    teamName: v.optional(v.string()),
+    teamMembers: v.optional(v.array(teamPerson)),
+    /** What Add property starts each new house with. Touched only when given, like the team. */
+    usualCity: v.optional(v.string()),
+    usualState: v.optional(v.string()),
+    usualPropertyType: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -195,6 +226,9 @@ export const save = mutation({
     }
     const avoid = [...new Set((args.avoidWords ?? []).map((word) => word.trim().slice(0, 60)).filter(Boolean))].slice(0, 30);
     // The whole form is saved each time, so a field left blank is cleared.
+    // The team and the usual new-property values are the exception: touched only
+    // when given (given but blank clears them), so callers that leave them out
+    // never change them.
     const values = {
       name: text(args.name, 120),
       phone: text(args.phone, 40),
@@ -217,6 +251,12 @@ export const save = mutation({
       avoidWords: avoid.length ? avoid : undefined,
       hashtags: text(args.hashtags, 300),
       ...(args.colorsChosen ? { colorsChosen: true } : {}),
+      ...(args.teamName !== undefined ? { teamName: text(args.teamName, TEAM_MAX.teamName) } : {}),
+      ...(args.teamMembers !== undefined ? { teamMembers: cleanTeamPeople(args.teamMembers) } : {}),
+      // The same caps properties.create enforces, so a usual value can never make Add property refuse.
+      ...(args.usualCity !== undefined ? { usualCity: text(args.usualCity, USUAL_MAX.city) } : {}),
+      ...(args.usualState !== undefined ? { usualState: text(args.usualState, USUAL_MAX.state) } : {}),
+      ...(args.usualPropertyType !== undefined ? { usualPropertyType: text(args.usualPropertyType, USUAL_MAX.propertyType) } : {}),
       updatedAt: Date.now(),
     };
     const existing = await styleOf(ctx, org._id, identity.subject);

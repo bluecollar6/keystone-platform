@@ -1,0 +1,178 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
+import { toast } from "sonner";
+import { PersonalizeForm } from "@/components/dashboard/personalize-form";
+
+const state = vi.hoisted(() => ({
+  saved: undefined as unknown,
+  calls: [] as { name: string; args: unknown }[],
+  results: {} as Record<string, unknown>,
+}));
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+vi.mock("convex/react", () => {
+  const call = (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+    const name = getFunctionName(ref);
+    state.calls.push({ name, args });
+    return state.results[name] ?? null;
+  };
+  return { useMutation: call, useAction: call };
+});
+vi.mock("@/hooks/use-authed-query", () => ({
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(ref) === "personalize:get" ? state.saved : undefined,
+}));
+// The browser's picture handling is not available in tests; stand in for it.
+vi.mock("@/lib/design-image", () => ({
+  loadBitmap: async () => null,
+  prepareLogo: async () => new Blob(["logo"], { type: "image/png" }),
+  prepareHeadshot: async () => new Blob(["face"], { type: "image/jpeg" }),
+  preparePastPost: async () => ({ picture: { arrayBuffer: async () => new ArrayBuffer(4) }, colors: new Map() }),
+  pictureForPdf: async () => null,
+  cropPicture: async () => new Blob(["cut"], { type: "image/png" }),
+}));
+vi.mock("@/lib/pdf-picture", () => ({ pdfPageToPicture: async () => null }));
+
+function saved(overrides: Record<string, unknown> = {}) {
+  return {
+    name: "Sam Agent", phone: "239-555-0100", email: "sam@example.com", brokerageName: "Sample Realty",
+    licenseNumber: "", website: "", accentColor: "#17403a", secondColor: null, fontStyle: "clean", postLayout: "band",
+    logoUrl: null, headshotUrl: null, lookSummary: "",
+    look: { configured: true, estimateUsd: 0.15, minPosts: 3, maxPosts: 10 },
+    flyerShowPrice: true, flyerSmallPrint: "", writingStyle: null, descriptionLength: "medium", closingLine: "",
+    avoidWords: [], hashtags: "", saved: true,
+    ...overrides,
+  };
+}
+
+const called = (name: string) => state.calls.filter((call) => call.name === name).map((call) => call.args);
+
+beforeEach(() => {
+  let made = 0;
+  URL.createObjectURL = vi.fn(() => `blob:test-${made++}`);
+  URL.revokeObjectURL = vi.fn();
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  state.saved = undefined;
+  state.calls = [];
+  state.results = {};
+});
+
+const TEAM = {
+  teamName: "The Palmetto Group",
+  teamMembers: [{ name: "Jordan Lee", phone: "(239) 555-0101", email: "jordan@example.com" }, { name: "Riley Park" }],
+};
+
+describe("the team on Personalize's Contact line", () => {
+  it("shows the saved team; adding a person moves to their name; one Save keeps the team with everything else", async () => {
+    state.saved = saved(TEAM);
+    render(<PersonalizeForm />);
+    const team = within(screen.getByRole("group", { name: "Your team (optional)" }));
+    expect(team.getByLabelText("Team name")).toHaveValue("The Palmetto Group");
+    expect(team.getAllByLabelText("Their name").map((box) => (box as HTMLInputElement).value)).toEqual(["Jordan Lee", "Riley Park"]);
+    expect(team.getByText("Person 2")).toBeInTheDocument();
+
+    fireEvent.click(team.getByRole("button", { name: "Add a person" }));
+    const boxes = team.getAllByLabelText("Their name");
+    expect(boxes).toHaveLength(3);
+    expect(document.activeElement).toBe(boxes[2]);
+    fireEvent.change(boxes[2], { target: { value: " Casey Moore " } });
+    fireEvent.change(team.getAllByLabelText("Their email (optional)")[2], { target: { value: "casey@example.com" } });
+    fireEvent.click(team.getByRole("button", { name: "Remove Riley Park" }));
+    // A row left completely blank is dropped quietly.
+    fireEvent.click(team.getByRole("button", { name: "Add a person" }));
+    fireEvent.change(screen.getByLabelText("Brokerage"), { target: { value: "Changed Realty" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(called("personalize:save")).toHaveLength(1));
+    expect(called("personalize:save")[0]).toMatchObject({
+      brokerageName: "Changed Realty",
+      teamName: "The Palmetto Group",
+      teamMembers: [
+        { name: "Jordan Lee", phone: "(239) 555-0101", email: "jordan@example.com" },
+        { name: "Casey Moore", phone: "", email: "casey@example.com" },
+      ],
+    });
+    expect((called("personalize:save")[0] as { teamMembers: object[] }).teamMembers[0]).not.toHaveProperty("key");
+  });
+
+  it("says plainly the team is only kept, never printed or contacted, and has no native checks that could block Save", () => {
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    expect(
+      screen.getByText(/It is only kept: it is not printed on your flyers, pictures or posts, and nobody listed is sent anything\./),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    const email = screen.getByLabelText("Their email (optional)");
+    expect(email).toHaveAttribute("type", "text");
+    expect(email).toHaveAttribute("inputmode", "email");
+    expect(screen.getByRole("group", { name: "Your team (optional)" }).querySelector("[required]")).toBeNull();
+  });
+
+  it("will not save a person with a phone but no name: it says so, opens Contact line and puts the cursor there", async () => {
+    state.saved = saved({ teamMembers: [{ name: "Jordan Lee" }] });
+    render(<PersonalizeForm />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    fireEvent.change(screen.getAllByLabelText("Their phone (optional)")[1], { target: { value: "239-555-0102" } });
+    fireEvent.click(screen.getByRole("button", { name: "Writing style" }));
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("How the assistant writes for you");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    expect(toast.error).toHaveBeenCalledWith("Give each person on your team a name, or remove them.");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Your contact line"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByLabelText("Their name")[1]));
+    expect(called("personalize:save")).toEqual([]);
+  });
+
+  it("names each person's row, and keeps the cursor on the team when someone is removed", () => {
+    state.saved = saved({ teamMembers: [{ name: "Jordan Lee" }, { name: "Riley Park" }, { name: "Casey Moore" }] });
+    render(<PersonalizeForm />);
+    const second = within(screen.getByRole("group", { name: "Person 2" }));
+    expect(second.getByLabelText("Their name")).toHaveValue("Riley Park");
+
+    // The next person's name, when there is one.
+    fireEvent.click(screen.getByRole("button", { name: "Remove Riley Park" }));
+    expect(document.activeElement).toBe(within(screen.getByRole("group", { name: "Person 2" })).getByLabelText("Their name"));
+    expect(document.activeElement).toHaveValue("Casey Moore");
+    // Otherwise the one before.
+    fireEvent.click(screen.getByRole("button", { name: "Remove Casey Moore" }));
+    expect(document.activeElement).toHaveValue("Jordan Lee");
+    // Otherwise "Add a person".
+    fireEvent.click(screen.getByRole("button", { name: "Remove Jordan Lee" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a person" }));
+  });
+
+  it("stops at ten people and says why", () => {
+    state.saved = saved({ teamMembers: Array.from({ length: 10 }, (_, i) => ({ name: `Person ${i + 1}` })) });
+    render(<PersonalizeForm />);
+    expect(screen.getByRole("button", { name: "Add a person" })).toBeDisabled();
+    expect(screen.getByText("Up to 10 people.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Person 10" }));
+    expect(screen.getByRole("button", { name: "Add a person" })).toBeEnabled();
+    expect(screen.queryByText("Up to 10 people.")).toBeNull();
+  });
+});
+
+describe("the usual city, state and property type on Personalize's Contact line", () => {
+  it("shows what is kept, and the one Save sends the changes with everything else", async () => {
+    state.saved = saved({ usualCity: "Cape Coral", usualState: "FL", usualPropertyType: "" });
+    render(<PersonalizeForm />);
+    const usual = within(screen.getByRole("group", { name: "Usual city, state and property type" }));
+    expect(usual.getByText(/Add property fills these in for each new house\. A listing you bring in comes first/)).toBeInTheDocument();
+    expect(usual.getByLabelText("City")).toHaveValue("Cape Coral");
+    fireEvent.change(usual.getByLabelText("Property type"), { target: { value: "Condo" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(called("personalize:save")).toHaveLength(1));
+    expect(called("personalize:save")[0]).toMatchObject({ usualCity: "Cape Coral", usualState: "FL", usualPropertyType: "Condo" });
+  });
+
+  it("opens Contact line with the cursor in City when sent from Add property", () => {
+    state.saved = saved();
+    render(<PersonalizeForm show="usual" />);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Your contact line");
+    expect(document.activeElement).toBe(screen.getByLabelText("City"));
+  });
+});

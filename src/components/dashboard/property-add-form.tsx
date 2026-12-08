@@ -108,6 +108,13 @@ const EXPECTED: [keyof Form, string][] = [
  * a screenshot) and letting the assistant fill the form in. Either way the
  * agent sees every field before anything is saved.
  */
+/** The boxes the agent's usual values from Personalize can fill, and how the line names them. */
+const USUAL_KEYS = ["city", "state", "propertyType"] as const;
+type UsualKey = (typeof USUAL_KEYS)[number];
+const USUAL_LABELS: Record<UsualKey, string> = { city: "city", state: "state", propertyType: "property type" };
+const joinWords = (items: string[]) =>
+  items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
 export function PropertyAddForm({
   onCancel,
   incoming,
@@ -126,6 +133,11 @@ export function PropertyAddForm({
   // The workspace's properties, archived ones too, to notice a house that is already here.
   const existing = useAuthedQuery(api.properties.list, { includeArchived: true }) as
     | { _id: string; address: string; zip?: string }[]
+    | undefined;
+  // The agent's usual city, state and property type from Personalize: undefined while loading, null when none is set.
+  const usual = useAuthedQuery(api.personalize.newPropertyDefaults, {}) as
+    | { city: string; state: string; propertyType: string }
+    | null
     | undefined;
   const createProperty = useMutation(api.properties.create);
   const saveDescription = useMutation(api.properties.saveDescription);
@@ -309,6 +321,23 @@ export function PropertyAddForm({
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [frozen, setFrozen] = useState<{ match: ReturnType<typeof sameHouse> } | null>(null);
   const already = frozen ? frozen.match : sameHouse(form, existing?.filter((p) => p._id !== createdId));
+
+  // The usual values fill the boxes that are still empty, once, as soon as they are known, unless a listing
+  // has already been brought in. They count as typed first: anything brought in later works on them as on
+  // anything the agent typed. `fromUsual` remembers what was put where, for the line that says so.
+  const [fromUsual, setFromUsual] = useState<Partial<Record<UsualKey, string>> | null>(null);
+  if (usual && fromUsual === null && !filled) {
+    const put: Partial<Record<UsualKey, string>> = {};
+    for (const key of USUAL_KEYS) if (usual[key] && !form[key].trim()) put[key] = usual[key];
+    setFromUsual(put);
+    setForm((f) => {
+      const next = { ...f };
+      for (const key of USUAL_KEYS) if (put[key] && !next[key].trim()) next[key] = put[key];
+      return next;
+    });
+  }
+  // The boxes still holding exactly what was put there.
+  const stillUsual = USUAL_KEYS.filter((key) => fromUsual?.[key] && form[key] === fromUsual[key]);
 
   /**
    * A listing page the agent saved from their browser. Unlike a copied page it holds the page's own data, so it
@@ -737,6 +766,26 @@ export function PropertyAddForm({
           ))}
           {field("propertyType", "Property type", 80)}
         </div>
+        {stillUsual.length > 0 ? (
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            Your usual {joinWords(stillUsual.map((key) => USUAL_LABELS[key]))} from Personalize{" "}
+            {stillUsual.length === 1 ? "is" : "are"} filled in. Change {stillUsual.length === 1 ? "it" : "them"} if this house is
+            different.
+          </p>
+        ) : usual === null ? (
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            Same city, state and property type most of the time?{" "}
+            <Link
+              href="/dashboard/personalize?show=usual"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-primary hover:underline"
+            >
+              Set them once in Personalize
+            </Link>{" "}
+            (it opens in a new tab) and they will be filled in here.
+          </p>
+        ) : null}
         <div className="mt-5">
           <Label htmlFor="new-facts">More facts, one per line</Label>
           <Textarea
