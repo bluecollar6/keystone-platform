@@ -1,15 +1,4 @@
-"use client";
-import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import { ContactWorkspace } from "@/components/dashboard/contact-workspace";
-function ContactsRoute() {
-  const params = useSearchParams();
-  return <ContactWorkspace key={params.toString()} />;
-}
+/** The Contacts list is drawn by the contacts layout, shared with each person's page. */
 export default function ContactsPage() {
-  return (
-    <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading contacts…</p>}>
-      <ContactsRoute />
-    </Suspense>
-  );
+  return null;
 }

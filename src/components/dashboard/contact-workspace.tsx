@@ -9,7 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useContactPages } from "@/hooks/use-contact-pages";
-import { CONTACT_COUNT_CEILING } from "../../../convex/lib/contactPaging";
+import { CONTACT_COUNT_CEILING, contactSearchText } from "../../../convex/lib/contactPaging";
 import { NativeSelect } from "@/components/ui/native-select";
 import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { Input } from "@/components/ui/input";
@@ -31,6 +31,35 @@ const SOURCES = [
   ["other", "Other"],
 ] as const;
 type Sort = "name" | "createdAt" | "lastContactedAt" | "behavioralScore";
+/** The list's search, filters, order and page as the address gives them; anything unknown falls back to the default. */
+function fromAddress(params: URLSearchParams) {
+  const source = params.get("source");
+  const sort = params.get("sort");
+  return {
+    search: params.get("search") ?? "",
+    source: SOURCES.some(([known]) => known === source) ? (source as string) : "all",
+    tag: params.get("tag") ?? "all",
+    reach: params.get("reach") === "unsubscribed" ? "unsubscribed" : "all",
+    sort: (sort === "createdAt" || sort === "lastContactedAt" || (developmentFeaturesEnabled && sort === "behavioralScore")
+      ? sort
+      : "name") as Sort,
+    descending: params.get("order") === "desc",
+    page: Math.max(0, Number.parseInt(params.get("page") ?? "0", 10) || 0),
+    creating: params.get("new") === "true",
+  };
+}
+/** The address for a list state: only what differs from the defaults, in a fixed order. */
+function toAddress(list: { search: string; source: string; tag: string; reach: string; sort: Sort; descending: boolean; page: number }) {
+  const query = new URLSearchParams();
+  if (list.search) query.set("search", list.search);
+  if (list.source !== "all") query.set("source", list.source);
+  if (list.tag !== "all") query.set("tag", list.tag);
+  if (list.reach !== "all") query.set("reach", list.reach);
+  if (list.sort !== "name") query.set("sort", list.sort);
+  if (list.descending) query.set("order", "desc");
+  if (list.page) query.set("page", String(list.page));
+  return query.toString();
+}
 type Row = ReturnType<typeof useContactPages>["results"][number];
 /**
  * What the list last showed, for one workspace, search, filter and order. Opening a person (or coming back) moves
@@ -45,23 +74,18 @@ export function ContactWorkspace({
 }) {
   const params = useSearchParams();
   const router = useRouter();
-  const [search, setSearch] = useState(params.get("search") ?? "");
-  const [source, setSource] = useState(() => {
-    const value = params.get("source");
-    return SOURCES.some(([known]) => known === value) ? (value as string) : "all";
-  });
-  const [tag, setTag] = useState(params.get("tag") ?? "all");
-  const [reach, setReach] = useState(params.get("reach") === "unsubscribed" ? "unsubscribed" : "all");
-  const [sort, setSort] = useState<Sort>(() => {
-    const value = params.get("sort");
-    return value === "createdAt" || value === "lastContactedAt" || (developmentFeaturesEnabled && value === "behavioralScore") ? value : "name";
-  });
-  const [descending, setDescending] = useState(params.get("order") === "desc");
-  const [page, setPage] = useState(() => Math.max(0, Number.parseInt(params.get("page") ?? "0", 10) || 0));
+  const [initial] = useState(() => fromAddress(params));
+  const [search, setSearch] = useState(initial.search);
+  const [source, setSource] = useState(initial.source);
+  const [tag, setTag] = useState(initial.tag);
+  const [reach, setReach] = useState(initial.reach);
+  const [sort, setSort] = useState<Sort>(initial.sort);
+  const [descending, setDescending] = useState(initial.descending);
+  const [page, setPage] = useState(initial.page);
   // "Last" pressed while more can still load: the list (as it was then) loads to its end, then opens its last page.
   // It remembers whether the list had already gone past 2,000, which stays true while the rest loads.
   const [lastFor, setLastFor] = useState<{ key: string; over: boolean } | null>(null);
-  const [creating, setCreating] = useState(params.get("new") === "true");
+  const [creating, setCreating] = useState(initial.creating);
   const writable = useCanEdit();
   // The server searches, filters and sorts everyone; the pages arrive already in order.
   const list = useContactPages({
@@ -73,6 +97,37 @@ export function ContactWorkspace({
     unsubscribedOnly: reach === "unsubscribed",
     needed: lastFor === null ? (page + 1) * PAGE_SIZE : Number.MAX_SAFE_INTEGER,
   });
+  // The address follows the list (with the search that was sent, so not every keystroke), replacing the current
+  // history entry: Back then returns to the list as it was. Next keeps useSearchParams in step with these writes.
+  const address = toAddress({ search: list.search, source, tag, reach, sort, descending, page });
+  // Written once the search box and the sent search agree, so a search still on its way is never written over
+  // the entry Back has just returned to.
+  const settled = contactSearchText(search) === list.search;
+  useEffect(() => {
+    if (!settled) return;
+    const target = address ? `?${address}` : "";
+    if (window.location.search === target) return;
+    window.history.replaceState(null, "", `${window.location.pathname}${target}`);
+  }, [address, settled]);
+  // The address changed and not because of the write above (Back, Forward, the Contacts link in the menu, a link
+  // from elsewhere): the list takes its state from the address, as a fresh visit would.
+  const seen = params.toString();
+  const [lastSeen, setLastSeen] = useState(seen);
+  if (seen !== lastSeen) {
+    setLastSeen(seen);
+    if (seen !== address) {
+      const next = fromAddress(params);
+      setSearch(next.search);
+      setSource(next.source);
+      setTag(next.tag);
+      setReach(next.reach);
+      setSort(next.sort);
+      setDescending(next.descending);
+      setPage(next.page);
+      setCreating(next.creating);
+      setLastFor(null);
+    }
+  }
   // Judged on the search actually sent, so emptying the box never shows "No contacts yet." for a moment.
   const filtered =
     Boolean(list.search) || source !== "all" || tag !== "all" || reach !== "all";
@@ -150,15 +205,8 @@ export function ContactWorkspace({
           : shown;
   const looking = !loadingFirst && view.stillLooking && (rows.length < PAGE_SIZE || goingLast);
   const active = selectedId ?? rows[0]?._id;
-  const query = new URLSearchParams();
-  if (search) query.set("search", search);
-  if (source !== "all") query.set("source", source);
-  if (tag !== "all") query.set("tag", tag);
-  if (reach !== "all") query.set("reach", reach);
-  if (sort !== "name") query.set("sort", sort);
-  if (descending) query.set("order", "desc");
-  if (page) query.set("page", String(page));
-  const queryString = query.size ? `?${query.toString()}` : "";
+  const linkQuery = toAddress({ search, source, tag, reach, sort, descending, page });
+  const queryString = linkQuery ? `?${linkQuery}` : "";
   // The list's search, filters, order and page as they are when the save finishes, not when it was pressed.
   const latestQuery = useRef(queryString);
   useEffect(() => {

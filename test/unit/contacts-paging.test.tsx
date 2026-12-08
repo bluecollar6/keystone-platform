@@ -658,6 +658,108 @@ describe("First and Last in the paging footer", () => {
   });
 });
 
+describe("the address keeps the list, so Back returns to it", () => {
+  const at = (url: string) => window.history.replaceState(null, "", url);
+  const sortBox = () => screen.getByLabelText("Sort contacts") as HTMLSelectElement;
+
+  it("writes the order and page into the address without adding history entries, once per change", () => {
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = () => paged(people(60), "Exhausted");
+    const writes = vi.spyOn(window.history, "replaceState");
+    const entries = window.history.length;
+    render(<ContactWorkspace />);
+    expect(writes).not.toHaveBeenCalled();
+
+    fireEvent.change(sortBox(), { target: { value: "createdAt" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reverse contact sort order" }));
+    fireEvent.click(index().getByRole("button", { name: "Next" }));
+    // What a later Next.js would have to keep working: the browser's own address holds the list.
+    expect(window.location.pathname).toBe("/dashboard/contacts");
+    expect(window.location.search).toBe("?sort=createdAt&order=desc&page=1");
+    expect(window.history.length).toBe(entries);
+    expect(writes).toHaveBeenCalledTimes(3);
+    // Nothing was reset by its own writes.
+    expect(sortBox().value).toBe("createdAt");
+    expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+    writes.mockRestore();
+  });
+
+  it("writes a typed search only once it has been sent", () => {
+    vi.useFakeTimers();
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = () => paged(people(3), "Exhausted");
+    render(<ContactWorkspace />);
+    fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value: "per" } });
+    act(() => { vi.advanceTimersByTime(100); });
+    fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value: "pers" } });
+    expect(window.location.search).toBe("");
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(window.location.search).toBe("?search=pers");
+  });
+
+  it("follows the address when it changes from outside: Back, Forward or the Contacts link", () => {
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = () => paged(people(60), "Exhausted");
+    const { rerender } = render(<ContactWorkspace />);
+    fireEvent.change(sortBox(), { target: { value: "createdAt" } });
+
+    // Back to an entry that was on the third page by name, newest first.
+    state.params = "order=desc&page=2";
+    rerender(<ContactWorkspace />);
+    expect(sortBox().value).toBe("name");
+    expect(screen.getByRole("button", { name: "Reverse contact sort order" })).toHaveTextContent("Descending");
+    expect(index().getByText("51–60 of 60")).toBeInTheDocument();
+
+    // The Contacts link in the menu: the defaults.
+    state.params = "";
+    rerender(<ContactWorkspace />);
+    expect(sortBox().value).toBe("name");
+    expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+
+    // A link that opens the add form.
+    state.params = "new=true";
+    rerender(<ContactWorkspace />);
+    expect(screen.getByRole("heading", { name: "New Contact" })).toBeInTheDocument();
+  });
+
+  it("keeps the list's request when a person is opened, and Back keeps the page they were opened from", () => {
+    realHook.use = true;
+    at("/dashboard/contacts?page=2");
+    state.params = "page=2";
+    state.serve = () => paged(people(60), "Exhausted");
+    const { rerender } = render(<ContactWorkspace />);
+    expect(index().getByText("51–60 of 60")).toBeInTheDocument();
+    const asked = JSON.stringify(state.pagedArgs.at(-1));
+
+    // Opening a person: the shared layout keeps this screen and only the open person changes.
+    at("/dashboard/contacts/c52?page=2");
+    rerender(<ContactWorkspace selectedId={"c52" as never} />);
+    expect(screen.getByText("Open contact: c52")).toBeInTheDocument();
+    expect(index().getByText("51–60 of 60")).toBeInTheDocument();
+    expect(new Set(state.pagedArgs.map((args) => JSON.stringify(args)))).toEqual(new Set([asked]));
+
+    // Back to the list entry.
+    at("/dashboard/contacts?page=2");
+    rerender(<ContactWorkspace />);
+    expect(index().getByText("51–60 of 60")).toBeInTheDocument();
+  });
+
+  it("shows a person opened straight from elsewhere, with the list at its defaults", () => {
+    realHook.use = true;
+    at("/dashboard/contacts/c7");
+    state.serve = () => paged(people(30), "Exhausted");
+    render(<ContactWorkspace selectedId={"c7" as never} />);
+    expect(screen.getByText("Open contact: c7")).toBeInTheDocument();
+    expect(sortBox().value).toBe("name");
+    expect(index().getByText("1–25 of 30")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/dashboard/contacts/c7");
+    expect(window.location.search).toBe("");
+  });
+});
+
 describe("Settings → Tags", () => {
   it("says the counts are exact, or at least, with a note past 4,000 contacts", () => {
     render(<TagManagerPage />);
