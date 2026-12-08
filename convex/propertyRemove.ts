@@ -6,6 +6,7 @@ const MAX_PHOTOS = 500;
 const MAX_POSTS = 200;
 const MAX_TASKS = 2000;
 const MAX_OFFERS = 50;
+const MAX_SHOWINGS = 400;
 
 /**
  * Delete a property for good, with everything made for it: its photos, its
@@ -59,6 +60,12 @@ export const remove = mutation({
       .withIndex("by_propertyId_and_position", (q) => q.eq("propertyId", property._id))
       .take(MAX_OFFERS);
     for (const offer of offers) await ctx.db.delete(offer._id);
+
+    const showings = await ctx.db
+      .query("propertyShowings")
+      .withIndex("by_propertyId_and_date_and_time", (q) => q.eq("propertyId", property._id))
+      .take(MAX_SHOWINGS);
+    for (const showing of showings) await ctx.db.delete(showing._id);
 
     for (const storageId of [video?.filmStorageId, video?.posterStorageId, ...(video?.reels ?? []).map((reel) => reel.storageId)]) {
       if (storageId) await ctx.storage.delete(storageId);

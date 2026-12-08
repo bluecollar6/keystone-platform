@@ -1435,4 +1435,26 @@ export default defineSchema({
     updatedAt: v.number(),
     updatedBy: v.string(),
   }).index("by_propertyId_and_position", ["propertyId", "position"]),
+
+  // ─── Showings on a property ───────────────────────────────────────
+  // Up to 300 per property (convex/lib/showings.ts). The date and time as the agent picked them, never converted. The
+  // showing agent and brokerage are for the agent only; nothing about buyers, and no phone or email, is kept.
+  propertyShowings: defineTable({
+    organizationId: v.id("organizations"),
+    propertyId: v.id("properties"),
+    date: v.string(),
+    time: v.string(),
+    showingAgent: v.optional(v.string()),
+    brokerage: v.optional(v.string()),
+    interest: v.optional(v.union(v.literal("interested"), v.literal("notInterested"))),
+    priceCameUp: v.boolean(),
+    conditionCameUp: v.boolean(),
+    feedback: v.optional(v.string()),
+    followUp: v.boolean(),
+    /** The agent left this showing off the seller update: kept on the showing, so every window and teammate sees it. */
+    offSellerUpdate: v.optional(v.boolean()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  }).index("by_propertyId_and_date_and_time", ["propertyId", "date", "time"]),
 });

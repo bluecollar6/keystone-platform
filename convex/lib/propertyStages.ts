@@ -63,7 +63,7 @@ type StepDefinition = {
   /** Present when the data itself proves the step; absent for a manual tick. */
   auto?: (property: PropertySnapshot) => boolean;
   /** Where in the workspace this step is done, when the app has a tool for it. */
-  tool?: "details" | "photos" | "assistant" | "description" | "video" | "flyer" | "social";
+  tool?: "details" | "photos" | "assistant" | "description" | "video" | "flyer" | "social" | "showings";
   /** True when the tool for this step is planned but not built yet. */
   comingSoon?: boolean;
 };
@@ -187,8 +187,9 @@ export const PROPERTY_STEPS: StepDefinition[] = [
     key: "seller_updated",
     stage: "live",
     label: "Seller update sent this week",
-    hint: "Showings, feedback and interest, sent to the seller.",
-    comingSoon: true,
+    // Ticked by hand: the Showings tool makes the update, and the agent sends it.
+    hint: "Make it in Showings, send it to the seller yourself, then tick this.",
+    tool: "showings",
   },
   // ── Under contract
   {

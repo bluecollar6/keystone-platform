@@ -61,9 +61,20 @@ export function readNetSheetDraft(userId: string, propertyId: string): NetSheetD
   }
 }
 
+/** When the net sheet draft was last typed in (0 for one kept before this was recorded), or null with none. */
+export function netSheetDraftAt(userId: string, propertyId: string): number | null {
+  try {
+    if (!readNetSheetDraft(userId, propertyId)) return null;
+    const at = (JSON.parse(window.sessionStorage.getItem(keyFor(userId, propertyId)) ?? "null") as { at?: unknown } | null)?.at;
+    return typeof at === "number" ? at : 0;
+  } catch {
+    return null;
+  }
+}
+
 export function writeNetSheetDraft(userId: string, propertyId: string, draft: NetSheetDraft): void {
   try {
-    window.sessionStorage.setItem(keyFor(userId, propertyId), JSON.stringify(draft));
+    window.sessionStorage.setItem(keyFor(userId, propertyId), JSON.stringify({ ...draft, at: Date.now() }));
   } catch {
     // Storage full or blocked: the figures stay on the screen, just not past a reload.
   }

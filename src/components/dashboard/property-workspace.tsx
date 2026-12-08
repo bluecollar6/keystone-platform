@@ -24,7 +24,10 @@ import { SocialSection } from "@/components/dashboard/property-social-posts";
 import { ReplaceAllPhotos } from "@/components/dashboard/property-photo-replace";
 import { NetSheetSection } from "@/components/dashboard/property-net-sheet";
 import { OffersSection } from "@/components/dashboard/property-offers";
-import { offerDraftsFor, subscribeOfferDrafts } from "@/lib/offer-drafts";
+import { ShowingsSection } from "@/components/dashboard/property-showings";
+import { offerDraftTimes, offerDraftsFor, subscribeOfferDrafts } from "@/lib/offer-drafts";
+import { showingDraftTimes, subscribeShowingDrafts } from "@/lib/showing-drafts";
+import { netSheetDraftAt } from "@/lib/net-sheet-drafts";
 import { WalkthroughOrder } from "@/components/dashboard/property-photo-order";
 import { ContactSearchPicker, type PickList, type PickedContact } from "@/components/dashboard/contact-search-picker";
 import { api } from "../../../convex/_generated/api";
@@ -56,6 +59,7 @@ const TOOL_LABELS = {
   flyer: "Flyer",
   netSheet: "Net sheet",
   offers: "Offers",
+  showings: "Showings",
 } as const;
 export type PropertyTool = keyof typeof TOOL_LABELS;
 
@@ -65,7 +69,8 @@ const STAGE_TOOLS: Record<Property["stage"], PropertyTool[]> = {
   prep: ["photos", "description"],
   marketing: ["video", "social", "flyer"],
   // The posts written for these stages (open house, price change, under contract, sold) are opened from the Content page.
-  live: ["netSheet", "offers"],
+  // Showings first: logging them is most of what Live is.
+  live: ["showings", "netSheet", "offers"],
   under_contract: ["netSheet"],
   closed: [],
 };
@@ -77,6 +82,7 @@ const SECTION_FOR_TOOL: Record<Exclude<NonNullable<PropertyStep["tool"]>, "detai
   video: { tool: "video", label: "Go to the video" },
   flyer: { tool: "flyer", label: "Go to the flyer" },
   social: { tool: "social", label: "Go to the posts" },
+  showings: { tool: "showings", label: "Go to showings" },
 };
 
 const price = (n: number) => `$${n.toLocaleString("en-US")}`;
@@ -107,6 +113,17 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
   const offerDraft =
     offerList !== undefined &&
     draftIds.split(",").some((kept) => kept === "new" || offerList.some((offer) => offer._id === kept));
+  // The same for showings: only which there are (the section reads the showings themselves).
+  const showingIds = useAuthedQuery(api.propertyShowings.ids, data ? { propertyId: id } : "skip") as string[] | undefined;
+  const showingList = showingIds?.map((one) => ({ _id: one }));
+  const showingDraftIds = useSyncExternalStore(
+    subscribeShowingDrafts,
+    () => (draftUser ? Object.keys(showingDraftTimes(draftUser, id)).sort().join(",") : ""),
+    () => "",
+  );
+  const showingDraft =
+    showingList !== undefined &&
+    showingDraftIds.split(",").some((kept) => kept === "new" || showingList.some((one) => one._id === kept));
   const [info, setInfo] = useState(false);
   // The tool asked for in the address, the tool the agent picked, and the ones already opened (kept so nothing typed is lost).
   const asked = show && show in TOOL_LABELS ? (show as PropertyTool) : null;
@@ -167,16 +184,30 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
   // This stage's tools, plus one opened from the Content page that belongs to another stage.
   const tools = [...STAGE_TOOLS[viewing]];
   const linked = asked && !tools.includes(asked) && (asked !== "social" || posts) ? asked : null;
-  // A linked tool shows as it always has: the net sheet and the offers never join a row with it (the stage card
-  // links to them).
+  // A linked tool shows as it always has: the showings, the net sheet and the offers never join a row with it (the
+  // stage card links to them).
   if (linked) {
-    for (const added of ["netSheet", "offers"] as const) if (tools.includes(added)) tools.splice(tools.indexOf(added), 1);
+    for (const added of ["showings", "netSheet", "offers"] as const) if (tools.includes(added)) tools.splice(tools.indexOf(added), 1);
     tools.push(linked);
   }
-  // Back, Forward or a reload with unsaved offer terms in this tab: the offers open, not the net sheet before them.
-  if (!arrivedWithDraft && offerList !== undefined && user !== undefined) {
+  // Back, Forward or a reload with unsaved typing in this tab: the tool holding it opens (the newest, if several do).
+  if (!arrivedWithDraft && offerList !== undefined && showingList !== undefined && user !== undefined) {
     setArrivedWithDraft(true);
-    if (offerDraft && picked === null && !asked && tools.includes("offers")) setPicked("offers");
+    if (picked === null && !asked && draftUser) {
+      const newest = (times: Record<string, number>, list: { _id: string }[]) => {
+        const kept = Object.entries(times).filter(([kept]) => kept === "new" || list.some((one) => one._id === kept));
+        return kept.length ? Math.max(...kept.map(([, at]) => at)) : null;
+      };
+      const drafts = [
+        ["showings", newest(showingDraftTimes(draftUser, id), showingList)],
+        ["netSheet", netSheetDraftAt(draftUser, id)],
+        ["offers", newest(offerDraftTimes(draftUser, id), offerList)],
+      ] as const;
+      const open = drafts
+        .filter(([tool, at]) => at !== null && tools.includes(tool))
+        .sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))[0];
+      if (open) setPicked(open[0]);
+    }
   }
   const showing = picked && tools.includes(picked) ? picked : (tools[0] ?? null);
   const mounted = (tool: PropertyTool) => tools.includes(tool) && (tool === showing || opened.includes(tool));
@@ -187,15 +218,16 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
     if (scroll) window.setTimeout(() => document.getElementById("tools")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
   };
   // Where the tool is on this view, a jump to it (it starts well down the page); elsewhere, the page that shows it.
-  const toolLink = (tool: "netSheet" | "offers", jump: string, open: string) =>
+  const anchor = (tool: "netSheet" | "offers" | "showings") => (tool === "netSheet" ? "net-sheet" : tool);
+  const toolLink = (tool: "netSheet" | "offers" | "showings", jump: string, open: string) =>
     tools.includes(tool) ? (
       <a
-        href={`#${tool === "netSheet" ? "net-sheet" : "offers"}`}
+        href={`#${anchor(tool)}`}
         onClick={(event) => {
           event.preventDefault();
           openTool(tool);
           window.setTimeout(() => {
-            const heading = document.getElementById(`${tool === "netSheet" ? "net-sheet" : "offers"}-heading`);
+            const heading = document.getElementById(`${anchor(tool)}-heading`);
             // The row of tools above it, where there is one, stays in sight below the sticky top bar too.
             const target = document.getElementById("tool-row") ?? heading;
             target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
@@ -225,17 +257,30 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
         ? toolLink("offers", "Offers: you have terms that are not saved yet", "Offers: you have terms that are not saved yet")
         : toolLink("offers", "Offers: lay them side by side for the seller", "Open the offers")
       : null;
+  // The showings from Live, and from anywhere once some are logged.
+  const showingsLink =
+    STAGE_TOOLS[viewing].includes("showings") || (showingList?.length ?? 0) > 0 || showingDraft
+      ? showingDraft && canEdit
+        ? toolLink("showings", "Showings: you have details that are not saved yet", "Showings: you have details that are not saved yet")
+        : toolLink("showings", "Showings: log each one and give the seller an update", "Open the showings")
+      : null;
+  const links = [
+    showingsLink,
+    toolLink("netSheet", "Seller net sheet: what the seller walks away with", "Open the seller net sheet"),
+    offersLink,
+  ].filter(Boolean);
   const stageLinks = (
     <>
-      {toolLink("netSheet", "Seller net sheet: what the seller walks away with", "Open the seller net sheet")}
-      {offersLink ? (
-        <>
-          <span aria-hidden="true" className="mx-2 text-muted-foreground">
-            ·
-          </span>
-          {offersLink}
-        </>
-      ) : null}
+      {links.map((link, at) => (
+        <span key={at}>
+          {at > 0 ? (
+            <span aria-hidden="true" className="mx-2 text-muted-foreground">
+              ·
+            </span>
+          ) : null}
+          {link}
+        </span>
+      ))}
     </>
   );
   return (
@@ -350,6 +395,16 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
               key={`net-sheet-${property._id}`}
               property={property}
               sellerName={data.seller?.name}
+              agent={data.agent}
+              canEdit={canEdit}
+            />
+          </div>
+        ) : null}
+        {mounted("showings") ? (
+          <div hidden={showing !== "showings"}>
+            <ShowingsSection
+              key={`showings-${property._id}`}
+              property={property}
               agent={data.agent}
               canEdit={canEdit}
             />

@@ -50,6 +50,8 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "properties:get") return state.workspace;
     if (name === "propertyOffers:list") return state.offers;
+    if (name === "propertyShowings:list") return [];
+    if (name === "propertyShowings:ids") return [];
     if (name === "netSheets:get") return state.sheet;
     if (name === "contacts:pickList") return { contacts: [], more: false };
     return undefined;
@@ -766,8 +768,9 @@ describe("offers on the property page", () => {
     state.workspace = workspace("live");
     render(<PropertyWorkspace id={"p1" as never} />);
     const row = within(screen.getByRole("group", { name: "Tools for this stage" }));
-    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["Net sheet", "Offers"]);
-    expect(row.getByRole("button", { name: "Net sheet" })).toHaveAttribute("aria-pressed", "true");
+    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["Showings", "Net sheet", "Offers"]);
+    expect(row.getByRole("button", { name: "Showings" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(row.getByRole("button", { name: "Net sheet" }));
     expect(screen.getByRole("heading", { name: "Seller net sheet" })).toBeInTheDocument();
     fireEvent.click(row.getByRole("button", { name: "Offers" }));
     expect(row.getByRole("button", { name: "Offers" })).toHaveAttribute("aria-pressed", "true");
@@ -830,11 +833,11 @@ describe("offers on the property page", () => {
     expect(screen.getByRole("link", { name: "Offers: you have terms that are not saved yet" })).toBeInTheDocument();
   });
 
-  it("with no unsaved terms, Live still opens on the net sheet", () => {
+  it("with no unsaved terms (a kept draft for a removed offer does not count), Live opens on its first tool", () => {
     state.workspace = workspace("live");
     state.offers = three;
     window.sessionStorage.setItem(draftKey("gone"), JSON.stringify({ form: formFor(three[0]), loaded: null }));
     render(<PropertyWorkspace id={"p1" as never} />);
-    expect(screen.getByRole("button", { name: "Net sheet" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Showings" })).toHaveAttribute("aria-pressed", "true");
   });
 });

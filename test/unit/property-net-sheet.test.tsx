@@ -97,15 +97,16 @@ const section = () => within(screen.getByRole("region", { name: "Seller net shee
 const saved = () => state.calls.filter((call) => call.name === "netSheets:save").map((call) => call.args);
 
 describe("where the net sheet sits on the property page", () => {
-  it("is the first tool under the checklist on Win the listing, Live and Under contract; only Live has a row (with the offers)", () => {
+  it("is the tool under the checklist on Win the listing and Under contract; on Live it is in the row after Showings", () => {
     for (const stage of ["prospect", "live", "under_contract"]) {
       state.workspace = workspace(stage);
       render(<PropertyWorkspace id={"p1" as never} />);
-      expect(screen.getByRole("heading", { name: "Seller net sheet" })).toBeInTheDocument();
       const row = screen.queryByRole("group", { name: "Tools for this stage" });
       expect(row && within(row).getAllByRole("button").map((button) => button.textContent)).toEqual(
-        stage === "live" ? ["Net sheet", "Offers"] : null,
+        stage === "live" ? ["Showings", "Net sheet", "Offers"] : null,
       );
+      if (row) fireEvent.click(within(row).getByRole("button", { name: "Net sheet" }));
+      expect(screen.getByRole("heading", { name: "Seller net sheet" })).toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: /photos/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Photos" })).not.toBeInTheDocument();
       cleanup();
@@ -455,12 +456,12 @@ describe("a tool linked from another stage", () => {
 });
 
 describe("deleting a property", () => {
-  it("says its net sheet and offers go with it", async () => {
+  it("says its net sheet, offers and showings go with it", async () => {
     render(<PropertyDeleteButton id={"p1" as never} address="12 Palm Way" />);
     fireEvent.click(screen.getByRole("button", { name: "Delete this property" }));
     expect(
       await screen.findByText(
-        /^Its net sheet, offers, photos, description, social posts, flyer and promo video are deleted with it\. This cannot be undone\./,
+        /^Its net sheet, offers, showings, photos, description, social posts, flyer and promo video are deleted with it\. This cannot be undone\./,
       ),
     ).toBeInTheDocument();
   });

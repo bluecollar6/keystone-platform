@@ -123,11 +123,26 @@ export function subscribeOfferDrafts(callback: () => void): () => void {
   return () => window.removeEventListener(CHANGED, callback);
 }
 
+/** When each offer draft on this property was last typed in (0 for one kept before this was recorded). */
+export function offerDraftTimes(userId: string, propertyId: string): Record<string, number> {
+  try {
+    const prefix = propertyPrefix(userId, propertyId);
+    const times: Record<string, number> = {};
+    for (const id of offerDraftsFor(userId, propertyId)) {
+      const at = (JSON.parse(window.sessionStorage.getItem(prefix + id) ?? "null") as { at?: unknown } | null)?.at;
+      times[id] = typeof at === "number" ? at : 0;
+    }
+    return times;
+  } catch {
+    return {};
+  }
+}
+
 export function writeOfferDraft(userId: string, propertyId: string, offerId: string, draft: OfferDraft): void {
   try {
     const key = propertyPrefix(userId, propertyId) + offerId;
     const fresh = window.sessionStorage.getItem(key) === null;
-    window.sessionStorage.setItem(key, JSON.stringify(draft));
+    window.sessionStorage.setItem(key, JSON.stringify({ ...draft, at: Date.now() }));
     if (fresh) announce();
   } catch {
     // Storage full or blocked: the terms stay on the screen, just not past a reload.
