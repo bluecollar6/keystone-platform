@@ -24,7 +24,7 @@ bottom, then the build list.
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
 | 41 | (waiting for Colin's yes: it changes the Photos tool's upload) Attach photos as they upload; say when an upload was interrupted; clean up leftovers. Plan written by builder-2 on 2026-12-08 | Getting started | medium | yes | needs the owner |
-| 52 | True per-visitor limits on the public forms and property search (rule 5): route them through HTTP actions or Next handlers | Security, before those pages are public | medium | yes | ready (hidden pages) |
+| 52 | True per-visitor limits on the public forms and property search (rule 5): route them through HTTP actions or Next handlers | Security, before those pages are public | medium | yes | building (builder-3): header check on dev first, then HTTP routes with per-visitor limits for open house sign-in, contact form and search; search paging and the open-house number wait for Colin |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
 | 15 | "Check more deeply" beside the flyer's wording check (a button that only adds; a few cents, stand-in for the test) | Launch kit | medium | yes | ready (stand-in) |
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
