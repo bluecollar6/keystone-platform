@@ -1,8 +1,9 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useUser } from "@clerk/nextjs";
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { ArrowDownUp, ArrowLeft, Plus, Upload, Users } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
@@ -16,50 +17,49 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ContactDetails } from "./contact-details";
 import { TagBadge } from "@/components/shared/tag-badge";
+import {
+  CONTACT_SOURCES as SOURCES,
+  type ContactListState,
+  type ContactSort as Sort,
+  arrivalSettled,
+  arrivedByBackForwardOrReload,
+  contactListFromAddress,
+  contactListToAddress,
+  entryToRestore,
+  forgetContactLists,
+  isContactsScreenPath,
+  navigationApi,
+  recallContactList,
+  rememberContactList,
+  sameContactList,
+  TAB_LIST,
+} from "@/lib/contact-list-memory";
 const ContactForm = dynamic(
   () => import("./contact-form").then((m) => m.ContactForm),
   { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading contact form…</p> },
 );
 const PAGE_SIZE = 25;
-const SOURCES = [
-  ["all", "All sources"],
-  ["website", "Website"],
-  ["openHouse", "Open house"],
-  ["referral", "Referral"],
-  ["socialMedia", "Social media"],
-  ["manual", "I already knew them"],
-  ["other", "Other"],
-] as const;
-type Sort = "name" | "createdAt" | "lastContactedAt" | "behavioralScore";
-/** The list's search, filters, order and page as the address gives them; anything unknown falls back to the default. */
-function fromAddress(params: URLSearchParams) {
-  const source = params.get("source");
-  const sort = params.get("sort");
-  return {
-    search: params.get("search") ?? "",
-    source: SOURCES.some(([known]) => known === source) ? (source as string) : "all",
-    tag: params.get("tag") ?? "all",
-    reach: params.get("reach") === "unsubscribed" ? "unsubscribed" : "all",
-    sort: (sort === "createdAt" || sort === "lastContactedAt" || (developmentFeaturesEnabled && sort === "behavioralScore")
-      ? sort
-      : "name") as Sort,
-    descending: params.get("order") === "desc",
-    page: Math.max(0, Number.parseInt(params.get("page") ?? "0", 10) || 0),
-    creating: params.get("new") === "true",
-  };
+/**
+ * Back, Forward and a reload return to the list as it was: page, search, sort and filters. This screen never
+ * writes to the browser's address or history to do it (no history.replaceState or pushState at all). Next's
+ * router rewrites the current entry from its own record of the address whenever its state changes, and a write
+ * from the page turns into a "restore" that can cancel a click still loading (next 16.4.6, app-router.js).
+ * Instead the list is remembered per history entry (src/lib/contact-list-memory.ts), keyed by the browser's own
+ * key for the entry, and the address stays the plain one Next shows. Person links still carry the list in their
+ * address, so a person opened in a new tab shows the same list.
+ */
+function startingList(params: URLSearchParams, user: string | null): ContactListState {
+  // With the Navigation API, the list remembered for the entry the screen opens on (Back, Forward, a reload; a
+  // link from another page always starts from its address). Without it, the tab's one list, on Back, Forward or a
+  // reload only.
+  const key = navigationApi() ? entryToRestore() : arrivedByBackForwardOrReload() ? TAB_LIST : null;
+  return (key ? recallContactList(user, key) : null) ?? contactListFromAddress(params);
 }
-/** The address for a list state: only what differs from the defaults, in a fixed order. */
-function toAddress(list: { search: string; source: string; tag: string; reach: string; sort: Sort; descending: boolean; page: number }) {
-  const query = new URLSearchParams();
-  if (list.search) query.set("search", list.search);
-  if (list.source !== "all") query.set("source", list.source);
-  if (list.tag !== "all") query.set("tag", list.tag);
-  if (list.reach !== "all") query.set("reach", list.reach);
-  if (list.sort !== "name") query.set("sort", list.sort);
-  if (list.descending) query.set("order", "desc");
-  if (list.page) query.set("page", String(list.page));
-  return query.toString();
-}
+/** How long a clicked row stays open on the right while the address has not yet caught up with it. */
+const PIN_HOLD_MS = 2000;
+const toAddress = contactListToAddress;
+/** True when this render may read the browser; false only while a page rendered on the server is being hydrated. */
+const subscribeNothing = () => () => {};
 type Row = ReturnType<typeof useContactPages>["results"][number];
 /**
  * What the list last showed, for one workspace, search, filter and order. Opening a person (or coming back) moves
@@ -74,7 +74,13 @@ export function ContactWorkspace({
 }) {
   const params = useSearchParams();
   const router = useRouter();
-  const [initial] = useState(() => fromAddress(params));
+  const { user, isLoaded: userLoaded, isSignedIn } = useUser();
+  const userId = user?.id ?? null;
+  // Storage is read only after hydration and once the person is known, so the first render matches the server's.
+  const clientReady = useSyncExternalStore(subscribeNothing, () => true, () => false);
+  const canDecide = clientReady && userLoaded !== false;
+  const [initial] = useState(() => (canDecide ? startingList(params, userId) : contactListFromAddress(params)));
+  const [decided, setDecided] = useState(canDecide);
   const [search, setSearch] = useState(initial.search);
   const [source, setSource] = useState(initial.source);
   const [tag, setTag] = useState(initial.tag);
@@ -85,8 +91,20 @@ export function ContactWorkspace({
   // "Last" pressed while more can still load: the list (as it was then) loads to its end, then opens its last page.
   // It remembers whether the list had already gone past 2,000, which stays true while the rest loads.
   const [lastFor, setLastFor] = useState<{ key: string; over: boolean } | null>(null);
-  const [creating, setCreating] = useState(initial.creating);
+  const [creating, setCreating] = useState(params.get("new") === "true");
+  // Set while a whole list is put back at once (Back, Forward, a reload): the controls and the rows keep showing
+  // this one until the new list's first page has arrived, so the two always change together.
+  const [showing, setShowing] = useState<ContactListState | null>(null);
+  // Changed each time a whole list is put back, so its search is sent at once rather than after the typing pause.
+  const [instant, setInstant] = useState(0);
+  // The row just clicked stays open on the right while that person's page loads, whatever the list does meanwhile.
+  const [pinned, setPinned] = useState<string | null>(null);
   const writable = useCanEdit();
+  const current: ContactListState = { search, source, tag, reach, sort, descending, page };
+  const latest = useRef(current);
+  useEffect(() => {
+    latest.current = current;
+  });
   // The server searches, filters and sorts everyone; the pages arrive already in order.
   const list = useContactPages({
     sort,
@@ -96,74 +114,122 @@ export function ContactWorkspace({
     tag: tag !== "all" ? tag : undefined,
     unsubscribedOnly: reach === "unsubscribed",
     needed: lastFor === null ? (page + 1) * PAGE_SIZE : Number.MAX_SAFE_INTEGER,
+    instant,
   });
-  // The address follows the list (with the search that was sent, so not every keystroke), replacing the current
-  // history entry: Back then returns to the list as it was. Next keeps useSearchParams in step with these writes.
-  const address = toAddress({ search: list.search, source, tag, reach, sort, descending, page });
-  // Written once the search box and the sent search agree, so a search still on its way is never written over
-  // the entry Back has just returned to.
-  const settled = contactSearchText(search) === list.search;
-  // A write while a click is still navigating would cancel it (Next handles a write by restoring the current page),
-  // so writes wait: for this screen's own navigations until the open person changes (at most 10 seconds), and for a
-  // link pressed anywhere else on the page, a moment. A write that had to wait is tried again afterwards.
-  const holdUntil = useRef(0);
-  const [retry, setRetry] = useState(0);
-  const holdForNavigation = () => {
-    holdUntil.current = Date.now() + 10_000;
-  };
-  // A plain click on one of this screen's links (not one opening a new tab).
-  const holdForClick = (event: MouseEvent) => {
-    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) holdForNavigation();
-  };
+  // The list takes a whole remembered list at once (Back, Forward, a reload, the menu's Contacts).
+  const adopt = useCallback((next: ContactListState) => {
+    const now = latest.current;
+    if (sameContactList(now, next)) return;
+    setShowing((held) => held ?? now);
+    setSearch(next.search);
+    setSource(next.source);
+    setTag(next.tag);
+    setReach(next.reach);
+    setSort(next.sort);
+    setDescending(next.descending);
+    setPage(next.page);
+    setLastFor(null);
+    setInstant((count) => count + 1);
+    latest.current = next;
+  }, []);
+  // The history entry the list is remembered under.
+  const listKey = useRef<string | null>(null);
+  // A server-rendered page (a reload): once hydrated, the remembered list for this entry is put back. Worked out
+  // once, so running this twice (React's development checks do) gives the same list.
+  const hydratedStart = useRef<ContactListState | null>(null);
   useEffect(() => {
-    const press = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest("a[href]")) {
-        holdUntil.current = Math.max(holdUntil.current, Date.now() + 1000);
+    if (decided || !canDecide) return;
+    hydratedStart.current ??= startingList(params, userId);
+    // Reads the browser's storage, which the server could not: the one moment the list is set from outside React.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDecided(true);
+    adopt(hydratedStart.current);
+  }, [decided, canDecide, adopt, params, userId]);
+  // The screen has opened: a Back, Forward or reload it may have come by is used up.
+  useEffect(() => {
+    if (decided) arrivalSettled();
+  }, [decided]);
+  // Every change is remembered for this entry.
+  useEffect(() => {
+    if (!decided) return;
+    listKey.current ??= navigationApi() ? entryToRestore() : TAB_LIST;
+    if (listKey.current) rememberContactList(userId, listKey.current, { search, source, tag, reach, sort, descending, page });
+  }, [decided, userId, search, source, tag, reach, sort, descending, page]);
+  // Signing out forgets the remembered lists (they hold the search text typed).
+  useEffect(() => {
+    if (isSignedIn === false) forgetContactLists();
+  }, [isSignedIn]);
+  const screen = useRef<HTMLDivElement>(null);
+  // The menu's Contacts, clicked while another entry is on its way: that new entry starts with this list.
+  const freshNext = useRef<ContactListState | null>(null);
+  useEffect(() => {
+    const navigation = navigationApi();
+    let alive = true;
+    // Back, Forward, or a link that added an entry (opening a person, Return to contacts, after a delete): an
+    // entry with a remembered list gets it back; a new one keeps the list as it is (or the menu's fresh one).
+    const entryChanged = (key: string, url: string | null) => {
+      let path = "";
+      try {
+        path = url ? new URL(url).pathname : "";
+      } catch {
+        path = "";
+      }
+      // Leaving the screen (Tasks, Today, the import): nothing to remember for that page.
+      if (!alive || !isContactsScreenPath(path) || key === listKey.current) return;
+      listKey.current = key;
+      const fresh = freshNext.current;
+      freshNext.current = null;
+      const next = recallContactList(userId, key) ?? (fresh && path === "/dashboard/contacts" ? fresh : latest.current);
+      rememberContactList(userId, key, next);
+      setPinned(null);
+      adopt(next);
+    };
+    // The browser announces a new entry while Next is still drawing the page (its history write runs inside a
+    // React insertion effect, where nothing may be changed), so the entry is read now and acted on just after.
+    const entryChanging = () => {
+      const entry = navigation?.currentEntry;
+      if (!entry) return;
+      const { key, url } = entry;
+      queueMicrotask(() => entryChanged(key, url));
+    };
+    // A link outside this screen to the Contacts list (the menu's Contacts) starts the list fresh.
+    const click = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || screen.current?.contains(link)) return;
+      const url = new URL(link.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname !== "/dashboard/contacts") return;
+      const fresh = contactListFromAddress(url.searchParams);
+      setPinned(null);
+      if (navigation && url.pathname + url.search !== window.location.pathname + window.location.search) {
+        // A new entry is on its way: this one keeps its list for Back, and the new one starts fresh.
+        freshNext.current = fresh;
+      } else {
+        // The same address (Next replaces the entry), or no way to tell entries apart: fresh at once.
+        adopt(fresh);
       }
     };
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Enter") press(event);
-    };
-    document.addEventListener("pointerdown", press, true);
-    document.addEventListener("keydown", key, true);
+    navigation?.addEventListener("currententrychange", entryChanging);
+    document.addEventListener("click", click, true);
     return () => {
-      document.removeEventListener("pointerdown", press, true);
-      document.removeEventListener("keydown", key, true);
+      alive = false;
+      navigation?.removeEventListener("currententrychange", entryChanging);
+      document.removeEventListener("click", click, true);
     };
-  }, []);
-  // The navigation landed (another person, or back to the list): nothing is pending any more.
+  }, [adopt, userId]);
+  // A clicked row is shown only while its page is on the way: if the address has not named that person within
+  // a moment (the visit was slow, cancelled by Back, or never began), the right side goes back to what it names.
   useEffect(() => {
-    holdUntil.current = 0;
-  }, [selectedId]);
-  useEffect(() => {
-    if (!settled) return;
-    const target = address ? `?${address}` : "";
-    if (window.location.search === target) return;
-    const wait = holdUntil.current - Date.now();
-    if (wait > 0) {
-      const timer = setTimeout(() => setRetry((count) => count + 1), Math.min(wait, 1000) + 10);
-      return () => clearTimeout(timer);
-    }
-    window.history.replaceState(null, "", `${window.location.pathname}${target}`);
-  }, [address, settled, selectedId, retry]);
-  // The address changed and not because of the write above (Back, Forward, the Contacts link in the menu, a link
-  // from elsewhere): the list takes its state from the address, as a fresh visit would.
-  const seen = params.toString();
-  const [lastSeen, setLastSeen] = useState(seen);
-  if (seen !== lastSeen) {
-    setLastSeen(seen);
-    if (seen !== address) {
-      const next = fromAddress(params);
-      setSearch(next.search);
-      setSource(next.source);
-      setTag(next.tag);
-      setReach(next.reach);
-      setSort(next.sort);
-      setDescending(next.descending);
-      setPage(next.page);
-      setCreating(next.creating);
-      setLastFor(null);
-    }
+    if (!pinned || pinned === selectedId) return;
+    const timer = setTimeout(() => setPinned(null), PIN_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [pinned, selectedId]);
+  // A link that opens the add form (?new=true), or leaving it.
+  const wantsNew = params.get("new") === "true";
+  const [sawNew, setSawNew] = useState(wantsNew);
+  if (wantsNew !== sawNew) {
+    setSawNew(wantsNew);
+    setCreating(wantsNew);
   }
   // Opening another person, or going Back to the list, closes the add form and drops a Last still loading, as a
   // fresh screen did when the list and the person were separate pages.
@@ -172,10 +238,16 @@ export function ContactWorkspace({
     setShownId(selectedId);
     setCreating(params.get("new") === "true");
     setLastFor(null);
+    setPinned(null);
   }
+  // What the controls and rows show: the list being put back is shown only once its rows are here.
+  const at = showing ?? current;
+  // Any change made by hand shows at once.
+  const touch = () => setShowing(null);
   // Judged on the search actually sent, so emptying the box never shows "No contacts yet." for a moment.
+  const shownSearch = showing ? contactSearchText(showing.search) : list.search;
   const filtered =
-    Boolean(list.search) || source !== "all" || tag !== "all" || reach !== "all";
+    Boolean(shownSearch) || at.source !== "all" || at.tag !== "all" || at.reach !== "all";
   // A new order or filter keeps the previous rows on screen until its first page arrives.
   const firstPage = list.status === "LoadingFirstPage";
   const org = useAuthedQuery(api.organizations.getCurrent, {}) as { _id: string } | undefined;
@@ -197,7 +269,9 @@ export function ContactWorkspace({
         staleEveryone: false,
       }
     : list;
-  const loadingFirst = firstPage && !reused;
+  // The rows for the list being put back are here (or remembered): the controls and rows change together now.
+  if (showing && contactSearchText(search) === list.search && (!firstPage || reused)) setShowing(null);
+  const loadingFirst = (firstPage && !reused) || !decided;
   // Only for the list it was pressed on: a new search, filter or order drops it.
   const goingLast = lastFor?.key === orderKey;
   const overCeiling = view.overCeiling || (goingLast && Boolean(lastFor?.over));
@@ -209,8 +283,8 @@ export function ContactWorkspace({
   // Until everyone has been looked through, a later page may still be on its way, so it is not cut back. While a
   // new order loads, the page stays where the previous rows put it.
   const safePage = view.exhausted || view.staleEveryone
-    ? Math.min(page, Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1))
-    : page;
+    ? Math.min(at.page, Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1))
+    : at.page;
   const lastPage = Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1);
   if (lastFor !== null && (!goingLast || (view.exhausted && !loadingFirst))) {
     // Everyone has been looked through: the last page is known now.
@@ -219,7 +293,7 @@ export function ContactWorkspace({
   }
   const rows = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
   // Nothing to show for this page yet: never an empty message while the first page of an order is on its way.
-  const loadingRows = loadingFirst && !rows.length;
+  const loadingRows = (loadingFirst && !rows.length) || !decided;
   const firstRow = safePage * PAGE_SIZE + 1;
   const lastRow = Math.min((safePage + 1) * PAGE_SIZE, sorted.length);
   // What the numbers can truthfully say: exact once everyone has been looked through, otherwise what is known.
@@ -249,8 +323,8 @@ export function ContactWorkspace({
             : `${shown} of more than ${ceiling}`
           : shown;
   const looking = !loadingFirst && view.stillLooking && (rows.length < PAGE_SIZE || goingLast);
-  const active = selectedId ?? rows[0]?._id;
-  const linkQuery = toAddress({ search, source, tag, reach, sort, descending, page });
+  const active = selectedId ?? (pinned as Id<"contacts"> | null) ?? rows[0]?._id;
+  const linkQuery = toAddress({ ...at, page: safePage });
   const queryString = linkQuery ? `?${linkQuery}` : "";
   // The list's search, filters, order and page as they are when the save finishes, not when it was pressed.
   const latestQuery = useRef(queryString);
@@ -271,14 +345,13 @@ export function ContactWorkspace({
     setCreating(false);
     // Open the person who was just saved, so the next step is right there, keeping the list as it is.
     if (typeof savedId === "string") {
-      holdForNavigation();
       router.push(`/dashboard/contacts/${savedId}${latestQuery.current}`);
     } else if (params.get("new") === "true") {
       router.replace(`/dashboard/contacts${queryString}`, { scroll: false });
     }
   };
   return (
-    <div className="w-full min-w-0">
+    <div ref={screen} className="w-full min-w-0">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-5 sm:mb-10">
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -297,7 +370,6 @@ export function ContactWorkspace({
           {writable ? (
             <Link
               href="/dashboard/contacts/import"
-              onClick={holdForClick}
               className="inline-flex h-10 items-center gap-2 rounded-lg border border-input bg-paper px-4 text-sm font-medium tracking-[0.01em] transition-colors hover:border-gold/60 hover:bg-secondary-fixed"
             >
               <Upload className="h-4 w-4" strokeWidth={1.5} />
@@ -321,8 +393,9 @@ export function ContactWorkspace({
         >
           <div className="space-y-3 border-b p-4 sm:p-5">
             <Input
-              value={search}
+              value={at.search}
               onChange={(e) => {
+                touch();
                 setSearch(e.target.value);
                 setPage(0);
               }}
@@ -332,8 +405,9 @@ export function ContactWorkspace({
             <div className="grid grid-cols-2 gap-2">
               <NativeSelect
                 aria-label="Contact source"
-                value={source}
+                value={at.source}
                 onChange={(e) => {
+                  touch();
                   setSource(e.target.value);
                   setPage(0);
                 }}
@@ -347,16 +421,17 @@ export function ContactWorkspace({
               </NativeSelect>
               <NativeSelect
                 aria-label="Contact tag"
-                value={tag}
+                value={at.tag}
                 onChange={(e) => {
+                  touch();
                   setTag(e.target.value);
                   setPage(0);
                 }}
                 className="w-full text-base sm:text-sm"
               >
                 <option value="all">All tags</option>
-                {tag !== "all" && !tagOptions?.some((option) => option.name === tag) && (
-                  <option value={tag}>{tag}</option>
+                {at.tag !== "all" && !tagOptions?.some((option) => option.name === at.tag) && (
+                  <option value={at.tag}>{at.tag}</option>
                 )}
                 {(tagOptions ?? []).map((option) => (
                   <option key={option.name} value={option.name}>
@@ -366,8 +441,9 @@ export function ContactWorkspace({
               </NativeSelect>
               <NativeSelect
                 aria-label="Email status"
-                value={reach}
+                value={at.reach}
                 onChange={(e) => {
+                  touch();
                   setReach(e.target.value);
                   setPage(0);
                 }}
@@ -378,8 +454,9 @@ export function ContactWorkspace({
               </NativeSelect>
               <NativeSelect
                 aria-label="Sort contacts"
-                value={sort}
+                value={at.sort}
                 onChange={(e) => {
+                  touch();
                   setSort(e.target.value as Sort);
                   setPage(0);
                 }}
@@ -398,10 +475,13 @@ export function ContactWorkspace({
               <button
                 aria-label="Reverse contact sort order"
                 className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:text-primary"
-                onClick={() => setDescending((value) => !value)}
+                onClick={() => {
+                  touch();
+                  setDescending((value) => !value);
+                }}
               >
                 <ArrowDownUp className="h-3 w-3" strokeWidth={1.5} />
-                {descending ? "Descending" : "Ascending"}
+                {at.descending ? "Descending" : "Ascending"}
               </button>
             </div>
           </div>
@@ -416,7 +496,9 @@ export function ContactWorkspace({
                 <Link
                   key={contact._id}
                   href={`/dashboard/contacts/${contact._id}${queryString}`}
-                  onClick={holdForClick}
+                  onClick={(event) => {
+                    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) setPinned(contact._id);
+                  }}
                   aria-current={active === contact._id ? "page" : undefined}
                   className="relative block border-b border-border/70 px-5 py-3.5 text-sm transition-colors before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-gold before:opacity-0 last:border-b-0 hover:bg-secondary-fixed aria-[current=page]:bg-muted aria-[current=page]:before:opacity-100"
                 >
@@ -459,7 +541,6 @@ export function ContactWorkspace({
                 {!filtered && writable && (
                   <Link
                     href="/dashboard/contacts/import"
-                    onClick={holdForClick}
                     className="inline-flex font-medium text-primary underline decoration-gold/60 lg:hidden"
                   >
                     Import my contacts
@@ -470,6 +551,7 @@ export function ContactWorkspace({
                     variant="outline"
                     size="sm"
                     onClick={() => {
+                      touch();
                       setSearch("");
                       setSource("all");
                       setTag("all");
@@ -493,6 +575,7 @@ export function ContactWorkspace({
                 size="sm"
                 disabled={safePage === 0}
                 onClick={() => {
+                  touch();
                   setLastFor(null);
                   setPage(0);
                 }}
@@ -504,6 +587,7 @@ export function ContactWorkspace({
                 size="sm"
                 disabled={safePage === 0}
                 onClick={() => {
+                  touch();
                   setLastFor(null);
                   setPage((value) => Math.max(0, value - 1));
                 }}
@@ -515,6 +599,7 @@ export function ContactWorkspace({
                 size="sm"
                 disabled={loadingFirst || (view.exhausted && (safePage + 1) * PAGE_SIZE >= sorted.length)}
                 onClick={() => {
+                  touch();
                   setLastFor(null);
                   setPage((value) => value + 1);
                 }}
@@ -526,6 +611,7 @@ export function ContactWorkspace({
                 size="sm"
                 disabled={loadingFirst || goingLast || (view.exhausted && safePage >= lastPage)}
                 onClick={() => {
+                  touch();
                   // Known end: go at once. Otherwise load until everyone has been looked through, then go.
                   if (view.exhausted) setPage(lastPage);
                   else setLastFor({ key: orderKey, over: view.overCeiling });
@@ -542,7 +628,6 @@ export function ContactWorkspace({
           {selectedId && (
             <Link
               href={`/dashboard/contacts${queryString}`}
-              onClick={holdForClick}
               className="mb-6 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-primary hover:underline lg:hidden"
             >
               <ArrowLeft aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
@@ -581,7 +666,6 @@ export function ContactWorkspace({
                 <div className="mt-7 flex flex-wrap gap-3">
                   <Link
                     href="/dashboard/contacts/import"
-                    onClick={holdForClick}
                     className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium tracking-[0.01em] text-primary-foreground shadow-sm transition-all hover:bg-forest-soft hover:shadow-md"
                   >
                     <Upload className="h-4 w-4" strokeWidth={1.5} />

@@ -17,6 +17,8 @@ export type ContactPagesArgs = {
   unsubscribedOnly: boolean;
   /** How many matching contacts the screen needs right now (to fill the page it shows). */
   needed: number;
+  /** Changed when the whole list is set at once (Back, Forward, a reload): the search then goes without waiting. */
+  instant?: number;
 };
 
 type Source = "website" | "openHouse" | "referral" | "socialMedia" | "manual" | "other";
@@ -32,10 +34,15 @@ type Row = FunctionReturnType<typeof api.contacts.listPage>["page"][number];
  * characters); an emptied search goes at once. While a new order or filter is
  * on its way, the rows already shown stay on screen (`stale`), so nothing blanks.
  */
-export function useContactPages({ sort, descending, search, source, tag, unsubscribedOnly, needed }: ContactPagesArgs) {
+export function useContactPages({ sort, descending, search, source, tag, unsubscribedOnly, needed, instant }: ContactPagesArgs) {
   const { isAuthenticated } = useConvexAuth();
   const typed = contactSearchText(search);
   const [debounced, setDebounced] = useState(typed);
+  const [instantSeen, setInstantSeen] = useState(instant);
+  if (instant !== instantSeen) {
+    setInstantSeen(instant);
+    setDebounced(typed);
+  }
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(typed), typed ? 300 : 0);
     return () => clearTimeout(timer);

@@ -1,10 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useInsertionEffect } from "react";
 import { getFunctionName } from "convex/server";
 import { ContactWorkspace } from "@/components/dashboard/contact-workspace";
 import TagManagerPage from "@/app/(dashboard)/dashboard/settings/tags/page";
 import type * as Hook from "@/hooks/use-contact-pages";
 import { contactSearchText } from "../../convex/lib/contactPaging";
+import { REMEMBERED_LISTS, arrivalSettled, contactListFromAddress, forgetContactLists, recallContactList, rememberContactList } from "@/lib/contact-list-memory";
 
 const state = vi.hoisted(() => ({
   params: "",
@@ -23,9 +25,10 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   // How many times the open person's pane started afresh (an open edit form or delete question goes with it).
   detailsMounts: 0,
+  signedIn: true,
 }));
 
-vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "owner" } }) }));
+vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: state.signedIn ? { id: "owner" } : null, isLoaded: true, isSignedIn: state.signedIn }) }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.params),
   useRouter: () => ({ replace: vi.fn(), push: state.push }),
@@ -101,7 +104,13 @@ afterEach(() => {
   state.authenticated = true;
   state.orgId = undefined;
   state.detailsMounts = 0;
+  state.signedIn = true;
   realHook.use = false;
+  // Each test starts with nothing remembered and, unless it says otherwise, a browser without the Navigation API.
+  forgetContactLists();
+  arrivalSettled();
+  window.sessionStorage.clear();
+  delete (window as unknown as Record<string, unknown>).navigation;
 });
 
 /** The server's side of the paged list: asking for more makes it busy until the test says the page came back. */
@@ -623,68 +632,6 @@ describe("one screen for the list and the person still closes what a new page us
   });
 });
 
-describe("writing the address never cancels a click that is still loading", () => {
-  const at = (url: string) => window.history.replaceState(null, "", url);
-  const type = (value: string) => fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value } });
-
-  it("a search that settles while a person is opening is written only once they are open", () => {
-    vi.useFakeTimers();
-    realHook.use = true;
-    at("/dashboard/contacts");
-    state.serve = () => paged(people(3), "Exhausted");
-    const { rerender } = render(<ContactWorkspace />);
-    const writes = vi.spyOn(window.history, "replaceState");
-
-    type("per");
-    // Within the 300 ms, a person in the list is clicked; the route is still loading when the search is sent.
-    fireEvent.click(index().getByRole("link", { name: /^Person 2/ }));
-    act(() => { vi.advanceTimersByTime(300); });
-    act(() => { vi.advanceTimersByTime(3000); });
-    expect(writes).not.toHaveBeenCalled();
-
-    // The person's page arrives: now the address takes the search, on the person's own address.
-    at("/dashboard/contacts/c1");
-    writes.mockClear();
-    rerender(<ContactWorkspace selectedId={"c1" as never} />);
-    expect(window.location.pathname).toBe("/dashboard/contacts/c1");
-    expect(window.location.search).toBe("?search=per");
-    writes.mockRestore();
-  });
-
-  it("a click that opens a new tab does not hold the address back", () => {
-    vi.useFakeTimers();
-    realHook.use = true;
-    at("/dashboard/contacts");
-    state.serve = () => paged(people(3), "Exhausted");
-    render(<ContactWorkspace />);
-    type("per");
-    fireEvent.click(index().getByRole("link", { name: /^Person 2/ }), { metaKey: true });
-    act(() => { vi.advanceTimersByTime(300); });
-    expect(window.location.search).toBe("?search=per");
-  });
-
-  it("a press on any other link on the page holds the write a moment, then it is written if nothing happened", () => {
-    vi.useFakeTimers();
-    realHook.use = true;
-    at("/dashboard/contacts");
-    state.serve = () => paged(people(3), "Exhausted");
-    render(<ContactWorkspace />);
-    const menuLink = document.createElement("a");
-    menuLink.href = "/dashboard/tasks";
-    menuLink.textContent = "Tasks";
-    document.body.appendChild(menuLink);
-
-    type("per");
-    act(() => { vi.advanceTimersByTime(200); });
-    fireEvent.pointerDown(menuLink);
-    act(() => { vi.advanceTimersByTime(100); });
-    expect(window.location.search).toBe("");
-    act(() => { vi.advanceTimersByTime(1100); });
-    expect(window.location.search).toBe("?search=per");
-    menuLink.remove();
-  });
-});
-
 describe("First and Last in the paging footer", () => {
   const button = (name: string) => index().getByRole("button", { name });
 
@@ -779,68 +726,550 @@ describe("First and Last in the paging footer", () => {
   });
 });
 
-describe("the address keeps the list, so Back returns to it", () => {
+describe("Back, Forward and a reload return to the list, and the screen never writes the address", () => {
   const at = (url: string) => window.history.replaceState(null, "", url);
   const sortBox = () => screen.getByLabelText("Sort contacts") as HTMLSelectElement;
-
-  it("writes the order and page into the address without adding history entries, once per change", () => {
-    realHook.use = true;
-    at("/dashboard/contacts");
-    state.serve = () => paged(people(60), "Exhausted");
-    const writes = vi.spyOn(window.history, "replaceState");
-    const entries = window.history.length;
-    render(<ContactWorkspace />);
-    expect(writes).not.toHaveBeenCalled();
-
+  const searchBox = () => screen.getByLabelText("Search contacts") as HTMLInputElement;
+  const link = (href: string) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = "Contacts";
+    document.body.appendChild(a);
+    return a;
+  };
+  /** The browser's Navigation API, as Chromium has it: a key for each history entry, and an event when it changes. */
+  function withNavigationApi(key = "k1", path = "/dashboard/contacts") {
+    const listeners = new Set<() => void>();
+    const navigation = {
+      currentEntry: { key, url: `http://localhost${path}` } as { key: string; url: string } | null,
+      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+    };
+    Object.defineProperty(window, "navigation", { value: navigation, configurable: true, writable: true });
+    return {
+      /** The browser lands on another entry (a link, Back or Forward); the screen acts on it just after. */
+      async go(nextKey: string, nextPath: string) {
+        await act(async () => this.announce(nextKey, nextPath));
+      },
+      /** The entry changes and the browser says so, nothing more (Next does this from inside its own drawing). */
+      announce(nextKey: string, nextPath: string) {
+        at(nextPath);
+        navigation.currentEntry = { key: nextKey, url: `http://localhost${nextPath}` };
+        listeners.forEach((listener) => listener());
+      },
+      /** The entry the browser is on, without telling anyone (Back before the screen opens). */
+      set(nextKey: string, nextPath: string) {
+        at(nextPath);
+        navigation.currentEntry = { key: nextKey, url: `http://localhost${nextPath}` };
+      },
+      listening: () => listeners.size,
+    };
+  }
+  /** Sort by date added and go to the second page. */
+  function sortedSecondPage() {
     fireEvent.change(sortBox(), { target: { value: "createdAt" } });
-    fireEvent.click(screen.getByRole("button", { name: "Reverse contact sort order" }));
     fireEvent.click(index().getByRole("button", { name: "Next" }));
-    // What a later Next.js would have to keep working: the browser's own address holds the list.
-    expect(window.location.pathname).toBe("/dashboard/contacts");
-    expect(window.location.search).toBe("?sort=createdAt&order=desc&page=1");
-    expect(window.history.length).toBe(entries);
-    expect(writes).toHaveBeenCalledTimes(3);
-    // Nothing was reset by its own writes.
-    expect(sortBox().value).toBe("createdAt");
     expect(index().getByText("26–50 of 60")).toBeInTheDocument();
-    writes.mockRestore();
-  });
+  }
 
-  it("writes a typed search only once it has been sent", () => {
+  it("never writes to the address or history: no replaceState or pushState from this screen, ever", () => {
     vi.useFakeTimers();
     realHook.use = true;
     at("/dashboard/contacts");
-    state.serve = () => paged(people(3), "Exhausted");
-    render(<ContactWorkspace />);
-    fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value: "per" } });
-    act(() => { vi.advanceTimersByTime(100); });
-    fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value: "pers" } });
-    expect(window.location.search).toBe("");
-    act(() => { vi.advanceTimersByTime(300); });
-    expect(window.location.search).toBe("?search=pers");
+    state.serve = () => paged(people(60), "Exhausted");
+    const nav = withNavigationApi();
+    const protoReplace = vi.spyOn(History.prototype, "replaceState");
+    const protoPush = vi.spyOn(History.prototype, "pushState");
+    // Next's router patches the methods on the instance; those must never be called from here either.
+    const patchedReplace = vi.fn();
+    const patchedPush = vi.fn();
+    Object.defineProperty(window.history, "replaceState", { value: patchedReplace, configurable: true, writable: true });
+    Object.defineProperty(window.history, "pushState", { value: patchedPush, configurable: true, writable: true });
+    try {
+      const { rerender } = render(<ContactWorkspace />);
+      fireEvent.change(searchBox(), { target: { value: "per" } });
+      act(() => { vi.advanceTimersByTime(300); });
+      fireEvent.change(sortBox(), { target: { value: "createdAt" } });
+      fireEvent.click(screen.getByRole("button", { name: "Reverse contact sort order" }));
+      fireEvent.click(index().getByRole("button", { name: "Next" }));
+      fireEvent.click(link("/dashboard/tasks"));
+      fireEvent.click(link("/dashboard/contacts"));
+      rerender(<ContactWorkspace selectedId={"c3" as never} />);
+      rerender(<ContactWorkspace />);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      window.dispatchEvent(new PageTransitionEvent("pagehide"));
+      expect(nav.listening()).toBe(1);
+      expect(patchedReplace).not.toHaveBeenCalled();
+      expect(patchedPush).not.toHaveBeenCalled();
+      expect(protoReplace).not.toHaveBeenCalled();
+      expect(protoPush).not.toHaveBeenCalled();
+      expect(window.location.search).toBe("");
+    } finally {
+      delete (window.history as unknown as Record<string, unknown>).replaceState;
+      delete (window.history as unknown as Record<string, unknown>).pushState;
+    }
   });
 
-  it("follows the address when it changes from outside: Back, Forward or the Contacts link", () => {
+  describe("with the Navigation API (Chromium)", () => {
+    it("Back and Forward between a person and the list put back each entry's own list", async () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      const nav = withNavigationApi("k1");
+      const { rerender } = render(<ContactWorkspace />);
+      sortedSecondPage();
+
+      // Opening a person adds an entry; the list stays as it is, and is remembered for that entry too.
+      await nav.go("k2", "/dashboard/contacts/c30?sort=createdAt&page=1");
+      rerender(<ContactWorkspace selectedId={"c30" as never} />);
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+      fireEvent.click(index().getByRole("button", { name: "Next" }));
+      expect(index().getByText("51–60 of 60")).toBeInTheDocument();
+
+      // Back to the list's entry: its own list, the second page.
+      await nav.go("k1", "/dashboard/contacts");
+      rerender(<ContactWorkspace />);
+      expect(sortBox().value).toBe("createdAt");
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+
+      // Forward to the person: the third page it was left on.
+      await nav.go("k2", "/dashboard/contacts/c30?sort=createdAt&page=1");
+      rerender(<ContactWorkspace selectedId={"c30" as never} />);
+      expect(index().getByText("51–60 of 60")).toBeInTheDocument();
+    });
+
+    it("coming back to the screen from another page (Tasks, then Back) puts its list back at once", () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      withNavigationApi("k1");
+      const first = render(<ContactWorkspace />);
+      sortedSecondPage();
+      first.unmount();
+
+      // Back to the same entry: a new screen, the same key.
+      render(<ContactWorkspace />);
+      expect(sortBox().value).toBe("createdAt");
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+      cleanup();
+
+      // A new entry (the menu's Contacts from Tasks): fresh.
+      withNavigationApi("k9");
+      render(<ContactWorkspace />);
+      expect(sortBox().value).toBe("name");
+      expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+    });
+
+    it("the menu's Contacts from another page starts fresh, and Back from there still finds the old list", async () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      const nav = withNavigationApi("k1");
+      const first = render(<ContactWorkspace />);
+      sortedSecondPage();
+      // To Tasks by a link: the browser announces the new entry while this screen is still up.
+      await nav.go("k2", "/dashboard/tasks");
+      first.unmount();
+
+      // The menu's Contacts: the screen draws while the browser is still on Tasks, then Next adds the new entry.
+      const fresh = render(<ContactWorkspace />);
+      expect(sortBox().value).toBe("name");
+      expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+      await nav.go("k3", "/dashboard/contacts");
+      expect(sortBox().value).toBe("name");
+      expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+      fresh.unmount();
+
+      // Tasks again by a link, then Back twice to the first list's entry: its list.
+      nav.set("k4", "/dashboard/tasks");
+      nav.set("k1", "/dashboard/contacts");
+      render(<ContactWorkspace />);
+      expect(sortBox().value).toBe("createdAt");
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+      // Nothing was ever remembered for the Tasks entries.
+      expect(recallContactList("owner", "k2")).toBeNull();
+      expect(recallContactList("owner", "k4")).toBeNull();
+    });
+
+    it("never changes anything while the browser announces an entry from inside Next's drawing; it acts just after", async () => {
+      realHook.use = true;
+      at("/dashboard/contacts/c3");
+      state.serve = () => paged(people(60), "Exhausted");
+      const nav = withNavigationApi("k1", "/dashboard/contacts/c3");
+      const errors = vi.spyOn(console, "error");
+      // Next writes the history (and so the browser announces the entry) inside a React insertion effect.
+      function HistoryWrite({ entry }: { entry: string | null }) {
+        useInsertionEffect(() => {
+          if (entry) nav.announce(entry, "/dashboard/contacts");
+        }, [entry]);
+        return null;
+      }
+      const { rerender } = render(<><ContactWorkspace selectedId={"c3" as never} /><HistoryWrite entry={null} /></>);
+      sortedSecondPage();
+      // The menu's Contacts from the open person.
+      fireEvent.click(link("/dashboard/contacts"));
+      await act(async () => {
+        rerender(<><ContactWorkspace /><HistoryWrite entry="k2" /></>);
+      });
+      expect(errors.mock.calls.flat().join(" ")).not.toMatch(/useInsertionEffect must not schedule updates/);
+      expect(sortBox().value).toBe("name");
+      expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+    });
+
+    it("a reload finds the list in this tab's storage", async () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      withNavigationApi("k1");
+      render(<ContactWorkspace />);
+      sortedSecondPage();
+      cleanup();
+
+      // A reload: a new document, so nothing in memory, the same entry key, the same tab's storage.
+      vi.resetModules();
+      const reloaded = await import("@/components/dashboard/contact-workspace");
+      render(<reloaded.ContactWorkspace />);
+      expect(sortBox().value).toBe("createdAt");
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+    });
+
+    it("the menu's Contacts from a person starts a fresh list on its new entry, and Back returns to the old one", async () => {
+      realHook.use = true;
+      at("/dashboard/contacts/c3");
+      state.serve = () => paged(people(60), "Exhausted");
+      const nav = withNavigationApi("k1", "/dashboard/contacts/c3");
+      const { rerender } = render(<ContactWorkspace selectedId={"c3" as never} />);
+      sortedSecondPage();
+
+      // A new tab changes nothing here.
+      fireEvent.click(link("/dashboard/contacts"), { metaKey: true });
+      // The click: this entry keeps its list until the new entry lands.
+      fireEvent.click(link("/dashboard/contacts"));
+      expect(sortBox().value).toBe("createdAt");
+      await nav.go("k2", "/dashboard/contacts");
+      rerender(<ContactWorkspace />);
+      expect(sortBox().value).toBe("name");
+      expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+
+      await nav.go("k1", "/dashboard/contacts/c3");
+      rerender(<ContactWorkspace selectedId={"c3" as never} />);
+      expect(sortBox().value).toBe("createdAt");
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+    });
+
+    it("the menu's Contacts on the list itself (the same address, which Next replaces) starts fresh at once", () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      withNavigationApi("k1");
+      render(<ContactWorkspace />);
+      sortedSecondPage();
+      fireEvent.click(link("/dashboard/contacts"));
+      expect(sortBox().value).toBe("name");
+      expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+    });
+
+    it("after a delete or Return to contacts (a new entry from inside the screen) the list keeps its place", async () => {
+      realHook.use = true;
+      at("/dashboard/contacts/c1");
+      state.serve = () => paged(people(100), "Exhausted");
+      const nav = withNavigationApi("k1", "/dashboard/contacts/c1");
+      const { rerender } = render(<ContactWorkspace selectedId={"c1" as never} />);
+      fireEvent.click(index().getByRole("button", { name: "Next" }));
+      fireEvent.click(index().getByRole("button", { name: "Next" }));
+      await nav.go("k2", "/dashboard/contacts");
+      rerender(<ContactWorkspace />);
+      expect(index().getByText("51–75 of 100")).toBeInTheDocument();
+      expect(window.location.search).toBe("");
+    });
+
+    it("puts a list back in one step: the controls and rows change together, and its search goes at once", async () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      let dateOrderReady = false;
+      const byDate = people(60).reverse();
+      state.serve = (args) =>
+        args.sort === "createdAt"
+          ? dateOrderReady
+            ? paged(args.search ? byDate.slice(0, 40) : byDate, "Exhausted")
+            : paged([], "LoadingFirstPage")
+          : paged(people(60), "Exhausted");
+      const nav = withNavigationApi("k1");
+      rememberContactList("owner", "k0", { ...contactListFromAddress(new URLSearchParams()), sort: "createdAt", search: "per", page: 1 });
+      const { rerender } = render(<ContactWorkspace />);
+      expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+      const asked = state.pagedArgs.length;
+
+      // Back to an entry whose list was "per", by date added, second page; its first page is still on the way.
+      await nav.go("k0", "/dashboard/contacts");
+      rerender(<ContactWorkspace />);
+      // Sent at once, not 300 ms later.
+      expect(state.pagedArgs.slice(asked)).toContainEqual({ sort: "createdAt", descending: false, search: "per" });
+      // Until it arrives, the controls and the rows both still show the list as it was.
+      expect(sortBox().value).toBe("name");
+      expect(searchBox().value).toBe("");
+      expect(index().getByText("Person 1")).toBeInTheDocument();
+      // The count waits too, as it does for any new order.
+      expect(index().getByText("Loading…")).toBeInTheDocument();
+
+      // It arrives: both change together.
+      dateOrderReady = true;
+      rerender(<ContactWorkspace />);
+      expect(sortBox().value).toBe("createdAt");
+      expect(searchBox().value).toBe("per");
+      expect(index().getByText("26–40 of 40")).toBeInTheDocument();
+      expect(index().queryByText("Person 1")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("without the Navigation API (the fallback: one list for the tab)", () => {
+    it("Back or Forward to the screen puts the tab's list back; arriving any other way starts fresh", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      expect("navigation" in window).toBe(false);
+      const first = render(<ContactWorkspace />);
+      sortedSecondPage();
+      first.unmount();
+
+      // Tasks, then the menu's Contacts: fresh.
+      const fresh = render(<ContactWorkspace />);
+      expect(sortBox().value).toBe("name");
+      expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+      sortedSecondPage();
+      fresh.unmount();
+
+      // Tasks, then Back: the browser's popstate comes first, then the screen, however long it takes to draw.
+      at("/dashboard/tasks");
+      at("/dashboard/contacts");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      vi.setSystemTime(Date.now() + 30_000);
+      const back = render(<ContactWorkspace />);
+      expect(sortBox().value).toBe("createdAt");
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+      back.unmount();
+
+      // Back to Tasks, then the menu's Contacts: the screen draws while the browser is still on Tasks: fresh.
+      at("/dashboard/tasks");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      fireEvent.click(link("/dashboard/contacts"));
+      const viaLink = render(<ContactWorkspace />);
+      expect(sortBox().value).toBe("name");
+      viaLink.unmount();
+
+      // Back to the list, but a link followed first (another page in between): fresh, the Back is used up.
+      at("/dashboard/contacts");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      fireEvent.click(link("/dashboard/today"));
+      render(<ContactWorkspace />);
+      expect(sortBox().value).toBe("name");
+    });
+
+    it("Back from another page restores even when the screen draws inside the Back itself, before the mark exists", () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      const first = render(<ContactWorkspace />);
+      sortedSecondPage();
+      first.unmount();
+      at("/dashboard/tasks");
+
+      // In the browser, React 19 draws the page Back returns to in the microtask after Next's popstate listener,
+      // so the screen can draw before this module's listener has marked anything. Here: the screen is drawn from a
+      // popstate listener with the mark wiped first, so only the event itself can say it is a Back.
+      let drawn: ReturnType<typeof render> | null = null;
+      const nextRouter = () => {
+        arrivalSettled();
+        expect((window as unknown as { event?: Event }).event?.type).toBe("popstate");
+        drawn = render(<ContactWorkspace />);
+      };
+      window.addEventListener("popstate", nextRouter);
+      at("/dashboard/contacts");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      window.removeEventListener("popstate", nextRouter);
+      expect(drawn).not.toBeNull();
+      expect(sortBox().value).toBe("createdAt");
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+      cleanup();
+
+      // Drawn inside any other event (a click on the menu's Contacts): not a Back, so fresh.
+      at("/dashboard/tasks");
+      const menu = link("/dashboard/contacts");
+      menu.addEventListener("click", () => {
+        render(<ContactWorkspace />);
+      });
+      fireEvent.click(menu);
+      expect(sortBox().value).toBe("name");
+    });
+
+    it("the menu's Contacts starts fresh at once, and opening a person keeps the list", () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      const { rerender } = render(<ContactWorkspace />);
+      sortedSecondPage();
+      at("/dashboard/contacts/c30");
+      rerender(<ContactWorkspace selectedId={"c30" as never} />);
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+      fireEvent.click(link("/dashboard/contacts"));
+      expect(sortBox().value).toBe("name");
+      expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+    });
+  });
+
+  describe("what is remembered, and how safely", () => {
+    const stored = () => JSON.parse(window.sessionStorage.getItem("realplatform.contactList.v1") ?? "null");
+
+    it("a tampered or stale entry is checked like an address: unknown values fall back, the search is cut to 200", () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      window.sessionStorage.setItem(
+        "realplatform.contactList.v1",
+        JSON.stringify({
+          user: "owner",
+          lists: [["tab", { search: "x".repeat(5000), sort: "bogus", source: "nowhere", reach: "everyone?", tag: "t".repeat(500), descending: "yes", page: -5 }]],
+        }),
+      );
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      render(<ContactWorkspace />);
+      expect(sortBox().value).toBe("name");
+      expect(searchBox().value).toHaveLength(200);
+      expect((screen.getByLabelText("Contact source") as HTMLSelectElement).value).toBe("all");
+      expect((screen.getByLabelText("Contact tag") as HTMLSelectElement).value).toBe("all");
+      expect((screen.getByLabelText("Email status") as HTMLSelectElement).value).toBe("all");
+      expect(screen.getByRole("button", { name: "Reverse contact sort order" })).toHaveTextContent("Ascending");
+      cleanup();
+
+      // Page numbers: not a whole number, below zero or absurdly far: the first page. The same rules as an address.
+      for (const page of [1.5, -1, 1001, "2", null]) {
+        expect(contactListFromAddress(new URLSearchParams()).page).toBe(0);
+        forgetContactLists();
+        window.sessionStorage.setItem("realplatform.contactList.v1", JSON.stringify({ user: "owner", lists: [["tab", { page }]] }));
+        window.dispatchEvent(new PopStateEvent("popstate"));
+        render(<ContactWorkspace />);
+        expect(index().getByText("1–25 of 60")).toBeInTheDocument();
+        cleanup();
+      }
+      expect(contactListFromAddress(new URLSearchParams("page=-3&sort=bogus&source=x")).page).toBe(0);
+      expect(contactListFromAddress(new URLSearchParams("page=1001")).page).toBe(0);
+      expect(contactListFromAddress(new URLSearchParams("page=2.5")).page).toBe(0);
+      expect(contactListFromAddress(new URLSearchParams(`search=${"y".repeat(5000)}`)).search).toHaveLength(200);
+    });
+
+    it("works without storage (private mode, full): no error, and Back still returns to the list in memory", () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      });
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new DOMException("Access is denied.", "SecurityError");
+      });
+      const first = render(<ContactWorkspace />);
+      sortedSecondPage();
+      first.unmount();
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      render(<ContactWorkspace />);
+      expect(index().getByText("26–50 of 60")).toBeInTheDocument();
+    });
+
+    it("keeps only the 30 most recent entries, holds nothing but the list's settings, and only for the person signed in", () => {
+      for (let i = 0; i < REMEMBERED_LISTS + 5; i++) {
+        rememberContactList("owner", `k${i}`, { ...contactListFromAddress(new URLSearchParams()), page: i % 3 });
+      }
+      const kept = stored();
+      expect(kept.user).toBe("owner");
+      expect(kept.lists).toHaveLength(REMEMBERED_LISTS);
+      expect(kept.lists[0][0]).toBe("k5");
+      expect(Object.keys(kept.lists[0][1]).sort()).toEqual(["descending", "page", "reach", "search", "sort", "source", "tag"]);
+
+      // Someone else signs in on this tab: none of it is theirs, and it goes.
+      forgetContactLists();
+      window.sessionStorage.setItem("realplatform.contactList.v1", JSON.stringify(kept));
+      expect(recallContactList("someone-else", "k9")).toBeNull();
+      expect(stored()).toBeNull();
+      // The person it belongs to still finds it.
+      forgetContactLists();
+      window.sessionStorage.setItem("realplatform.contactList.v1", JSON.stringify(kept));
+      expect(recallContactList("owner", "k9")).toMatchObject({ page: 0 });
+      expect(recallContactList("owner", "k8")).toMatchObject({ page: 2 });
+    });
+
+    it("signing out forgets every remembered list", () => {
+      realHook.use = true;
+      at("/dashboard/contacts");
+      state.serve = () => paged(people(60), "Exhausted");
+      const { rerender } = render(<ContactWorkspace />);
+      sortedSecondPage();
+      expect(stored()?.lists).toHaveLength(1);
+      state.signedIn = false;
+      rerender(<ContactWorkspace />);
+      expect(stored()).toBeNull();
+    });
+  });
+
+  it("a click on a row keeps that person open, even when the list changes before their page arrives", () => {
+    vi.useFakeTimers();
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = (args) => paged(args.search ? people(60).slice(5) : people(60), "Exhausted");
+    render(<ContactWorkspace />);
+    // The first person is shown on the right; typing, then clicking that row at once.
+    expect(screen.getByText("Open contact: c0")).toBeInTheDocument();
+    fireEvent.change(searchBox(), { target: { value: "person" } });
+    const row = index().getByText("Person 1").closest("a")!;
+    row.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(row);
+    // The search lands first, and its first match is someone else.
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(index().queryByText("Person 1")).not.toBeInTheDocument();
+    expect(screen.getByText("Open contact: c0")).toBeInTheDocument();
+  });
+
+  it("a clicked row is not left showing a person the address never reached: the pin lasts only a moment", () => {
+    vi.useFakeTimers();
     realHook.use = true;
     at("/dashboard/contacts");
     state.serve = () => paged(people(60), "Exhausted");
     const { rerender } = render(<ContactWorkspace />);
-    fireEvent.change(sortBox(), { target: { value: "createdAt" } });
+    const row = (name: string) => index().getByText(name).closest("a")!;
+    // A visit that never lands (cancelled, or far too slow): the click shows the person for a moment only.
+    row("Person 3").addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(row("Person 3"));
+    expect(screen.getByText("Open contact: c2")).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(1999); });
+    expect(screen.getByText("Open contact: c2")).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.getByText("Open contact: c0")).toBeInTheDocument();
+    expect(row("Person 1")).toHaveAttribute("aria-current", "page");
 
-    // Back to an entry that was on the third page by name, newest first.
-    state.params = "order=desc&page=2";
-    rerender(<ContactWorkspace />);
-    expect(sortBox().value).toBe("name");
-    expect(screen.getByRole("button", { name: "Reverse contact sort order" })).toHaveTextContent("Descending");
+    // A visit that lands: the person stays, now because the address names them.
+    row("Person 5").addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(row("Person 5"));
+    at("/dashboard/contacts/c4");
+    rerender(<ContactWorkspace selectedId={"c4" as never} />);
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(screen.getByText("Open contact: c4")).toBeInTheDocument();
+  });
+
+  it("a person link opened in a new tab carries the list, and the list takes it from there", () => {
+    realHook.use = true;
+    at("/dashboard/contacts/c52?page=2");
+    state.params = "page=2";
+    state.serve = () => paged(people(60), "Exhausted");
+    render(<ContactWorkspace selectedId={"c52" as never} />);
     expect(index().getByText("51–60 of 60")).toBeInTheDocument();
+    expect(index().getByText("Person 53").closest("a")).toHaveAttribute("href", "/dashboard/contacts/c52?page=2");
+  });
 
-    // The Contacts link in the menu: the defaults.
-    state.params = "";
-    rerender(<ContactWorkspace />);
-    expect(sortBox().value).toBe("name");
-    expect(index().getByText("1–25 of 60")).toBeInTheDocument();
-
-    // A link that opens the add form.
+  it("a link with ?new=true opens the add form", () => {
+    realHook.use = true;
+    at("/dashboard/contacts");
+    state.serve = () => paged(people(60), "Exhausted");
+    const { rerender } = render(<ContactWorkspace />);
     state.params = "new=true";
     rerender(<ContactWorkspace />);
     expect(screen.getByRole("heading", { name: "New Contact" })).toBeInTheDocument();
