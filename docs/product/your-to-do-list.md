@@ -99,6 +99,10 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Ask the attorney (two sentences on the new sheets, not blocking them):** the seller net sheet says "An estimate from the figures you entered; not a closing statement." and the offer comparison will say "The terms you entered, side by side. This sheet does not rank the offers or recommend one; each offer has its full terms." Are those the right words for a page a seller takes home?
 - **Ask two local title companies (when convenient):** who customarily pays for title insurance in each county you work in. Your build list wants a "county-aware" net sheet; the one being built uses only the figures you type, and the county part waits for this answer.
 
+- **Add property form: the first, biggest dark button shows a price.** "Fill in the form for about $0.03" sits above the address box, so a new agent meets a paid button before typing anything (a tester noticed on 2026-12-08; it did not press it). The form is finished, so the bot has not touched it. Recommendation: move that button below the address box and make it an outline button, so "Add property" is the one dark button.
+- **Your phone number prints raw on flyers and on the new net sheet** ("+12015550102" instead of "(201) 555-0102"). The flyer is finished, so the bot left both alone. Recommendation: let the bot format it in both places.
+- **The delete-a-property message gained two words.** It now reads "Its net sheet, photos, description, social posts, flyer and promo video are deleted with it…", because a deleted house's net sheet is now deleted too. Say if you want the old wording back.
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
