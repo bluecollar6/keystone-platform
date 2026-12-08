@@ -1,6 +1,33 @@
-import { query, mutation, internalMutation, internalQuery } from "./_generated/server";
+import { query, mutation, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+
+/** The most people a newsletter can name one by one; a tag reaches more. */
+const MAX_NAMED_RECIPIENTS = 2000;
+
+/**
+ * A contact named by id as a recipient, only if it belongs to this workspace and
+ * is not deleted. Every read and send goes through this, so an id from another
+ * workspace (or one saved before this check existed) never returns or sends anyone.
+ */
+async function ownContact(ctx: QueryCtx, organizationId: Id<"organizations">, id: Id<"contacts">) {
+  const contact = await ctx.db.get(id);
+  return contact && contact.organizationId === organizationId && !contact.deletedAt ? contact : null;
+}
+
+/** Can be sent a newsletter: has an email and has not asked to stop getting emails. */
+const canEmail = (contact: Doc<"contacts">) => !contact.unsubscribed && Boolean(contact.primaryEmail);
+
+/** The named recipients who would actually get it: this workspace's, not deleted, emailable, each once. */
+async function namedRecipients(ctx: QueryCtx, organizationId: Id<"organizations">, ids: Id<"contacts">[]) {
+  const recipients: Doc<"contacts">[] = [];
+  for (const id of new Set(ids)) {
+    const contact = await ownContact(ctx, organizationId, id);
+    if (contact && canEmail(contact)) recipients.push(contact);
+  }
+  return recipients;
+}
 
 const blockValidator = v.object({
   type: v.string(),
@@ -112,6 +139,21 @@ export const update = mutation({
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
     }
+    // People named one by one must be this workspace's own, and must not have asked to stop getting emails.
+    if (args.recipientContactIds !== undefined) {
+      const ids = [...new Set(args.recipientContactIds)];
+      if (ids.length > MAX_NAMED_RECIPIENTS) {
+        throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
+      }
+      for (const id of ids) {
+        const contact = await ownContact(ctx, org._id, id);
+        if (!contact) throw new Error("Some of those people are not in your contacts. Reload and choose again.");
+        if (contact.unsubscribed) {
+          throw new Error(`${contact.primaryName} asked not to get emails, so they cannot be added.`);
+        }
+      }
+      patch.recipientContactIds = ids;
+    }
 
     await ctx.db.patch(args.id, patch);
   },
@@ -141,7 +183,7 @@ export const schedule = mutation({
       newsletter.recipientFilter === "manual" &&
       newsletter.recipientContactIds
     ) {
-      recipientCount = newsletter.recipientContactIds.length;
+      recipientCount = (await namedRecipients(ctx, org._id, newsletter.recipientContactIds)).length;
     } else if (newsletter.recipientFilter === "tags" && newsletter.recipientTags) {
       const recipientTags = newsletter.recipientTags;
       const contacts = await ctx.db
@@ -222,7 +264,10 @@ export const getRecipientCount = query({
     const { org } = await getAuthenticatedOrg(ctx);
 
     if (args.recipientFilter === "manual" && args.recipientContactIds) {
-      return args.recipientContactIds.length;
+      if (args.recipientContactIds.length > MAX_NAMED_RECIPIENTS) {
+        throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
+      }
+      return (await namedRecipients(ctx, org._id, args.recipientContactIds)).length;
     }
 
     const contacts = await ctx.db
@@ -337,19 +382,8 @@ export const getRecipients = internalQuery({
   },
   handler: async (ctx, args) => {
     if (args.recipientFilter === "manual" && args.recipientContactIds) {
-      const contacts = [];
-      for (const id of args.recipientContactIds) {
-        const contact = await ctx.db.get(id);
-        if (
-          contact &&
-          !contact.deletedAt &&
-          !contact.unsubscribed &&
-          contact.primaryEmail
-        ) {
-          contacts.push(contact);
-        }
-      }
-      return contacts;
+      // Checked again at send time: only this newsletter's own workspace, never a deleted or unsubscribed person.
+      return await namedRecipients(ctx, args.organizationId, args.recipientContactIds);
     }
 
     const allContacts = await ctx.db
