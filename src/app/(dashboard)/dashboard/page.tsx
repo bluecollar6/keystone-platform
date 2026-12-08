@@ -265,7 +265,9 @@ function FullDashboardPage() {
     },
     {
       label: "New Leads (7d)",
-      value: stats?.newLeadsCount?.toString() ?? "—",
+      value: stats
+        ? `${stats.newLeadsCount.toLocaleString("en-US")}${stats.newLeadsMore ? "+" : ""}`
+        : "—",
       icon: UserPlus,
       href: "/dashboard/contacts",
     },

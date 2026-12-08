@@ -4,6 +4,7 @@ import { internalAction } from "./_generated/server";
 import { internal as _internal } from "./_generated/api";
 import { sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
+import { reportCount } from "./lib/reportCounts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
@@ -112,6 +113,7 @@ export const sendWeeklyReports = internalAction({
 
 interface WeeklyStats {
   newContacts: number;
+  newContactsMore: boolean;
   hotLeads: Array<{ name: string; score: number }>;
   upcomingDeadlines: Array<{
     propertyAddress: string;
@@ -120,6 +122,7 @@ interface WeeklyStats {
   qrScans: number;
   emailsSent: number;
   smsSent: number;
+  messagesMore: boolean;
 }
 
 function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): string {
@@ -158,7 +161,7 @@ function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): string {
     <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px">
       <tr>
         <td style="text-align:center;padding:16px;background:#f8f9fa;border-radius:8px">
-          <div style="font-size:32px;font-weight:700;color:#1a1a2e">${stats.newContacts}</div>
+          <div style="font-size:32px;font-weight:700;color:#1a1a2e">${reportCount(stats.newContacts, stats.newContactsMore)}</div>
           <div style="font-size:12px;color:#666;text-transform:uppercase;letter-spacing:0.5px">New Contacts</div>
         </td>
         <td width="12"></td>
@@ -168,7 +171,7 @@ function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): string {
         </td>
         <td width="12"></td>
         <td style="text-align:center;padding:16px;background:#f8f9fa;border-radius:8px">
-          <div style="font-size:32px;font-weight:700;color:#1a1a2e">${stats.emailsSent}</div>
+          <div style="font-size:32px;font-weight:700;color:#1a1a2e">${reportCount(stats.emailsSent, stats.messagesMore)}</div>
           <div style="font-size:12px;color:#666;text-transform:uppercase;letter-spacing:0.5px">Emails Sent</div>
         </td>
       </tr>

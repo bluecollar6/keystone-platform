@@ -3,6 +3,7 @@
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { logger } from "./lib/logger";
+import { reportCount } from "./lib/reportCounts";
 
 /**
  * Weekly digest: summarize the week's activity per org and create alerts.
@@ -36,16 +37,16 @@ export const sendWeeklyDigest = internalAction({
         const parts: string[] = [];
         parts.push(`Weekly Digest for ${org.name}:`);
         if (summary.newContactsCount > 0) {
-          parts.push(`- ${summary.newContactsCount} new contact(s)`);
+          parts.push(`- ${reportCount(summary.newContactsCount, summary.newContactsMore)} new contact(s)`);
         }
         if (summary.totalActivities > 0) {
           parts.push(`- ${summary.totalActivities} total activities`);
         }
         if (summary.communicationsSent > 0) {
-          parts.push(`- ${summary.communicationsSent} messages sent`);
+          parts.push(`- ${reportCount(summary.communicationsSent, summary.messagesMore)} messages sent`);
         }
         if (summary.communicationsReceived > 0) {
-          parts.push(`- ${summary.communicationsReceived} messages received`);
+          parts.push(`- ${reportCount(summary.communicationsReceived, summary.messagesMore)} messages received`);
         }
 
         // Activity breakdown

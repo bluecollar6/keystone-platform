@@ -1,6 +1,7 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { wentThrough } from "./lib/lastContacted";
+import { countNewContacts, messagesSince, topScoredContacts } from "./lib/reportCounts";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_CONTACTS_FOR_REPORT = 10;
@@ -43,28 +44,15 @@ export const getWeeklyStats = internalQuery({
     const now = Date.now();
     const weekAgo = now - SEVEN_DAYS_MS;
 
-    // New contacts this week
-    const allContacts = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", args.organizationId)
-      )
-      .collect();
-    const newContacts = allContacts.filter(
-      (c) => c.createdAt >= weekAgo && !c.deletedAt
-    ).length;
+    // New contacts this week, through the created-date index (at most 4,000 read)
+    const fresh = await countNewContacts(ctx, args.organizationId, weekAgo);
+    const newContacts = fresh.count;
 
-    // Hot leads (score > 70)
-    const hotLeads = allContacts
-      .filter(
-        (c) =>
-          !c.deletedAt &&
-          c.behavioralScore !== undefined &&
-          c.behavioralScore > 70
-      )
-      .sort((a, b) => (b.behavioralScore ?? 0) - (a.behavioralScore ?? 0))
-      .slice(0, 5)
-      .map((c) => ({ name: c.primaryName, score: c.behavioralScore ?? 0 }));
+    // Hot leads (score > 70): the top 5 through the score index
+    const hotLeads = (await topScoredContacts(ctx, args.organizationId, 70, 5)).map((c) => ({
+      name: c.primaryName,
+      score: c.behavioralScore ?? 0,
+    }));
 
     // QR scans this week
     const recentActivity = await ctx.db
@@ -100,35 +88,26 @@ export const getWeeklyStats = internalQuery({
         closingDate: t.closingDate,
       }));
 
-    // Emails sent this week (only ones that went out, not failed or queued)
-    const communications = await ctx.db
-      .query("communications")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", args.organizationId)
-      )
-      .collect();
-    const emailsSent = communications.filter(
-      (c) =>
-        c.channel === "email" &&
-        c.direction === "outbound" &&
-        wentThrough(c.status) &&
-        c.createdAt >= weekAgo
+    // Emails and texts sent this week (only ones that went out, not failed or queued), from this
+    // week's messages alone (at most 4,000 read)
+    const week = await messagesSince(ctx, args.organizationId, weekAgo);
+    const emailsSent = week.messages.filter(
+      (c) => c.channel === "email" && c.direction === "outbound" && wentThrough(c.status)
     ).length;
-    const smsSent = communications.filter(
-      (c) =>
-        c.channel === "sms" &&
-        c.direction === "outbound" &&
-        wentThrough(c.status) &&
-        c.createdAt >= weekAgo
+    const smsSent = week.messages.filter(
+      (c) => c.channel === "sms" && c.direction === "outbound" && wentThrough(c.status)
     ).length;
 
     return {
       newContacts,
+      // More than were read: the report shows "4,000+" (or the figure with a "+").
+      newContactsMore: fresh.more,
       hotLeads,
       qrScans,
       upcomingDeadlines,
       emailsSent,
       smsSent,
+      messagesMore: week.more,
     };
   },
 });

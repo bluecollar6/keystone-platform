@@ -72,6 +72,7 @@ import type * as lib_pinnedFetch from "../lib/pinnedFetch.js";
 import type * as lib_propertyStages from "../lib/propertyStages.js";
 import type * as lib_propertyVideo from "../lib/propertyVideo.js";
 import type * as lib_publicForms from "../lib/publicForms.js";
+import type * as lib_reportCounts from "../lib/reportCounts.js";
 import type * as lib_resendSend from "../lib/resendSend.js";
 import type * as lib_smsConsent from "../lib/smsConsent.js";
 import type * as lib_subdomains from "../lib/subdomains.js";
@@ -202,6 +203,7 @@ declare const fullApi: ApiFromModules<{
   "lib/propertyStages": typeof lib_propertyStages;
   "lib/propertyVideo": typeof lib_propertyVideo;
   "lib/publicForms": typeof lib_publicForms;
+  "lib/reportCounts": typeof lib_reportCounts;
   "lib/resendSend": typeof lib_resendSend;
   "lib/smsConsent": typeof lib_smsConsent;
   "lib/subdomains": typeof lib_subdomains;

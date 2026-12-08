@@ -1,5 +1,6 @@
 import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
+import { countNewContacts, messagesSince } from "./lib/reportCounts";
 
 /**
  * Create an alert for an organization.
@@ -49,16 +50,13 @@ export const getWeeklyActivitySummary = internalQuery({
     since: v.number(),
   },
   handler: async (ctx, args) => {
-    const activities = await ctx.db
+    // The week's activity alone, through the time index.
+    const recentActivities = await ctx.db
       .query("contactActivity")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", args.organizationId)
+      .withIndex("by_organizationId_timestamp", (q) =>
+        q.eq("organizationId", args.organizationId).gte("timestamp", args.since)
       )
       .collect();
-
-    const recentActivities = activities.filter(
-      (a) => a.timestamp >= args.since
-    );
 
     // Summarize by type
     const summary: Record<string, number> = {};
@@ -67,34 +65,20 @@ export const getWeeklyActivitySummary = internalQuery({
         (summary[activity.activityType] ?? 0) + 1;
     }
 
-    // Get new contacts this week
-    const contacts = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", args.organizationId)
-      )
-      .collect();
+    // New contacts this week, through the created-date index (at most 4,000 read)
+    const fresh = await countNewContacts(ctx, args.organizationId, args.since);
 
-    const newContacts = contacts.filter(
-      (c) => c.createdAt >= args.since && !c.deletedAt
-    );
-
-    // Get communications sent
-    const communications = await ctx.db
-      .query("communications")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", args.organizationId)
-      )
-      .collect();
-
-    const recentComms = communications.filter(
-      (c) => c.createdAt >= args.since
-    );
+    // This week's messages alone (at most 4,000 read)
+    const week = await messagesSince(ctx, args.organizationId, args.since);
+    const recentComms = week.messages;
 
     return {
       totalActivities: recentActivities.length,
       activityBreakdown: summary,
-      newContactsCount: newContacts.length,
+      newContactsCount: fresh.count,
+      // More than were read: the digest shows "4,000+" (or the figure with a "+").
+      newContactsMore: fresh.more,
+      messagesMore: week.more,
       communicationsSent: recentComms.filter((c) => c.direction === "outbound")
         .length,
       communicationsReceived: recentComms.filter(

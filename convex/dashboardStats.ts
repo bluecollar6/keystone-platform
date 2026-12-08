@@ -1,6 +1,7 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg } from "./auth";
+import { countNewContacts, topScoredContacts } from "./lib/reportCounts";
 
 /**
  * Aggregate dashboard statistics for the authenticated org.
@@ -13,7 +14,7 @@ import { getAuthenticatedOrg } from "./auth";
  * - activeTransactionCount: transactions with status "active"
  * - pendingTransactionValue: sum of price on pending transactions
  * - pendingTransactionCount: number of pending transactions
- * - newLeadsCount: contacts created in the last 7 days
+ * - newLeadsCount: contacts created in the last 7 days, at most 4,000 (newLeadsMore says there were more)
  * - upcomingShowings: next 5 showings with contact/listing enrichment
  * - hotLeads: top 8 contacts by behavioral score (score > 0)
  * - recentActivity: last 10 org-wide contact activity events with contact names
@@ -89,28 +90,17 @@ export const get = query({
 
     // ─── New Leads (last 7 days) ──────────────────────────────────────────
     const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
-    const allContacts = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .collect();
+    const fresh = await countNewContacts(ctx, org._id, sevenDaysAgo);
+    const newLeadsCount = fresh.count;
 
-    const activeContacts = allContacts.filter((c) => !c.deletedAt);
-    const newLeadsCount = activeContacts.filter(
-      (c) => c.createdAt >= sevenDaysAgo
-    ).length;
-
-    // ─── Hot Leads (top 8 by behavioral score) ────────────────────────────
-    const hotLeads = activeContacts
-      .filter((c) => c.behavioralScore && c.behavioralScore > 0)
-      .sort((a, b) => (b.behavioralScore ?? 0) - (a.behavioralScore ?? 0))
-      .slice(0, 8)
-      .map((c) => ({
-        _id: c._id,
-        name: c.primaryName,
-        score: c.behavioralScore ?? 0,
-        source: c.source,
-        lastContactedAt: c.lastContactedAt,
-      }));
+    // ─── Hot Leads (top 8 by behavioral score, through the score index) ───
+    const hotLeads = (await topScoredContacts(ctx, org._id, 0, 8)).map((c) => ({
+      _id: c._id,
+      name: c.primaryName,
+      score: c.behavioralScore ?? 0,
+      source: c.source,
+      lastContactedAt: c.lastContactedAt,
+    }));
 
     // ─── Recent Activity (last 10 events, enriched) ──────────────────────
     const rawActivity = await ctx.db
@@ -141,6 +131,7 @@ export const get = query({
       pendingTransactionValue,
       pendingTransactionCount: pendingTransactions.length,
       newLeadsCount,
+      newLeadsMore: fresh.more, // more than 4,000: shown "4,000+"
       upcomingShowings,
       hotLeads,
       recentActivity,

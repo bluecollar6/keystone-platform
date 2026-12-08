@@ -390,6 +390,24 @@ export default defineSchema({
     .index("by_contactId", ["contactId"])
     .index("by_organizationId", ["organizationId"]),
 
+  // ─── A tag rename or removal still going through the contacts (tags.ts) ─────
+  // The first 1,000 contacts change at once; beyond that the rest go in the
+  // background, a page at a time, while this row exists. One per workspace.
+  // While it exists, tags written to any contact come out already changed.
+  tagChanges: defineTable({
+    organizationId: v.id("organizations"),
+    kind: v.union(v.literal("rename"), v.literal("remove")),
+    from: v.string(),
+    to: v.optional(v.string()), // the new name, or the tag a removed tag's contacts move to
+    cursor: v.string(), // the next page of contacts
+    updated: v.number(), // contacts changed so far
+    resumes: v.optional(v.number()), // times resumed at this cursor after stalling; it gives up after 3
+    startedAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_updatedAt", ["updatedAt"]),
+
   // ─── A text still being matched (sms.ts) ─────
   // A STOP, or a reply whose number no contact has as a match key, is matched by
   // looking through the workspace's contacts a page at a time in the background.
@@ -488,6 +506,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_and_createdAt", ["organizationId", "createdAt"]) // the week's messages, for the reports
     .index("by_contactId", ["contactId"])
     .index("by_externalId", ["externalId"]),
 

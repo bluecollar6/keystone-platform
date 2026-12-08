@@ -3,6 +3,10 @@ import { type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { type Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg } from "./auth";
+import { topScoredContacts } from "./lib/reportCounts";
+
+/** The most scoring.getHotLeads lists at once. */
+const HOT_LEADS_MAX = 50;
 
 // ─── Scoring weights ─────────────────────────────────────────────────────────
 
@@ -258,15 +262,8 @@ export const getHotLeads = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    const contacts = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .collect();
-
-    const hotLeads = contacts
-      .filter((c) => !c.deletedAt && (c.behavioralScore ?? 0) > 0)
-      .sort((a, b) => (b.behavioralScore ?? 0) - (a.behavioralScore ?? 0))
-      .slice(0, args.limit ?? 10);
+    // Through the score index: only the top ones are read (at most 50).
+    const hotLeads = await topScoredContacts(ctx, org._id, 0, Math.max(0, Math.min(args.limit ?? 10, HOT_LEADS_MAX)));
 
     // Enrich with recent activity summary
     const enriched = await Promise.all(
