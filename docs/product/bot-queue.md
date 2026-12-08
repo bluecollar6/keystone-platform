@@ -33,9 +33,9 @@ bottom, then the build list.
 | 19 | Open house QR code and sign-in sheet made from the property | Launch kit | medium | yes | ready |
 | 20 | The caption and hashtags next to each reel, with a Copy button | Launch kit | small | no | ready |
 | 21 | Content page: watch and download the film and reels, and download the flyer | Property page | medium | tiny | ready |
-| 22 | Log showings and feedback on a Live property; a drafted seller update to approve and copy | Property page / Live | large | yes | ready |
+| 22 | Log showings and feedback on a Live property; a drafted seller update to approve and copy | Property page / Live | large | yes | planning (builder-2): a third tool on Live beside Net sheet and Offers |
 | 23 | Moving a property to Under contract offers to open and link a transaction checklist | Property page / Live | medium | yes | ready (the deals screen is hidden) |
-| 26 | Onboarding "bring contacts" step opens the working import | Old Keystone plan | small | no | ready |
+| 26 | Onboarding "bring contacts" step opens the working import | Old Keystone plan | small | no | done 82bf300 |
 | 27 | Upload a file to a deal; download all as one file | Old Keystone plan | medium | yes | ready (hidden screen) |
 | 28 | Deal deadlines card on Today, in-app reminders, month calendar | Old Keystone plan | large | yes | ready (hidden screen) |
 | 29 | Open house sign-in: match returning visitors by phone, work without a QR code | Old Keystone plan | medium | yes | ready (hidden page) |
@@ -47,7 +47,7 @@ bottom, then the build list.
 | 35 | "New price" on a Live property: price history and a relaunch with the existing posts | Build list #4 | large | yes | ready |
 | 36 | Florida stage checklist steps (flood disclosure, condo and estoppel clocks, wire warning) | Build list #10 | medium | yes | ready (wording needs an attorney) |
 | 37 | Seller net sheet with costs the agent types | Build list #8 | medium | yes | done 555ef8c (two reviews, walks C then B; a small follow-up set from the second walk is with builder-2; county-aware part waits for title companies) |
-| 38 | Offer comparison sheet | Build list #16 | medium | yes | building (builder-2), after the #37 follow-up set; no buyer-agent pay field, no ranking |
+| 38 | Offer comparison sheet | Build list #16 | medium | yes | done 0657d27 (three reviews, walks C, C, B; seconds in the file name to follow) |
 | 39 | Homestead filing reminder step on Closed | Build list #19 | small | tiny | ready |
 
 ## Done
