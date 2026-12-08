@@ -23,7 +23,6 @@ bottom, then the build list.
 | # | What | Section | Size | Needs backend change | State |
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
-| 41 | Adding a property: attach photos as they upload, so closing the tab does not leave a house with none; note an interrupted upload next time | Getting started | medium | yes | ready (changes the shared upload hook: plan carefully) |
 | 41 | (waiting for Colin's yes: it changes the Photos tool's upload) Attach photos as they upload; say when an upload was interrupted; clean up leftovers. Plan written by builder-2 on 2026-12-08 | Getting started | medium | yes | needs the owner |
 | 52 | True per-visitor limits on the public forms and property search (rule 5): route them through HTTP actions or Next handlers | Security, before those pages are public | medium | yes | ready (hidden pages) |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
@@ -47,8 +46,8 @@ bottom, then the build list.
 | 34 | A record for each deal document: status, versions, history, five-year keeping | Research | large | yes | ready (hidden screen) |
 | 35 | "New price" on a Live property: price history and a relaunch with the existing posts | Build list #4 | large | yes | ready |
 | 36 | Florida stage checklist steps (flood disclosure, condo and estoppel clocks, wire warning) | Build list #10 | medium | yes | ready (wording needs an attorney) |
-| 37 | Seller net sheet with costs the agent types | Build list #8 | medium | yes | ready |
-| 38 | Offer comparison sheet | Build list #16 | medium | yes | ready |
+| 37 | Seller net sheet with costs the agent types | Build list #8 | medium | yes | building (builder-2; built, uncommitted; in review and a walk; the county-aware part left out, waits for title companies) |
+| 38 | Offer comparison sheet | Build list #16 | medium | yes | planned and approved (builder-2); build after #37 is saved; no buyer-agent pay field, no ranking |
 | 39 | Homestead filing reminder step on Closed | Build list #19 | small | tiny | ready |
 
 ## Done

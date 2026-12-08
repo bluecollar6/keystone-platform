@@ -96,6 +96,9 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Try once in Safari (the testers cannot):** on Contacts, sort by date added, go to page 2, open a person, press Back: you should be on page 2 with the same order. Then click Tasks in the menu and press Back: the same. Then click Contacts in the menu: it should start fresh.
 - **Convex says "Your projects are above the Free plan limits. Decrease your usage or upgrade to avoid service interruption."** Seen on 2026-12-07 and again on 2026-12-08. The testers have added several thousand pretend contacts and photos over two days. Look at your Convex dashboard; tell the bot to clear the pretend workspaces if that is the cause.
 
+- **Ask the attorney (two sentences on the new sheets, not blocking them):** the seller net sheet says "An estimate from the figures you entered; not a closing statement." and the offer comparison will say "The terms you entered, side by side. This sheet does not rank the offers or recommend one; each offer has its full terms." Are those the right words for a page a seller takes home?
+- **Ask two local title companies (when convenient):** who customarily pays for title insurance in each county you work in. Your build list wants a "county-aware" net sheet; the one being built uses only the figures you type, and the county part waits for this answer.
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
