@@ -2,6 +2,7 @@ import { internalMutation, internalQuery, type MutationCtx } from "./_generated/
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { NOT_SENT_BECAUSE } from "./lib/resendSend";
+import { unknownMergeFieldsMessage } from "./lib/mergeFields";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -155,7 +156,37 @@ export const recordFailedSend = internalMutation({
   },
 });
 
-export const EMAIL_NOT_SET_UP_ALERT = `Drip emails are waiting because ${NOT_SENT_BECAUSE.not_set_up}. They have not gone out, and will be tried again each day.`;
+/**
+ * A drip step was not sent because its template uses a {{field}} that cannot
+ * be filled in. The enrollment is left as it is (it waits on this step), and
+ * the agent is told once per template, not on every daily run or per contact.
+ */
+export const alertUnknownMergeFields = internalMutation({
+  args: { templateId: v.id("emailTemplates"), unknown: v.array(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const template = await ctx.db.get(args.templateId);
+    if (!template) return null;
+    const message = `Drip messages that use the template "${template.name}" are waiting and have not been sent. ${unknownMergeFieldsMessage(args.unknown)}`;
+    // Once per template: the same alert among this workspace's recent ones means the agent has been told.
+    const recent = await ctx.db
+      .query("alerts")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", template.organizationId))
+      .order("desc")
+      .take(500);
+    if (recent.some((alert) => alert.type === "system" && alert.message === message)) return null;
+    await ctx.db.insert("alerts", {
+      organizationId: template.organizationId,
+      type: "system",
+      message,
+      isRead: false,
+      createdAt: Date.now(),
+    });
+    return null;
+  },
+});
+
+export const EMAIL_NOT_SET_UP_ALERT =`Drip emails are waiting because ${NOT_SENT_BECAUSE.not_set_up}. They have not gone out, and will be tried again each day.`;
 
 /** One "sending is not set up" alert per organization per day, however many contacts are waiting. */
 async function alertSendingNotSetUp(ctx: MutationCtx, organizationId: Id<"organizations">) {

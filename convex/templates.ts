@@ -1,32 +1,47 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { fillMergeFields, MERGE_FIELD_SAMPLES, refuseUnknownMergeFields } from "./lib/mergeFields";
 
 /**
- * Supported template variables and their sample values for preview.
+ * Supported template variables and their sample values for preview (the one
+ * list, in convex/lib/mergeFields.ts, shared with the preview in the browser).
  */
-export const TEMPLATE_VARIABLES = {
-  "{{firstName}}": "John",
-  "{{lastName}}": "Smith",
-  "{{spouseName}}": "Jane",
-  "{{agentName}}": "Agent Name",
-  "{{agentPhone}}": "(555) 123-4567",
-  "{{agentEmail}}": "agent@example.com",
-  "{{companyName}}": "Acme Realty",
-} as const;
+export const TEMPLATE_VARIABLES = MERGE_FIELD_SAMPLES;
 
 /**
- * Replace template variables with actual contact/org data.
+ * The merge fields for one person, as drips and newsletters fill them: the
+ * contact's names, the agent's (the workspace owner's) details, and the company.
+ */
+export function mergeFields(
+  contact: { primaryName: string; spouseName?: string },
+  agent: { name?: string; phone?: string; email?: string } | null | undefined,
+  org: { name: string },
+): Record<string, string> {
+  return {
+    "{{firstName}}": contact.primaryName.split(" ")[0] ?? "",
+    "{{lastName}}": contact.primaryName.split(" ").slice(1).join(" ") ?? "",
+    "{{spouseName}}": contact.spouseName ?? "",
+    "{{agentName}}": agent?.name ?? org.name,
+    "{{agentPhone}}": agent?.phone ?? "",
+    "{{agentEmail}}": agent?.email ?? "",
+    "{{companyName}}": org.name,
+  };
+}
+
+/**
+ * Replace template variables with actual contact/org data, in one pass (text
+ * that was put in is never read again). For an HTML body ("html") every value
+ * is escaped, so a name can never become a link or markup; for a subject or a
+ * text message ("text") it goes in as it is. A field we cannot fill is left as
+ * typed: sends refuse those first (unknownMergeFields).
  */
 export function substituteVariables(
   text: string,
-  data: Record<string, string>
+  data: Record<string, string>,
+  as: "html" | "text",
 ): string {
-  let result = text;
-  for (const [key, value] of Object.entries(data)) {
-    result = result.replaceAll(key, value);
-  }
-  return result;
+  return fillMergeFields(text, data, as);
 }
 
 /**
@@ -94,6 +109,8 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
+    // A field nothing can fill would stop every drip step that uses this template, so it is refused here.
+    refuseUnknownMergeFields(args.subject, args.body);
 
     return await ctx.db.insert("emailTemplates", {
       organizationId: org._id,
@@ -132,6 +149,7 @@ export const update = mutation({
     if (!template || template.organizationId !== org._id) {
       throw new Error("Template not found");
     }
+    refuseUnknownMergeFields(args.subject ?? "", args.body ?? "");
 
     const { id: _id, ...updates } = args;
     // Filter out undefined values

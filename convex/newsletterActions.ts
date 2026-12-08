@@ -7,6 +7,8 @@ import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
+import { mergeFields, substituteVariables } from "./templates";
+import { unknownMergeFields } from "./lib/mergeFields";
 
 /**
  * Send a newsletter to all recipients via Resend.
@@ -27,6 +29,20 @@ export const sendNewsletter = internalAction({
 
     if (!newsletter) {
       logger.error(`Newsletter ${args.newsletterId} not found`);
+      return;
+    }
+    // Only a newsletter marked as sending is sent: a stray second run, or one after it was closed, sends nothing.
+    if (newsletter.status !== "sending") {
+      logger.warn(`Newsletter ${args.newsletterId} is ${newsletter.status}, not sending, so it was not sent`);
+      return;
+    }
+
+    // Refused when it was sent or scheduled; checked again in case it was scheduled before that check existed.
+    const unknown = unknownMergeFields(newsletter.subject, newsletter.body);
+    if (unknown.length > 0) {
+      logger.error(`Newsletter ${args.newsletterId} was not sent: it uses ${unknown.join(", ")}, which cannot be filled in`);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await ctx.runMutation((internal as any).newsletters.markFailed, { id: args.newsletterId });
       return;
     }
 
@@ -60,9 +76,16 @@ export const sendNewsletter = internalAction({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await ctx.runMutation((internal as any).newsletters.markFailed, {
         id: args.newsletterId,
+        reason: "no_recipients",
       });
       return;
     }
+    // The agent merge fields come from the workspace owner, as for drips.
+    const agent = await ctx.runQuery(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (internal as any).newsletters.getAgentInternal,
+      { organizationId: newsletter.organizationId }
+    );
 
     // Send via Resend in batches
     let sentCount = 0;
@@ -79,14 +102,19 @@ export const sendNewsletter = internalAction({
         const batch = recipients.slice(i, i + BATCH_SIZE);
 
         const emails = batch.map(
-          (contact: { _id: string; primaryEmail: string; primaryName: string }) => ({
+          (contact: { _id: string; primaryEmail: string; primaryName: string; spouseName?: string }) => {
+            // {{firstName}} and the other merge fields filled for this person, exactly as drips fill them.
+            const fields = mergeFields(contact, agent, org);
+            return {
             from: fromEmail,
             to: contact.primaryEmail,
-            subject: newsletter.subject,
-            html: newsletter.body,
+            subject: substituteVariables(newsletter.subject, fields, "text"),
+            // Every value escaped, so a name can never become a link or markup in the email.
+            html: substituteVariables(newsletter.body, fields, "html"),
             // Comes back on the email service's events: only cross-checked against our own record.
             tags: [{ name: "contact", value: contact._id }],
-          })
+            };
+          }
         );
 
         try {
@@ -120,6 +148,8 @@ export const sendNewsletter = internalAction({
                   contactId: contact._id,
                   toEmail: contact.primaryEmail,
                   externalId: ids[index].id,
+                  // The subject this person got, merge fields filled, for their history.
+                  subject: emails[index].subject,
                 }))
               : [];
             try {
@@ -176,7 +206,10 @@ export const sendNewsletter = internalAction({
 export const processScheduledNewsletters = internalAction({
   args: {},
   handler: async (ctx) => {
-     
+    // First close any send that stopped (or, from before Send now started one, never began).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await ctx.runMutation((internal as any).newsletters.closeStalledSends, {});
+
     const due = await ctx.runQuery(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (internal as any).newsletters.getDueNewsletters,

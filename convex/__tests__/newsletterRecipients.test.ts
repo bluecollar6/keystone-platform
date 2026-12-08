@@ -77,10 +77,10 @@ describe("newsletters: people named one by one belong to the workspace", () => {
   it("never counts another workspace's person, or a deleted, stopped or email-less one", async () => {
     const { ids, asA, asB } = await seeded();
     const count = (recipientContactIds: Id<"contacts">[]) =>
-      asA.query(api.newsletters.getRecipientCount, { recipientFilter: "manual", recipientContactIds });
+      asA.query(api.newsletters.getRecipientCount, { recipientFilter: "manual", recipientContactIds }).then((answer) => answer.count);
     expect(await count([ids.bob])).toBe(0);
     expect(await count([ids.ann, ids.ann, ids.bob, ids.deleted, ids.stopped, ids.noEmail])).toBe(1);
-    expect(await asB.query(api.newsletters.getRecipientCount, { recipientFilter: "manual", recipientContactIds: [ids.ann] })).toBe(0);
+    expect(await asB.query(api.newsletters.getRecipientCount, { recipientFilter: "manual", recipientContactIds: [ids.ann] })).toEqual({ count: 0, more: false });
   });
 
   it("an older row holding another workspace's person schedules and sends only its own", async () => {
@@ -106,7 +106,7 @@ describe("newsletters: people named one by one belong to the workspace", () => {
         await t.query(internal.newsletters.getRecipients, { organizationId: a, recipientFilter, recipientTags: ["Buyer"] })
       ).map((c: { primaryName: string }) => c.primaryName);
       expect(names).toEqual(["Ann Own"]);
-      expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter, recipientTags: ["Buyer"] })).toBe(1);
+      expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter, recipientTags: ["Buyer"] })).toEqual({ count: 1, more: false });
     }
     const tagged = await asA.mutation(api.newsletters.create, { name: "Buyers", subject: "Buyers" });
     await asA.mutation(api.newsletters.update, { id: tagged, recipientFilter: "tags", recipientTags: ["Buyer"] });

@@ -1,0 +1,190 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import { fillMergeFields, unknownMergeFields, unknownMergeFieldsMessage } from "../lib/mergeFields";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+
+// The email service is a stubbed fetch: nothing is sent to anyone.
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+type T = ReturnType<typeof createTestConvex>;
+type Email = { to: string | string[]; subject: string; html: string };
+
+/** Answers both the newsletter batch call (an array) and a single drip email. */
+function stubResend() {
+  vi.stubEnv("RESEND_API_KEY", "re_test_key");
+  const sent: Email[] = [];
+  const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+    const payload = JSON.parse(String(init?.body)) as Email | Email[];
+    const emails = Array.isArray(payload) ? payload : [payload];
+    sent.push(...emails);
+    const body = Array.isArray(payload) ? { data: emails.map((_, i) => ({ id: `re_${sent.length}_${i}` })) } : { id: `re_${sent.length}` };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  });
+  vi.stubGlobal("fetch", fetch);
+  return { fetch, sent };
+}
+
+// A name anyone can type into the public website form.
+const LINK_NAME = '<a/href="https://evil.example/claim">Claim_your_closing_credit</a> Smith';
+const LINK_ESCAPED = "&lt;a/href=&quot;https://evil.example/claim&quot;&gt;Claim_your_closing_credit&lt;/a&gt;";
+const FIELD_NAME = "{{agentPhone}} X";
+const KNOWN = "{{firstName}}, {{lastName}}, {{spouseName}}, {{agentName}}, {{agentPhone}}, {{agentEmail}}, {{companyName}}";
+
+async function setup() {
+  const t = createTestConvex();
+  const orgA = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  await t.run((ctx) =>
+    ctx.db.insert("users", {
+      organizationId: orgA, clerkUserId: "user_test_default", role: "owner", name: "Sam Agent", email: "sam@example.test",
+      phone: "555-0100", createdAt: 1,
+    }),
+  );
+  const linky = await createTestContact(t, orgA, { primaryName: LINK_NAME, primaryEmail: "linky@example.com" });
+  const fieldy = await createTestContact(t, orgA, { primaryName: FIELD_NAME, primaryEmail: "fieldy@example.com" });
+  return { t, orgA, linky, fieldy, asA: t.withIdentity(makeIdentity("org_a")) };
+}
+
+describe("the one merge-field helper", () => {
+  it("fills in one pass, escapes values in HTML only, and leaves a field it cannot fill as typed", () => {
+    const values = { "{{firstName}}": "<b>Dana</b> & 'Co'", "{{agentPhone}}": "555", "{{lastName}}": "{{agentPhone}}" };
+    expect(fillMergeFields("<p>{{firstName}} {{ lastName }} {{shoeSize}}</p>", values, "html")).toBe(
+      "<p>&lt;b&gt;Dana&lt;/b&gt; &amp; &#39;Co&#39; {{agentPhone}} {{shoeSize}}</p>",
+    );
+    expect(fillMergeFields("Hi {{firstName}} {{lastName}}", values, "text")).toBe("Hi <b>Dana</b> & 'Co' {{agentPhone}}");
+  });
+
+  it("names the fields it cannot fill, each once, and the ones it can", () => {
+    expect(unknownMergeFields("{{propertyAddress}} {{firstName}}", "{{ propertyAddress }} {{city}}")).toEqual(["{{propertyAddress}}", "{{city}}"]);
+    expect(unknownMergeFieldsMessage(["{{propertyAddress}}"])).toBe(
+      `This uses {{propertyAddress}}, which cannot be filled in. Remove it or use one of: ${KNOWN}.`,
+    );
+    expect(unknownMergeFieldsMessage(["{{a}}", "{{b}}"])).toMatch(/^This uses \{\{a\}\} and \{\{b\}\}, which/);
+  });
+});
+
+describe("newsletters", () => {
+  it("never turns a contact's name into a link or into another field", async () => {
+    vi.useFakeTimers();
+    const { t, orgA, asA } = await setup();
+    const id = await t.run((ctx) =>
+      ctx.db.insert("newsletters", {
+        organizationId: orgA, name: "March", subject: "For {{firstName}}", body: "<p>Hi {{firstName}}, call {{agentName}}</p>",
+        recipientFilter: "all", status: "draft", createdAt: 1,
+      }),
+    );
+    const { sent } = stubResend();
+    await asA.mutation(api.newsletters.schedule, { id });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const to = (address: string) => sent.find((email) => email.to === address);
+    expect(to("linky@example.com")?.html).toBe(`<p>Hi ${LINK_ESCAPED}, call Sam Agent</p>`);
+    expect(to("linky@example.com")?.html).not.toContain("<a");
+    // The subject is plain text, as the email service shows it: not escaped.
+    expect(to("linky@example.com")?.subject).toBe('For <a/href="https://evil.example/claim">Claim_your_closing_credit</a>');
+    expect(to("fieldy@example.com")?.html).toBe("<p>Hi {{agentPhone}}, call Sam Agent</p>");
+    expect(to("fieldy@example.com")?.subject).toBe("For {{agentPhone}}");
+  });
+
+  it("refuses to send one that uses a field nothing can fill, and sends nothing", async () => {
+    const { t, orgA, asA } = await setup();
+    const id = await t.run((ctx) =>
+      ctx.db.insert("newsletters", {
+        organizationId: orgA, name: "Open house", subject: "Great Meeting You at {{propertyAddress}}!", body: "<p>Hi</p>",
+        recipientFilter: "all", status: "draft", createdAt: 1,
+      }),
+    );
+    const { fetch } = stubResend();
+    await expect(asA.mutation(api.newsletters.schedule, { id })).rejects.toThrow(
+      `This uses {{propertyAddress}}, which cannot be filled in. Remove it or use one of: ${KNOWN}.`,
+    );
+    expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("draft");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("does not send one scheduled before the check that uses such a field", async () => {
+    const { t, orgA } = await setup();
+    const id = await t.run((ctx) =>
+      ctx.db.insert("newsletters", {
+        organizationId: orgA, name: "Old", subject: "Hi", body: "<p>{{city}}</p>", recipientFilter: "all", status: "sending",
+        sendStartedAt: Date.now(), createdAt: 1,
+      }),
+    );
+    const { fetch } = stubResend();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await t.action(internal.newsletterActions.sendNewsletter, { newsletterId: id });
+    error.mockRestore();
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ status: "failed", failedReason: "not_sent" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("drips", () => {
+  async function drip(t: T, orgA: Id<"organizations">, contactId: Id<"contacts">, template: { subject: string; body: string }) {
+    return await t.run(async (ctx) => {
+      const templateId = await ctx.db.insert("emailTemplates", { organizationId: orgA, name: "Welcome", ...template, createdAt: 1 });
+      const campaignId = await ctx.db.insert("dripCampaigns", {
+        organizationId: orgA, name: "Welcome", isActive: true, createdAt: 1, steps: [{ delayDays: 0, templateId, channel: "email" }],
+      });
+      const enrollmentId = await ctx.db.insert("dripEnrollments", {
+        organizationId: orgA, campaignId, contactId, status: "active", currentStep: 0,
+        nextActionAt: Date.now() - 1000, enrolledAt: Date.now() - 1000,
+      });
+      return { templateId, enrollmentId };
+    });
+  }
+  const run = (t: T) => t.action(internal.dripProcessorActions.processDueEnrollments, {});
+
+  it("escapes a name in the email body and never reads it as a field", async () => {
+    const { t, orgA, linky, fieldy } = await setup();
+    await drip(t, orgA, linky, { subject: "Welcome {{firstName}}", body: "<p>Hi {{firstName}}</p>" });
+    await drip(t, orgA, fieldy, { subject: "Welcome {{firstName}}", body: "<p>Hi {{firstName}}</p>" });
+    const { sent } = stubResend();
+    await run(t);
+    const to = (address: string) => sent.find((email) => (email.to as string[])[0] === address);
+    expect(to("linky@example.com")?.html).toBe(`<p>Hi ${LINK_ESCAPED}</p>`);
+    expect(to("fieldy@example.com")).toMatchObject({ html: "<p>Hi {{agentPhone}}</p>", subject: "Welcome {{agentPhone}}" });
+  });
+
+  it("does not send a step whose template uses a field nothing can fill, leaves the enrollment, and tells the agent once", async () => {
+    const { t, orgA, linky, fieldy } = await setup();
+    const one = await drip(t, orgA, linky, { subject: "Great Meeting You at {{propertyAddress}}!", body: "<p>Hi {{firstName}}</p>" });
+    const before = await t.run((ctx) => ctx.db.get(one.enrollmentId));
+    // A second contact on a step using the same template: still one alert.
+    await t.run(async (ctx) => {
+      const campaignId = await ctx.db.insert("dripCampaigns", {
+        organizationId: orgA, name: "Again", isActive: true, createdAt: 1, steps: [{ delayDays: 0, templateId: one.templateId, channel: "email" }],
+      });
+      await ctx.db.insert("dripEnrollments", {
+        organizationId: orgA, campaignId, contactId: fieldy, status: "active", currentStep: 0, nextActionAt: Date.now() - 1000, enrolledAt: 1,
+      });
+    });
+    const { fetch } = stubResend();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await run(t);
+    await run(t);
+    warn.mockRestore();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await t.run((ctx) => ctx.db.get(one.enrollmentId))).toEqual(before);
+    const alerts = await t.run((ctx) => ctx.db.query("alerts").collect());
+    expect(alerts).toEqual([
+      expect.objectContaining({
+        organizationId: orgA, type: "system", isRead: false,
+        message: `Drip messages that use the template "Welcome" are waiting and have not been sent. This uses {{propertyAddress}}, which cannot be filled in. Remove it or use one of: ${KNOWN}.`,
+      }),
+    ]);
+  });
+
+  it("refuses to save a template that uses a field nothing can fill", async () => {
+    const { t, asA } = await setup();
+    await expect(
+      asA.mutation(api.templates.create, { name: "Open house", subject: "At {{propertyAddress}}", body: "<p>Hi</p>" }),
+    ).rejects.toThrow("This uses {{propertyAddress}}, which cannot be filled in.");
+    const id = await asA.mutation(api.templates.create, { name: "Welcome", subject: "Hi {{firstName}}", body: "<p>Hi</p>" });
+    await expect(asA.mutation(api.templates.update, { id, body: "<p>{{city}}</p>" })).rejects.toThrow("This uses {{city}}");
+    expect((await t.run((ctx) => ctx.db.get(id)))?.body).toBe("<p>Hi</p>");
+  });
+});

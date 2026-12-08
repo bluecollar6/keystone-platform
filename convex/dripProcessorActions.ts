@@ -7,10 +7,11 @@ import { internal as _internal } from "./_generated/api";
 // Cast to any until `npx convex dev` regenerates types for this new module
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
-import { substituteVariables } from "./templates";
+import { mergeFields, substituteVariables } from "./templates";
 import { sendFailureKind, sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
 import { bounceFor } from "./lib/emailBounce";
+import { unknownMergeFields } from "./lib/mergeFields";
 
 /**
  * Process all due drip enrollments.
@@ -61,20 +62,24 @@ export const processDueEnrollments = internalAction({
           continue;
         }
 
-        // Build variable substitution data
-        const vars: Record<string, string> = {
-          "{{firstName}}": data.contact.primaryName.split(" ")[0] ?? "",
-          "{{lastName}}":
-            data.contact.primaryName.split(" ").slice(1).join(" ") ?? "",
-          "{{spouseName}}": data.contact.spouseName ?? "",
-          "{{agentName}}": data.agent?.name ?? data.org.name,
-          "{{agentPhone}}": data.agent?.phone ?? "",
-          "{{agentEmail}}": data.agent?.email ?? "",
-          "{{companyName}}": data.org.name,
-        };
+        // A {{field}} nothing can fill: not sent, the enrollment waits on this step as it is, and the
+        // agent is told once per template.
+        const unknown = unknownMergeFields(data.template.subject, data.template.body);
+        if (unknown.length > 0) {
+          await ctx.runMutation(internal.dripProcessor.alertUnknownMergeFields, {
+            templateId: data.template._id,
+            unknown,
+          });
+          logger.warn(`Drip step for enrollment ${enrollment._id} was not sent: its template uses ${unknown.join(", ")}`);
+          skipped++;
+          continue;
+        }
 
-        const subject = substituteVariables(data.template.subject, vars);
-        const body = substituteVariables(data.template.body, vars);
+        // Build variable substitution data: the subject as text, an email body as HTML (every value escaped).
+        const vars = mergeFields(data.contact, data.agent, data.org);
+
+        const subject = substituteVariables(data.template.subject, vars, "text");
+        const body = substituteVariables(data.template.body, vars, data.step.channel === "email" ? "html" : "text");
 
         if (data.step.channel === "email" && data.contact.primaryEmail) {
           const recipientEmail = data.contact.primaryEmail;

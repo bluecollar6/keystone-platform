@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useRef, useState } from "react";
+import { useConvex, useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { type Id } from "../../../../../convex/_generated/dataModel";
@@ -39,8 +39,29 @@ type Newsletter = {
   scheduledAt?: number;
   sentAt?: number;
   stats?: { sent: number; opens: number; clicks: number; bounces: number };
+  stoppedEarly?: boolean;
+  failedReason?: "no_recipients" | "not_sent";
   createdAt: number;
 };
+
+/** A count from the server: "12", or "4,000+" when there were more contacts than it reads. */
+function recipientCountLabel({ count, more }: { count: number; more: boolean }): string {
+  return more ? `${count.toLocaleString("en-US")}+` : String(count);
+}
+
+/** What happened to a newsletter that is sending, went out only in part, or sent nothing. Null otherwise. */
+function sendingLine(nl: Newsletter): string | null {
+  const sent = nl.stats?.sent ?? 0;
+  const total = nl.recipientCount ?? 0;
+  if (nl.status === "sending") return `Sending: ${sent} of ${total}.`;
+  if (nl.status === "sent" && (nl.stoppedEarly || sent < total)) return `${sent} of ${total} were sent. The rest were not sent.`;
+  if (nl.status === "failed") {
+    return nl.failedReason === "no_recipients"
+      ? "Nothing was sent: no one chosen can get it (no email address, asked to stop, or their address bounced)."
+      : "Nothing was sent.";
+  }
+  return null;
+}
 
 type View = "list" | "create" | "edit";
 
@@ -68,22 +89,25 @@ export default function NewslettersPage() {
   const [scheduleTime, setScheduleTime] = useState("");
 
   const newsletters = useAuthedQuery(api.newsletters.list, {});
-  const contacts = useAuthedQuery(api.contacts.list, {});
   const createNewsletter = useMutation(api.newsletters.create);
   const updateNewsletter = useMutation(api.newsletters.update);
   const scheduleNewsletter = useMutation(api.newsletters.schedule);
   const removeNewsletter = useMutation(api.newsletters.remove);
+  const reopenNewsletter = useMutation(api.newsletters.reopen);
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const eligibleContacts = contacts?.filter((c: any) => !c.deletedAt && !c.unsubscribed && c.primaryEmail) ?? [];
-  const filteredRecipientCount = (() => {
-    if (recipientFilter === "tags" && recipientTags.trim()) {
-      const tags = recipientTags.split(",").map((t) => t.trim()).filter(Boolean);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return eligibleContacts.filter((c: any) => c.tags?.some((t: string) => tags.includes(t))).length;
-    }
-    return eligibleContacts.length;
-  })();
+  const convex = useConvex();
+  // One send per press: a second press while the first is saving, counting or asking does nothing.
+  const sendingNow = useRef(false);
+  const [sendBusy, setSendBusy] = useState(false);
+
+  // The server's own count for the form as it is: the same people a send would reach (no email, asked to
+  // stop or bounced are left out). Only while the form is open.
+  const chosenTags = recipientFilter === "tags" ? recipientTags.split(",").map((t) => t.trim()).filter(Boolean) : undefined;
+  const serverRecipientCount = useAuthedQuery(
+    api.newsletters.getRecipientCount,
+    view === "list" ? "skip" : { recipientFilter, ...(chosenTags ? { recipientTags: chosenTags } : {}) },
+  ) as { count: number; more: boolean } | undefined;
+  const filteredRecipientCount = serverRecipientCount ? recipientCountLabel(serverRecipientCount) : "";
 
   const resetForm = () => {
     setName(""); setSubject(""); setBody(""); setRecipientFilter("all"); setRecipientTags(""); setScheduleDate(""); setScheduleTime(""); setEditId(null);
@@ -95,16 +119,59 @@ export default function NewslettersPage() {
     resetForm(); setView("list");
   };
 
+  /** Save the form as it is now (the same call as Save). */
+  const saveForm = async (id: Id<"newsletters">) => {
+    const tags = recipientFilter === "tags" ? recipientTags.split(",").map((t) => t.trim()).filter(Boolean) : undefined;
+    await updateNewsletter({ id, name: name.trim(), subject: subject.trim(), body: body.trim(), recipientFilter, recipientTags: tags });
+  };
+
   const handleUpdate = async () => {
     if (!editId || !name.trim() || !subject.trim()) return;
-    const tags = recipientFilter === "tags" ? recipientTags.split(",").map((t) => t.trim()).filter(Boolean) : undefined;
-    await updateNewsletter({ id: editId, name: name.trim(), subject: subject.trim(), body: body.trim(), recipientFilter, recipientTags: tags });
+    await saveForm(editId);
     resetForm(); setView("list");
   };
 
+  // Send now sends what is on the screen: it saves first, then asks the server how many the saved
+  // newsletter goes to, and only then asks before sending.
   const handleSendNow = async (id: Id<"newsletters">) => {
-    if (!confirm(`Send this newsletter to ${filteredRecipientCount} recipient(s) now?`)) return;
-    await scheduleNewsletter({ id });
+    if (sendingNow.current) return;
+    sendingNow.current = true;
+    setSendBusy(true);
+    try {
+      try {
+        await saveForm(id);
+      } catch (error) {
+        toast.error(`Your changes could not be saved, so nothing was sent. ${error instanceof Error ? error.message : "Please try again."}`);
+        return;
+      }
+      let count: { count: number; more: boolean };
+      try {
+        count = (await convex.query(api.newsletters.getSendCount, { id })) as { count: number; more: boolean };
+      } catch (error) {
+        toast.error(`Could not count who will get it, so nothing was sent. ${error instanceof Error ? error.message : "Please try again."}`);
+        return;
+      }
+      if (!confirm(`Send this newsletter to ${recipientCountLabel(count)} recipient(s) now?`)) return;
+      try {
+        const { recipientCount } = (await scheduleNewsletter({ id })) as { recipientCount: number };
+        toast.success(`Sending to ${recipientCount} ${recipientCount === 1 ? "person" : "people"}. This page shows when it is done.`);
+        resetForm(); setView("list");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "The newsletter could not be sent. Please try again.");
+      }
+    } finally {
+      sendingNow.current = false;
+      setSendBusy(false);
+    }
+  };
+
+  const handleTryAgain = async (nl: Newsletter) => {
+    try {
+      await reopenNewsletter({ id: nl._id });
+      startEdit(nl);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The change could not be saved. Please try again.");
+    }
   };
 
   const handleSchedule = async (id: Id<"newsletters">) => {
@@ -168,7 +235,11 @@ export default function NewslettersPage() {
             )}
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-primary" strokeWidth={1.5} />
-              <span className="text-sm"><span className="font-semibold text-on-surface">{filteredRecipientCount}</span> eligible recipients</span>
+              {serverRecipientCount ? (
+                <span className="text-sm"><span className="font-semibold text-on-surface">{filteredRecipientCount}</span> eligible recipients</span>
+              ) : (
+                <span className="text-sm">Counting eligible recipients…</span>
+              )}
             </div>
           </div>
 
@@ -191,9 +262,20 @@ export default function NewslettersPage() {
                 <Button onClick={handleUpdate} disabled={!name.trim() || !subject.trim()}>Save</Button>
                 {editId && (
                   <>
-                    <Button variant="ghost" onClick={() => handleSendNow(editId)} className="gap-1 text-primary">
+                    <Button
+                      variant="ghost"
+                      onClick={() => void handleSendNow(editId)}
+                      disabled={serverRecipientCount === undefined || sendBusy}
+                      aria-describedby={serverRecipientCount === undefined ? "send-now-wait" : undefined}
+                      className="gap-1 text-primary"
+                    >
                       <Send className="h-4 w-4" strokeWidth={1.5} /> Send Now
                     </Button>
+                    {serverRecipientCount === undefined && (
+                      <span id="send-now-wait" className="self-center text-xs text-on-surface-variant">
+                        Counting who will get it. Send Now works once the count is in.
+                      </span>
+                    )}
                     {scheduleDate && scheduleTime && (
                       <Button variant="ghost" onClick={() => handleSchedule(editId)} className="gap-1 text-primary">
                         <Clock className="h-4 w-4" strokeWidth={1.5} /> Schedule
@@ -255,12 +337,18 @@ export default function NewslettersPage() {
                   {nl.scheduledAt && nl.status === "scheduled" && (
                     <span className="flex items-center gap-1"><Clock className="h-3 w-3" strokeWidth={1.5} /> {formatDate(nl.scheduledAt)}</span>
                   )}
+                  {sendingLine(nl) && <span role="status">{sendingLine(nl)}</span>}
                   {nl.stats && (
                     <span className="flex items-center gap-1"><BarChart3 className="h-3 w-3" strokeWidth={1.5} /> {nl.stats.opens} opens, {nl.stats.clicks} clicks</span>
                   )}
                 </div>
               </div>
               <div className="flex gap-2 ml-4">
+                {nl.status === "failed" && !(nl.stats?.sent ?? 0) && (
+                  <Button size="sm" variant="ghost" onClick={() => void handleTryAgain(nl)} className="rounded-md text-primary">
+                    Edit and try again
+                  </Button>
+                )}
                 {nl.status === "draft" && (
                   <>
                     <Button size="sm" variant="ghost" onClick={() => startEdit(nl)} className="rounded-md gap-1 text-primary">

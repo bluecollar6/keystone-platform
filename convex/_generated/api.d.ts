@@ -62,6 +62,7 @@ import type * as lib_lastContacted from "../lib/lastContacted.js";
 import type * as lib_listingPage from "../lib/listingPage.js";
 import type * as lib_logger from "../lib/logger.js";
 import type * as lib_look from "../lib/look.js";
+import type * as lib_mergeFields from "../lib/mergeFields.js";
 import type * as lib_onboarding from "../lib/onboarding.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_photoOrder from "../lib/photoOrder.js";
@@ -191,6 +192,7 @@ declare const fullApi: ApiFromModules<{
   "lib/listingPage": typeof lib_listingPage;
   "lib/logger": typeof lib_logger;
   "lib/look": typeof lib_look;
+  "lib/mergeFields": typeof lib_mergeFields;
   "lib/onboarding": typeof lib_onboarding;
   "lib/permissions": typeof lib_permissions;
   "lib/photoOrder": typeof lib_photoOrder;

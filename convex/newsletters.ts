@@ -1,10 +1,14 @@
 import { query, mutation, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { bounceFor } from "./lib/emailBounce";
 import { incrementUsage } from "./communications";
 import { logger } from "./lib/logger";
+import { refuseUnknownMergeFields } from "./lib/mergeFields";
+import { TAG_COUNT_CAP } from "./lib/contactPaging";
+import { contactsInOrder } from "./contacts";
 
 /** The most people a newsletter can name one by one; a tag reaches more. */
 const MAX_NAMED_RECIPIENTS = 2000;
@@ -183,6 +187,8 @@ export const schedule = mutation({
     if (newsletter.status !== "draft") {
       throw new Error("Newsletter is not in draft status");
     }
+    // A {{field}} nothing can fill is refused, never sent as typed or quietly taken out.
+    refuseUnknownMergeFields(newsletter.subject, newsletter.body);
 
     // Calculate recipient count
     let recipientCount = 0;
@@ -226,11 +232,14 @@ export const schedule = mutation({
         recipientCount,
       });
     } else {
-      // Mark as sending (the action will handle actual send)
+      // Send now: marked as sending and the send started together (the scheduled send only runs if this saves).
       await ctx.db.patch(args.id, {
         status: "sending" as const,
         recipientCount,
+        sendStartedAt: Date.now(),
+        stats: { sent: 0, opens: 0, clicks: 0, bounces: 0 },
       });
+      await ctx.scheduler.runAfter(0, internal.newsletterActions.sendNewsletter, { newsletterId: args.id });
     }
 
     return { recipientCount };
@@ -255,8 +264,41 @@ export const remove = mutation({
   },
 });
 
+/** The count reads at most this many contacts; past it the answer is "at least" (shown as "4,000+"). */
+export const RECIPIENT_COUNT_CAP = TAG_COUNT_CAP;
+
+/** How many would get it: exact, or, when more contacts were not read, at least `count`. */
+type RecipientCount = { count: number; more: boolean };
+
 /**
- * Get recipient count for preview (before sending).
+ * Count who a newsletter would reach (no email, asked to stop and bounced left
+ * out), reading at most RECIPIENT_COUNT_CAP contacts through the index that
+ * already leaves deleted ones out.
+ */
+async function countRecipients(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+  recipientFilter: "all" | "tags" | "manual",
+  recipientTags: string[] | undefined,
+  recipientContactIds: Id<"contacts">[] | undefined,
+): Promise<RecipientCount> {
+  if (recipientFilter === "manual" && recipientContactIds) {
+    if (recipientContactIds.length > MAX_NAMED_RECIPIENTS) {
+      throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
+    }
+    return { count: (await namedRecipients(ctx, organizationId, recipientContactIds)).length, more: false };
+  }
+  const read = await contactsInOrder(ctx, organizationId, "name").take(RECIPIENT_COUNT_CAP + 1);
+  const more = read.length > RECIPIENT_COUNT_CAP;
+  const tags = recipientFilter === "tags" ? recipientTags : undefined;
+  const count = read
+    .slice(0, RECIPIENT_COUNT_CAP)
+    .filter((c) => canEmail(c) && (!tags || Boolean(c.tags?.some((t) => tags.includes(t))))).length;
+  return { count, more };
+}
+
+/**
+ * Get recipient count for preview (before sending), for the form as it is now.
  */
 export const getRecipientCount = query({
   args: {
@@ -268,35 +310,27 @@ export const getRecipientCount = query({
     recipientTags: v.optional(v.array(v.string())),
     recipientContactIds: v.optional(v.array(v.id("contacts"))),
   },
+  returns: v.object({ count: v.number(), more: v.boolean() }),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
+    return await countRecipients(ctx, org._id, args.recipientFilter, args.recipientTags, args.recipientContactIds);
+  },
+});
 
-    if (args.recipientFilter === "manual" && args.recipientContactIds) {
-      if (args.recipientContactIds.length > MAX_NAMED_RECIPIENTS) {
-        throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
-      }
-      return (await namedRecipients(ctx, org._id, args.recipientContactIds)).length;
-    }
-
-    const contacts = await ctx.db
-      .query("contacts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
-      .collect();
-
-    const eligible = contacts.filter(
-      (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail && !bounceFor(c, c.primaryEmail)
+/**
+ * How many the saved newsletter would go to: what Send now actually sends,
+ * asked after saving, for the question before it is sent.
+ */
+export const getSendCount = query({
+  args: { id: v.id("newsletters") },
+  returns: v.object({ count: v.number(), more: v.boolean() }),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const newsletter = await ctx.db.get(args.id);
+    if (!newsletter || newsletter.organizationId !== org._id) throw new Error("Newsletter not found");
+    return await countRecipients(
+      ctx, org._id, newsletter.recipientFilter ?? "all", newsletter.recipientTags, newsletter.recipientContactIds,
     );
-
-    if (args.recipientFilter === "tags" && args.recipientTags) {
-      const recipientTags = args.recipientTags;
-      return eligible.filter((c) =>
-        c.tags?.some((t) => recipientTags.includes(t))
-      ).length;
-    }
-
-    return eligible.length;
   },
 });
 
@@ -325,16 +359,78 @@ export const markSent = internalMutation({
 });
 
 /**
- * Mark newsletter as failed (internal).
+ * Mark newsletter as failed (internal). If some batches had already gone out,
+ * it is not "failed": it is closed as sent part-way, with how many went.
  */
 export const markFailed = internalMutation({
   args: {
     id: v.id("newsletters"),
+    reason: v.optional(v.union(v.literal("no_recipients"), v.literal("not_sent"))),
   },
   handler: async (ctx, args) => {
+    const newsletter = await ctx.db.get(args.id);
+    if (!newsletter) return;
+    if ((newsletter.stats?.sent ?? 0) > 0) {
+      await ctx.db.patch(args.id, { status: "sent" as const, sentAt: Date.now(), stoppedEarly: true });
+      return;
+    }
+    await ctx.db.patch(args.id, { status: "failed" as const, failedReason: args.reason ?? "not_sent" });
+  },
+});
+
+/** A send still "sending" this long after it began has stopped: an action cannot run past 10 minutes. */
+export const STALLED_AFTER_MS = 30 * 60 * 1000;
+
+/**
+ * Close newsletters left in "sending" because their send stopped (or, from
+ * before Send now started a send, never began): sent part-way when some went
+ * out, failed when none did. Run at the start of the 5-minute newsletter job.
+ */
+export const closeStalledSends = internalMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const now = Date.now();
+    const sending = await ctx.db
+      .query("newsletters")
+      .withIndex("by_status", (q) => q.eq("status", "sending"))
+      .take(50);
+    let closed = 0;
+    for (const newsletter of sending) {
+      if (newsletter.sendStartedAt !== undefined && now - newsletter.sendStartedAt < STALLED_AFTER_MS) continue;
+      if ((newsletter.stats?.sent ?? 0) > 0) {
+        await ctx.db.patch(newsletter._id, { status: "sent" as const, sentAt: now, stoppedEarly: true });
+      } else {
+        await ctx.db.patch(newsletter._id, { status: "failed" as const, failedReason: "not_sent" as const });
+      }
+      closed++;
+    }
+    return closed;
+  },
+});
+
+/**
+ * Turn a failed newsletter that sent nothing back into a draft, to edit and
+ * send again. Agents and above, own workspace. Refused once anything was sent.
+ */
+export const reopen = mutation({
+  args: { id: v.id("newsletters") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const newsletter = await ctx.db.get(args.id);
+    if (!newsletter || newsletter.organizationId !== org._id) throw new Error("Newsletter not found");
+    if (newsletter.status !== "failed" || (newsletter.stats?.sent ?? 0) > 0) {
+      throw new Error("Only a newsletter that sent nothing can be opened again");
+    }
     await ctx.db.patch(args.id, {
-      status: "failed" as const,
+      status: "draft" as const,
+      failedReason: undefined,
+      sendStartedAt: undefined,
+      stoppedEarly: undefined,
+      stats: undefined,
     });
+    return null;
   },
 });
 
@@ -348,6 +444,8 @@ export const markSending = internalMutation({
   handler: async (ctx, args) => {
     await ctx.db.patch(args.id, {
       status: "sending" as const,
+      sendStartedAt: Date.now(),
+      stats: { sent: 0, opens: 0, clicks: 0, bounces: 0 },
     });
   },
 });
@@ -367,6 +465,18 @@ export const getInternal = internalQuery({
 /**
  * Get an org by ID (internal only).
  */
+/** The workspace owner, whose details fill the agent merge fields (as for drips). */
+export const getAgentInternal = internalQuery({
+  args: { organizationId: v.id("organizations") },
+  handler: async (ctx, args) => {
+    const users = await ctx.db
+      .query("users")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", args.organizationId))
+      .take(100);
+    return users.find((u) => u.role === "owner") ?? users[0] ?? null;
+  },
+});
+
 export const getOrgInternal = internalQuery({
   args: { organizationId: v.id("organizations") },
   handler: async (ctx, args) => {
@@ -389,7 +499,9 @@ export const recordSends = internalMutation({
   args: {
     newsletterId: v.id("newsletters"),
     accepted: v.number(),
-    sends: v.array(v.object({ contactId: v.id("contacts"), toEmail: v.string(), externalId: v.string() })),
+    sends: v.array(
+      v.object({ contactId: v.id("contacts"), toEmail: v.string(), externalId: v.string(), subject: v.optional(v.string()) }),
+    ),
   },
   returns: v.number(),
   handler: async (ctx, args) => {
@@ -410,7 +522,7 @@ export const recordSends = internalMutation({
         contactId: contact._id,
         channel: "email",
         direction: "outbound",
-        subject: newsletter.subject,
+        subject: send.subject ?? newsletter.subject,
         status: "sent",
         externalId: send.externalId,
         toEmail: send.toEmail.trim().toLowerCase(),
@@ -420,7 +532,12 @@ export const recordSends = internalMutation({
       recorded++;
     }
     const accepted = Math.min(Math.max(0, Math.floor(args.accepted)), MAX_SENDS_RECORDED);
-    if (accepted > 0) await incrementUsage(ctx.db, newsletter.organizationId, "email", accepted);
+    if (accepted > 0) {
+      await incrementUsage(ctx.db, newsletter.organizationId, "email", accepted);
+      // Progress, so the screen can say how many have gone while it sends.
+      const stats = newsletter.stats ?? { sent: 0, opens: 0, clicks: 0, bounces: 0 };
+      await ctx.db.patch(newsletter._id, { stats: { ...stats, sent: stats.sent + accepted } });
+    }
     return recorded;
   },
 });

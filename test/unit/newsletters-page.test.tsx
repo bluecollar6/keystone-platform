@@ -1,0 +1,183 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
+import { toast } from "sonner";
+import NewslettersPage from "@/app/(dashboard)/dashboard/newsletters/page";
+
+const state = vi.hoisted(() => ({
+  newsletters: [] as unknown[],
+  // The form's count, by the chosen filter; undefined while it loads.
+  count: ((args: { recipientFilter: string; recipientTags?: string[] }) =>
+    args.recipientFilter === "tags" ? { count: 12, more: false } : { count: 7, more: false }) as
+    | ((args: { recipientFilter: string; recipientTags?: string[] }) => { count: number; more: boolean } | undefined),
+  countSubscriptions: [] as unknown[],
+  calls: [] as Array<{ name: string; args: unknown }>,
+  results: {} as Record<string, unknown>,
+  failures: {} as Record<string, string>,
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("convex/react", () => ({
+  useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(ref);
+    return async (args: unknown) => {
+      state.calls.push({ name, args });
+      if (state.failures[name]) throw new Error(state.failures[name]);
+      return state.results[name] ?? null;
+    };
+  },
+  useConvex: () => ({
+    query: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      const name = getFunctionName(ref);
+      state.calls.push({ name, args });
+      return state.results[name] ?? null;
+    },
+  }),
+}));
+vi.mock("@/hooks/use-authed-query", () => ({
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args?: unknown) => {
+    const name = getFunctionName(ref);
+    if (name === "newsletters:list") return state.newsletters;
+    if (name === "newsletters:getRecipientCount") {
+      state.countSubscriptions.push(args);
+      return args === "skip" ? undefined : state.count(args as { recipientFilter: string });
+    }
+    return undefined;
+  },
+}));
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  state.calls = [];
+  state.results = {};
+  state.failures = {};
+  state.countSubscriptions = [];
+  state.count = (args) => (args.recipientFilter === "tags" ? { count: 12, more: false } : { count: 7, more: false });
+});
+
+const base = { name: "March", subject: "March update", body: "<p>Hi</p>", recipientFilter: "all", createdAt: 1 };
+const stats = (sent: number) => ({ sent, opens: 0, clicks: 0, bounces: 0 });
+
+it("says how far a send has got, and what happened when it stopped part-way or sent nothing", () => {
+  state.newsletters = [
+    { ...base, _id: "n1", status: "sending", recipientCount: 2000, stats: stats(150) },
+    { ...base, _id: "n2", status: "sent", recipientCount: 60, stats: stats(50), stoppedEarly: true, sentAt: 5 },
+    { ...base, _id: "n3", status: "failed", failedReason: "not_sent", recipientCount: 10, stats: stats(0) },
+    { ...base, _id: "n4", status: "failed", failedReason: "no_recipients", recipientCount: 0 },
+  ];
+  render(<NewslettersPage />);
+  expect(screen.getByText("Sending: 150 of 2000.")).toHaveAttribute("role", "status");
+  expect(screen.getByText("50 of 60 were sent. The rest were not sent.")).toBeInTheDocument();
+  expect(screen.getByText("Nothing was sent.")).toBeInTheDocument();
+  expect(
+    screen.getByText("Nothing was sent: no one chosen can get it (no email address, asked to stop, or their address bounced)."),
+  ).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Edit and try again" })).toHaveLength(2);
+});
+
+it("opens a failed newsletter that sent nothing as a draft to edit and send again", async () => {
+  state.newsletters = [{ ...base, _id: "n3", status: "failed", failedReason: "not_sent", recipientCount: 10, stats: stats(0) }];
+  render(<NewslettersPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Edit and try again" }));
+  await waitFor(() => expect(screen.getByText("Edit Newsletter")).toBeInTheDocument());
+  expect(state.calls).toEqual([{ name: "newsletters:reopen", args: { id: "n3" } }]);
+});
+
+it("offers no try again once anything was sent", () => {
+  state.newsletters = [{ ...base, _id: "n5", status: "sent", recipientCount: 60, stats: stats(60), sentAt: 5 }];
+  render(<NewslettersPage />);
+  expect(screen.queryByRole("button", { name: "Edit and try again" })).toBeNull();
+  expect(screen.queryByText(/were sent\. The rest/)).toBeNull();
+});
+
+it("uses the server's count of who can get it, and says it is sending after Send now", async () => {
+  state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+  state.results["newsletters:getSendCount"] = { count: 7, more: false };
+  state.results["newsletters:schedule"] = { recipientCount: 7 };
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<NewslettersPage />);
+  fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+  expect(screen.getByText("eligible recipients").parentElement).toHaveTextContent("7 eligible recipients");
+  fireEvent.click(screen.getByRole("button", { name: /Send Now/ }));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Sending to 7 people. This page shows when it is done."));
+  expect(confirm).toHaveBeenCalledWith("Send this newsletter to 7 recipient(s) now?");
+  confirm.mockRestore();
+});
+
+it("saves the form first, then asks with the server's count of the saved newsletter, then sends", async () => {
+  // Saved as All contacts; changed on screen to the Buyer tag and not saved.
+  state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+  state.results["newsletters:getSendCount"] = { count: 12, more: false };
+  state.results["newsletters:schedule"] = { recipientCount: 12 };
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<NewslettersPage />);
+  fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+  fireEvent.click(screen.getByRole("radio", { name: "By tags" }));
+  fireEvent.change(screen.getByPlaceholderText("Buyer, Seller, Open House"), { target: { value: "Buyer" } });
+  expect(screen.getByText("eligible recipients").parentElement).toHaveTextContent("12 eligible recipients");
+  fireEvent.click(screen.getByRole("button", { name: /Send Now/ }));
+  await waitFor(() => expect(state.calls.map((call) => call.name)).toContain("newsletters:schedule"));
+  expect(state.calls).toEqual([
+    {
+      name: "newsletters:update",
+      args: { id: "d1", name: "March", subject: "March update", body: "<p>Hi</p>", recipientFilter: "tags", recipientTags: ["Buyer"] },
+    },
+    { name: "newsletters:getSendCount", args: { id: "d1" } },
+    { name: "newsletters:schedule", args: { id: "d1" } },
+  ]);
+  expect(confirm).toHaveBeenCalledWith("Send this newsletter to 12 recipient(s) now?");
+  confirm.mockRestore();
+});
+
+it("sends nothing and says so when the save fails", async () => {
+  state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+  state.failures["newsletters:update"] = "Cannot edit a newsletter that is not in draft status";
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<NewslettersPage />);
+  fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Send Now/ }));
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      "Your changes could not be saved, so nothing was sent. Cannot edit a newsletter that is not in draft status",
+    ),
+  );
+  expect(confirm).not.toHaveBeenCalled();
+  expect(state.calls.map((call) => call.name)).toEqual(["newsletters:update"]);
+  confirm.mockRestore();
+});
+
+it("sends once however quickly Send Now is pressed twice", async () => {
+  state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+  state.results["newsletters:getSendCount"] = { count: 7, more: false };
+  state.results["newsletters:schedule"] = { recipientCount: 7 };
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<NewslettersPage />);
+  fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+  const sendNow = screen.getByRole("button", { name: /Send Now/ });
+  fireEvent.click(sendNow);
+  fireEvent.click(sendNow);
+  await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  expect(state.calls.filter((call) => call.name === "newsletters:schedule")).toHaveLength(1);
+  expect(state.calls.filter((call) => call.name === "newsletters:update")).toHaveLength(1);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  confirm.mockRestore();
+});
+
+it("keeps Send Now off, and says why, while the count is loading", () => {
+  state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+  state.count = () => undefined;
+  render(<NewslettersPage />);
+  fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+  const sendNow = screen.getByRole("button", { name: /Send Now/ });
+  expect(sendNow).toBeDisabled();
+  expect(sendNow).toHaveAccessibleDescription("Counting who will get it. Send Now works once the count is in.");
+  expect(screen.getByText("Counting eligible recipients…")).toBeInTheDocument();
+});
+
+it("counts only while the form is open, and shows 4,000+ past what the count reads", () => {
+  state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+  state.count = () => ({ count: 4000, more: true });
+  render(<NewslettersPage />);
+  expect(state.countSubscriptions.every((args) => args === "skip")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+  expect(screen.getByText("eligible recipients").parentElement).toHaveTextContent("4,000+ eligible recipients");
+});
