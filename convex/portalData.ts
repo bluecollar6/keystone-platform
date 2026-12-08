@@ -5,6 +5,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { contactNameFields } from "./lib/contactPaging";
+import { carryEmailStop } from "./lib/emailOptOut";
 
 /**
  * Get public website settings for an org (used by portal pages).
@@ -123,6 +124,8 @@ export const storeContactForm = internalMutation({
         : undefined,
       createdAt: Date.now(),
     });
+    // An address that already asked to stop stays stopped on the new contact.
+    await carryEmailStop(ctx, contactId, null);
     await grantConsent(contactId);
     return contactId;
   },

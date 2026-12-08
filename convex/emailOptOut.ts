@@ -1,0 +1,100 @@
+import { v } from "convex/values";
+import { mutation, query } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
+import { EMAIL_NOTE_MAX, recordEmailRestart, recordEmailStop } from "./lib/emailOptOut";
+
+/** How many changes the contact page shows in its record. */
+const RECORDS_SHOWN = 25;
+const RESTART_REASON_MIN = 5;
+
+const recordValidator = v.object({
+  _id: v.id("emailOptOutRecords"),
+  action: v.union(v.literal("stopped"), v.literal("restarted")),
+  source: v.union(v.literal("agent"), v.literal("carried")),
+  byName: v.union(v.string(), v.null()),
+  note: v.union(v.string(), v.null()),
+  createdAt: v.number(),
+});
+
+/**
+ * Whether a contact asked not to get marketing emails, since when, and the
+ * record of every change (newest first). Null when the contact is not in this
+ * workspace or was deleted. Any member may read it.
+ */
+export const forContact = query({
+  args: { contactId: v.id("contacts") },
+  returns: v.union(
+    v.null(),
+    v.object({ unsubscribed: v.boolean(), since: v.union(v.number(), v.null()), records: v.array(recordValidator) }),
+  ),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.contactId);
+    if (!contact || contact.organizationId !== org._id || contact.deletedAt) return null;
+    const rows = await ctx.db
+      .query("emailOptOutRecords")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+      .order("desc")
+      .take(RECORDS_SHOWN);
+    const records = rows
+      .filter((row) => row.organizationId === org._id)
+      .map((row) => ({
+        _id: row._id,
+        action: row.action,
+        source: row.source,
+        byName: row.byName ?? null,
+        note: row.note ?? null,
+        createdAt: row.createdAt,
+      }));
+    const unsubscribed = Boolean(contact.unsubscribed);
+    const stopped = unsubscribed ? records.find((row) => row.action === "stopped") : undefined;
+    return { unsubscribed, since: stopped?.createdAt ?? null, records };
+  },
+});
+
+/** A writer, and a contact of theirs that is not deleted, with the name to record the change under. */
+async function writableContact(ctx: MutationCtx, contactId: Id<"contacts">) {
+  const { org, identity } = await getWritableOrg(ctx);
+  const contact = await ctx.db.get(contactId);
+  if (!contact || contact.organizationId !== org._id || contact.deletedAt) throw new Error("Contact not found");
+  const member = await getOrgUser(ctx, org._id, identity.subject);
+  return { contact, clerkUserId: identity.subject, byName: member?.name ?? identity.name ?? null };
+}
+
+/**
+ * Record that a contact asked not to get marketing emails. Agents and above.
+ * Nothing is sent to them. Stopping twice writes no second row.
+ */
+export const stop = mutation({
+  args: { contactId: v.id("contacts"), note: v.optional(v.string()) },
+  returns: v.object({ already: v.boolean() }),
+  handler: async (ctx, args) => {
+    const { contact, clerkUserId, byName } = await writableContact(ctx, args.contactId);
+    if (contact.unsubscribed) return { already: true };
+    await recordEmailStop(ctx, { contact, clerkUserId, byName, note: args.note });
+    return { already: false };
+  },
+});
+
+/**
+ * Switch marketing emails back on, with a written reason kept alongside the
+ * name and date. Agents and above. For now the agent may do this, because
+ * there is no form yet through which a person can ask to be emailed again and
+ * a mistaken stop needs a way back. Once a stop can come from an unsubscribe
+ * link or a spam complaint, only the person may sign up again for those: the
+ * agent gets no switch back for a stop with that source.
+ */
+export const restart = mutation({
+  args: { contactId: v.id("contacts"), reason: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { contact, clerkUserId, byName } = await writableContact(ctx, args.contactId);
+    if (!contact.unsubscribed) throw new Error("Emails are already on for this contact");
+    const reason = args.reason.trim();
+    if (reason.length < RESTART_REASON_MIN) throw new Error("Say why you are switching emails back on");
+    await recordEmailRestart(ctx, { contact, clerkUserId, byName, note: reason.slice(0, EMAIL_NOTE_MAX) });
+    return null;
+  },
+});

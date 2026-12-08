@@ -4,7 +4,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
+import { carryEmailStop, recordEmailStop } from "./lib/emailOptOut";
 import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameFields, contactSearchText } from "./lib/contactPaging";
 
 const addressValidator = v.optional(
@@ -45,9 +46,9 @@ export const create = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
 
-    return await ctx.db.insert("contacts", {
+    const contactId = await ctx.db.insert("contacts", {
       organizationId: org._id,
       primaryName: args.primaryName,
       ...contactNameFields(args.primaryName),
@@ -63,6 +64,9 @@ export const create = mutation({
       notes: args.notes,
       createdAt: Date.now(),
     });
+    // An address that already asked to stop stays stopped on the new contact.
+    await carryEmailStop(ctx, contactId, identity);
+    return contactId;
   },
 });
 
@@ -337,20 +341,25 @@ export const setupProgress = query({
 });
 
 /**
- * Toggle unsubscribe status for a contact.
+ * The old unsubscribe switch, kept for older callers but now stop-only: it
+ * records a stop like emailOptOut.stop. It never switches emails back on;
+ * that needs a written reason, through emailOptOut.restart ("They asked to get
+ * emails again" on the contact's page). Nothing in the app calls it.
  */
 export const toggleUnsubscribe = mutation({
   args: { id: v.id("contacts") },
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const contact = await ctx.db.get(args.id);
-    if (!contact || contact.organizationId !== org._id) {
+    if (!contact || contact.organizationId !== org._id || contact.deletedAt) {
       throw new Error("Contact not found");
     }
-    await ctx.db.patch(args.id, {
-      unsubscribed: !contact.unsubscribed,
-    });
-    return { unsubscribed: !contact.unsubscribed };
+    if (contact.unsubscribed) {
+      throw new Error("Use “They asked to get emails again” on the contact's page, with a reason.");
+    }
+    const member = await getOrgUser(ctx, org._id, identity.subject);
+    await recordEmailStop(ctx, { contact, clerkUserId: identity.subject, byName: member?.name ?? identity.name ?? null });
+    return { unsubscribed: true };
   },
 });
 

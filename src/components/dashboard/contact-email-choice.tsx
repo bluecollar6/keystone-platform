@@ -1,0 +1,266 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { useMutation } from "convex/react";
+import { toast } from "sonner";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { PLATFORM_NAME } from "@/lib/constants";
+
+type EmailRecord = {
+  _id: string;
+  action: "stopped" | "restarted";
+  source: "agent" | "carried";
+  byName: string | null;
+  note: string | null;
+  createdAt: number;
+};
+
+export type EmailChoice = { unsubscribed: boolean; since: number | null; records: EmailRecord[] };
+
+const NOTE_MAX = 300;
+const REASON_MIN = 5;
+/** The server's own refusals, shown as they are; anything else gets the general line. */
+const KNOWN_ERRORS = ["Contact not found", "Emails are already on for this contact", "Say why you are switching emails back on"];
+
+const day = (value: number) => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+const when = (value: number) =>
+  new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+function errorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  return KNOWN_ERRORS.find((known) => message.includes(known)) ?? "The change could not be saved. Please try again.";
+}
+
+/**
+ * Marketing emails, on a contact's page: whether they asked not to get them,
+ * since when, and the record of every change. An agent records a stop here
+ * (nothing is sent to the contact); switching back on needs a written reason,
+ * kept with their name and the date. Read-only members see it all, with no buttons.
+ */
+export function ContactEmailChoice({
+  contactId,
+  name,
+  spouseName,
+  hasMainEmail,
+  hasHouseholdEmail = false,
+  canEdit,
+}: {
+  contactId: Id<"contacts">;
+  name: string;
+  spouseName?: string;
+  /** Newsletters and follow-up emails go to the main email only. */
+  hasMainEmail: boolean;
+  hasHouseholdEmail?: boolean;
+  canEdit: boolean;
+}) {
+  const choice = useAuthedQuery(api.emailOptOut.forContact, { contactId }) as EmailChoice | null | undefined;
+  const stop = useMutation(api.emailOptOut.stop);
+  const restart = useMutation(api.emailOptOut.restart);
+  const [mode, setMode] = useState<"idle" | "stopping" | "restarting">("idle");
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [showRecord, setShowRecord] = useState(false);
+  const fieldId = useId();
+  const questionId = useId();
+  const explainId = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  // The cursor goes into the box when a confirmation opens. On Cancel, or once the change is saved, it goes to
+  // the button now showing ("Stop marketing emails" or "They asked to get emails again"), never the page body.
+  const focusField = useRef(false);
+  const focusOpener = useRef(false);
+  useEffect(() => {
+    if (focusField.current && field.current) {
+      focusField.current = false;
+      field.current.focus();
+    } else if (focusOpener.current && opener.current) {
+      focusOpener.current = false;
+      opener.current.focus();
+    }
+  });
+
+  if (!choice) return null;
+
+  const open = (next: "stopping" | "restarting") => {
+    setText("");
+    focusField.current = true;
+    setMode(next);
+  };
+  const cancel = () => {
+    focusOpener.current = true;
+    setMode("idle");
+  };
+
+  const confirmStop = async () => {
+    setSaving(true);
+    try {
+      await stop({ contactId, ...(text.trim() ? { note: text } : {}) });
+      toast.success(`Marketing emails stopped for ${name}.`);
+      focusOpener.current = true;
+      setMode("idle");
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmRestart = async () => {
+    setSaving(true);
+    try {
+      await restart({ contactId, reason: text });
+      toast.success(`Marketing emails switched back on for ${name}.`);
+      focusOpener.current = true;
+      setMode("idle");
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border bg-card px-3.5 py-3 text-sm" data-testid="email-choice">
+      {choice.unsubscribed ? (
+        <>
+          <p className="font-medium">
+            {choice.since ? `Asked not to get marketing emails since ${day(choice.since)}` : "Asked not to get marketing emails"}
+          </p>
+          {choice.since ? null : (
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">When this was set was not recorded.</p>
+          )}
+        </>
+      ) : (
+        <p className="leading-6">
+          {hasMainEmail
+            ? "Can get your newsletters and follow-up emails."
+            : hasHouseholdEmail
+              ? "No main email address on file, so newsletters and follow-up emails do not reach them. You can still record that they asked not to get emails."
+              : "No email address on file. You can still record that they asked not to get emails."}
+        </p>
+      )}
+
+      {mode === "stopping" ? (
+        <div className="mt-3 border-t pt-3">
+          <p id={questionId} className="font-medium">
+            Stop marketing emails to {name}
+            {spouseName ? ` and ${spouseName}` : ""}?
+          </p>
+          <p id={explainId} className="mt-1 text-xs leading-5 text-muted-foreground">
+            {PLATFORM_NAME} will not send them newsletters, automatic follow-up emails or emails from this page, and texts from{" "}
+            {PLATFORM_NAME} stop too. Nothing is sent to them. You can still write to them from your own email, and their details
+            and notes stay here.
+          </p>
+          <Label htmlFor={fieldId} className="mt-3 block text-xs">
+            How did they ask? (optional)
+          </Label>
+          <Input
+            ref={field}
+            id={fieldId}
+            className="mt-1.5"
+            placeholder="On a call today"
+            aria-describedby={`${questionId} ${explainId}`}
+            maxLength={NOTE_MAX}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" disabled={saving} onClick={() => void confirmStop()}>
+              Yes, stop emails
+            </Button>
+            <Button variant="ghost" size="sm" disabled={saving} onClick={cancel}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : mode === "restarting" ? (
+        <div className="mt-3 border-t pt-3">
+          <p id={questionId} className="font-medium">
+            Email {name} again?
+          </p>
+          <p id={explainId} className="mt-1 text-xs leading-5 text-muted-foreground">
+            Only do this if {name} asked you to, or if you marked the wrong person. A person&apos;s request to stop must be
+            respected, so your reason is kept with your name and today&apos;s date.
+          </p>
+          <Label htmlFor={fieldId} className="mt-3 block text-xs">
+            Why?
+          </Label>
+          <Input
+            ref={field}
+            id={fieldId}
+            className="mt-1.5"
+            placeholder="They asked on a call on Dec 8"
+            aria-describedby={`${questionId} ${explainId}`}
+            maxLength={NOTE_MAX}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={saving || text.trim().length < REASON_MIN}
+              onClick={() => void confirmRestart()}
+            >
+              Switch emails back on
+            </Button>
+            <Button variant="ghost" size="sm" disabled={saving} onClick={cancel}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+          {canEdit && !choice.unsubscribed ? (
+            <Button ref={opener} variant="outline" size="sm" onClick={() => open("stopping")}>
+              Stop marketing emails
+            </Button>
+          ) : null}
+          {canEdit && choice.unsubscribed ? (
+            <button
+              ref={opener}
+              type="button"
+              className="text-sm font-medium text-primary hover:underline"
+              onClick={() => open("restarting")}
+            >
+              They asked to get emails again
+            </button>
+          ) : null}
+          {choice.records.length > 0 ? (
+            <Button variant="ghost" size="sm" aria-expanded={showRecord} onClick={() => setShowRecord((shown) => !shown)}>
+              {showRecord ? "Hide record" : "Show record"}
+            </Button>
+          ) : null}
+        </div>
+      )}
+
+      {showRecord && choice.records.length > 0 ? (
+        <ul className="mt-3 space-y-3 border-t pt-3 text-xs leading-5">
+          {choice.records.map((record) => {
+            const carried = record.source === "carried";
+            const what = record.action === "stopped" ? "Stopped" : "Switched back on";
+            return (
+              <li key={record._id}>
+                <p>
+                  <span className="font-medium">{when(record.createdAt)}</span>
+                  {" · "}
+                  {carried
+                    ? "Stopped automatically: this address had already asked to stop."
+                    : record.byName
+                      ? `${what} by ${record.byName}`
+                      : what}
+                </p>
+                {record.note && !carried ? <p className="mt-1 text-muted-foreground">Note: {record.note}</p> : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import { query, action, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { contactNameFields } from "./lib/contactPaging";
+import { carryEmailStop } from "./lib/emailOptOut";
 
 /**
  * Register a visitor at an open house.
@@ -121,6 +122,8 @@ export const storeRegistration = internalMutation({
           : undefined,
         createdAt: Date.now(),
       });
+      // An address that already asked to stop stays stopped, so no campaign enrolment below.
+      await carryEmailStop(ctx, contactId, null);
       contact = await ctx.db.get(contactId);
     }
 

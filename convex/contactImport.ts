@@ -3,6 +3,7 @@ import { type Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getWritableOrg } from "./auth";
 import { contactNameFields } from "./lib/contactPaging";
+import { carryEmailStop } from "./lib/emailOptOut";
 
 const addressValidator = v.object({ street: v.string(), city: v.string(), state: v.string(), zip: v.string() });
 const emailKey = (email?: string) => email?.trim().toLowerCase();
@@ -38,7 +39,10 @@ export const importBatch = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
+    // One time for the whole batch, as a real Convex mutation sees it (its clock is fixed for the call),
+    // so every contact in one import shares one date added.
+    const now = Date.now();
 
     if (args.contacts.length > 100) throw new Error("Import at most 100 contacts per batch");
 
@@ -196,8 +200,10 @@ export const importBatch = mutation({
             : undefined,
           tags: contact.tags,
           notes: contact.notes?.trim() || undefined,
-          createdAt: Date.now(),
+          createdAt: now,
         });
+        // An address that already asked to stop stays stopped on the new contact.
+        await carryEmailStop(ctx, id, identity);
         const inserted = await ctx.db.get(id);
         if (inserted) indexContact(inserted);
         created++;

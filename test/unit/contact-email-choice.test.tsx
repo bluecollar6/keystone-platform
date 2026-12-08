@@ -1,0 +1,238 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
+import { toast } from "sonner";
+import { ContactEmailChoice } from "@/components/dashboard/contact-email-choice";
+import { PLATFORM_NAME } from "@/lib/constants";
+import type { Id } from "../../convex/_generated/dataModel";
+
+const state = vi.hoisted(() => ({
+  choice: undefined as unknown,
+  /** What the card loads after a change is saved, as Convex would send it. */
+  after: undefined as unknown,
+  calls: [] as { name: string; args: unknown }[],
+  fail: null as string | null,
+}));
+
+// The development switch is OFF: the card is for every agent, not a hidden tool.
+vi.mock("@/lib/feature-readiness", () => ({ developmentFeaturesEnabled: false }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("convex/react", () => ({
+  useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+    const name = getFunctionName(ref);
+    state.calls.push({ name, args });
+    if (state.fail) throw new Error(state.fail);
+    if (state.after !== undefined) state.choice = state.after;
+    return name === "emailOptOut:stop" ? { already: false } : null;
+  },
+}));
+vi.mock("@/hooks/use-authed-query", () => ({
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(ref) === "emailOptOut:forContact" ? state.choice : undefined,
+}));
+
+const AT = Date.UTC(2026, 11, 8, 15, 30);
+const ON = { unsubscribed: false, since: null, records: [] };
+const STOPPED = {
+  unsubscribed: true,
+  since: AT,
+  records: [{ _id: "r1", action: "stopped", source: "agent", byName: "Sam Agent", note: "On a call today", createdAt: AT }],
+};
+
+function show(props: Partial<{ spouseName: string; hasMainEmail: boolean; hasHouseholdEmail: boolean; canEdit: boolean }> = {}) {
+  return render(
+    <ContactEmailChoice
+      contactId={"c1" as Id<"contacts">}
+      name="Dana Seller"
+      spouseName={props.spouseName}
+      hasMainEmail={props.hasMainEmail ?? true}
+      hasHouseholdEmail={props.hasHouseholdEmail}
+      canEdit={props.canEdit ?? true}
+    />,
+  );
+}
+const card = () => within(screen.getByTestId("email-choice"));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  state.choice = undefined;
+  state.after = undefined;
+  state.calls = [];
+  state.fail = null;
+});
+
+describe("Marketing emails, on a contact's page", () => {
+  it("shows nothing while loading", () => {
+    show();
+    expect(screen.queryByTestId("email-choice")).toBeNull();
+  });
+
+  it("offers an editor the stop, with the development switch off", () => {
+    state.choice = ON;
+    show();
+    expect(card().getByText("Can get your newsletters and follow-up emails.")).toBeInTheDocument();
+    expect(card().getByRole("button", { name: "Stop marketing emails" })).toBeEnabled();
+    expect(card().queryByRole("button", { name: "Show record" })).toBeNull();
+  });
+
+  it("names the whole household, says texts stop and nothing is sent, and stops with the note", async () => {
+    state.choice = ON;
+    show({ spouseName: "Alex Seller" });
+    fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
+    expect(card().getByText("Stop marketing emails to Dana Seller and Alex Seller?")).toBeInTheDocument();
+    const explain = card().getByText(/will not send them newsletters/);
+    expect(explain.textContent?.replace(/\s+/g, " ")).toBe(
+      `${PLATFORM_NAME} will not send them newsletters, automatic follow-up emails or emails from this page, and texts from ${PLATFORM_NAME} stop too. Nothing is sent to them. You can still write to them from your own email, and their details and notes stay here.`,
+    );
+    const note = card().getByLabelText("How did they ask? (optional)");
+    expect(document.activeElement).toBe(note);
+    expect(note).toHaveAttribute("maxlength", "300");
+    fireEvent.change(note, { target: { value: "On a call today" } });
+    fireEvent.click(card().getByRole("button", { name: "Yes, stop emails" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Marketing emails stopped for Dana Seller."));
+    expect(state.calls).toEqual([{ name: "emailOptOut:stop", args: { contactId: "c1", note: "On a call today" } }]);
+  });
+
+  it("calls nothing on Cancel, and puts the cursor back on the button", async () => {
+    state.choice = ON;
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
+    fireEvent.click(card().getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(card().getByRole("button", { name: "Stop marketing emails" })));
+    expect(state.calls).toEqual([]);
+  });
+
+  it("shows the date of the stop and, on Show record, who stopped emails and their note", () => {
+    state.choice = STOPPED;
+    show();
+    expect(card().getByText(/^Asked not to get marketing emails since /)).toHaveTextContent(
+      `since ${new Date(AT).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`,
+    );
+    expect(card().queryByRole("button", { name: "Stop marketing emails" })).toBeNull();
+    fireEvent.click(card().getByRole("button", { name: "Show record" }));
+    expect(card().getByText(/Stopped by Sam Agent/)).toBeInTheDocument();
+    expect(card().getByText("Note: On a call today")).toBeInTheDocument();
+    expect(card().getByRole("button", { name: "Hide record" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("keeps Switch emails back on disabled until a reason of five letters, then switches back with it", async () => {
+    state.choice = STOPPED;
+    show();
+    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    expect(card().getByText("Email Dana Seller again?")).toBeInTheDocument();
+    expect(card().getByText(/A person's request to stop must be respected/)).toBeInTheDocument();
+    const why = card().getByLabelText("Why?");
+    expect(document.activeElement).toBe(why);
+    const button = card().getByRole("button", { name: "Switch emails back on" });
+    expect(button).toBeDisabled();
+    fireEvent.change(why, { target: { value: " oops " } });
+    expect(button).toBeDisabled();
+    fireEvent.change(why, { target: { value: "I marked the wrong person" } });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Marketing emails switched back on for Dana Seller."));
+    expect(state.calls).toEqual([{ name: "emailOptOut:restart", args: { contactId: "c1", reason: "I marked the wrong person" } }]);
+  });
+
+  it("says when an older stop has no date", () => {
+    state.choice = { unsubscribed: true, since: null, records: [] };
+    show();
+    expect(card().getByText("Asked not to get marketing emails")).toBeInTheDocument();
+    expect(card().getByText("When this was set was not recorded.")).toBeInTheDocument();
+    expect(card().getByRole("button", { name: "They asked to get emails again" })).toBeInTheDocument();
+  });
+
+  it("shows a read-only member the state and the record, with no buttons to change it", () => {
+    state.choice = STOPPED;
+    const view = show({ canEdit: false });
+    expect(card().queryByRole("button", { name: "They asked to get emails again" })).toBeNull();
+    fireEvent.click(card().getByRole("button", { name: "Show record" }));
+    expect(card().getByText(/Stopped by Sam Agent/)).toBeInTheDocument();
+    state.choice = ON;
+    view.rerender(
+      <ContactEmailChoice contactId={"c1" as Id<"contacts">} name="Dana Seller" hasMainEmail canEdit={false} />,
+    );
+    expect(card().queryByRole("button", { name: "Stop marketing emails" })).toBeNull();
+  });
+
+  it("still offers the stop when there is no email address on file", () => {
+    state.choice = ON;
+    show({ hasMainEmail: false });
+    expect(card().getByText("No email address on file. You can still record that they asked not to get emails.")).toBeInTheDocument();
+    expect(card().getByRole("button", { name: "Stop marketing emails" })).toBeInTheDocument();
+  });
+
+  it("shows the server's own refusal, and a plain line for anything else", async () => {
+    state.choice = ON;
+    show();
+    state.fail = "[CONVEX M(emailOptOut:stop)] Uncaught Error: Contact not found";
+    fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
+    fireEvent.click(card().getByRole("button", { name: "Yes, stop emails" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Contact not found"));
+    state.fail = "network down";
+    fireEvent.click(card().getByRole("button", { name: "Yes, stop emails" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The change could not be saved. Please try again."));
+  });
+
+  it("says newsletters do not reach a contact with only a household email", () => {
+    state.choice = ON;
+    show({ hasMainEmail: false, hasHouseholdEmail: true });
+    expect(
+      card().getByText(
+        "No main email address on file, so newsletters and follow-up emails do not reach them. You can still record that they asked not to get emails.",
+      ),
+    ).toBeInTheDocument();
+    expect(card().queryByText("Can get your newsletters and follow-up emails.")).toBeNull();
+    expect(card().getByRole("button", { name: "Stop marketing emails" })).toBeInTheDocument();
+  });
+
+  it("lets a screen reader hear the question and the explanation from each box", () => {
+    state.choice = ON;
+    const view = show({ spouseName: "Alex Seller" });
+    fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
+    const note = card().getByLabelText("How did they ask? (optional)");
+    expect(note).toHaveAccessibleDescription(
+      expect.stringMatching(/^Stop marketing emails to Dana Seller and Alex Seller\? .* will not send them newsletters.*notes stay here\.$/),
+    );
+    view.unmount();
+    state.choice = STOPPED;
+    show();
+    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    expect(card().getByLabelText("Why?")).toHaveAccessibleDescription(
+      expect.stringMatching(/^Email Dana Seller again\? Only do this if Dana Seller asked you to/),
+    );
+  });
+
+  it("puts the cursor on the button that now shows after a stop, and after a switch back on", async () => {
+    state.choice = ON;
+    state.after = STOPPED;
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Stop marketing emails" }));
+    fireEvent.click(card().getByRole("button", { name: "Yes, stop emails" }));
+    await waitFor(() => expect(document.activeElement).toBe(card().getByRole("button", { name: "They asked to get emails again" })));
+
+    state.after = ON;
+    fireEvent.click(card().getByRole("button", { name: "They asked to get emails again" }));
+    fireEvent.change(card().getByLabelText("Why?"), { target: { value: "I marked the wrong person" } });
+    fireEvent.click(card().getByRole("button", { name: "Switch emails back on" }));
+    await waitFor(() => expect(document.activeElement).toBe(card().getByRole("button", { name: "Stop marketing emails" })));
+  });
+
+  it("shows a stop carried over from the same address as automatic, without repeating the note", () => {
+    state.choice = {
+      unsubscribed: true,
+      since: AT,
+      records: [
+        {
+          _id: "r1", action: "stopped", source: "carried", byName: null,
+          note: "Carried over: this email address had already asked to stop.", createdAt: AT,
+        },
+      ],
+    };
+    show();
+    fireEvent.click(card().getByRole("button", { name: "Show record" }));
+    expect(card().getByText(/Stopped automatically: this address had already asked to stop\./)).toBeInTheDocument();
+    expect(card().queryByText(/^Note:/)).toBeNull();
+  });
+});

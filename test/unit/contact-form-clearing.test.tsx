@@ -13,3 +13,12 @@ it("sends explicit clear intent when existing contact fields are emptied", async
   fireEvent.click(screen.getByRole("button", {name:"Update Contact"}));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({clearFields: expect.arrayContaining(["primaryEmail","notes","mailingAddress"]),tags:[]})));
 });
+
+it("points to Marketing emails on the contact's page when editing, and not when adding", () => {
+  const hint = "To stop marketing emails, use Marketing emails on the contact's page.";
+  const view = render(<ContactForm contact={{_id: "contact" as Id<"contacts">, primaryName: "Sample", primaryEmail: "sample@example.test"}}/>);
+  expect(screen.getByText(hint)).toBeInTheDocument();
+  view.unmount();
+  render(<ContactForm />);
+  expect(screen.queryByText(hint)).not.toBeInTheDocument();
+});

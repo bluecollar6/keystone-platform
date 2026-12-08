@@ -52,6 +52,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
       };
     if (name === "organizations:getCurrent") return { ownerId: "owner" };
     if (name === "users:getCurrent") return { role: state.role };
+    if (name === "emailOptOut:forContact") return { unsubscribed: false, since: null, records: [] };
     if (name === "consent:forContact")
       return {
         status: "none",
@@ -136,4 +137,26 @@ it("restores development-only contact controls when the master switch is enabled
   expect(screen.getByRole("tab", {name:"Timeline"})).toBeInTheDocument();
   expect(screen.getByRole("tab", {name:"Transactions"})).toBeInTheDocument();
   expect(screen.getByText("Verification controls")).toBeInTheDocument();
+});
+
+it("records marketing emails in its own section after Tags, in place of the old development toggle", () => {
+  state.development = true;
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(screen.queryByRole("button", { name: "Resubscribe to marketing" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Unsubscribe from marketing" })).not.toBeInTheDocument();
+  const heading = screen.getByRole("heading", { name: "Marketing emails" });
+  const section = heading.closest("section") as HTMLElement;
+  expect(section).toContainElement(screen.getByRole("button", { name: "Stop marketing emails" }));
+  // After Tags, and before Delete.
+  const tags = screen.getByRole("heading", { name: "Tags" }).closest("section") as HTMLElement;
+  expect(tags.nextElementSibling).toBe(section);
+  expect(section.nextElementSibling).toContainElement(screen.getByRole("button", { name: "Delete contact" }));
+});
+
+it("shows an assistant the marketing emails state with no button to change it", () => {
+  state.role = "assistant";
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(screen.getByRole("heading", { name: "Marketing emails" })).toBeInTheDocument();
+  expect(screen.getByText("Can get your newsletters and follow-up emails.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Stop marketing emails" })).not.toBeInTheDocument();
 });

@@ -1,0 +1,284 @@
+import { describe, it, expect } from "vitest";
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+
+type T = ReturnType<typeof createTestConvex>;
+
+async function setup() {
+  const t = createTestConvex();
+  const orgA = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const orgB = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+  // The owner of org_a (the default identity), with a name on their member row.
+  await t.run(async (ctx) => {
+    await ctx.db.insert("users", {
+      organizationId: orgA, clerkUserId: "user_test_default", role: "owner", name: "Sam Agent", email: "sam@example.test", createdAt: 1,
+    });
+    await ctx.db.insert("users", {
+      organizationId: orgA, clerkUserId: "user_helper", role: "assistant", name: "Helper", email: "h@example.test", createdAt: 1,
+    });
+  });
+  const dana = await createTestContact(t, orgA, { primaryName: "Dana Seller", primaryEmail: "dana@example.com" });
+  const other = await createTestContact(t, orgB, { primaryName: "Bo Buyer", primaryEmail: "bo@example.com" });
+  return {
+    t,
+    orgA,
+    orgB,
+    dana,
+    other,
+    asA: t.withIdentity(makeIdentity("org_a")),
+    asHelper: t.withIdentity(makeIdentity("org_a", "user_helper")),
+    asB: t.withIdentity(makeIdentity("org_b", "user_b")),
+  };
+}
+
+const rowsOf = (t: T, contactId: Id<"contacts">) =>
+  t.run((ctx) => ctx.db.query("emailOptOutRecords").withIndex("by_contactId", (q) => q.eq("contactId", contactId)).collect());
+const flag = (t: T, contactId: Id<"contacts">) => t.run(async (ctx) => (await ctx.db.get(contactId))?.unsubscribed);
+
+describe("marketing emails: stopping", () => {
+  it("sets the flag and records who, when and their trimmed note, once", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    const note = `  ${"On a call today. ".repeat(30)}  `;
+    expect(await asA.mutation(api.emailOptOut.stop, { contactId: dana, note })).toEqual({ already: false });
+    expect(await flag(t, dana)).toBe(true);
+    const rows = await rowsOf(t, dana);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      organizationId: orgA, contactId: dana, action: "stopped", source: "agent", clerkUserId: "user_test_default", byName: "Sam Agent",
+    });
+    expect(rows[0].note).toBe(note.trim().slice(0, 300).trim());
+    expect(rows[0].note!.length).toBeLessThanOrEqual(300);
+
+    // A second stop changes nothing and writes no second row.
+    expect(await asA.mutation(api.emailOptOut.stop, { contactId: dana })).toEqual({ already: true });
+    expect(await rowsOf(t, dana)).toHaveLength(1);
+  });
+
+  it("keeps the contact out of newsletter recipients afterwards", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    const recipients = () =>
+      t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "manual", recipientContactIds: [dana] });
+    expect(await recipients()).toHaveLength(1);
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana });
+    expect(await recipients()).toHaveLength(0);
+  });
+
+  it("records a stop for a contact with no email address, and no note when none is given", async () => {
+    const { t, orgA, asA } = await setup();
+    const noEmail = await t.run((ctx) =>
+      ctx.db.insert("contacts", { organizationId: orgA, primaryName: "No Email", source: "manual", createdAt: Date.now() } as never),
+    );
+    await asA.mutation(api.emailOptOut.stop, { contactId: noEmail, note: "   " });
+    expect(await flag(t, noEmail)).toBe(true);
+    expect((await rowsOf(t, noEmail))[0].note).toBeUndefined();
+  });
+});
+
+describe("marketing emails: switching back on", () => {
+  it("needs a written reason and a stopped contact, then records it and lists both changes newest first", async () => {
+    const { t, dana, asA } = await setup();
+    await expect(asA.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked" })).rejects.toThrow(
+      "Emails are already on for this contact",
+    );
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana, note: "On a call" });
+    for (const reason of ["", "    ", "oops", "  ab  "]) {
+      await expect(asA.mutation(api.emailOptOut.restart, { contactId: dana, reason })).rejects.toThrow(
+        "Say why you are switching emails back on",
+      );
+    }
+    expect(await flag(t, dana)).toBe(true);
+
+    const before = await asA.query(api.emailOptOut.forContact, { contactId: dana });
+    expect(before?.unsubscribed).toBe(true);
+    expect(before?.since).toBe(before?.records[0].createdAt);
+
+    expect(await asA.mutation(api.emailOptOut.restart, { contactId: dana, reason: "  I marked the wrong person  " })).toBeNull();
+    expect(await flag(t, dana)).toBe(false);
+    const after = await asA.query(api.emailOptOut.forContact, { contactId: dana });
+    expect(after).toMatchObject({ unsubscribed: false, since: null });
+    expect(after?.records.map((row) => [row.action, row.byName, row.note])).toEqual([
+      ["restarted", "Sam Agent", "I marked the wrong person"],
+      ["stopped", "Sam Agent", "On a call"],
+    ]);
+  });
+
+  it("gives an older flag with no record no date and no rows, and still lets it be switched back with a reason", async () => {
+    const { t, dana, asA } = await setup();
+    await t.run((ctx) => ctx.db.patch(dana, { unsubscribed: true }));
+    expect(await asA.query(api.emailOptOut.forContact, { contactId: dana })).toEqual({ unsubscribed: true, since: null, records: [] });
+    await asA.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked on a call on Dec 8" });
+    expect(await flag(t, dana)).toBe(false);
+    expect(await rowsOf(t, dana)).toHaveLength(1);
+  });
+});
+
+describe("marketing emails: who may", () => {
+  it("lets a read-only member read the state but not change it", async () => {
+    const { t, dana, asA, asHelper } = await setup();
+    await expect(asHelper.mutation(api.emailOptOut.stop, { contactId: dana })).rejects.toThrow("Forbidden");
+    expect(await flag(t, dana)).toBeFalsy();
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana });
+    await expect(asHelper.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked again" })).rejects.toThrow("Forbidden");
+    expect(await flag(t, dana)).toBe(true);
+    expect((await asHelper.query(api.emailOptOut.forContact, { contactId: dana }))?.records).toHaveLength(1);
+  });
+
+  it("keeps workspaces apart: another one can neither change nor read the record", async () => {
+    const { t, dana, other, asA, asB } = await setup();
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana, note: "Private note" });
+    await expect(asB.mutation(api.emailOptOut.stop, { contactId: dana })).rejects.toThrow("Contact not found");
+    await expect(asB.mutation(api.emailOptOut.restart, { contactId: dana, reason: "Not mine to do" })).rejects.toThrow("Contact not found");
+    expect(await asB.query(api.emailOptOut.forContact, { contactId: dana })).toBeNull();
+    expect(await flag(t, dana)).toBe(true);
+    expect(await rowsOf(t, dana)).toHaveLength(1);
+
+    // B's own changes never show for A, and A cannot touch B's contact either.
+    await asB.mutation(api.emailOptOut.stop, { contactId: other });
+    await expect(asA.mutation(api.emailOptOut.stop, { contactId: other })).rejects.toThrow("Contact not found");
+    expect(await asA.query(api.emailOptOut.forContact, { contactId: other })).toBeNull();
+    expect((await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.records).toHaveLength(1);
+  });
+
+  it("refuses a deleted contact, and someone not signed in", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    const gone = await createTestContact(t, orgA, { primaryName: "Gone", deletedAt: Date.now() });
+    await expect(asA.mutation(api.emailOptOut.stop, { contactId: gone })).rejects.toThrow("Contact not found");
+    expect(await asA.query(api.emailOptOut.forContact, { contactId: gone })).toBeNull();
+    await expect(t.mutation(api.emailOptOut.stop, { contactId: dana })).rejects.toThrow();
+    await expect(t.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked" })).rejects.toThrow();
+    await expect(t.query(api.emailOptOut.forContact, { contactId: dana })).rejects.toThrow();
+    expect(await rowsOf(t, dana)).toHaveLength(0);
+  });
+});
+
+describe("marketing emails and texting", () => {
+  it("says texts are off because marketing is stopped, not that they asked not to be texted", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    await t.run((ctx) => ctx.db.patch(dana, { primaryPhone: "239-555-0101", smsConsent: "granted", smsConsentAt: 1 }));
+    await t.run((ctx) => ctx.db.patch(orgA, { twilio10dlcStatus: "approved" }));
+    expect((await asA.query(api.consent.forContact, { contactId: dana }))?.blockedReason).toBeNull();
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana });
+    const texting = await asA.query(api.consent.forContact, { contactId: dana });
+    expect(texting?.status).toBe("granted");
+    expect(texting?.blockedReason).toBe("Marketing is stopped for this contact, so texts are off too.");
+  });
+});
+
+describe("marketing emails: the old toggle", () => {
+  it("only stops, records it, and never switches emails back on", async () => {
+    const { t, dana, asA } = await setup();
+    expect(await asA.mutation(api.contacts.toggleUnsubscribe, { id: dana })).toEqual({ unsubscribed: true });
+    await expect(asA.mutation(api.contacts.toggleUnsubscribe, { id: dana })).rejects.toThrow(
+      "Use \u201cThey asked to get emails again\u201d on the contact's page, with a reason.",
+    );
+    expect(await flag(t, dana)).toBe(true);
+    const records = (await asA.query(api.emailOptOut.forContact, { contactId: dana }))?.records;
+    expect(records?.map((row) => [row.action, row.source, row.byName, row.note])).toEqual([["stopped", "agent", "Sam Agent", null]]);
+    // Switching back on goes through restart, with a reason.
+    await asA.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked on a call" });
+    expect(await flag(t, dana)).toBe(false);
+  });
+
+  it("refuses a deleted contact and another workspace's", async () => {
+    const { t, orgA, other, asA } = await setup();
+    const gone = await createTestContact(t, orgA, { primaryName: "Gone", deletedAt: Date.now() });
+    await expect(asA.mutation(api.contacts.toggleUnsubscribe, { id: gone })).rejects.toThrow("Contact not found");
+    await expect(asA.mutation(api.contacts.toggleUnsubscribe, { id: other })).rejects.toThrow("Contact not found");
+    expect(await flag(t, gone)).toBeFalsy();
+    expect(await rowsOf(t, gone)).toHaveLength(0);
+  });
+});
+
+describe("marketing emails: a stop stays with the address", () => {
+  const CARRIED = "Carried over: this email address had already asked to stop.";
+  /** Stop Dana's emails, then delete her, as the reviewer did. */
+  async function stoppedThenDeleted() {
+    const all = await setup();
+    await all.asA.mutation(api.emailOptOut.stop, { contactId: all.dana, note: "On a call" });
+    await all.asA.mutation(api.contacts.remove, { id: all.dana });
+    return all;
+  }
+  /** The newest contact in workspace A with this main email, not deleted. */
+  const fresh = (t: T, orgA: Id<"organizations">, email: string) =>
+    t.run(async (ctx) =>
+      (await ctx.db.query("contacts").withIndex("by_organizationId_email", (q) => q.eq("organizationId", orgA).eq("primaryEmail", email)).collect())
+        .filter((contact) => !contact.deletedAt)
+        .pop(),
+    );
+  async function expectCarried(t: T, orgA: Id<"organizations">, email: string, by: { clerkUserId: string; byName?: string }) {
+    const contact = await fresh(t, orgA, email);
+    expect(contact?.unsubscribed).toBe(true);
+    const rows = await rowsOf(t, contact!._id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ action: "stopped", source: "carried", note: CARRIED, ...by });
+    const recipients = await t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "all" });
+    expect(recipients.some((r: { primaryEmail?: string }) => r.primaryEmail === email)).toBe(false);
+    return contact!;
+  }
+
+  it("carries over when the address comes back by import", async () => {
+    const { t, orgA, asA } = await stoppedThenDeleted();
+    const result = await asA.mutation(api.contactImport.importBatch, {
+      contacts: [{ primaryName: "Dana Seller", primaryEmail: "Dana@Example.com" }],
+      duplicateAction: "skip",
+    });
+    expect(result.created).toBe(1);
+    await expectCarried(t, orgA, "dana@example.com", { clerkUserId: "user_test_default", byName: "Sam Agent" });
+  });
+
+  it("carries over to a duplicate added by hand, even while the first one is still there", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana });
+    await asA.mutation(api.contacts.create, { primaryName: "Dana S.", primaryEmail: "dana@example.com", source: "manual" });
+    const copy = await expectCarried(t, orgA, "dana@example.com", { clerkUserId: "user_test_default", byName: "Sam Agent" });
+    expect(copy._id).not.toBe(dana);
+    // The card shows it as carried over.
+    const records = (await asA.query(api.emailOptOut.forContact, { contactId: copy._id }))?.records;
+    expect(records?.map((row) => row.source)).toEqual(["carried"]);
+  });
+
+  it("carries over from a household email, and to a new contact whose household email asked to stop", async () => {
+    const { t, orgA, dana, asA } = await setup();
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana });
+    const id = await asA.mutation(api.contacts.create, {
+      primaryName: "Alex Partner", primaryEmail: "alex@example.com", spouseName: "Dana Seller", spouseEmail: "dana@example.com", source: "manual",
+    });
+    expect(await flag(t, id)).toBe(true);
+    expect((await rowsOf(t, id))[0]).toMatchObject({ source: "carried" });
+  });
+
+  it("carries over when the address comes back through the website contact form", async () => {
+    const { t, orgA } = await stoppedThenDeleted();
+    await t.mutation(internal.portalData.storeContactForm, { organizationId: orgA, name: "Dana Seller", email: "dana@example.com" });
+    await expectCarried(t, orgA, "dana@example.com", { clerkUserId: "system" });
+    const contact = await fresh(t, orgA, "dana@example.com");
+    expect((await rowsOf(t, contact!._id))[0].byName).toBeUndefined();
+  });
+
+  it("carries over at an open house sign-in, so no campaign starts", async () => {
+    const { t, orgA } = await stoppedThenDeleted();
+    // An active campaign that would enrol an open house visitor who agreed to marketing.
+    await t.run((ctx) =>
+      ctx.db.insert("dripCampaigns", { organizationId: orgA, name: "Open house follow-up", triggerTag: "Open House", steps: [], isActive: true, createdAt: 1 }),
+    );
+    await t.mutation(internal.openHouse.storeRegistration, {
+      organizationId: orgA, name: "Dana Seller", email: "dana@example.com", phone: "239-555-0100", marketingConsent: true,
+    } as never);
+    const contact = await expectCarried(t, orgA, "dana@example.com", { clerkUserId: "system" });
+    const enrolments = await t.run((ctx) => ctx.db.query("dripEnrollments").collect());
+    expect(enrolments.filter((row) => row.contactId === contact._id)).toHaveLength(0);
+  });
+
+  it("does not carry a stop from another workspace, nor touch an address that never asked", async () => {
+    const { t, orgA, other, asA, asB } = await setup();
+    await asB.mutation(api.emailOptOut.stop, { contactId: other });
+    const id = await asA.mutation(api.contacts.create, { primaryName: "Bo Buyer", primaryEmail: "bo@example.com", source: "manual" });
+    expect(await flag(t, id)).toBeFalsy();
+    expect(await rowsOf(t, id)).toHaveLength(0);
+    await t.mutation(internal.portalData.storeContactForm, { organizationId: orgA, name: "New Person", email: "new@example.com" });
+    const newcomer = await fresh(t, orgA, "new@example.com");
+    expect(newcomer?.unsubscribed).toBeFalsy();
+    expect(await rowsOf(t, newcomer!._id)).toHaveLength(0);
+  });
+});

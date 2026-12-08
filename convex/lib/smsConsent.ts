@@ -89,8 +89,12 @@ export function smsBlockReason(
   org: Pick<Doc<"organizations">, "twilio10dlcStatus">,
   contact: Pick<Doc<"contacts">, "smsConsent" | "unsubscribed">,
 ): string | null {
-  if (contact.smsConsent === "revoked" || contact.unsubscribed) {
+  if (contact.smsConsent === "revoked") {
     return "This contact asked not to be texted.";
+  }
+  // Stopping marketing emails stops texts too, but they did not ask that of texts, so say what is true.
+  if (contact.unsubscribed) {
+    return "Marketing is stopped for this contact, so texts are off too.";
   }
   if (contact.smsConsent !== "granted") {
     return "This contact has not agreed to receive texts yet. They can agree by ticking the texting box on your contact form or open house sign-in.";

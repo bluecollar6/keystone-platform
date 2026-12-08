@@ -17,6 +17,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
 import { VerificationBadges } from "./verification-badges";
 import { ContactTextingConsent, useTextingConsent } from "./contact-texting-consent";
+import { ContactEmailChoice } from "./contact-email-choice";
 const ContactForm = dynamic(
   () => import("./contact-form").then((m) => m.ContactForm),
   { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading contact form…</p> },
@@ -159,7 +160,6 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   ) as Doc<"contactActivity">[] | undefined;
   const addNote = useMutation(api.communicationLog.addNote);
   const updateTags = useMutation(api.contacts.updateTags);
-  const toggleUnsubscribe = useMutation(api.contacts.toggleUnsubscribe);
   const remove = useMutation(api.contacts.remove);
   const createTask = useMutation(api.tasksCrud.create);
   const updateTask = useMutation(api.tasksCrud.update);
@@ -696,23 +696,20 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             </form>
           )}
         </section>
+        {/* Recording that they asked not to get marketing emails, with its record; it replaces the hidden toggle. */}
+        <section className="mt-8 border-t pt-7">
+          <h3 className={`${LABEL} mb-3`}>Marketing emails</h3>
+          <ContactEmailChoice
+            contactId={contactId}
+            name={contact.primaryName}
+            spouseName={contact.spouseName}
+            hasMainEmail={Boolean(contact.primaryEmail)}
+            hasHouseholdEmail={Boolean(contact.spouseEmail)}
+            canEdit={canEdit}
+          />
+        </section>
         {canEdit && (
           <section className="mt-8 space-y-3 border-t pt-6">
-            {developmentFeaturesEnabled && (
-              <Button
-                className="w-full justify-start"
-                size="sm"
-                variant="ghost"
-                disabled={saving}
-                onClick={() =>
-                  void attempt(() => toggleUnsubscribe({ id: contactId }))
-                }
-              >
-                {contact.unsubscribed
-                  ? "Resubscribe to marketing"
-                  : "Unsubscribe from marketing"}
-              </Button>
-            )}
             {confirmDelete ? (
               <div className="space-y-3">
                 <p className="text-xs leading-5 text-muted-foreground">

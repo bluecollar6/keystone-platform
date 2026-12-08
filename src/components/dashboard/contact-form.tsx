@@ -324,6 +324,12 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
           />
         </div>
       </div>
+      {/* Editing a contact is where people first look to stop emails; point them to the place it is recorded. */}
+      {contact ? (
+        <p className="text-sm leading-6 text-muted-foreground">
+          To stop marketing emails, use Marketing emails on the contact&apos;s page.
+        </p>
+      ) : null}
 
       {!showHousehold && (
         <Button

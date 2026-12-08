@@ -143,11 +143,16 @@ describe("Phase 1: Contacts CRUD", () => {
       });
       expect(result1.unsubscribed).toBe(true);
 
-      // Second toggle: should become false
-      const result2 = await asOrgA.mutation(api.contacts.toggleUnsubscribe, {
-        id: contactId,
+      // Second toggle: refused; switching back on needs a written reason, through emailOptOut.restart
+      await expect(
+        asOrgA.mutation(api.contacts.toggleUnsubscribe, { id: contactId }),
+      ).rejects.toThrow("Use “They asked to get emails again” on the contact's page, with a reason.");
+      await asOrgA.mutation(api.emailOptOut.restart, {
+        contactId,
+        reason: "They asked on a call",
       });
-      expect(result2.unsubscribed).toBe(false);
+      const contact = await t.run((ctx) => ctx.db.get(contactId));
+      expect(contact?.unsubscribed).toBe(false);
     });
   });
 

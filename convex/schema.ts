@@ -363,6 +363,23 @@ export default defineSchema({
     .index("by_contactId", ["contactId"])
     .index("by_organizationId", ["organizationId"]),
 
+  // A contact asking not to get marketing emails, and any switch back on: one row
+  // per change, never edited (lib/emailOptOut). Kept apart from texting's
+  // consentRecords so the texting record stays texting only. contacts.unsubscribed
+  // stays the flag every sender reads.
+  emailOptOutRecords: defineTable({
+    organizationId: v.id("organizations"),
+    contactId: v.id("contacts"),
+    action: v.union(v.literal("stopped"), v.literal("restarted")),
+    // "agent": an agent recorded it. "carried": a new contact whose email address had already asked to stop
+    // in this workspace (lib/emailOptOut carryEmailStop). Later: the unsubscribe link and spam complaints.
+    source: v.union(v.literal("agent"), v.literal("carried")),
+    clerkUserId: v.string(),
+    byName: v.optional(v.string()), // their name at the time, so it survives them leaving the team
+    note: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_contactId", ["contactId"]),
+
   // ─── Contact Activity (behavioral tracking) ────────────────────────
   contactActivity: defineTable({
     organizationId: v.id("organizations"),
