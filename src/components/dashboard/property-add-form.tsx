@@ -22,6 +22,7 @@ import {
 import { isLink, parseListingLink } from "@/lib/listing-link";
 import { sliceForReading } from "@/lib/image-resize";
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { readableListingLink, savedPageUrl } from "../../../convex/lib/listingPage";
 import { PHOTO_SOURCE_PASTED, PHOTO_SOURCE_SAVED, cleanPhotoSource } from "../../../convex/lib/photoRights";
 import {
@@ -315,6 +316,20 @@ export function PropertyAddForm({
   const [filling, setFilling] = useState(false);
   const [filled, setFilled] = useState(false);
   const [saving, setSaving] = useState(false);
+  // How many photos are uploading to the new house right now, or null.
+  const [uploading, setUploading] = useState<number | null>(null);
+  // The house was added but its photos did not all go in, and the page is still open: say so, with the way to them.
+  const [stranded, setStranded] = useState<{ id: Id<"properties">; added: number; total: number } | null>(null);
+  // Closing the tab during the upload leaves the house without photos, so the browser asks first.
+  useEffect(() => {
+    if (uploading === null) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [uploading]);
   const set = (key: keyof Form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
   // The property this form created. Once Add is pressed the check is frozen, and it never names this one:
   // the new row is in the live list while its photos upload.
@@ -476,6 +491,9 @@ export function PropertyAddForm({
     }
     setFrozen({ match: already });
     setSaving(true);
+    const photos = [...ownPhotos, ...copiedToAdd];
+    let made: Id<"properties"> | null = null;
+    let added = 0;
     try {
       const extraFacts = textToExtraFacts(form.extraFacts);
       // The agent's tick is kept on the property as a record, with where the photos came from.
@@ -485,6 +503,7 @@ export function PropertyAddForm({
         ...(extraFacts.length ? { extraFacts } : {}),
         ...(photoRights ? { photoRights } : {}),
       });
+      made = id;
       setCreatedId(id);
       if (form.description.trim()) {
         await saveDescription({
@@ -494,19 +513,39 @@ export function PropertyAddForm({
           sellingPoints: form.sellingPoints.split("\n").map((line) => line.trim()).filter(Boolean),
         });
       }
-      const photos = [...ownPhotos, ...copiedToAdd];
-      let added = 0;
       if (photos.length > 0) {
-        const result = await uploadPhotos(id, photos, MAX_PHOTOS_PER_PROPERTY, setProgress);
+        // The house is already in the list; leaving now would leave it without photos, so say so and guard the tab.
+        setUploading(photos.length);
+        let result: Awaited<ReturnType<typeof uploadPhotos>>;
+        try {
+          result = await uploadPhotos(id, photos, MAX_PHOTOS_PER_PROPERTY, setProgress);
+        } finally {
+          setUploading(null);
+        }
         for (const problem of result.problems) toast.error(problem);
         added = result.added;
-        toast.success(`Property added with ${result.added} ${result.added === 1 ? "photo" : "photos"}.`);
+        if (added === 0) {
+          setStranded({ id, added: 0, total: photos.length });
+          setProgress(null);
+          return;
+        }
+        toast.success(
+          added < photos.length
+            ? `Property added with ${added} of ${photos.length} photos.`
+            : `Property added with ${added} ${added === 1 ? "photo" : "photos"}.`,
+        );
       } else {
         toast.success("Property added.");
       }
       // With photos, the property opens on them (whatever its stage), so the agent sees what came in.
       router.push(`/dashboard/properties/${id}${added > 0 ? "?show=photos" : ""}`);
     } catch {
+      if (made) {
+        // The house was added before the step that failed: say so, rather than inviting a second copy.
+        setStranded({ id: made, added, total: photos.length });
+        setProgress(null);
+        return;
+      }
       toast.error("The property could not be added. Try again.");
       setFrozen(null);
       setSaving(false);
@@ -895,13 +934,33 @@ export function PropertyAddForm({
         ) : null}
         {/* The same note by the Add button; read out once, from the top when that is on screen. */}
         {already ? <AlreadyHere house={already} announce={!status?.configured} className="mt-9" /> : null}
-        <div className={`${already ? "mt-5" : "mt-9"} flex flex-wrap gap-3 border-t pt-7`}>
-          <Button type="submit" disabled={saving || filling}>
-            {saving ? (progress ?? "Adding…") : "Add property"}
-          </Button>
-          <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
+        {stranded ? (
+          <p role="alert" className="mt-9 rounded-lg bg-error-container px-4 py-3 text-sm leading-6 text-on-error-container">
+            The house was added, but without its photos: {stranded.added} of {stranded.total} went in.{" "}
+            <Link
+              href={`/dashboard/properties/${stranded.id}?show=photos`}
+              className="font-medium underline underline-offset-4"
+            >
+              Open its photos
+            </Link>{" "}
+            and add them there.
+          </p>
+        ) : null}
+        <div className={`${already || stranded ? "mt-5" : "mt-9"} flex flex-wrap items-center gap-3 border-t pt-7`}>
+          {/* Once the house exists, a second press would only make a second copy. */}
+          {!stranded ? (
+            <Button type="submit" disabled={saving || filling}>
+              {saving ? (progress ?? "Adding…") : "Add property"}
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" disabled={saving && !stranded} onClick={onCancel}>
             Cancel
           </Button>
+          {uploading !== null ? (
+            <p role="status" className="basis-full text-sm text-muted-foreground sm:basis-auto">
+              Keep this page open until your {uploading === 1 ? "photo finishes" : `${uploading} photos finish`} uploading.
+            </p>
+          ) : null}
         </div>
       </form>
     </div>

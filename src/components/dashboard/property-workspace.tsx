@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
@@ -90,6 +90,14 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
   const asked = show && show in TOOL_LABELS ? (show as PropertyTool) : null;
   const [picked, setPicked] = useState<PropertyTool | null>(asked);
   const [opened, setOpened] = useState<PropertyTool[]>([]);
+  // Opened from a link naming a tool: once the property has loaded, the page starts at that tool, not above the checklist.
+  const landed = useRef(false);
+  const loaded = Boolean(data);
+  useEffect(() => {
+    if (!asked || !loaded || landed.current) return;
+    landed.current = true;
+    document.getElementById("tools")?.scrollIntoView?.({ block: "start" });
+  }, [asked, loaded]);
 
   if (data === undefined) {
     return (

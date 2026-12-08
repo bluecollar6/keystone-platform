@@ -595,6 +595,69 @@ describe("Properties list", () => {
     expect(intro?.textContent).toMatch(/^Paste the listing’s link in the box below\. For your own listing on Zillow, the link alone/);
   });
 
+  it("asks the agent to keep the page open while the photos upload, and guards the tab until they are in", async () => {
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.results["properties:create"] = "new-id";
+    state.results["properties:generatePhotoUploadUrl"] = "https://upload.test/u";
+    state.results["properties:addPhotos"] = { added: 2, rejected: [] };
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      n += 1;
+      if (n === 1) await held;
+      return { ok: true, json: async () => ({ storageId: `s${n}` }) };
+    }));
+    const added = vi.spyOn(window, "addEventListener");
+    const removed = vi.spyOn(window, "removeEventListener");
+    const photos = ["a.jpg", "b.jpg"].map((name) => new File([new Uint8Array(10)], name, { type: "image/jpeg" }));
+    render(<PropertyAddForm onCancel={() => {}} incoming={{ text: "t", photos, skipped: 0 }} />);
+    fireEvent.click(screen.getByLabelText("This is my own listing and I have the right to use these photos."));
+    fireEvent.change(screen.getByLabelText("Street address"), { target: { value: "9 Bay St" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+
+    expect(await screen.findByText("Keep this page open until your 2 photos finish uploading.")).toHaveAttribute("role", "status");
+    const warn = added.mock.calls.find(([type]) => type === "beforeunload")?.[1];
+    expect(warn).toBeTypeOf("function");
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+
+    release();
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id?show=photos"));
+    expect(removed.mock.calls.some(([type, listener]) => type === "beforeunload" && listener === warn)).toBe(true);
+    expect(screen.queryByText(/Keep this page open/)).not.toBeInTheDocument();
+    added.mockRestore();
+    removed.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("says plainly when the house was added but its photos did not go in, with the way to them", async () => {
+    const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
+    state.results["properties:create"] = "new-id";
+    state.results["properties:generatePhotoUploadUrl"] = "https://upload.test/u";
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+    const photos = ["a.jpg", "b.jpg"].map((name) => new File([new Uint8Array(10)], name, { type: "image/jpeg" }));
+    render(<PropertyAddForm onCancel={() => {}} incoming={{ text: "t", photos, skipped: 0 }} />);
+    fireEvent.click(screen.getByLabelText("This is my own listing and I have the right to use these photos."));
+    fireEvent.change(screen.getByLabelText("Street address"), { target: { value: "9 Bay St" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The house was added, but without its photos: 0 of 2 went in. Open its photos and add them there.");
+    expect(screen.getByRole("link", { name: "Open its photos" })).toHaveAttribute("href", "/dashboard/properties/new-id?show=photos");
+    expect(state.push).not.toHaveBeenCalled();
+    // A second press would only make a second copy.
+    expect(screen.queryByRole("button", { name: "Add property" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(screen.queryByText(/Keep this page open/)).not.toBeInTheDocument();
+    // The upload is over, so leaving is no longer held up.
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(false);
+    expect(state.calls.some((call) => call.name === "properties:addPhotos")).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
   it("needs no tick and keeps no record when every copied photo is unticked", async () => {
     const { PropertyAddForm } = await import("@/components/dashboard/property-add-form");
     state.results["properties:create"] = "new-id";
@@ -803,6 +866,22 @@ describe("Property page", () => {
     expect(screen.getByRole("button", { name: "1. Win the listing" })).toHaveAttribute("aria-current", "step");
     expect(screen.getByRole("region", { name: "Photos" })).toBeInTheDocument();
     expect(state.calls).toEqual([]);
+  });
+
+  it("starts at the tool a link asked for, once, and stays put without one", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    state.workspace = workspace();
+    const { rerender } = render(<PropertyWorkspace id={"p1" as Id<"properties">} show="photos" />);
+    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+    expect(scrolled.mock.contexts[0]).toBe(document.getElementById("tools"));
+    expect(screen.getByRole("region", { name: "Photos" })).toBeInTheDocument();
+    rerender(<PropertyWorkspace id={"p1" as Id<"properties">} show="photos" />);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    cleanup();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
   it("refuses a price that is not a number", async () => {
