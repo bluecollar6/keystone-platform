@@ -259,7 +259,7 @@ describe("reading and printing", () => {
       title: "Seller net sheet",
       preparedFor: "Prepared for Dana Seller",
       // With the time, so two copies made the same day can be told apart.
-      preparedOn: "Prepared December 8, 2026, 4:32 PM",
+      preparedOn: "Prepared December 8, 2026, 4:32:00 PM",
       price: { amount: "$425,000.00" },
       net: { label: "Estimated net to the seller", amount: "$399,750.50" },
       // The seller reads it: "your agent", not "you".
@@ -413,10 +413,10 @@ describe("after the review", () => {
     });
     vi.useFakeTimers();
     try {
-      await real.downloadNetSheetPdf({ address: "7 Egret Court", salePriceCents: 100, lines: [], agent, preparedOn: new Date(2026, 11, 8, 12, 36) });
+      await real.downloadNetSheetPdf({ address: "7 Egret Court", salePriceCents: 100, lines: [], agent, preparedOn: new Date(2026, 11, 8, 13, 33, 7) });
       expect(click).toHaveBeenCalledOnce();
       // The minute it was made is in the name, so two versions never share one.
-      expect(names).toEqual(["net-sheet-7-egret-court-2026-12-08-1236.pdf"]);
+      expect(names).toEqual(["net-sheet-7-egret-court-2026-12-08-133307.pdf"]);
       vi.advanceTimersByTime(9_999);
       expect(revoke).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);

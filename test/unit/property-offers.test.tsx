@@ -380,7 +380,7 @@ describe("offers: the seller's copy", () => {
     expect(text.pages[0].rows[0]).toEqual({ heading: "Price", cells: ["$100,000.00", "$200,000.00", "$300,000.00", "$400,000.00"] });
     expect(text).toMatchObject({
       preparedFor: "Prepared for Dana Seller",
-      preparedOn: "Prepared December 8, 2026, 4:32 PM",
+      preparedOn: "Prepared December 8, 2026, 4:32:00 PM",
       notAdvice: "The terms your agent entered, side by side. This sheet does not rank the offers or recommend one; each offer has its full terms.",
     });
     expect(text.agentLines[0]).toBe("Sam Agent · Sample Realty");
@@ -399,9 +399,13 @@ describe("offers: the seller's copy", () => {
     });
     vi.useFakeTimers();
     try {
-      await real.downloadOffersPdf({ address: "7 Egret Court", offers: five, agent, preparedOn: new Date(2026, 11, 8, 12, 36) });
+      await real.downloadOffersPdf({ address: "7 Egret Court", offers: five, agent, preparedOn: new Date(2026, 11, 8, 13, 33, 7) });
       expect(click).toHaveBeenCalledOnce();
-      expect(names).toEqual(["offers-7-egret-court-2026-12-08-1236.pdf"]);
+      expect(names).toEqual(["offers-7-egret-court-2026-12-08-133307.pdf"]);
+      // Two made in the same minute differ in the name and on the page.
+      expect(offersPrintText({ address: "x", offers: five, agent, preparedOn: new Date(2026, 11, 8, 13, 33, 7) }).preparedOn).toBe(
+        "Prepared December 8, 2026, 1:33:07 PM",
+      );
       vi.advanceTimersByTime(9_999);
       expect(revoke).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);

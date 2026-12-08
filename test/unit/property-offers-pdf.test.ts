@@ -175,6 +175,6 @@ describe("the offers PDF, read back from the real file", () => {
     const pages = await readBack([offer(1), offer(2)]);
     expect(pages).toHaveLength(1);
     expect(pages[0].text).not.toMatch(/Page \d+ of/);
-    expect(pages[0].text).toContain("Prepared December 8, 2026, 4:32 PM");
+    expect(pages[0].text).toContain("Prepared December 8, 2026, 4:32:00 PM");
   }, 60_000);
 });

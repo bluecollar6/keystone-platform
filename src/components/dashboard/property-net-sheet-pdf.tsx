@@ -20,21 +20,21 @@ export type NetSheetPrint = {
   preparedOn: Date;
 };
 
-/** "December 8, 2026, 4:32 PM": the time too, so two copies made the same day can be told apart. */
+/** "December 8, 2026, 1:33:07 PM": the time to the second, so two copies made the same minute can be told apart. */
 export function preparedAt(when: Date): string {
   const day = when.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-  const time = when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
+  const time = when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" }).replace(/\s/g, " ");
   return `${day}, ${time}`;
 }
 
 /**
- * "net-sheet-7-egret-court-2026-12-08-1236.pdf": the address and the minute it was made (local time), so versions
- * made in different minutes never share a name (two made in the same minute do).
+ * "net-sheet-7-egret-court-2026-12-08-133307.pdf": the address and the second it was made (local time), so two
+ * versions made in the same minute never share a name.
  */
 export function pdfFileName(kind: string, address: string, when: Date): string {
   const place = address.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "property";
   const two = (value: number) => String(value).padStart(2, "0");
-  const stamp = `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())}-${two(when.getHours())}${two(when.getMinutes())}`;
+  const stamp = `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())}-${two(when.getHours())}${two(when.getMinutes())}${two(when.getSeconds())}`;
   return `${kind}-${place}-${stamp}.pdf`;
 }
 
