@@ -79,11 +79,13 @@ export const sendNewsletter = internalAction({
         const batch = recipients.slice(i, i + BATCH_SIZE);
 
         const emails = batch.map(
-          (contact: { primaryEmail: string; primaryName: string }) => ({
+          (contact: { _id: string; primaryEmail: string; primaryName: string }) => ({
             from: fromEmail,
             to: contact.primaryEmail,
             subject: newsletter.subject,
             html: newsletter.body,
+            // Comes back on the email service's events: only cross-checked against our own record.
+            tags: [{ name: "contact", value: contact._id }],
           })
         );
 
@@ -103,6 +105,36 @@ export const sendNewsletter = internalAction({
             );
           } else {
             sentCount += batch.length;
+            // Each id is the email at the same index in the batch (Resend's batch documentation). Only when
+            // every email has its id: with one missing, everyone after it would get the next person's id, and a
+            // later complaint or bounce would land on the wrong person. Then no records for this batch.
+            const ids = result.data?.data ?? [];
+            const paired = ids.length === batch.length && ids.every((entry) => Boolean(entry?.id));
+            if (!paired) {
+              logger.error(
+                `Newsletter batch starting at ${i} was sent but returned ${ids.length} ids for ${batch.length} emails, so no per-recipient records were kept for it`,
+              );
+            }
+            const sends = paired
+              ? batch.map((contact: { _id: string; primaryEmail: string }, index: number) => ({
+                  contactId: contact._id,
+                  toEmail: contact.primaryEmail,
+                  externalId: ids[index].id,
+                }))
+              : [];
+            try {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              await ctx.runMutation((internal as any).newsletters.recordSends, {
+                newsletterId: args.newsletterId,
+                accepted: batch.length,
+                sends,
+              });
+            } catch (error) {
+              logger.error(
+                `Newsletter batch starting at ${i} was sent but its records could not be saved`,
+                { error: String(error) }
+              );
+            }
           }
         } catch (error) {
           logger.error(

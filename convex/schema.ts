@@ -390,6 +390,26 @@ export default defineSchema({
     .index("by_contactId", ["contactId"])
     .index("by_organizationId", ["organizationId"]),
 
+  // ─── A text still being matched (sms.ts) ─────
+  // A STOP, or a reply whose number no contact has as a match key, is matched by
+  // looking through the workspace's contacts a page at a time in the background.
+  // One row per text while that runs, deleted when it is done; a row left behind
+  // (a page that failed) is picked up again by the resume-stuck-text-scans cron.
+  textScans: defineTable({
+    organizationId: v.id("organizations"),
+    sender: v.string(), // the number that texted, as compared (normalizeUsPhone)
+    kind: v.union(v.literal("stop"), v.literal("reply")),
+    from: v.string(),
+    body: v.string(),
+    twilioSid: v.string(),
+    receivedAt: v.number(),
+    messageRecorded: v.boolean(), // the message and the agent's alert are already on a contact
+    revokedByScan: v.number(),
+    cursor: v.union(v.null(), v.string()), // the next page; null for the first
+    updatedAt: v.number(),
+    attempts: v.number(), // times picked up again after stalling
+  }).index("by_updatedAt", ["updatedAt"]),
+
   // A contact asking not to get marketing emails, and any switch back on: one row
   // per change, never edited (lib/emailOptOut). Kept apart from texting's
   // consentRecords so the texting record stays texting only. contacts.unsubscribed
@@ -461,6 +481,7 @@ export default defineSchema({
     externalId: v.optional(v.string()), // Resend messageId or Twilio SID
     toEmail: v.optional(v.string()), // The address an outbound email went to, so a bounce marks that address
     ccEmails: v.optional(v.array(v.string())), // Also copied: a bounce on an email to more than one address marks none
+    newsletterId: v.optional(v.id("newsletters")), // This recipient's copy of a newsletter: never moves "Last contacted"
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])

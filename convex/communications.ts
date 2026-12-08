@@ -111,6 +111,9 @@ export const updateStatus = internalMutation({
     // For a bounce, the kind the email service reported ("Permanent", "Transient", ...). Only classifies it.
     bounceType: v.optional(v.string()),
     bounceSubType: v.optional(v.string()),
+    // The contact tag the email was sent with (newsletters), only to cross-check our own record: never used
+    // to choose a contact or workspace.
+    tagContact: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     if (!(await acceptWebhook(ctx, "resend", args.eventId))) return null;
@@ -124,6 +127,12 @@ export const updateStatus = internalMutation({
         `Communication not found for externalId: ${args.externalId}`
       );
       return null;
+    }
+
+    if (args.tagContact !== undefined && args.tagContact !== comm.contactId) {
+      logger.warn("Email event's contact tag does not match its message record", {
+        externalId: args.externalId, tagContact: args.tagContact, contactId: comm.contactId,
+      });
     }
 
     await ctx.db.patch(comm._id, { status: args.status });
@@ -183,11 +192,12 @@ export const listByContact = query({
 /**
  * Increment usage ledger for the current billing period.
  */
-async function incrementUsage(
+export async function incrementUsage(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: any,
   organizationId: Id<"organizations">,
-  channel: "email" | "sms" | "call" | "note"
+  channel: "email" | "sms" | "call" | "note",
+  count = 1,
 ) {
   if (channel !== "email" && channel !== "sms") return;
 
@@ -206,9 +216,9 @@ async function incrementUsage(
   if (existing) {
     const patch: Record<string, number> = {};
     if (channel === "email") {
-      patch.emailsSent = existing.emailsSent + 1;
+      patch.emailsSent = existing.emailsSent + count;
     } else {
-      patch.smsSent = existing.smsSent + 1;
+      patch.smsSent = existing.smsSent + count;
     }
     await db.patch(existing._id, patch);
   } else {
@@ -219,9 +229,9 @@ async function incrementUsage(
       organizationId,
       billingPeriodStart: periodStart,
       billingPeriodEnd: periodEnd,
-      emailsSent: channel === "email" ? 1 : 0,
+      emailsSent: channel === "email" ? count : 0,
       emailsLimit: limits.emailsLimit,
-      smsSent: channel === "sms" ? 1 : 0,
+      smsSent: channel === "sms" ? count : 0,
       smsLimit: limits.smsLimit,
     });
   }

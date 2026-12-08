@@ -223,7 +223,7 @@ export function CommunicationTimeline({
                   {comm.direction === "outbound" ? "↑" : "↓"}
                 </span>
                 <span className="min-w-0 break-words text-sm">
-                  {comm.subject ??
+                  {comm.newsletterId && comm.subject ? `Newsletter: ${comm.subject}` : comm.subject ??
                     (comm.body
                       ? comm.body.substring(0, 80) +
                         (comm.body.length > 80 ? "..." : "")

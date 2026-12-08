@@ -1,7 +1,7 @@
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 
-type Message = Pick<Doc<"communications">, "channel" | "direction" | "status">;
+type Message = Pick<Doc<"communications">, "channel" | "direction" | "status" | "newsletterId">;
 
 const WENT_THROUGH = new Set(["sent", "delivered", "opened", "clicked"]);
 
@@ -14,12 +14,13 @@ export function wentThrough(status: Doc<"communications">["status"]): boolean {
  * Whether a communication counts as being in touch with the contact.
  *
  * A call, or an email or text that actually went out or came in. A note does
- * not count, and neither does a send that is still queued, failed or bounced.
+ * not count, and neither does a send that is still queued, failed or bounced,
+ * nor a recipient's copy of a newsletter (it goes to everyone at once).
  * An outgoing email or text with no status is not known to have gone, so it
  * does not count; a call or an incoming message with no status did happen.
  */
 export function countsAsContact(message: Message): boolean {
-  if (message.channel === "note") return false;
+  if (message.channel === "note" || message.newsletterId) return false;
   if (message.status === undefined) {
     return message.channel === "call" || message.direction === "inbound";
   }

@@ -3,6 +3,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { bounceFor } from "./lib/emailBounce";
+import { incrementUsage } from "./communications";
+import { logger } from "./lib/logger";
 
 /** The most people a newsletter can name one by one; a tag reaches more. */
 const MAX_NAMED_RECIPIENTS = 2000;
@@ -369,6 +371,57 @@ export const getOrgInternal = internalQuery({
   args: { organizationId: v.id("organizations") },
   handler: async (ctx, args) => {
     return await ctx.db.get(args.organizationId);
+  },
+});
+
+/** Most sends recorded at once: one batch, as the email service takes them. */
+const MAX_SENDS_RECORDED = 100;
+
+/**
+ * Record one accepted batch of a newsletter: one outbound email row per
+ * recipient, with the email service's id and the address it went to, so a
+ * later delivery, open, complaint or bounce finds that person. No body (it is
+ * on the newsletter). The accepted emails count toward the month's email use.
+ * A recipient copy never moves "Last contacted" (lib/lastContacted). Only the
+ * newsletter's own workspace's contacts are recorded.
+ */
+export const recordSends = internalMutation({
+  args: {
+    newsletterId: v.id("newsletters"),
+    accepted: v.number(),
+    sends: v.array(v.object({ contactId: v.id("contacts"), toEmail: v.string(), externalId: v.string() })),
+  },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    const newsletter = await ctx.db.get(args.newsletterId);
+    if (!newsletter) return 0;
+    const createdAt = Date.now();
+    let recorded = 0;
+    for (const send of args.sends.slice(0, MAX_SENDS_RECORDED)) {
+      const contact = await ctx.db.get(send.contactId);
+      if (!contact || contact.organizationId !== newsletter.organizationId) {
+        logger.warn("Newsletter send for a contact outside its workspace was not recorded", {
+          newsletterId: args.newsletterId, contactId: send.contactId,
+        });
+        continue;
+      }
+      await ctx.db.insert("communications", {
+        organizationId: newsletter.organizationId,
+        contactId: contact._id,
+        channel: "email",
+        direction: "outbound",
+        subject: newsletter.subject,
+        status: "sent",
+        externalId: send.externalId,
+        toEmail: send.toEmail.trim().toLowerCase(),
+        newsletterId: newsletter._id,
+        createdAt,
+      });
+      recorded++;
+    }
+    const accepted = Math.min(Math.max(0, Math.floor(args.accepted)), MAX_SENDS_RECORDED);
+    if (accepted > 0) await incrementUsage(ctx.db, newsletter.organizationId, "email", accepted);
+    return recorded;
   },
 });
 
