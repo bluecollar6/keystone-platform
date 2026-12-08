@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
-import { Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Upload } from "lucide-react";
 import { DesignImages, LearnLook, LogoColoursOffer, LookPreview } from "@/components/dashboard/personalize-design";
 import { WebsiteBrand } from "@/components/dashboard/personalize-website";
 import { FlyerCopyPanel } from "@/components/dashboard/property-flyer-copy";
@@ -19,6 +19,7 @@ import { LOOK_FONTS, cssFont, loadLookFonts } from "@/lib/look-fonts";
 import { api } from "../../../convex/_generated/api";
 import { MAX_TEAM_PEOPLE, TEAM_MAX } from "../../../convex/lib/agentTeam";
 import { USUAL_MAX } from "../../../convex/lib/usualProperty";
+import { PHOTO_GROUPS, PHOTO_GROUP_LABELS, type PhotoGroup } from "../../../convex/lib/photoOrder";
 import {
   FONT_STYLES,
   FONT_STYLE_LABELS,
@@ -163,6 +164,92 @@ function TeamBlock({
 }
 
 /**
+ * The agent's usual photo order: the room groups first to last, moved with up
+ * and down buttons. "Put in walkthrough order" on a property follows it.
+ */
+function PhotoOrderBlock({ order, onOrder }: { order: PhotoGroup[]; onOrder: (order: PhotoGroup[]) => void }) {
+  // The button just pressed: focus stays there, or moves to the other arrow in its row once it is at an end.
+  const pressed = useRef<{ group: PhotoGroup; dir: "up" | "down" } | null>(null);
+  useEffect(() => {
+    if (!pressed.current) return;
+    const { group, dir } = pressed.current;
+    pressed.current = null;
+    const button = document.getElementById(`order-${group}-${dir}`) as HTMLButtonElement | null;
+    const other = document.getElementById(`order-${group}-${dir === "up" ? "down" : "up"}`) as HTMLButtonElement | null;
+    (button && !button.disabled ? button : other)?.focus();
+  });
+  const move = (index: number, dir: "up" | "down") => {
+    const to = dir === "up" ? index - 1 : index + 1;
+    const next = [...order];
+    [next[index], next[to]] = [next[to], next[index]];
+    pressed.current = { group: order[index], dir };
+    onOrder(next);
+  };
+  const standard = order.every((group, index) => group === PHOTO_GROUPS[index]);
+  return (
+    <div
+      role="group"
+      aria-labelledby="photo-order-heading"
+      id="usual-photo-order"
+      tabIndex={-1}
+      className="mt-10 border-t pt-10 outline-none"
+    >
+      <h3 id="photo-order-heading" className="text-xl">Usual photo order</h3>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        “Put in walkthrough order”, on a property&apos;s photos, follows this list from the top. The first photo becomes the
+        cover. Within each group the photos keep their order.
+      </p>
+      <div className="mt-7 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
+        <ol aria-labelledby="photo-order-heading" className="divide-y divide-border">
+          {order.map((group, index) => {
+            const label = PHOTO_GROUP_LABELS[group];
+            return (
+              <li key={group} className="flex items-center gap-3 py-2">
+                <span className="w-6 text-right text-sm tabular-nums text-muted-foreground">{index + 1}</span>
+                <span className="min-w-0 flex-1 text-sm">{label}</span>
+                <Button
+                  id={`order-${group}-up`}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Move ${label} up`}
+                  disabled={index === 0}
+                  onClick={() => move(index, "up")}
+                >
+                  <ArrowUp strokeWidth={1.5} />
+                </Button>
+                <Button
+                  id={`order-${group}-down`}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Move ${label} down`}
+                  disabled={index === order.length - 1}
+                  onClick={() => move(index, "down")}
+                >
+                  <ArrowDown strokeWidth={1.5} />
+                </Button>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      {standard ? (
+        <p className="mt-4 text-sm text-muted-foreground">This is the standard order: the way a buyer walks through a house.</p>
+      ) : (
+        <button
+          type="button"
+          className="mt-4 text-sm font-medium text-primary hover:underline"
+          onClick={() => onOrder([...PHOTO_GROUPS])}
+        >
+          Use the standard order
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
  * Personalize: set once, used on every new listing. The agent's contact line,
  * the look of their flyers and how the assistant writes for them.
  */
@@ -183,10 +270,27 @@ export function PersonalizeForm({ show }: { show?: string } = {}) {
       </p>
     );
   }
-  return <Loaded saved={saved} first={show && show in PARTS ? (show as Part) : "contact"} focusUsual={show === "usual"} />;
+  return (
+    <Loaded
+      saved={saved}
+      first={show && show in PARTS ? (show as Part) : "contact"}
+      focusUsual={show === "usual"}
+      focusPhotoOrder={show === "photo-order"}
+    />
+  );
 }
 
-function Loaded({ saved, first, focusUsual = false }: { saved: Saved; first: Part; focusUsual?: boolean }) {
+function Loaded({
+  saved,
+  first,
+  focusUsual = false,
+  focusPhotoOrder = false,
+}: {
+  saved: Saved;
+  first: Part;
+  focusUsual?: boolean;
+  focusPhotoOrder?: boolean;
+}) {
   const save = useMutation(api.personalize.save);
   const [part, setPart] = useState<Part>(first);
   const [form, setForm] = useState({
@@ -203,6 +307,14 @@ function Loaded({ saved, first, focusUsual = false }: { saved: Saved; first: Par
   useEffect(() => {
     if (focusUsual) document.getElementById("me-usualCity")?.focus();
   }, [focusUsual]);
+  // The agent's usual photo order, kept apart from `form` like the team. Sent here from a property's Photos: start there.
+  const [photoOrder, setPhotoOrder] = useState<PhotoGroup[]>(() => saved.photoOrder ?? [...PHOTO_GROUPS]);
+  useEffect(() => {
+    if (!focusPhotoOrder) return;
+    const block = document.getElementById("usual-photo-order");
+    block?.focus();
+    block?.scrollIntoView?.({ block: "start" });
+  }, [focusPhotoOrder]);
   const [saving, setSaving] = useState(false);
   // The agent's team. People are kept apart from `form` so their on-screen keys never reach Save.
   const [teamName, setTeamName] = useState(saved.teamName ?? "");
@@ -275,6 +387,7 @@ function Loaded({ saved, first, focusUsual = false }: { saved: Saved; first: Par
         teamMembers: people
           .filter(hasAnything)
           .map(({ name, phone, email }) => ({ name: name.trim(), phone: phone.trim(), email: email.trim() })),
+        photoOrder,
       });
       toast.success("Saved. New flyers, pictures, descriptions and posts will follow this.");
     } catch (error) {
@@ -394,6 +507,7 @@ function Loaded({ saved, first, focusUsual = false }: { saved: Saved; first: Par
             {usualField("usualPropertyType", "Property type", "Single family", USUAL_MAX.propertyType)}
           </div>
         </div>
+        <PhotoOrderBlock order={photoOrder} onOrder={setPhotoOrder} />
       </section>
 
       <section hidden={part !== "design"} id="design" aria-labelledby="look-heading" className="mt-10">

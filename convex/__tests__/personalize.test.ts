@@ -255,3 +255,29 @@ describe("usual values for a new property", () => {
     await expect(t.query(api.personalize.newPropertyDefaults, {})).rejects.toThrow("Not authenticated");
   });
 });
+
+describe("usual photo order", () => {
+  const STANDARD = ["front", "entry", "living", "kitchen", "dining", "primary", "bedrooms", "extras", "outside", "air"];
+
+  it("keeps a cleaned order, clears it when it is the standard one, and is left alone by a Save that leaves it out", async () => {
+    const { asA } = await setup();
+    expect(await asA.query(api.personalize.photoOrder, {})).toEqual({ order: STANDARD, own: false });
+    await asA.mutation(api.personalize.save, { photoOrder: ["kitchen", "outside", "kitchen"] });
+    const mine = ["kitchen", "outside", "front", "entry", "living", "dining", "primary", "bedrooms", "extras", "air"];
+    expect(await asA.query(api.personalize.photoOrder, {})).toEqual({ order: mine, own: true });
+    expect((await asA.query(api.personalize.get, {})).photoOrder).toEqual(mine);
+    await asA.mutation(api.personalize.save, { name: "Sam" });
+    expect(await asA.query(api.personalize.photoOrder, {})).toEqual({ order: mine, own: true });
+    await asA.mutation(api.personalize.save, { photoOrder: STANDARD as never });
+    expect(await asA.query(api.personalize.photoOrder, {})).toEqual({ order: STANDARD, own: false });
+    await expect(asA.mutation(api.personalize.save, { photoOrder: ["attic"] as never })).rejects.toThrow();
+  });
+
+  it("belongs to one person: a teammate and another workspace see the standard order", async () => {
+    const { t, asA, asA2, asB } = await setup();
+    await asA.mutation(api.personalize.save, { photoOrder: ["outside"] });
+    expect(await asA2.query(api.personalize.photoOrder, {})).toEqual({ order: STANDARD, own: false });
+    expect(await asB.query(api.personalize.photoOrder, {})).toEqual({ order: STANDARD, own: false });
+    await expect(t.query(api.personalize.photoOrder, {})).rejects.toThrow("Not authenticated");
+  });
+});

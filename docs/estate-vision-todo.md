@@ -82,7 +82,7 @@ How they write
 
 How they work
 - [ ] Their own checklist for each stage (add, remove or reorder steps), reused on every property
-- [ ] Usual photo order (front of home first, then kitchen, and so on) applied automatically once photos are read
+- [x] Usual photo order (front of home first, then kitchen, and so on): set once in Personalize, used by the free "Put in walkthrough order" button (not applied automatically; see the Decide list)
 - [ ] Which launch kit pieces they want made for every listing, and in what order
 - [ ] How often sellers get an update, and on which day
 - [ ] Spending: a monthly assistant budget, and whether small costs still need a click each time
@@ -235,7 +235,7 @@ Finishing the stages (the tools still marked "coming soon")
 - [ ] Run the assistant on a real listing with 8 to 15 photos and tune the description's tone (the first test read accurate but dry)
 - [ ] Check the cost estimates against real listings (measured so far: about $0.03 per photo, $0.03 per draft)
 - [x] Record what the assistant spends on listing imports per workspace (today only per-property spend is totalled)
-- [ ] Group photos into a walkthrough order (estate-vision already does this)
+- [x] Group photos into a walkthrough order (estate-vision already does this)
 
 ## Product polish
 

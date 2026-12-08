@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   assistant: undefined as unknown,
   social: undefined as unknown,
+  photoOrder: undefined as unknown,
   calls: [] as { name: string; args: unknown }[],
   results: {} as Record<string, unknown>,
 }));
@@ -37,6 +38,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "properties:get") return state.workspace;
     if (name === "properties:assistantStatus") return state.assistant;
     if (name === "propertySocial:forProperty") return state.social;
+    if (name === "personalize:photoOrder") return state.photoOrder;
     if (name === "contacts:list") return [{ _id: "c1", primaryName: "Dana Seller" }];
     return undefined;
   },
@@ -49,6 +51,7 @@ afterEach(() => {
   state.workspace = undefined;
   state.assistant = undefined;
   state.social = undefined;
+  state.photoOrder = undefined;
   state.role = "owner";
   state.calls = [];
   state.results = {};
@@ -937,6 +940,113 @@ describe("Property page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read 1 photo for about $0.04" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 photo read for $0.03."));
     expect(state.calls).toEqual([{ name: "propertyAssistantActions:readPhoto", args: { photoId: "ph2" } }]);
+  });
+
+  describe("walkthrough order", () => {
+    const STANDARD = ["front", "entry", "living", "kitchen", "dining", "primary", "bedrooms", "extras", "outside", "air"];
+    const read = (roomType: string, isExterior = false) => ({ ...READING, roomType, isExterior });
+    /** Photos in the order given: a room name, or null for one not read yet. */
+    function withRooms(rooms: ([string, boolean] | null)[], video?: unknown) {
+      const base = withPhotos();
+      return {
+        ...base,
+        property: { ...base.property, photoCount: rooms.length, video },
+        photos: rooms.map((room, index) => ({
+          _id: `ph${index + 1}`, position: index, url: `https://files.test/${index + 1}.jpg`,
+          ...(room ? { reading: read(room[0], room[1]) } : {}),
+        })),
+      };
+    }
+    const press = () => fireEvent.click(screen.getByRole("button", { name: "Put in walkthrough order" }));
+    const show = () => render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+
+    it("says reading comes first when nothing is read, with no button and nothing called", () => {
+      state.photoOrder = { order: STANDARD, own: false };
+      state.workspace = withRooms([null, null]);
+      show();
+      expect(screen.getByText(/Walkthrough order comes after reading/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Put in walkthrough order" })).not.toBeInTheDocument();
+      expect(state.calls).toEqual([]);
+    });
+
+    it("orders at once when the cover stays, tells what happened, and puts the previous order back", async () => {
+      const { toast } = await import("sonner");
+      state.photoOrder = { order: STANDARD, own: false };
+      state.workspace = withRooms([["front exterior", true], ["pool", true], ["kitchen", false], null]);
+      state.results["propertyPhotoOrder:putInWalkthroughOrder"] = {
+        ok: true, changed: true, before: ["ph1", "ph2", "ph3", "ph4"], coverChanged: false, cover: "ph1", unread: 1,
+      };
+      state.results["propertyPhotoOrder:putBack"] = { ok: true };
+      show();
+      expect(screen.getByText(/1 photo is not read yet, so it goes last, where it is now\./)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Set your own usual order" })).toHaveAttribute("href", "/dashboard/personalize?show=photo-order");
+      press();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(await screen.findByText(/Your photos are in walkthrough order\. The cover is the same\. The 1 not read yet is at the end\./)).toBeInTheDocument();
+      // The cover stays, so the server is told to keep it.
+      expect(state.calls).toEqual([{ name: "propertyPhotoOrder:putInWalkthroughOrder", args: { propertyId: "p1", keepCover: true } }]);
+      fireEvent.click(screen.getByRole("button", { name: "Put back the previous order" }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("The previous order is back."));
+      expect(state.calls[1]).toEqual({ name: "propertyPhotoOrder:putBack", args: { propertyId: "p1", orderedIds: ["ph1", "ph2", "ph3", "ph4"] } });
+    });
+
+    it("asks with both covers when the cover would change, and does what the agent picks", async () => {
+      state.photoOrder = { order: STANDARD, own: false };
+      state.workspace = withRooms([["pool", true], ["front exterior", true]]);
+      state.results["propertyPhotoOrder:putInWalkthroughOrder"] = { ok: true, changed: true, before: ["ph1", "ph2"], coverChanged: false, cover: "ph1", unread: 0 };
+      show();
+      press();
+      let dialog = within(await screen.findByRole("alertdialog"));
+      expect(dialog.getByRole("img", { name: "Cover now · Pool" })).toBeInTheDocument();
+      expect(dialog.getByRole("img", { name: "Cover after · Front exterior" })).toBeInTheDocument();
+      fireEvent.click(dialog.getByRole("button", { name: "Leave the photos as they are" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(state.calls).toEqual([]);
+
+      press();
+      dialog = within(await screen.findByRole("alertdialog"));
+      fireEvent.click(dialog.getByRole("button", { name: "Change the cover too" }));
+      await waitFor(() => expect(state.calls).toHaveLength(1));
+      press();
+      dialog = within(await screen.findByRole("alertdialog"));
+      fireEvent.click(dialog.getByRole("button", { name: "Keep my cover first" }));
+      await waitFor(() => expect(state.calls).toHaveLength(2));
+      expect(state.calls.map((call) => call.args)).toEqual([{ propertyId: "p1", keepCover: false }, { propertyId: "p1", keepCover: true }]);
+    });
+
+    it("says so when the photos are already in order, calling nothing", () => {
+      state.photoOrder = { order: STANDARD, own: false };
+      state.workspace = withRooms([["front exterior", true], ["kitchen", false]]);
+      show();
+      press();
+      expect(screen.getByText("Your photos are already in walkthrough order. Nothing was changed.")).toBeInTheDocument();
+      expect(state.calls).toEqual([]);
+    });
+
+    it("shows why instead of the button while a promo video's photos are being sent, and leaves the arrows", () => {
+      state.photoOrder = { order: STANDARD, own: false };
+      state.workspace = withRooms([["pool", true], ["front exterior", true]], { state: "sending", photosSent: 1, photosTotal: 2 });
+      show();
+      expect(screen.getByText(/being sent to the video maker in the order they are in, so walkthrough order has to wait until they have all gone\. Please do not move or remove photos until then\./)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Put in walkthrough order" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Move photo 1 later" })).toBeInTheDocument();
+    });
+
+    it("is not offered to someone who may only look", () => {
+      state.role = "assistant";
+      state.photoOrder = { order: STANDARD, own: false };
+      state.workspace = withRooms([["pool", true], ["front exterior", true]]);
+      show();
+      expect(screen.queryByRole("button", { name: "Put in walkthrough order" })).not.toBeInTheDocument();
+    });
+
+    it("names the agent's own usual order and links to change it", () => {
+      state.photoOrder = { order: ["kitchen", ...STANDARD.filter((group) => group !== "kitchen")], own: true };
+      state.workspace = withRooms([["pool", true], ["front exterior", true]]);
+      show();
+      expect(screen.getByText(/In your usual order from Personalize, starting with the kitchen\./)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Change your usual order" })).toBeInTheDocument();
+    });
   });
 
   describe("replacing all the photos", () => {

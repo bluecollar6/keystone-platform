@@ -21,6 +21,7 @@ import { FlyerEditor } from "@/components/dashboard/property-flyer-editor";
 import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
 import { SocialSection } from "@/components/dashboard/property-social-posts";
 import { ReplaceAllPhotos } from "@/components/dashboard/property-photo-replace";
+import { WalkthroughOrder } from "@/components/dashboard/property-photo-order";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
@@ -742,6 +743,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
           ) : null}
         </div>
       ) : null}
+      {canEdit && photos.length > 1 ? <WalkthroughOrder data={data} disabled={progress !== null || reading !== null || busy} /> : null}
 
       {photos.length === 0 ? (
         <p className="mt-6 rounded-xl border border-dashed border-input bg-card/60 px-6 py-12 text-center text-sm text-muted-foreground">

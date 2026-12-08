@@ -13,6 +13,7 @@ New from the bot on 2026-12-07:
 - **Replace all photos.** Open a property that has photos and no promo video, go to its photos (stage "2. Prep"), press "Replace all photos" beside "Add photos" and choose the new ones. A box shows them and says what goes and what stays; "Use these instead" swaps them. To undo: tell the bot "undo the photo swap".
 - **What the assistant has cost.** Settings: a card under Contact tags totals what "Fill in the form" on Add property has cost, this month and all time. It starts counting from now.
 - **Your team, and your usual city, state and property type.** Personalize, Contact line, at the bottom. The team is only kept on file. The usual values are filled in on Add property for each new house.
+- **Put in walkthrough order.** Open a house whose photos you already had read, go to its photos (stage "2. Prep"), press "Put in walkthrough order", then "Put back the previous order". Then in Personalize, Contact line, "Usual photo order", move "Back of the home, pool and water" up, Save, and press the button again. No new spend; if no house is read yet, reading 4 photos costs about $0.12 and is your call.
 - **Last contacted.** Open a contact and send them an email: "Last contacted" should show today. A plain note should not change it.
 
 Still waiting from before (each needs a real listing or real money, so the bot cannot do it):

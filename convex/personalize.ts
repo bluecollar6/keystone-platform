@@ -5,7 +5,8 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser } from "./auth";
-import { descriptionLength, fontStyle, postLayout, teamPerson, writingStyle } from "./schema";
+import { descriptionLength, fontStyle, photoGroup, postLayout, teamPerson, writingStyle } from "./schema";
+import { savedPhotoOrder, usualPhotoOrder } from "./lib/photoOrder";
 import { TEAM_MAX, cleanTeamPeople } from "./lib/agentTeam";
 import { USUAL_MAX } from "./lib/usualProperty";
 import {
@@ -157,6 +158,8 @@ export const get = query({
       usualCity: style?.usualCity ?? "",
       usualState: style?.usualState ?? "",
       usualPropertyType: style?.usualPropertyType ?? "",
+      // The agent's usual photo order, always all ten groups.
+      photoOrder: usualPhotoOrder(style?.photoOrder),
       saved: style !== null,
     };
   },
@@ -174,6 +177,20 @@ export const newPropertyDefaults = query({
     const style = await styleOf(ctx, org._id, identity.subject);
     const usual = { city: style?.usualCity ?? "", state: style?.usualState ?? "", propertyType: style?.usualPropertyType ?? "" };
     return usual.city || usual.state || usual.propertyType ? usual : null;
+  },
+});
+
+/**
+ * The caller's own usual photo order, for "Put in walkthrough order". Always all
+ * ten groups; `own` says whether the agent saved one. Reads only the caller's row.
+ */
+export const photoOrder = query({
+  args: {},
+  returns: v.object({ order: v.array(photoGroup), own: v.boolean() }),
+  handler: async (ctx) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const style = await styleOf(ctx, org._id, identity.subject);
+    return { order: usualPhotoOrder(style?.photoOrder), own: Boolean(style?.photoOrder?.length) };
   },
 });
 
@@ -213,6 +230,8 @@ export const save = mutation({
     usualCity: v.optional(v.string()),
     usualState: v.optional(v.string()),
     usualPropertyType: v.optional(v.string()),
+    /** The agent's usual photo order. Touched only when given; the standard order clears it. */
+    photoOrder: v.optional(v.array(photoGroup)),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -257,6 +276,7 @@ export const save = mutation({
       ...(args.usualCity !== undefined ? { usualCity: text(args.usualCity, USUAL_MAX.city) } : {}),
       ...(args.usualState !== undefined ? { usualState: text(args.usualState, USUAL_MAX.state) } : {}),
       ...(args.usualPropertyType !== undefined ? { usualPropertyType: text(args.usualPropertyType, USUAL_MAX.propertyType) } : {}),
+      ...(args.photoOrder !== undefined ? { photoOrder: savedPhotoOrder(args.photoOrder) } : {}),
       updatedAt: Date.now(),
     };
     const existing = await styleOf(ctx, org._id, identity.subject);

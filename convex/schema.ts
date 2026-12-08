@@ -35,6 +35,11 @@ export const writingStyle = v.union(v.literal("plain"), v.literal("warm"), v.lit
 export const descriptionLength = v.union(v.literal("short"), v.literal("medium"), v.literal("long"));
 /** One other person on the agent's own team, as kept in Personalize. */
 export const teamPerson = v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()) });
+/** A group of rooms in a walkthrough, as in lib/photoOrder's PHOTO_GROUPS. */
+export const photoGroup = v.union(
+  v.literal("front"), v.literal("entry"), v.literal("living"), v.literal("kitchen"), v.literal("dining"),
+  v.literal("primary"), v.literal("bedrooms"), v.literal("extras"), v.literal("outside"), v.literal("air"),
+);
 export const fontStyle = v.union(
   v.literal("clean"), v.literal("classic"), v.literal("elegant"), v.literal("modern"), v.literal("bold"),
 );
@@ -929,6 +934,8 @@ export default defineSchema({
     usualCity: v.optional(v.string()),
     usualState: v.optional(v.string()),
     usualPropertyType: v.optional(v.string()),
+    // The agent's usual photo order: every room group once, first to last (lib/photoOrder). Unset means the standard order.
+    photoOrder: v.optional(v.array(photoGroup)),
     updatedAt: v.number(),
   })
     .index("by_organizationId_and_clerkUserId", ["organizationId", "clerkUserId"])
