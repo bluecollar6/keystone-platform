@@ -143,7 +143,7 @@ export function NetSheetSection({
   return (
     <section id="net-sheet" aria-labelledby="net-sheet-heading" className="mt-10 scroll-mt-6">
       {/* Focusable so the link at the top of the stage can move the reader here. */}
-      <h2 id="net-sheet-heading" tabIndex={-1} className="scroll-mt-6 text-2xl focus:outline-none">
+      <h2 id="net-sheet-heading" tabIndex={-1} className="scroll-mt-24 text-2xl focus:outline-none">
         Seller net sheet
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">What the seller walks away with, from the figures you enter.</p>

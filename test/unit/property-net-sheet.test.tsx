@@ -97,12 +97,15 @@ const section = () => within(screen.getByRole("region", { name: "Seller net shee
 const saved = () => state.calls.filter((call) => call.name === "netSheets:save").map((call) => call.args);
 
 describe("where the net sheet sits on the property page", () => {
-  it("is the one tool under the checklist on Win the listing, Live and Under contract, with no tool row and no photos", () => {
+  it("is the first tool under the checklist on Win the listing, Live and Under contract; only Live has a row (with the offers)", () => {
     for (const stage of ["prospect", "live", "under_contract"]) {
       state.workspace = workspace(stage);
       render(<PropertyWorkspace id={"p1" as never} />);
       expect(screen.getByRole("heading", { name: "Seller net sheet" })).toBeInTheDocument();
-      expect(screen.queryByRole("group", { name: "Tools for this stage" })).not.toBeInTheDocument();
+      const row = screen.queryByRole("group", { name: "Tools for this stage" });
+      expect(row && within(row).getAllByRole("button").map((button) => button.textContent)).toEqual(
+        stage === "live" ? ["Net sheet", "Offers"] : null,
+      );
       expect(screen.queryByRole("heading", { name: /photos/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Photos" })).not.toBeInTheDocument();
       cleanup();
@@ -404,11 +407,16 @@ describe("after the review", () => {
     const real = await vi.importActual<typeof PdfModule>("@/components/dashboard/property-net-sheet-pdf");
     const revoke = vi.fn();
     Object.assign(URL, { createObjectURL: vi.fn(() => "blob:sheet"), revokeObjectURL: revoke });
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const names: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
     vi.useFakeTimers();
     try {
-      await real.downloadNetSheetPdf({ address: "12 Palm Way", salePriceCents: 100, lines: [], agent, preparedOn: new Date() });
+      await real.downloadNetSheetPdf({ address: "7 Egret Court", salePriceCents: 100, lines: [], agent, preparedOn: new Date(2026, 11, 8, 12, 36) });
       expect(click).toHaveBeenCalledOnce();
+      // The minute it was made is in the name, so two versions never share one.
+      expect(names).toEqual(["net-sheet-7-egret-court-2026-12-08-1236.pdf"]);
       vi.advanceTimersByTime(9_999);
       expect(revoke).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
@@ -447,12 +455,12 @@ describe("a tool linked from another stage", () => {
 });
 
 describe("deleting a property", () => {
-  it("says its net sheet goes with it", async () => {
+  it("says its net sheet and offers go with it", async () => {
     render(<PropertyDeleteButton id={"p1" as never} address="12 Palm Way" />);
     fireEvent.click(screen.getByRole("button", { name: "Delete this property" }));
     expect(
       await screen.findByText(
-        /^Its net sheet, photos, description, social posts, flyer and promo video are deleted with it\. This cannot be undone\./,
+        /^Its net sheet, offers, photos, description, social posts, flyer and promo video are deleted with it\. This cannot be undone\./,
       ),
     ).toBeInTheDocument();
   });

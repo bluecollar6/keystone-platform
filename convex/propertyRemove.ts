@@ -5,6 +5,7 @@ import { getWritableOrg } from "./auth";
 const MAX_PHOTOS = 500;
 const MAX_POSTS = 200;
 const MAX_TASKS = 2000;
+const MAX_OFFERS = 50;
 
 /**
  * Delete a property for good, with everything made for it: its photos, its
@@ -52,6 +53,12 @@ export const remove = mutation({
       .withIndex("by_propertyId", (q) => q.eq("propertyId", property._id))
       .unique();
     if (netSheet) await ctx.db.delete(netSheet._id);
+
+    const offers = await ctx.db
+      .query("propertyOffers")
+      .withIndex("by_propertyId_and_position", (q) => q.eq("propertyId", property._id))
+      .take(MAX_OFFERS);
+    for (const offer of offers) await ctx.db.delete(offer._id);
 
     for (const storageId of [video?.filmStorageId, video?.posterStorageId, ...(video?.reels ?? []).map((reel) => reel.storageId)]) {
       if (storageId) await ctx.storage.delete(storageId);

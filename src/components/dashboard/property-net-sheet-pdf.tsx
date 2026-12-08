@@ -28,6 +28,17 @@ export function preparedAt(when: Date): string {
 }
 
 /**
+ * "net-sheet-7-egret-court-2026-12-08-1236.pdf": the address and the minute it was made (local time), so versions
+ * made in different minutes never share a name (two made in the same minute do).
+ */
+export function pdfFileName(kind: string, address: string, when: Date): string {
+  const place = address.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "property";
+  const two = (value: number) => String(value).padStart(2, "0");
+  const stamp = `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())}-${two(when.getHours())}${two(when.getMinutes())}`;
+  return `${kind}-${place}-${stamp}.pdf`;
+}
+
+/**
  * Everything the seller's copy says, in order. Only what the agent typed, the arithmetic on it, the not-advice
  * line and the agent's own contact block: no tax rate, no county custom, no advice, no platform name. Lines with
  * no amount are left off (they are not counted), unless the agent asked for one to print as not yet known.
@@ -106,7 +117,8 @@ export async function downloadNetSheetPdf(input: NetSheetPrint): Promise<void> {
           {text.rows.map((row, index) => (
             <View key={index} style={styles.row} wrap={false}>
               <View style={styles.label}>
-                <Text>{row.label}</Text>
+                {/* Words are never split with a hyphen: set on this Text only, never for the whole app. */}
+                <Text hyphenationCallback={(word) => [word]}>{row.label}</Text>
                 {row.detail ? <Text style={styles.detail}>{row.detail}</Text> : null}
               </View>
               <Text style={styles.amount}>{row.amount}</Text>
@@ -132,7 +144,7 @@ export async function downloadNetSheetPdf(input: NetSheetPrint): Promise<void> {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `net-sheet-${text.address.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "property"}.pdf`;
+  link.download = pdfFileName("net-sheet", text.address, input.preparedOn);
   link.click();
   // As the flyer does: the browser may still be reading the file just after the click.
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);

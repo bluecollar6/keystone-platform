@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
+import { useUser } from "@clerk/nextjs";
 import { ArrowLeft, ArrowRight, Check, Info, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,6 +23,8 @@ import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
 import { SocialSection } from "@/components/dashboard/property-social-posts";
 import { ReplaceAllPhotos } from "@/components/dashboard/property-photo-replace";
 import { NetSheetSection } from "@/components/dashboard/property-net-sheet";
+import { OffersSection } from "@/components/dashboard/property-offers";
+import { offerDraftsFor, subscribeOfferDrafts } from "@/lib/offer-drafts";
 import { WalkthroughOrder } from "@/components/dashboard/property-photo-order";
 import { ContactSearchPicker, type PickList, type PickedContact } from "@/components/dashboard/contact-search-picker";
 import { api } from "../../../convex/_generated/api";
@@ -52,6 +55,7 @@ const TOOL_LABELS = {
   social: "Social posts",
   flyer: "Flyer",
   netSheet: "Net sheet",
+  offers: "Offers",
 } as const;
 export type PropertyTool = keyof typeof TOOL_LABELS;
 
@@ -61,7 +65,7 @@ const STAGE_TOOLS: Record<Property["stage"], PropertyTool[]> = {
   prep: ["photos", "description"],
   marketing: ["video", "social", "flyer"],
   // The posts written for these stages (open house, price change, under contract, sold) are opened from the Content page.
-  live: ["netSheet"],
+  live: ["netSheet", "offers"],
   under_contract: ["netSheet"],
   closed: [],
 };
@@ -88,7 +92,21 @@ function errorText(error: unknown, fallback: string): string {
 /** `show` names a tool to open straight away ("flyer"), which is how the Content page links to one. */
 export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: string }) {
   const data = useAuthedQuery(api.properties.get, { id }) as Workspace | null | undefined;
+  // Whether there are offers, for the stage card's link to them (asked only once the property is known).
+  const offerList = useAuthedQuery(api.propertyOffers.list, data ? { propertyId: id } : "skip") as { _id: string }[] | undefined;
   const canEdit = useCanEdit();
+  // Offers with unsaved terms kept in this tab for this person ("new" for one not added yet). Read without waiting
+  // for edit rights, which arrive later: arriving decides once.
+  const { user } = useUser();
+  const draftUser = user ? user.id : null;
+  const draftIds = useSyncExternalStore(
+    subscribeOfferDrafts,
+    () => (draftUser ? offerDraftsFor(draftUser, id).join(",") : ""),
+    () => "",
+  );
+  const offerDraft =
+    offerList !== undefined &&
+    draftIds.split(",").some((kept) => kept === "new" || offerList.some((offer) => offer._id === kept));
   const [info, setInfo] = useState(false);
   // The tool asked for in the address, the tool the agent picked, and the ones already opened (kept so nothing typed is lost).
   const asked = show && show in TOOL_LABELS ? (show as PropertyTool) : null;
@@ -96,6 +114,7 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
   const [opened, setOpened] = useState<PropertyTool[]>([]);
   // A link on this page naming another tool ("Open the seller net sheet") opens it, as arriving with it would.
   const [askedBefore, setAskedBefore] = useState(asked);
+  const [arrivedWithDraft, setArrivedWithDraft] = useState(false);
   if (asked !== askedBefore) {
     setAskedBefore(asked);
     if (asked) setPicked(asked);
@@ -148,10 +167,17 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
   // This stage's tools, plus one opened from the Content page that belongs to another stage.
   const tools = [...STAGE_TOOLS[viewing]];
   const linked = asked && !tools.includes(asked) && (asked !== "social" || posts) ? asked : null;
-  // A linked tool shows as it always has: the net sheet never joins a row with it (the stage card links to it).
-  const netSheetBehind = linked !== null && tools.includes("netSheet");
-  if (netSheetBehind) tools.splice(tools.indexOf("netSheet"), 1);
-  if (linked) tools.push(linked);
+  // A linked tool shows as it always has: the net sheet and the offers never join a row with it (the stage card
+  // links to them).
+  if (linked) {
+    for (const added of ["netSheet", "offers"] as const) if (tools.includes(added)) tools.splice(tools.indexOf(added), 1);
+    tools.push(linked);
+  }
+  // Back, Forward or a reload with unsaved offer terms in this tab: the offers open, not the net sheet before them.
+  if (!arrivedWithDraft && offerList !== undefined && user !== undefined) {
+    setArrivedWithDraft(true);
+    if (offerDraft && picked === null && !asked && tools.includes("offers")) setPicked("offers");
+  }
   const showing = picked && tools.includes(picked) ? picked : (tools[0] ?? null);
   const mounted = (tool: PropertyTool) => tools.includes(tool) && (tool === showing || opened.includes(tool));
   const openTool = (tool: PropertyTool, scroll = false) => {
@@ -160,33 +186,57 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
     // From the checklist the tool is further down the page, so the page moves to it.
     if (scroll) window.setTimeout(() => document.getElementById("tools")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
   };
-  // The net sheet is reachable from every stage: where it is on this view, a jump to it (it starts well down the
-  // page); everywhere else, the page that shows it.
-  const netSheetLink = tools.includes("netSheet") ? (
-    <a
-      href="#net-sheet"
-      onClick={(event) => {
-        event.preventDefault();
-        openTool("netSheet");
-        window.setTimeout(() => {
-          const heading = document.getElementById("net-sheet-heading");
-          heading?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-          heading?.focus({ preventScroll: true });
-        }, 50);
-      }}
-      className="font-medium text-primary underline-offset-4 hover:underline"
-    >
-      Seller net sheet: what the seller walks away with
-    </a>
-  ) : (
-    <Link
-      href={`/dashboard/properties/${property._id}?show=netSheet`}
-      onClick={() => {
-        followed.current = true;
-      }}
-      className="font-medium text-primary underline-offset-4 hover:underline">
-      Open the seller net sheet
-    </Link>
+  // Where the tool is on this view, a jump to it (it starts well down the page); elsewhere, the page that shows it.
+  const toolLink = (tool: "netSheet" | "offers", jump: string, open: string) =>
+    tools.includes(tool) ? (
+      <a
+        href={`#${tool === "netSheet" ? "net-sheet" : "offers"}`}
+        onClick={(event) => {
+          event.preventDefault();
+          openTool(tool);
+          window.setTimeout(() => {
+            const heading = document.getElementById(`${tool === "netSheet" ? "net-sheet" : "offers"}-heading`);
+            // The row of tools above it, where there is one, stays in sight below the sticky top bar too.
+            const target = document.getElementById("tool-row") ?? heading;
+            target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+            heading?.focus({ preventScroll: true });
+          }, 50);
+        }}
+        className="font-medium text-primary underline-offset-4 hover:underline"
+      >
+        {jump}
+      </a>
+    ) : (
+      <Link
+        href={`/dashboard/properties/${property._id}?show=${tool}`}
+        onClick={() => {
+          followed.current = true;
+        }}
+        className="font-medium text-primary underline-offset-4 hover:underline"
+      >
+        {open}
+      </Link>
+    );
+  // The net sheet is reachable from every stage; the offers from Live (even while a tool from another stage stands in
+  // their place), and from anywhere once there are some.
+  const offersLink =
+    STAGE_TOOLS[viewing].includes("offers") || (offerList?.length ?? 0) > 0 || offerDraft
+      ? offerDraft && canEdit
+        ? toolLink("offers", "Offers: you have terms that are not saved yet", "Offers: you have terms that are not saved yet")
+        : toolLink("offers", "Offers: lay them side by side for the seller", "Open the offers")
+      : null;
+  const stageLinks = (
+    <>
+      {toolLink("netSheet", "Seller net sheet: what the seller walks away with", "Open the seller net sheet")}
+      {offersLink ? (
+        <>
+          <span aria-hidden="true" className="mx-2 text-muted-foreground">
+            ·
+          </span>
+          {offersLink}
+        </>
+      ) : null}
+    </>
   );
   return (
     <div className="mx-auto max-w-4xl">
@@ -241,13 +291,13 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
         canEdit={canEdit}
         onOpenInfo={() => setInfo(true)}
         onOpenTool={(tool) => openTool(tool, true)}
-        netSheetLink={netSheetLink}
+        netSheetLink={stageLinks}
       />
 
       {/* Each stage shows its own tools and nothing else, one at a time. */}
       <div id="tools" className="mt-14 scroll-mt-6 border-t empty:hidden">
         {tools.length > 1 ? (
-          <div role="group" aria-label="Tools for this stage" className="flex flex-wrap gap-x-8 gap-y-1">
+          <div id="tool-row" role="group" aria-label="Tools for this stage" className="flex scroll-mt-24 flex-wrap gap-x-8 gap-y-1">
             {tools.map((tool) => (
               <button
                 key={tool}
@@ -305,6 +355,17 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
             />
           </div>
         ) : null}
+        {mounted("offers") ? (
+          <div hidden={showing !== "offers"}>
+            <OffersSection
+              key={`offers-${property._id}`}
+              property={property}
+              sellerName={data.seller?.name}
+              agent={data.agent}
+              canEdit={canEdit}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -323,7 +384,7 @@ function StageSection({
   canEdit: boolean;
   onOpenInfo: () => void;
   onOpenTool: (tool: PropertyTool) => void;
-  /** Under the stage's description, before its checklist: where the eye lands first. */
+  /** Under the stage's description, before its checklist, where the eye lands first: the net sheet and offers links. */
   netSheetLink: React.ReactNode;
 }) {
   const { property, steps, progress } = data;

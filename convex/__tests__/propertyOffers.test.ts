@@ -1,0 +1,215 @@
+import { describe, expect, it } from "vitest";
+import { api } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import {
+  NO_CONTINGENCIES,
+  OFFERS_MAX,
+  OFFER_ROW_HEADINGS,
+  cleanOffer,
+  formatOfferDate,
+  isRealDate,
+  offerRows,
+  sameOffer,
+  type OfferTerms,
+} from "../lib/offers";
+import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+
+async function setup() {
+  const t = createTestConvex();
+  const orgA = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const orgB = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+  const now = Date.now();
+  const [house, other] = await t.run(async (ctx) => {
+    await ctx.db.insert("users", {
+      organizationId: orgA, clerkUserId: "user_helper", role: "assistant", name: "Helper", email: "h@example.test", createdAt: 1,
+    });
+    const property = { address: "12 Palm Way", stage: "live", stageChangedAt: now, photoCount: 0, photosReadCount: 0, createdAt: now };
+    return [
+      await ctx.db.insert("properties", { organizationId: orgA, ...property } as never),
+      await ctx.db.insert("properties", { organizationId: orgB, ...property, address: "9 Bay St" } as never),
+    ] as Id<"properties">[];
+  });
+  return {
+    t,
+    house,
+    other,
+    owner: t.withIdentity(makeIdentity("org_a")),
+    helper: t.withIdentity(makeIdentity("org_a", "user_helper")),
+    stranger: t.withIdentity(makeIdentity("org_b", "user_b")),
+  };
+}
+
+const offer = (label: string, priceCents: number, extra: Partial<OfferTerms> = {}): OfferTerms => ({
+  label,
+  priceCents,
+  contingencies: { ...NO_CONTINGENCIES },
+  ...extra,
+});
+
+describe("offers: the terms as shown", () => {
+  it("every offer gets the same rows, in the same order, each term as entered and nothing worked out", () => {
+    const rows = offerRows(
+      offer("Offer 1", 42_500_000, {
+        financing: "fha",
+        downPaymentPercentHundredths: 350,
+        earnestMoneyCents: 1_000_000,
+        closingDate: "2027-03-05",
+        contingencies: { inspection: true, financing: true, appraisal: false, saleOfBuyersHome: false },
+        otherContingencies: "HOA documents",
+        contingencyNotes: "Inspection 10 days",
+        concessionsCents: 500_000,
+        escalationUpToCents: 45_000_000,
+        escalationByCents: 100_000,
+        notes: "Pre-approval attached",
+      }),
+    );
+    expect(rows.map((row) => row.heading)).toEqual([...OFFER_ROW_HEADINGS]);
+    expect(Object.fromEntries(rows.map((row) => [row.heading, row.value]))).toEqual({
+      Price: "$425,000.00",
+      Financing: "FHA",
+      "Down payment": "3.5% of the price",
+      "Earnest money deposit": "$10,000.00",
+      "Closing date": "March 5, 2027",
+      Contingencies: "Inspection, Financing, HOA documents",
+      "Contingency periods and notes": "Inspection 10 days",
+      "Seller credit asked for": "$5,000.00",
+      Escalation: "Up to $450,000.00, in steps of $1,000.00",
+      Notes: "Pre-approval attached",
+    });
+    const empty = Object.fromEntries(offerRows(offer("Offer 2", 40_000_000)).map((row) => [row.heading, row.value]));
+    expect(empty).toMatchObject({ Financing: "not entered", "Down payment": "not entered", "Closing date": "not entered", Contingencies: "not entered" });
+    // An offer that states it has none says so plainly.
+    const none = offerRows(offer("Cash", 1, { noContingencies: true })).find((row) => row.heading === "Contingencies");
+    expect(none).toEqual({ heading: "Contingencies", value: "None", entered: true });
+    expect(offerRows(offer("x", 1, { financing: "other", financingOther: "Seller financing" }))[1].value).toBe("Other: Seller financing");
+  });
+
+  it("dates are real calendar dates and never slip a day", () => {
+    expect(isRealDate("2027-02-28")).toBe(true);
+    expect(isRealDate("2028-02-29")).toBe(true);
+    for (const bad of ["2027-02-29", "2027-13-01", "2027-1-5", "05/03/2027", "1999-12-31", "", "2027-02-30"]) expect(isRealDate(bad)).toBe(false);
+    expect(formatOfferDate("2027-01-01")).toBe("January 1, 2027");
+  });
+
+  it("keeps only what applies, trimmed, and compares field by field whatever the order", () => {
+    expect(cleanOffer(offer("  Offer 1 ", 1, { financing: "cash", financingOther: "ignored", notes: "   " }))).toEqual(
+      offer("Offer 1", 1, { financing: "cash" }),
+    );
+    const typed = offer("Offer 1", 5, { earnestMoneyCents: 2 });
+    const backend = { contingencies: { appraisal: false, financing: false, inspection: false, saleOfBuyersHome: false }, earnestMoneyCents: 2, label: "Offer 1", priceCents: 5 };
+    expect(sameOffer(typed, backend)).toBe(true);
+    expect(sameOffer(typed, { ...backend, earnestMoneyCents: 3 })).toBe(false);
+    expect(sameOffer(typed, { ...backend, contingencies: { ...backend.contingencies, appraisal: true } })).toBe(false);
+  });
+});
+
+describe("offers: saving and reading", () => {
+  it("keeps No contingencies as a plain yes, and only when ticked", async () => {
+    const { owner, house } = await setup();
+    await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Cash", 1, { noContingencies: true }) });
+    await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Loan", 2, { noContingencies: false }) });
+    const [cash, loan] = await owner.query(api.propertyOffers.list, { propertyId: house });
+    expect(cash.noContingencies).toBe(true);
+    expect(loan.noContingencies).toBeUndefined();
+    expect(sameOffer(offer("Cash", 1, { noContingencies: true }), cash)).toBe(true);
+    expect(sameOffer(offer("Cash", 1), cash)).toBe(false);
+  });
+
+  it("keeps the order they were entered in, never by price; moves one place at a time", async () => {
+    const { owner, house } = await setup();
+    for (const [label, price] of [["Offer 1", 40_000_000], ["Offer 2", 45_000_000], ["Offer 3", 42_500_000]] as const) {
+      await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer(label, price) });
+    }
+    const labels = async () => (await owner.query(api.propertyOffers.list, { propertyId: house })).map((row) => row.label);
+    expect(await labels()).toEqual(["Offer 1", "Offer 2", "Offer 3"]);
+    const [first, , third] = await owner.query(api.propertyOffers.list, { propertyId: house });
+    await owner.mutation(api.propertyOffers.move, { id: third._id, direction: "earlier" });
+    expect(await labels()).toEqual(["Offer 1", "Offer 3", "Offer 2"]);
+    // At the ends nothing moves.
+    await owner.mutation(api.propertyOffers.move, { id: first._id, direction: "earlier" });
+    expect(await labels()).toEqual(["Offer 1", "Offer 3", "Offer 2"]);
+    await owner.mutation(api.propertyOffers.remove, { id: first._id });
+    expect(await labels()).toEqual(["Offer 3", "Offer 2"]);
+    // A new one goes at the end.
+    await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 4", 1) });
+    expect(await labels()).toEqual(["Offer 3", "Offer 2", "Offer 4"]);
+  });
+
+  it("an update replaces every term (a cleared term is gone), and one made from an older copy is refused", async () => {
+    const { owner, house } = await setup();
+    const id = await owner.mutation(api.propertyOffers.add, {
+      propertyId: house,
+      terms: offer("Offer 1", 40_000_000, { earnestMoneyCents: 500_000, notes: "Cash" }),
+    });
+    const [before] = await owner.query(api.propertyOffers.list, { propertyId: house });
+    await owner.mutation(api.propertyOffers.update, { id, terms: offer("Offer 1", 41_000_000), basedOn: before.updatedAt });
+    const [after] = await owner.query(api.propertyOffers.list, { propertyId: house });
+    expect(after).toMatchObject({ priceCents: 41_000_000 });
+    expect(after.earnestMoneyCents).toBeUndefined();
+    expect(after.notes).toBeUndefined();
+    expect(after.updatedAt).toBeGreaterThan(before.updatedAt);
+    await expect(
+      owner.mutation(api.propertyOffers.update, { id, terms: offer("Offer 1", 1), basedOn: before.updatedAt }),
+    ).rejects.toThrow("This offer was just saved somewhere else. Your terms are still on the screen: check them and save again.");
+    expect((await owner.query(api.propertyOffers.list, { propertyId: house }))[0].priceCents).toBe(41_000_000);
+  });
+
+  it("another workspace can do nothing with them, and nothing reaches across", async () => {
+    const { owner, stranger, house, other } = await setup();
+    const id = await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 1", 1) });
+    await expect(stranger.query(api.propertyOffers.list, { propertyId: house })).rejects.toThrow("Property not found");
+    await expect(stranger.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("x", 1) })).rejects.toThrow("Property not found");
+    await expect(stranger.mutation(api.propertyOffers.update, { id, terms: offer("x", 1), basedOn: 0 })).rejects.toThrow("Offer not found");
+    await expect(stranger.mutation(api.propertyOffers.remove, { id })).rejects.toThrow("Offer not found");
+    await expect(stranger.mutation(api.propertyOffers.move, { id, direction: "later" })).rejects.toThrow("Offer not found");
+    await expect(owner.query(api.propertyOffers.list, { propertyId: other })).rejects.toThrow("Property not found");
+    expect(await owner.query(api.propertyOffers.list, { propertyId: house })).toHaveLength(1);
+  });
+
+  it("a member who may only view can read them but change nothing", async () => {
+    const { owner, helper, house } = await setup();
+    const id = await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 1", 1) });
+    expect(await helper.query(api.propertyOffers.list, { propertyId: house })).toHaveLength(1);
+    await expect(helper.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("x", 1) })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyOffers.update, { id, terms: offer("x", 1), basedOn: 0 })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyOffers.remove, { id })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyOffers.move, { id, direction: "later" })).rejects.toThrow("insufficient");
+  });
+
+  it("refuses the 13th offer and anything the screen refuses", async () => {
+    const { owner, house } = await setup();
+    const add = (terms: OfferTerms) => owner.mutation(api.propertyOffers.add, { propertyId: house, terms });
+    await expect(add(offer("x".repeat(61), 1))).rejects.toThrow("name");
+    await expect(add(offer("   ", 1))).rejects.toThrow("name");
+    await expect(add(offer("a", 0))).rejects.toThrow("offer price");
+    await expect(add(offer("a", 10_000_000_001))).rejects.toThrow("offer price");
+    await expect(add(offer("a", 1, { closingDate: "2027-02-30" }))).rejects.toThrow("real closing date");
+    await expect(add(offer("a", 1, { earnestMoneyCents: -1 }))).rejects.toThrow("at most");
+    await expect(add(offer("a", 1, { downPaymentCents: 1, downPaymentPercentHundredths: 1 }))).rejects.toThrow("not both");
+    await expect(add(offer("a", 1, { downPaymentPercentHundredths: 10_001 }))).rejects.toThrow("0 to 100");
+    await expect(add(offer("a", 1, { notes: "x".repeat(1001) }))).rejects.toThrow("at most 1000");
+    await expect(
+      add(offer("a", 1, { noContingencies: true, contingencies: { ...NO_CONTINGENCIES, inspection: true } })),
+    ).rejects.toThrow("An offer with no contingencies cannot also have one: untick one or the other.");
+    await expect(add(offer("a", 1, { noContingencies: true, otherContingencies: "HOA documents" }))).rejects.toThrow(
+      "no contingencies",
+    );
+    for (let n = 1; n <= OFFERS_MAX; n++) await add(offer(`Offer ${n}`, n));
+    await expect(add(offer("Offer 13", 13))).rejects.toThrow("up to 12 offers");
+  });
+
+  it("go when their property is deleted; other properties keep theirs", async () => {
+    const { owner, house, t } = await setup();
+    const second = await t.run(async (ctx) => {
+      const { _id, _creationTime, ...rest } = (await ctx.db.get(house))!;
+      void [_id, _creationTime];
+      return await ctx.db.insert("properties", { ...rest, address: "14 Palm Way" });
+    });
+    await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 1", 1) });
+    await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 2", 2) });
+    await owner.mutation(api.propertyOffers.add, { propertyId: second, terms: offer("Offer 1", 3) });
+    expect(await owner.mutation(api.propertyRemove.remove, { id: house })).toEqual({ ok: true });
+    const left = await t.run((ctx) => ctx.db.query("propertyOffers").collect());
+    expect(left.map((row) => row.propertyId)).toEqual([second]);
+  });
+});

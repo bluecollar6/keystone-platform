@@ -50,3 +50,15 @@ it("signing out also forgets every unsaved net sheet kept in this tab, and nothi
   expect(window.sessionStorage.getItem("realplatform.netSheetDraft.v1:owner:p2")).toBeNull();
   expect(window.sessionStorage.getItem("something.else")).toBe("kept");
 });
+
+it("signing out also forgets every unsaved offer kept in this tab", () => {
+  window.sessionStorage.setItem("realplatform.offerDraft.v1:owner:p1:new", "{}");
+  window.sessionStorage.setItem("realplatform.offerDraft.v1:owner:p1:o2", "{}");
+  auth.isSignedIn = true;
+  const { rerender } = render(<DashboardGuard><p>Tasks</p></DashboardGuard>);
+  expect(window.sessionStorage.getItem("realplatform.offerDraft.v1:owner:p1:new")).toBe("{}");
+  auth.isSignedIn = false;
+  rerender(<DashboardGuard><p>Tasks</p></DashboardGuard>);
+  expect(window.sessionStorage.getItem("realplatform.offerDraft.v1:owner:p1:new")).toBeNull();
+  expect(window.sessionStorage.getItem("realplatform.offerDraft.v1:owner:p1:o2")).toBeNull();
+});

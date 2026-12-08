@@ -789,7 +789,7 @@ describe("Property page", () => {
     // After Marketing the page is the checklist alone: no posts, video or flyer.
     for (const stage of ["live", "under_contract", "closed"]) {
       look(stage);
-      expect(screen.queryByRole("group", { name: "Tools for this stage" })).toBeNull();
+      expect(screen.queryByRole("group", { name: "Tools for this stage" }) && buttons()).toEqual(stage === "live" ? ["Net sheet", "Offers"] : null);
       expect(regions()).toEqual([]);
     }
     // The posts written for those stages are opened from the Content page.

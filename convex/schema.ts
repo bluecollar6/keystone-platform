@@ -1341,4 +1341,41 @@ export default defineSchema({
     updatedAt: v.number(),
     updatedBy: v.string(),
   }).index("by_propertyId", ["propertyId"]),
+
+  // ─── Offers on a property ─────────────────────────────────────────
+  // Up to 12 per property, in the order the agent keeps them (position), never sorted by price. Every term as the
+  // agent typed it, money in whole cents; nothing is ranked or worked out (convex/lib/offers.ts).
+  propertyOffers: defineTable({
+    organizationId: v.id("organizations"),
+    propertyId: v.id("properties"),
+    position: v.number(),
+    label: v.string(),
+    priceCents: v.number(),
+    financing: v.optional(
+      v.union(v.literal("cash"), v.literal("conventional"), v.literal("fha"), v.literal("va"), v.literal("usda"), v.literal("other")),
+    ),
+    financingOther: v.optional(v.string()),
+    downPaymentCents: v.optional(v.number()),
+    downPaymentPercentHundredths: v.optional(v.number()),
+    earnestMoneyCents: v.optional(v.number()),
+    closingDate: v.optional(v.string()),
+    contingencies: v.object({
+      inspection: v.boolean(),
+      financing: v.boolean(),
+      appraisal: v.boolean(),
+      saleOfBuyersHome: v.boolean(),
+    }),
+    // The offer states it has none: never together with a contingency (kept only when true).
+    noContingencies: v.optional(v.boolean()),
+    otherContingencies: v.optional(v.string()),
+    contingencyNotes: v.optional(v.string()),
+    concessionsCents: v.optional(v.number()),
+    escalationUpToCents: v.optional(v.number()),
+    escalationByCents: v.optional(v.number()),
+    escalationNotes: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  }).index("by_propertyId_and_position", ["propertyId", "position"]),
 });
