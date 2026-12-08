@@ -213,6 +213,69 @@ describe("properties: photos", () => {
     expect((await asA.query(api.properties.get, { id: a }))?.photos).toHaveLength(1);
   });
 
+  it("will not take a file that belongs to anything else as a photo or its copy, and deletes none of them", async () => {
+    const { t, orgA, orgB, asA, asB } = await twoOrgs();
+    const mine = await asA.mutation(api.properties.create, { address: "1 A St" });
+    const exists = async (id: string) =>
+      (await t.run((ctx) => ctx.db.system.get("_storage", id as never))) !== null;
+
+    // Workspace B's logo, its property's film and poster, and a deal document; workspace A's own logo.
+    const theirLogo = await storeFile(t, "image/png");
+    const myLogo = await storeFile(t, "image/png");
+    const film = await storeFile(t, "video/mp4");
+    const poster = await storeFile(t, "image/jpeg");
+    const deal = await storeFile(t, "image/jpeg");
+    const theirHouse = await asB.mutation(api.properties.create, { address: "2 B St" });
+    const contactId = await createTestContact(t, orgB);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("agentStyles", { organizationId: orgB, clerkUserId: "user_b", logoStorageId: theirLogo, updatedAt: 1 });
+      await ctx.db.insert("agentStyles", { organizationId: orgA, clerkUserId: "user_test_default", logoStorageId: myLogo, updatedAt: 1 });
+      await ctx.db.patch(theirHouse, {
+        video: {
+          slug: "b", state: "ready", phase: "making", run: 1, photosTotal: 1, photosSent: 1, photosAdded: 1, updatedAt: 1,
+          filmStorageId: film, posterStorageId: poster,
+        },
+      } as never);
+      const transactionId = await ctx.db.insert("transactions", {
+        organizationId: orgB, contactId, propertyAddress: "2 B St", type: "seller", status: "active", createdAt: 1,
+      } as never);
+      await ctx.db.insert("transactionDocuments", {
+        organizationId: orgB, transactionId, name: "Contract", url: "https://files.test/c", storageId: deal, category: "contract", uploadedAt: 1,
+      });
+    });
+
+    const taken = [theirLogo, myLogo, film, poster, deal];
+    const result = await asA.mutation(api.properties.addPhotos, { propertyId: mine, storageIds: taken });
+    expect(result).toEqual({ added: 0, rejected: taken.map(() => "A file is already in use") });
+    for (const id of taken) expect(await exists(id)).toBe(true);
+
+    // Offered as the reduced copies of genuine new photos: the photos go in, the copies are left out and kept.
+    const fresh = await Promise.all(taken.map(() => storeFile(t, "image/jpeg")));
+    const withCopies = await asA.mutation(api.properties.addPhotos, { propertyId: mine, storageIds: fresh, smallStorageIds: taken });
+    expect(withCopies).toEqual({ added: 5, rejected: [] });
+    for (const id of taken) expect(await exists(id)).toBe(true);
+    const photos = await t.run((ctx) =>
+      ctx.db.query("propertyPhotos").withIndex("by_propertyId_and_position", (q) => q.eq("propertyId", mine)).collect(),
+    );
+    expect(photos.map((photo) => photo.smallStorageId)).toEqual(taken.map(() => undefined));
+    // Nor can one photo of a call be another's reduced copy.
+    const [one, two] = [await storeFile(t, "image/jpeg"), await storeFile(t, "image/jpeg")];
+    await asA.mutation(api.properties.addPhotos, { propertyId: mine, storageIds: [one, two], smallStorageIds: [two, null] });
+    expect(await exists(two)).toBe(true);
+    const latest = await t.run((ctx) =>
+      ctx.db.query("propertyPhotos").withIndex("by_storageId", (q) => q.eq("storageId", one)).unique(),
+    );
+    expect(latest?.smallStorageId).toBeUndefined();
+
+    // A loose video (a phone reel cannot be looked up) is refused but never deleted; a genuine photo still goes in.
+    const video = await storeFile(t, "video/mp4");
+    const normal = await storeFile(t, "image/jpeg");
+    const last = await asA.mutation(api.properties.addPhotos, { propertyId: mine, storageIds: [video, normal] });
+    expect(last).toEqual({ added: 1, rejected: ["Only image files can be added"] });
+    expect(await exists(video)).toBe(true);
+    expect((await asA.query(api.properties.get, { id: mine }))?.property.photoCount).toBe(8);
+  });
+
   it("reorders and removes photos", async () => {
     const { t, asA } = await twoOrgs();
     const id = await asA.mutation(api.properties.create, { address: "1 A St" });

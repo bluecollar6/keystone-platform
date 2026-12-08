@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
-import { agentCard } from "./personalize";
+import { agentCard, alreadyAttached } from "./personalize";
 import { cleanPhotoSource } from "./lib/photoRights";
 import { propertyStage } from "./schema";
 import {
@@ -484,7 +484,11 @@ export const generatePhotoUploadUrl = mutation({
 /**
  * Attach uploaded files to a property. Each file must be an image, within the
  * size limit, and not already attached anywhere (which stops one organization
- * claiming another's upload by guessing its storage id).
+ * claiming another's upload by guessing its storage id). "Anywhere" is every
+ * place alreadyAttached looks: photos and their reduced copies, logos,
+ * headshots, a property's film and poster, and deal documents. A file that
+ * belongs to something is refused and never deleted, and neither is a video
+ * (it may be a property's phone reel, which cannot be looked up).
  */
 export const addPhotos = mutation({
   args: {
@@ -502,6 +506,8 @@ export const addPhotos = mutation({
       throw new Error("The reduced copies do not match the photos");
     }
     const smallFor = new Map(args.storageIds.map((id, index) => [id, args.smallStorageIds?.[index] ?? null]));
+    const originals = new Set(args.storageIds);
+    const isVideo = (contentType: string | undefined) => /^video\//.test(contentType ?? "");
 
     const last = await ctx.db
       .query("propertyPhotos")
@@ -522,6 +528,10 @@ export const addPhotos = mutation({
         rejected.push("A file was already attached to a property");
         continue;
       }
+      if (await alreadyAttached(ctx, storageId)) {
+        rejected.push("A file is already in use");
+        continue;
+      }
       const file = await ctx.db.system.get("_storage", storageId);
       let reason: string | null = null;
       if (!file) reason = "A file did not finish uploading";
@@ -532,21 +542,17 @@ export const addPhotos = mutation({
       let smallStorageId = smallFor.get(storageId) ?? undefined;
       if (smallStorageId) {
         const small = await ctx.db.system.get("_storage", smallStorageId);
-        const smallClaimed = await ctx.db
-          .query("propertyPhotos")
-          .withIndex("by_smallStorageId", (q) => q.eq("smallStorageId", smallStorageId))
-          .first();
-        const usable =
-          small && !smallClaimed && smallStorageId !== storageId &&
-          small.contentType?.startsWith("image/") && small.size <= MAX_READABLE_PHOTO_BYTES;
+        // Not one of this call's own photos, and not a file that already belongs to something.
+        const free = !originals.has(smallStorageId) && !(await alreadyAttached(ctx, smallStorageId));
+        const usable = small && free && small.contentType?.startsWith("image/") && small.size <= MAX_READABLE_PHOTO_BYTES;
         if (!usable) {
-          if (small && !smallClaimed && smallStorageId !== storageId) await ctx.storage.delete(smallStorageId);
+          if (small && free && !isVideo(small.contentType)) await ctx.storage.delete(smallStorageId);
           smallStorageId = undefined;
         }
       }
       if (reason) {
         rejected.push(reason);
-        if (file) await ctx.storage.delete(storageId);
+        if (file && !isVideo(file.contentType)) await ctx.storage.delete(storageId);
         if (smallStorageId) await ctx.storage.delete(smallStorageId);
         continue;
       }
