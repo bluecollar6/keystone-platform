@@ -12,7 +12,7 @@ The computer crashed once from too many helpers at once; run at most one builder
 - Walked and passed: "Read my website" (A), Replace all photos (B), assistant cost card (B).
 - Add property (d61461d, 0d36cbb, 1bb37bc): walked three times, C each time, every finding fixed; one more walk owed. What still drags its grade is in finished screens and is on Colin's Decide list (photos only visible on the Prep stage; stage names move the house; a listed house starts at "Win the listing").
 - Saved and reviewed, walk owed: #9 team in Personalize and #14 usual city, state and property type (e6499c4).
-- Building: #11 walkthrough order button and #12 usual photo order (builder-3); a polish batch from the walks (builder-2).
+- Saved, walk owed: #11 walkthrough order and #12 usual photo order. Planning: #25 contacts in pages.
 - The owner's site on port 3000 is down (not ours to restart); the bot's copy runs on port 3100.
 
 ## Up next
@@ -23,11 +23,8 @@ bottom, then the build list.
 | # | What | Section | Size | Needs backend change | State |
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
-| 11 | "Put in walkthrough order" button for a property's photos | Personalize / Assistant quality | small | no | ready |
-| 12 | The agent's usual photo order saved in Personalize and applied once photos are read | Personalize | medium | yes | ready |
 | 40 | One figure for everything the assistant has cost across all properties (the cost card's "All time" is only listing fills) | Assistant quality | medium | yes | ready |
 | 41 | Adding a property: attach photos as they upload, so closing the tab does not leave a house with none; note an interrupted upload next time | Getting started | medium | yes | ready (changes the shared upload hook: plan carefully) |
-| 42 | properties.addPhotos checks a file is not already a logo, film, poster or deal document before attaching it | Security | small | yes | ready |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
 | 15 | "Check more deeply" beside the flyer's wording check (a button that only adds; a few cents, stand-in for the test) | Launch kit | medium | yes | ready (stand-in) |
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
@@ -57,6 +54,9 @@ bottom, then the build list.
 ## Done
 | What | Saved as | Date | New-person grade |
 |------|----------|------|------------------|
+| "Put in walkthrough order" on a property's photos, and the usual photo order in Personalize | see git log 2026-12-07 | 2026-12-07 | walk owed (Personalize half and the nothing-read state only) |
+| Security: a file that belongs to anything else cannot be attached as a photo or recorded as a deal document, and is never deleted | 1445de9, ba7efea | 2026-12-07 | not walked: no screen changed; tested |
+| Polish from the walks (phone layout of the photo swap box, plainer words) | d67a28f | 2026-12-07 | from the walks |
 | Personalize: "Your team (optional)" kept on file; "Usual city, state and property type" that Add property fills in | HEAD of 2026-12-07 after 9cc00a3 | 2026-12-07 | walk owed |
 | "Replace all photos": swap a property's photos for a new set in one step; refused while the property has a promo video | c4cd205 | 2026-12-07 | B |
 | Settings card: what the assistant's listing imports have cost, this month and all time | 12e755b | 2026-12-07 | B |
