@@ -5,25 +5,13 @@ and what the bot found in the code. Colin's rules for this run: work the to-do l
 order; never change how a finished feature works (flyers, promo video, social posts);
 keep the Heritage look; anything that needs him goes on `your-to-do-list.md`.
 
-## Where the bot stopped (2026-12-07, night)
+## Where the bot is (2026-12-08)
 
-Colin stopped the run for the night. Everything is committed; nothing is half-written. To pick up:
+Run at most one builder, one reviewer and one tester together. New helper panes often fail to start (the Mac is short of memory): reuse the helpers already open.
 
-1. **Contacts in pages (#25 slice 1, d2f601d): saved but NOT reviewed.** A review was under way when work stopped; get a fresh review first, fix what it finds, then walk it. The walk needs a 600-row synthetic CSV imported through the real import screen (the plan describes the file; it is not made yet). Slice 2 (pickers, Today, import summary) is planned and not started; slice 3 must be done before texting is switched on (a STOP reply must always find its contact).
-   The review finished after work stopped. Verdict: NOT safe as is. Fix these first (send them to the builder, then a fresh reviewer checks the fixes):
-   - MUST: a search longer than 200 characters makes the server refuse and the whole dashboard shows "Something went wrong!" (convex/contacts.ts ~244; src/hooks/use-contact-pages.ts ~33). Cap the search in the hook or return an empty finished page.
-   - MUST: the name-order fill-in (contacts:backfillNameKeys) was run on the dev backend (9 contacts) but is written down nowhere. Add it to docs/deployment-guide.md beside normalizeLegacyEmails, so any other backend gets it; until it runs, older contacts sort at the top.
-   - MUST: after a search with no matches, "Clear search and filters" shows "No contacts yet." and "0 contacts" for 300 ms (contact-workspace.tsx ~53; the hook sends the search 300 ms late). Send an empty search at once, or work out the empty messages from what was sent.
-   - SHOULD: changing the sort, its direction or "Unsubscribed only" blanks the list and drops the open contact while it reloads; keep the previous rows and the open contact until the new first page arrives.
-   - SHOULD: people with the same "Date added" or "Last contact" used to stay in name order; now they follow creation order. Add nameKey as the last field of those three indexes.
-   - SHOULD: the hook's count of pages loaded goes stale after a quick double change of sort, so an exact count becomes "More than 2,000" or "found so far". Reset it whenever the paged query restarts.
-   - Small: Next is enabled during the first load (it was disabled before); counts above 999 need a comma.
-   - Not checked by the review: the other test files that call contacts.list (auth, phase7, security, productionBlockers), and the screen on a live backend and at phone width.
-2. **Walks owed:** "Put in walkthrough order" and the usual photo order (7544c96; a walk was under way), and the team and usual-values blocks again after the empty-box fix (48d74a5; first walk graded D for grey example text read as values).
-3. Then carry on with the table below. Run at most one builder, one reviewer and one tester together: the computer crashed once tonight from too many helpers.
-4. The owner's site on port 3000 went down in the crash. Only one copy of the site can run from this folder; the bot's copy on port 3100 was stopped when the run ended.
-
-Walked and passed today: "Read my website" (A), Add property (B on the fourth walk), Replace all photos (B), assistant cost card (B).
+- Under way: the walk of "Stop marketing emails" (a tester); a code review of the Contacts Back change (ee9ef8e).
+- Walks owed: "Put in walkthrough order" with read photos (only Colin can, it needs the paid reading); the one-figure cost card passed (B).
+- The site runs on port 3000, started by the bot on 2026-12-08 (stop it when the run ends only if Colin did not ask to keep it).
 
 ## Up next
 
@@ -34,11 +22,11 @@ bottom, then the build list.
 |---|------|---------|------|----------------------|-------|
 | 8 | Headshot and bio from the same website (assistant, a few cents, stand-in for the test) | Getting started | medium | yes | ready (stand-in) |
 | 41 | Adding a property: attach photos as they upload, so closing the tab does not leave a house with none; note an interrupted upload next time | Getting started | medium | yes | ready (changes the shared upload hook: plan carefully) |
-| 43 | Record "stop emailing me" on a contact, with who and when (building) | Contacts | small-medium | yes | building |
-| 44 | A spam complaint from the email service stops marketing email to that contact | Email, before any send | small | yes | ready (stand-in for the webhook test) |
-| 45 | Newsletters: check every recipient belongs to the workspace (found in review; screen is hidden) | Security | small | yes | ready |
-| 46 | Contacts: keep the page, search and sort when coming back from a person (one screen shared by the list and the person page) | Contacts | medium | no | ready |
 | 47 | Contacts past 10,000 (slice 3): import duplicate checks and inbound text matching by index, tag rename in batches | Contacts | medium-large | yes | ready; must be done before texting is switched on |
+| 48 | Newsletters: keep a record per recipient with the email service's id, so a complaint or bounce on a newsletter finds the person | Email, before any send | medium | yes | ready (hidden screen) |
+| 49 | A hard bounce marks the address as not reachable and marketing email stops going to it | Email, before any send | small-medium | yes | ready |
+| 50 | Webhook: ignore a repeated event (same id), so opens and clicks are not counted twice | Email | small | yes | ready |
+| 51 | An agent's stop also stops other existing contacts at the same address, named in the confirmation | Contacts | small | yes | ready |
 | 13 | The agent's own checklist steps for each stage, reused on every property | Personalize | large | yes | ready |
 | 15 | "Check more deeply" beside the flyer's wording check (a button that only adds; a few cents, stand-in for the test) | Launch kit | medium | yes | ready (stand-in) |
 | 16 | The fair housing and facts check on social posts and on the listing description, advice only | Launch kit | medium | no | ready |
@@ -67,8 +55,13 @@ bottom, then the build list.
 ## Done
 | What | Saved as | Date | New-person grade |
 |------|----------|------|------------------|
+| Contacts: Back returns to the same page, search and order; First and Last; the list never claims to be empty while loading | ee9ef8e, 69dff99, c49e47a | 2026-12-08 | B (real-browser walk) |
+| Contacts past 500: pickers can reach everyone; Today counts everyone | 4a209b0, 7ff80a7 | 2026-12-08 | walked as part of the Contacts walks |
+| Contacts: record that a person asked to stop marketing emails; the stop follows the address | a576de3, 5f75aba | 2026-12-08 | walk under way |
+| Email: a spam complaint stops marketing email to that address for good | see git log 2026-12-08 | 2026-12-08 | not walked: needs a real email service; reviewed |
+| Newsletters: recipients must be the workspace's own contacts | 8baaf33 | 2026-12-08 | not walked: hidden screen; tested |
 | Settings cost card: one figure for everything the assistant has cost, with a breakdown that adds up | see git log 2026-12-08 | 2026-12-08 | walk owed |
-| Contacts load in pages so nobody past 500 is hidden (slice 1 of 3) | d2f601d | 2026-12-07 | reviewed twice, fixed (3e619af); walk under way |
+| Contacts load in pages so nobody past 500 is hidden (slice 1 of 3) | d2f601d | 2026-12-07 | C then B after fixes (see the Back row) |
 | "Put in walkthrough order" on a property's photos, and the usual photo order in Personalize | see git log 2026-12-07 | 2026-12-07 | walk owed (Personalize half and the nothing-read state only) |
 | Security: a file that belongs to anything else cannot be attached as a photo or recorded as a deal document, and is never deleted | 1445de9, ba7efea | 2026-12-07 | not walked: no screen changed; tested |
 | Polish from the walks (phone layout of the photo swap box, plainer words) | d67a28f | 2026-12-07 | from the walks |
