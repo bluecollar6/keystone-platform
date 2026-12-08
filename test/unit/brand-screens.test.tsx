@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("convex/react", () => {
   const call = (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     const name = getFunctionName(ref);
@@ -168,6 +169,14 @@ describe("bring in your brand from your website", () => {
     expect(popup.getByText(/It may not be your logo/)).toBeTruthy();
     // The agent already has a phone and a brokerage name, so those are not called missing.
     expect(popup.getByText("Not found on your website: colours.")).toBeTruthy();
+  });
+
+  it("A2: the website box has no grey text; its example is a line under it", () => {
+    state.saved = saved();
+    render(<PersonalizeForm show="design" />);
+    const box = screen.getByLabelText("Your website address");
+    expect(box).not.toHaveAttribute("placeholder");
+    expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent).toBe("For example: janesmith.com");
   });
 
   it("says so plainly when the website has nothing to bring in, with no pop-up", async () => {
@@ -534,5 +543,42 @@ describe("use my logo's colours", () => {
     state.saved = saved();
     render(<PersonalizeForm show="design" />);
     expect(screen.queryByText(/colours in your logo/i)).toBeNull();
+  });
+});
+
+describe("A9: parts that save by themselves are not unsaved changes", () => {
+  // Whether the browser would ask on reload, which is exactly when the page counts as unsaved.
+  const unloadAsks = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it.each([false, true])("Use my logo's colours (typed something else first: %s)", async (typedFirst) => {
+    state.saved = saved({ logoUrl: "https://files.test/logo.png" });
+    state.logo = { main: "#7a1f2b", second: "#c9a24b" };
+    render(<PersonalizeForm show="design" />);
+    if (typedFirst) fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "239-555-0111" } });
+    const offer = within(await screen.findByRole("region", { name: "The colours in your logo" }));
+    fireEvent.click(offer.getByRole("button", { name: "Use my logo's colours" }));
+    await waitFor(() => expect((screen.getByLabelText("Your own main colour") as HTMLInputElement).value).toBe("#7a1f2b"));
+    expect(called("personalize:applyColors")).toHaveLength(1);
+    expect(unloadAsks()).toBe(typedFirst);
+  });
+
+  it.each([false, true])("Bring in your brand from your website (typed something else first: %s)", async (typedFirst) => {
+    state.saved = saved();
+    state.results = {
+      "brandWebsiteActions:read": FOUND,
+      "personalize:fillFromWebsite": { saved: ["website", "logo", "colours"], kept: [] },
+    };
+    uploads();
+    render(<PersonalizeForm show="design" />);
+    if (typedFirst) fireEvent.change(screen.getByLabelText("Title (optional)"), { target: { value: "Broker Associate" } });
+    await lookAt("janesmith.com");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Yes, fill them in" }));
+    await screen.findByText(/Brought in from janesmith\.com/);
+    expect((screen.getByLabelText("Website") as HTMLInputElement).value).toBe("janesmith.com");
+    expect(unloadAsks()).toBe(typedFirst);
   });
 });

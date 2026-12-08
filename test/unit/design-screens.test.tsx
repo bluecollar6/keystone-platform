@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("convex/react", () => {
   const call = (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     const name = getFunctionName(ref);
@@ -233,5 +234,55 @@ describe("picture posts on a property", () => {
     // The day and time does not carry over as the new price.
     expect((screen.getByLabelText("The new price") as HTMLInputElement).value).toBe("");
     expect(screen.getByText("Type the new price above to finish the picture.")).toBeTruthy();
+  });
+});
+
+describe("A9: parts that save by themselves are not unsaved changes", () => {
+  // Whether the browser would ask on reload, which is exactly when the page counts as unsaved.
+  const unloadAsks = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it.each([false, true])("Use this look (typed something else first: %s)", async (typedFirst) => {
+    state.saved = saved();
+    state.results = {
+      "designActions:learnLook": {
+        ok: true, costUsd: 0.05,
+        proposal: { consistent: true, accentColor: "#1f3a5f", secondColor: "#c9a24b", fontStyle: "elegant", postLayout: "frame", summary: "Navy and gold." },
+      },
+    };
+    render(<PersonalizeForm show="design" />);
+    if (typedFirst) fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "239-555-0111" } });
+    fireEvent.change(screen.getByLabelText("Choose your old posts"), { target: { files: files(3) } });
+    fireEvent.click(await screen.findByRole("button", { name: "Look at my 3 posts for about $0.15" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use this look" }));
+    await waitFor(() => expect((screen.getByRole("radio", { name: /Elegant/ }) as HTMLInputElement).checked).toBe(true));
+    expect(called("personalize:applyLook")).toHaveLength(1);
+    expect(unloadAsks()).toBe(typedFirst);
+  });
+
+  it.each([false, true])("Fill them in from a flyer (typed something else first: %s)", async (typedFirst) => {
+    state.saved = saved();
+    const copy = {
+      accentColor: "#5b2333", fontStyle: "elegant", summary: "One large photo.",
+      blocks: ["photo", "address", "agent"].map((kind, index) => ({ kind, x: 0, y: index * 0.3, w: 1, h: 0.25, color: "dark", align: "left", size: kind === "photo" ? 0 : 12 })),
+    };
+    state.results = {
+      "flyerCopyActions:read": { ok: true, costUsd: 0.07, copy, details: { website: "www.pacrealsolutions.com" } },
+      "personalize:fillDetails": { saved: ["website"] },
+      "propertyFlyer:saveCopy": { ok: true },
+    };
+    render(<PersonalizeForm />);
+    if (typedFirst) fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "239-555-0111" } });
+    fireEvent.click(screen.getByRole("button", { name: "Have a flyer with these on it? Fill them in from the flyer" }));
+    const panel = within(screen.getByRole("region", { name: "Copy the layout of a flyer you already use" }));
+    fireEvent.change(panel.getByLabelText("A flyer you already use"), { target: { files: files(1) } });
+    fireEvent.click(await panel.findByRole("button", { name: /Copy this layout/ }));
+    const popup = within(await screen.findByRole("alertdialog", { name: "Use the details on this flyer to fill in Personalize?" }));
+    fireEvent.click(popup.getByRole("button", { name: "Yes, fill them in" }));
+    await waitFor(() => expect((screen.getByLabelText("Website") as HTMLInputElement).value).toBe("www.pacrealsolutions.com"));
+    expect(unloadAsks()).toBe(typedFirst);
   });
 });

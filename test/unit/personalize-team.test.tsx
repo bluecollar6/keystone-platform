@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+const went = vi.hoisted(() => ({ to: [] as string[] }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (to: string) => went.to.push(to) }) }));
 vi.mock("convex/react", () => {
   const call = (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     const name = getFunctionName(ref);
@@ -59,6 +61,7 @@ afterEach(() => {
   state.saved = undefined;
   state.calls = [];
   state.results = {};
+  went.to = [];
 });
 
 const TEAM = {
@@ -238,5 +241,129 @@ describe("the usual city, state and property type on Personalize's Contact line"
     render(<PersonalizeForm show="usual" />);
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Your contact line");
     expect(document.activeElement).toBe(screen.getByLabelText("City"));
+  });
+});
+
+describe("A9: leaving Personalize with unsaved changes", () => {
+  // A link elsewhere in the app (the menu), marking whether the click got past the question. Like Next's Link,
+  // it goes nowhere once the default is prevented.
+  const menuLink = (href: string) => {
+    const link = document.createElement("a");
+    link.href = href;
+    link.textContent = "Menu link";
+    const reached = { yes: false };
+    link.addEventListener("click", (event) => {
+      reached.yes = !event.defaultPrevented;
+      event.preventDefault();
+    });
+    document.body.appendChild(link);
+    return { link, reached };
+  };
+  const reload = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  afterEach(() => document.querySelectorAll("body > a").forEach((link) => link.remove()));
+
+  it("with nothing changed, nothing asks", () => {
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    const { link, reached } = menuLink("/dashboard/contacts");
+    fireEvent.click(link);
+    expect(reached.yes).toBe(true);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(reload()).toBe(false);
+  });
+
+  it("a changed box: the browser asks on reload; a menu link asks here, Stay here keeps you, Leave without saving goes", async () => {
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "239-555-0111" } });
+    expect(reload()).toBe(true);
+    const { link, reached } = menuLink("/dashboard/contacts?x=1");
+    fireEvent.click(link);
+    expect(reached.yes).toBe(false);
+    const ask = await screen.findByRole("alertdialog");
+    expect(within(ask).getByText("Leave without saving your changes?")).toBeInTheDocument();
+    expect(within(ask).getByText("What you changed on this page is not saved yet. To keep it, stay here and press Save.")).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Stay here" })));
+    fireEvent.click(within(ask).getByRole("button", { name: "Stay here" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(went.to).toEqual([]);
+    expect(screen.getByLabelText("Phone")).toHaveValue("239-555-0111");
+    fireEvent.click(link);
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
+    expect(went.to).toEqual(["/dashboard/contacts?x=1"]);
+    // The question closes as it goes.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("a menu that closes when one of its links is clicked still closes when the question is asked", async () => {
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "239-555-0111" } });
+    // The phone menu: a <details> whose panel closes it on a link click.
+    const menu = document.createElement("details");
+    const panel = document.createElement("div");
+    panel.addEventListener("click", (event) => {
+      if ((event.target as HTMLElement).closest("a")) menu.open = false;
+    });
+    const link = document.createElement("a");
+    link.href = "/dashboard/contacts";
+    link.textContent = "Contacts";
+    panel.appendChild(link);
+    menu.appendChild(panel);
+    document.body.appendChild(menu);
+    menu.open = true;
+    fireEvent.click(link);
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(menu.open).toBe(false);
+    menu.remove();
+  });
+
+  it("not asked: a click with a modifier key, another part of this page, another site, a new tab", () => {
+    window.history.pushState({}, "", "/dashboard/personalize");
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "239-555-0111" } });
+    for (const [href, init, target] of [
+      ["/dashboard/contacts", { ctrlKey: true }, ""],
+      ["/dashboard/contacts", { metaKey: true }, ""],
+      ["/dashboard/personalize?show=team", {}, ""],
+      ["https://example.com/", {}, ""],
+      ["/dashboard/contacts", {}, "_blank"],
+    ] as const) {
+      const { link, reached } = menuLink(href);
+      if (target) link.target = target;
+      fireEvent.click(link, init);
+      expect(reached.yes).toBe(true);
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    }
+    window.history.pushState({}, "", "/");
+  });
+
+  it("typed back to what was saved, or saved: nothing asks", async () => {
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    const phone = screen.getByLabelText("Phone");
+    fireEvent.change(phone, { target: { value: "239-555-0111" } });
+    fireEvent.change(phone, { target: { value: "239-555-0100" } });
+    expect(reload()).toBe(false);
+    fireEvent.change(phone, { target: { value: "239-555-0111" } });
+    expect(reload()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(called("personalize:save")).toHaveLength(1));
+    await waitFor(() => expect(reload()).toBe(false));
+    const { link, reached } = menuLink("/dashboard/contacts");
+    fireEvent.click(link);
+    expect(reached.yes).toBe(true);
+  });
+
+  it("a team row left completely blank is not an unsaved change", () => {
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    fireEvent.click(screen.getByRole("button", { name: /Add a person|Add someone|Add a teammate/ }));
+    expect(reload()).toBe(false);
   });
 });

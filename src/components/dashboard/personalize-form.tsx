@@ -1,9 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -389,6 +400,60 @@ function Loaded({
   const set = <K extends keyof typeof form>(key: K) => (value: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
+  // What Save would send, built from the inputs. Unsaved changes are any difference from the baseline: the inputs as
+  // loaded or last saved, patched by the parts that save straight to the server (colours, look, website, flyer details).
+  type Inputs = { form: typeof form; coloursChosen: boolean; teamName: string; people: TeamRow[]; photoOrder: PhotoGroup[] };
+  const build = (inputs: Inputs) => ({
+    ...inputs.form,
+    writingStyle: inputs.form.writingStyle === "" ? null : (inputs.form.writingStyle as "plain" | "warm" | "luxury"),
+    avoidWords: inputs.form.avoidWords.split(/[,\n]/).map((word) => word.trim()).filter(Boolean),
+    ...(inputs.coloursChosen ? { colorsChosen: true as const } : {}),
+    teamName: inputs.teamName,
+    // Rows left completely blank are dropped quietly.
+    teamMembers: inputs.people
+      .filter(hasAnything)
+      .map(({ name, phone, email }) => ({ name: name.trim(), phone: phone.trim(), email: email.trim() })),
+    photoOrder: inputs.photoOrder,
+  });
+  const inputs: Inputs = { form, coloursChosen, teamName, people, photoOrder };
+  const [baseline, setBaseline] = useState<Inputs>(inputs);
+  const changed = JSON.stringify(build(inputs)) !== JSON.stringify(build(baseline));
+  // A part that saved to the server itself: the same values go into the form and the baseline, so they are not
+  // "unsaved", while anything else typed meanwhile still is.
+  const savedByPart = (values: Partial<typeof form>, colours = false) => {
+    if (colours) setColoursChosen(true);
+    setForm((f) => ({ ...f, ...values }));
+    setBaseline((b) => ({ ...b, form: { ...b.form, ...values }, coloursChosen: b.coloursChosen || colours }));
+  };
+  // With unsaved changes: the browser asks on reload or close, and a link to another page asks here first.
+  // (The browser's Back button is not caught.)
+  const router = useRouter();
+  const [leavingTo, setLeavingTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const click = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+      const url = new URL(link.href, window.location.href);
+      // Another site, or another part of this page (which keeps what is typed): not asked.
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      // Not stopped from going on: menus still close on the click, and Next's Link does nothing once default is prevented.
+      event.preventDefault();
+      setLeavingTo(url.pathname + url.search + url.hash);
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", click, true);
+    };
+  }, [changed]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const unnamed = people.find((row) => !row.name.trim() && hasAnything(row));
@@ -401,18 +466,10 @@ function Loaded({
     }
     setSaving(true);
     try {
-      await save({
-        ...form,
-        writingStyle: form.writingStyle === "" ? null : (form.writingStyle as "plain" | "warm" | "luxury"),
-        avoidWords: form.avoidWords.split(/[,\n]/).map((word) => word.trim()).filter(Boolean),
-        ...(coloursChosen ? { colorsChosen: true } : {}),
-        teamName,
-        // Rows left completely blank are dropped quietly.
-        teamMembers: people
-          .filter(hasAnything)
-          .map(({ name, phone, email }) => ({ name: name.trim(), phone: phone.trim(), email: email.trim() })),
-        photoOrder,
-      });
+      // The inputs as they were when sent: anything typed while saving still counts as unsaved.
+      const sentFrom = inputs;
+      await save(build(sentFrom));
+      setBaseline(sentFrom);
       toast.success("Saved. New flyers, pictures, descriptions and posts will follow this.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
@@ -566,10 +623,7 @@ function Loaded({
           logoUrl={saved.logoUrl}
           current={{ accentColor: form.accentColor, secondColor: form.secondColor }}
           afterWebsite={quietLogo && saved.logoUrl !== quietLogo.before ? (quietLogo.coloursToo ? "all" : "plain") : undefined}
-          onUse={(colours) => {
-            setColoursChosen(true);
-            setForm((f) => ({ ...f, ...colours }));
-          }}
+          onUse={(colours) => savedByPart(colours, true)}
         />
         <WebsiteBrand
           agent={{ brokerageName: form.brokerageName, phone: form.phone, email: form.email, website: form.website }}
@@ -577,21 +631,15 @@ function Loaded({
           colours={{ accentColor: form.accentColor, secondColor: form.secondColor }}
           coloursChosen={coloursChosen}
           focusSignal={toWebsite}
-          onFilled={(details) => setForm((f) => ({ ...f, ...details }))}
-          onColours={(colours) => {
-            setColoursChosen(true);
-            setForm((f) => ({ ...f, ...colours }));
-          }}
+          onFilled={(details) => savedByPart(details)}
+          onColours={(colours) => savedByPart(colours, true)}
           onLogo={(coloursToo) => setQuietLogo({ before: saved.logoUrl, coloursToo })}
         />
 
         <LearnLook
           settings={saved.look}
           summary={saved.lookSummary}
-          onUse={(look) => {
-            setColoursChosen(true);
-            setForm((f) => ({ ...f, ...look }));
-          }}
+          onUse={(look) => savedByPart(look, true)}
         />
         {/* The same "copy my flyer" as on a property's flyer, here because this is where an agent looks to set their style. */}
         <div className="mt-6">
@@ -606,7 +654,7 @@ function Loaded({
               hasCopy={false}
               trial={trial}
               onTry={setTrial}
-              onFilled={(details) => setForm((f) => ({ ...f, ...details }))}
+              onFilled={(details) => savedByPart(details)}
               onKept={() => {
                 setTrial(null);
                 setCopying(false);
@@ -846,6 +894,25 @@ function Loaded({
         </Button>
         <span className="text-sm text-muted-foreground">Saves all three parts at once.</span>
       </div>
+      <AlertDialog open={leavingTo !== null} onOpenChange={(open) => (open ? undefined : setLeavingTo(null))}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Leave without saving your changes?</AlertDialogTitle>
+            <AlertDialogDescription>What you changed on this page is not saved yet. To keep it, stay here and press Save.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel variant="default">Stay here</AlertDialogCancel>
+            <AlertDialogAction variant="outline" onClick={() => {
+                // A plain button here, so the dialog is closed by hand before going.
+                const to = leavingTo;
+                setLeavingTo(null);
+                if (to) router.push(to);
+              }}>
+              Leave without saving
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </form>
   );
 }
