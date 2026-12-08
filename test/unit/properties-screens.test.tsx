@@ -964,7 +964,10 @@ describe("Property page", () => {
       state.photoOrder = { order: STANDARD, own: false };
       state.workspace = withRooms([null, null]);
       show();
-      expect(screen.getByText(/Walkthrough order comes after reading/)).toBeInTheDocument();
+      expect(screen.getByText(/Walkthrough order comes after the photos are read: then one free click/)).toBeInTheDocument();
+      expect(screen.getByText("Until then you can move photos yourself: drag one, or use the arrows under it.")).toBeInTheDocument();
+      // The arrows it names are there, under each photo.
+      expect(screen.getByRole("button", { name: "Move photo 1 later" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Put in walkthrough order" })).not.toBeInTheDocument();
       expect(state.calls).toEqual([]);
     });

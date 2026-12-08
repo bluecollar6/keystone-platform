@@ -68,13 +68,27 @@ export function WalkthroughOrder({ data, disabled }: { data: Workspace; disabled
       </div>
     );
   }
+  const first = usual?.order[0];
+  const usualLink = (
+    <Link href="/dashboard/personalize?show=photo-order" className="font-medium text-primary hover:underline">
+      {usual?.own ? "Change your usual order" : "Set your own usual order"}
+    </Link>
+  );
   const unread = photos.filter((photo) => !photo.reading).length;
   if (unread === photos.length) {
+    // Nothing read yet: say what the button will do and whose order it follows, and the free way to move photos meanwhile.
     return (
       <div className="mt-6">
-        <p className="text-sm text-muted-foreground">
-          Walkthrough order comes after reading: once the photos are read, one free click puts them in the order a buyer walks
-          through the house.
+        <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+          Walkthrough order comes after the photos are read: then one free click puts them in the order a buyer walks through the
+          house.
+          {usual?.own && first
+            ? ` It will follow your usual order from Personalize, starting with the ${PHOTO_GROUP_LABELS[first].toLowerCase()}.`
+            : ""}{" "}
+          {usualLink}
+        </p>
+        <p className="mt-1 max-w-prose text-sm leading-6 text-muted-foreground">
+          Until then you can move photos yourself: drag one, or use the arrows under it.
         </p>
       </div>
     );
@@ -144,7 +158,6 @@ export function WalkthroughOrder({ data, disabled }: { data: Workspace; disabled
     }
   }
 
-  const first = usual?.order[0];
   return (
     <div className="mt-6">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -160,9 +173,7 @@ export function WalkthroughOrder({ data, disabled }: { data: Workspace; disabled
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
         {unread === 1 ? "1 photo is not read yet, so it goes last, where it is now. " : ""}
         {unread > 1 ? `${unread} photos are not read yet, so they go last, in the order they are in now. ` : ""}
-        <Link href="/dashboard/personalize?show=photo-order" className="font-medium text-primary hover:underline">
-          {usual?.own ? "Change your usual order" : "Set your own usual order"}
-        </Link>
+        {usualLink}
       </p>
 
       {done ? (

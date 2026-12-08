@@ -48,9 +48,27 @@ describe("Put in walkthrough order, on a property's Photos", () => {
   it("says reading comes first when no photo is read, with no button and no call", () => {
     state.order = { order: STANDARD, own: false };
     show([photo("a"), photo("b")]);
-    expect(screen.getByText(/Walkthrough order comes after reading: once the photos are read, one free click/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /^Walkthrough order comes after the photos are read: then one free click puts them in the order a buyer walks through the house\.\s*$/,
+        { ignore: "a" },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/It will follow your usual order/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Set your own usual order" })).toHaveAttribute("href", "/dashboard/personalize?show=photo-order");
+    expect(screen.getByText("Until then you can move photos yourself: drag one, or use the arrows under it.")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(state.calls).toEqual([]);
+  });
+
+  it("names the agent's own order before reading, and links to change it", () => {
+    state.order = { order: ["outside", ...STANDARD.filter((group) => group !== "outside")], own: true };
+    show([photo("a"), photo("b")]);
+    expect(
+      screen.getByText(/It will follow your usual order from Personalize, starting with the back of the home, pool and water\./),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Change your usual order" })).toHaveAttribute("href", "/dashboard/personalize?show=photo-order");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("orders at once when the cover stays, says what happened, and puts the previous order back", async () => {

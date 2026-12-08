@@ -200,7 +200,8 @@ function PhotoOrderBlock({ order, onOrder }: { order: PhotoGroup[]; onOrder: (or
     >
       <h3 id="photo-order-heading" className="text-xl">Usual photo order</h3>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        “Put in walkthrough order”, on a property&apos;s photos, follows this list from the top. The first photo becomes the
+        “Put in walkthrough order” appears on a property&apos;s photos once they have been read, and follows this list from the
+        top. The first photo becomes the
         cover. Within each group the photos keep their order.
       </p>
       <div className="mt-7 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">

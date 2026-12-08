@@ -115,4 +115,14 @@ describe("the usual photo order on Personalize's Contact line", () => {
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Your contact line");
     expect(document.activeElement).toBe(screen.getByRole("group", { name: "Usual photo order" }));
   });
+
+  it("says where the button appears, so nobody hunts for it before reading", () => {
+    state.saved = saved();
+    render(<PersonalizeForm />);
+    expect(
+      within(screen.getByRole("group", { name: "Usual photo order" })).getByText(
+        /“Put in walkthrough order” appears on a property's photos once they have been read, and follows this list from the top\./,
+      ),
+    ).toBeInTheDocument();
+  });
 });
