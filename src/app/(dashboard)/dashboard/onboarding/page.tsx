@@ -478,7 +478,11 @@ function ImportContactsStep() {
       </div>
 
       <div className="mx-auto max-w-md space-y-5">
-        <div className="flex h-36 items-center justify-center rounded-lg border border-dashed border-input bg-card px-4">
+        {/* The working import (Contacts → Import). Coming back to setup later picks up at this step. */}
+        <Link
+          href="/dashboard/contacts/import"
+          className="flex h-36 items-center justify-center rounded-lg border border-dashed border-input bg-card px-4 transition-colors hover:border-gold hover:bg-secondary-fixed"
+        >
           <div className="text-center">
             <svg
               className="mx-auto h-7 w-7 text-gold-deep"
@@ -493,15 +497,15 @@ function ImportContactsStep() {
                 d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"
               />
             </svg>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Drag and drop a CSV file, or click to browse
+            <p className="mt-2 text-sm font-medium text-primary">
+              Open the contact import
             </p>
             <p className="text-xs text-muted-foreground">
               Supports exports from Follow Up Boss, kvCORE, Realvolve, and
               generic CSV
             </p>
           </div>
-        </div>
+        </Link>
 
         <div className="text-center">
           <Button variant="outline" size="sm" disabled>
