@@ -34,15 +34,14 @@ export async function limitPublicSubmission(ctx: MutationCtx, organizationId: st
   if (!address.ok) throw new Error("Too many submissions. Please try again later.");
 }
 
-/** Older contacts can have mixed-case addresses. Ignore soft-deleted records. */
+/**
+ * The living contact whose main email is this one, in any capitals or spacing, read through the email index
+ * only (never the whole workspace). Every write saves main emails lower-cased and trimmed; contacts saved
+ * before that are found once contacts:normalizeLegacyEmails has run (docs/deployment-guide.md).
+ */
 export async function findPublicContactByEmail(ctx: MutationCtx, organizationId: Id<"organizations">, email: string) {
   const normalized = email.trim().toLowerCase();
-  const exact = await ctx.db.query("contacts").withIndex("by_organizationId_email", q =>
+  return await ctx.db.query("contacts").withIndex("by_organizationId_email", q =>
     q.eq("organizationId", organizationId).eq("primaryEmail", normalized)
   ).filter(q => q.eq(q.field("deletedAt"), undefined)).first();
-  if (exact) return exact;
-  for await (const contact of ctx.db.query("contacts").withIndex("by_organizationId", q => q.eq("organizationId", organizationId))) {
-    if (!contact.deletedAt && contact.primaryEmail?.trim().toLowerCase() === normalized) return contact;
-  }
-  return null;
 }
