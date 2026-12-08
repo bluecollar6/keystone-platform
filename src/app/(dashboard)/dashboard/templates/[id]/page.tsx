@@ -22,6 +22,9 @@ import { ArrowLeft, Save } from "lucide-react";
 import { toast } from "sonner";
 import { safeHtml } from "@/lib/safe-html";
 import { fillTemplateSample } from "@/lib/template-variables";
+import { MergeFieldHints, mergeFieldHintIds } from "@/components/dashboard/merge-field-hints";
+import { serverMessage } from "@/lib/server-message";
+import { MERGE_FIELD_TOKENS } from "../../../../../../convex/lib/mergeFields";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -92,9 +95,7 @@ export default function TemplateEditPage({
       toast.success("Template saved");
       router.push("/dashboard/templates");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save template"
-      );
+      toast.error(serverMessage(err, "Failed to save template"));
     } finally {
       setSaving(false);
     }
@@ -159,8 +160,10 @@ export default function TemplateEditPage({
               id="template-subject"
               value={currentSubject}
               onChange={(e) => setSubject(e.target.value)}
+              aria-describedby={mergeFieldHintIds("template-subject")}
               className="mt-1"
             />
+            <MergeFieldHints id="template-subject" text={currentSubject} />
           </div>
           <div>
             <Label
@@ -187,15 +190,18 @@ export default function TemplateEditPage({
         </div>
 
         <div>
-          <Label className="text-xs font-medium text-on-surface-variant">
+          <Label id="template-body-label" className="text-xs font-medium text-on-surface-variant">
             Body
           </Label>
           <div className="mt-1">
             <RichTextEditor
               content={currentBody}
               onChange={(html) => setBody(html)}
+              ariaLabelledBy="template-body-label"
+              ariaDescribedBy={mergeFieldHintIds("template-body")}
             />
           </div>
+          <MergeFieldHints id="template-body" text={currentBody} />
         </div>
 
         <div>
@@ -220,23 +226,22 @@ export default function TemplateEditPage({
           </div>
         </div>
 
-        {template.variables && template.variables.length > 0 && (
-          <div className="rounded-lg bg-surface-container-low p-4">
-            <p className="text-xs font-medium text-on-surface-variant mb-2">
-              Available Variables
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {template.variables.map((v: string) => (
-                <code
-                  key={v}
-                  className="rounded bg-surface-container-high px-2 py-1 text-xs text-on-surface-variant"
-                >
-                  {`{{${v}}}`}
-                </code>
-              ))}
-            </div>
+        {/* The fields that can be filled in: the one shared list, never this template's stored list. */}
+        <div className="rounded-lg bg-surface-container-low p-4">
+          <p className="text-xs font-medium text-on-surface-variant mb-2">
+            Available Variables
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {MERGE_FIELD_TOKENS.map((token) => (
+              <code
+                key={token}
+                className="rounded bg-surface-container-high px-2 py-1 text-xs text-on-surface-variant"
+              >
+                {token}
+              </code>
+            ))}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

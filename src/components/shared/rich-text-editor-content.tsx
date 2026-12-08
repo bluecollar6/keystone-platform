@@ -10,12 +10,17 @@ export interface RichTextEditorProps {
   content: string;
   onChange: (html: string) => void;
   placeholder?: string;
+  /** The id of the label naming this box, and of the lines that describe it. */
+  ariaLabelledBy?: string;
+  ariaDescribedBy?: string;
 }
 
 export function RichTextEditor({
   content,
   onChange,
   placeholder: _placeholder,
+  ariaLabelledBy,
+  ariaDescribedBy,
 }: RichTextEditorProps) {
   const editor = useEditor({
     extensions: [
@@ -29,6 +34,10 @@ export function RichTextEditor({
     },
     editorProps: {
       attributes: {
+        role: "textbox",
+        "aria-multiline": "true",
+        ...(ariaLabelledBy ? { "aria-labelledby": ariaLabelledBy } : {}),
+        ...(ariaDescribedBy ? { "aria-describedby": ariaDescribedBy } : {}),
         class:
           "prose prose-sm max-w-none min-h-[200px] rounded-md border border-input bg-card px-3 py-2.5 text-sm transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20",
       },

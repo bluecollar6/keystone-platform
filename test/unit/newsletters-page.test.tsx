@@ -112,7 +112,7 @@ it("saves the form first, then asks with the server's count of the saved newslet
   render(<NewslettersPage />);
   fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
   fireEvent.click(screen.getByRole("radio", { name: "By tags" }));
-  fireEvent.change(screen.getByPlaceholderText("Buyer, Seller, Open House"), { target: { value: "Buyer" } });
+  fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "Buyer" } });
   expect(screen.getByText("eligible recipients").parentElement).toHaveTextContent("12 eligible recipients");
   fireEvent.click(screen.getByRole("button", { name: /Send Now/ }));
   await waitFor(() => expect(state.calls.map((call) => call.name)).toContain("newsletters:schedule"));
@@ -183,21 +183,20 @@ it("counts only while the form is open, and shows 4,000+ past what the count rea
 });
 
 describe("Schedule", () => {
-  // The newsletter's date boxes have no labels tied to them; found by their type.
-  const pickTomorrow = (container: HTMLElement) => {
+  const pickTomorrow = () => {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
     const day = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
-    fireEvent.change(container.querySelector('input[type="date"]') as HTMLInputElement, { target: { value: day } });
-    fireEvent.change(container.querySelector('input[type="time"]') as HTMLInputElement, { target: { value: "09:30" } });
+    fireEvent.change(screen.getByLabelText("Send date"), { target: { value: day } });
+    fireEvent.change(screen.getByLabelText("Send time"), { target: { value: "09:30" } });
     return new Date(`${day}T09:30`).getTime();
   };
 
   it("saves what is on the screen first, then schedules it", async () => {
     state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
-    const { container } = render(<NewslettersPage />);
+    render(<NewslettersPage />);
     fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
     fireEvent.change(screen.getByDisplayValue("March update"), { target: { value: "April update" } });
-    const scheduledAt = pickTomorrow(container);
+    const scheduledAt = pickTomorrow();
     fireEvent.click(screen.getByRole("button", { name: /Schedule/ }));
     await waitFor(() => expect(state.calls.map((call) => call.name)).toEqual(["newsletters:update", "newsletters:schedule"]));
     expect(state.calls[0].args).toMatchObject({ id: "d1", subject: "April update" });
@@ -207,9 +206,9 @@ describe("Schedule", () => {
   it("schedules nothing and says so when the save fails", async () => {
     state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
     state.failures["newsletters:update"] = "Cannot edit a newsletter that is not in draft status";
-    const { container } = render(<NewslettersPage />);
+    render(<NewslettersPage />);
     fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
-    pickTomorrow(container);
+    pickTomorrow();
     fireEvent.click(screen.getByRole("button", { name: /Schedule/ }));
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
@@ -217,5 +216,47 @@ describe("Schedule", () => {
       ),
     );
     expect(state.calls.map((call) => call.name)).toEqual(["newsletters:update"]);
+  });
+});
+
+describe("the editor", () => {
+  const KNOWN = "{{firstName}}, {{lastName}}, {{spouseName}}, {{agentName}}, {{agentPhone}}, {{agentEmail}}, {{companyName}}";
+  const described = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
+
+  it("names every box, gives examples under them, lists the fields that can be used, and has no placeholder text", () => {
+    state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+    const { container } = render(<NewslettersPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    expect(screen.getByLabelText("Name")).toHaveAccessibleDescription("For example: Monthly Update");
+    expect(screen.getByLabelText("Subject Line")).toHaveAccessibleDescription(
+      described(`For example: Your monthly real estate update You can use: ${KNOWN}`),
+    );
+    expect(screen.getByLabelText("Content")).toHaveAccessibleDescription(described(`HTML works here. You can use: ${KNOWN}`));
+    fireEvent.click(screen.getByRole("radio", { name: "By tags" }));
+    expect(screen.getByLabelText("Tags")).toHaveAccessibleDescription("Comma-separated tags For example: Buyer, Seller, Open House");
+    expect(container.querySelectorAll("[placeholder]")).toHaveLength(0);
+  });
+
+  it("says under the box, as they type, when a field cannot be filled in", () => {
+    state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+    render(<NewslettersPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.change(screen.getByLabelText("Content"), { target: { value: "<p>{{month}} update</p>" } });
+    const message = `This uses {{month}}, which cannot be filled in. Remove it or use one of: ${KNOWN}.`;
+    expect(screen.getByText(message)).toHaveAttribute("role", "status");
+    expect(screen.getByLabelText("Content")).toHaveAccessibleDescription(`HTML works here. You can use: ${KNOWN} ${message}`);
+  });
+
+  it("shows the server's refusal plainly, not wrapped in request details", async () => {
+    state.newsletters = [{ ...base, _id: "d1", status: "draft" }];
+    state.results["newsletters:getSendCount"] = { count: 7, more: false };
+    state.failures["newsletters:schedule"] =
+      "[CONVEX M(newsletters:schedule)] [Request ID: 1] Server Error\nUncaught Error: This uses {{month}}, which cannot be filled in.\n    at handler (x)";
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<NewslettersPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Send Now/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This uses {{month}}, which cannot be filled in."));
+    confirm.mockRestore();
   });
 });

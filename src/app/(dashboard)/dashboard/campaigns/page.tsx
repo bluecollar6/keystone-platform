@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useMutation } from "convex/react";
+import { toast } from "sonner";
+import { serverMessage } from "@/lib/server-message";
+import { unknownMergeFields } from "../../../../../convex/lib/mergeFields";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { type Id } from "../../../../../convex/_generated/dataModel";
@@ -35,6 +39,32 @@ type Step = {
   channel: "email" | "sms";
 };
 
+type TemplateSummary = { _id: Id<"emailTemplates">; name: string; subject: string; body: string };
+
+/** "{{a}}", "{{a}} and {{b}}", "{{a}}, {{b}} and {{c}}". */
+function listFields(fields: string[]): string {
+  return fields.length === 1 ? fields[0] : `${fields.slice(0, -1).join(", ")} and ${fields[fields.length - 1]}`;
+}
+
+/**
+ * Under a step (or a campaign) whose template uses a field that cannot be
+ * filled in: those steps wait and are not sent, so say so and link to the
+ * template to fix it. Nothing when every field can be filled.
+ */
+function WaitingTemplateNote({ template }: { template: TemplateSummary | undefined }) {
+  if (!template) return null;
+  const unknown = unknownMergeFields(template.subject, template.body);
+  if (unknown.length === 0) return null;
+  return (
+    <p className="text-xs text-error">
+      This template uses {listFields(unknown)}, which cannot be filled in. Steps using it are waiting.{" "}
+      <Link href={`/dashboard/templates/${template._id}`} className="font-medium underline underline-offset-2">
+        Edit the template &ldquo;{template.name}&rdquo;
+      </Link>
+    </p>
+  );
+}
+
 export default function CampaignsPage() {
   const campaigns = useAuthedQuery(api.campaigns.list);
   const templates = useAuthedQuery(api.templates.list, {});
@@ -66,10 +96,26 @@ export default function CampaignsPage() {
     setSteps(newSteps);
   };
 
+  const templateById = (id: Id<"emailTemplates">) =>
+    (templates as TemplateSummary[] | undefined)?.find((template) => template._id === id);
+
   const handleCreate = async () => {
     if (!name.trim() || steps.length === 0) return;
-    await createCampaign({ name, triggerTag: triggerTag.trim() || undefined, steps });
+    try {
+      await createCampaign({ name, triggerTag: triggerTag.trim() || undefined, steps });
+    } catch (error) {
+      toast.error(serverMessage(error, "The campaign could not be saved. Please try again."));
+      return;
+    }
     setName(""); setTriggerTag(""); setSteps([]); setShowCreate(false);
+  };
+
+  const handleToggle = async (id: Id<"dripCampaigns">) => {
+    try {
+      await toggleActive({ id });
+    } catch (error) {
+      toast.error(serverMessage(error, "The change could not be saved. Please try again."));
+    }
   };
 
   if (showCreate) {
@@ -84,13 +130,21 @@ export default function CampaignsPage() {
         <div className="mt-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Campaign Name</Label>
-              <Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Welcome Series" />
+              <Label htmlFor="campaign-name" className="text-xs font-medium text-on-surface-variant mb-2 block">Campaign Name</Label>
+              <Input id="campaign-name" type="text" value={name} onChange={(e) => setName(e.target.value)} aria-describedby="campaign-name-example" />
+              <p id="campaign-name-example" className="mt-1 text-xs text-on-surface-variant">For example: Welcome Series</p>
             </div>
             <div>
-              <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Trigger Tag (optional)</Label>
-              <Input type="text" value={triggerTag} onChange={(e) => setTriggerTag(e.target.value)} placeholder="For example: Buyer" />
-              <p className="mt-1 text-xs text-on-surface-variant">Saved as a label for now. Contacts are not added to a campaign automatically yet.</p>
+              <Label htmlFor="campaign-trigger-tag" className="text-xs font-medium text-on-surface-variant mb-2 block">Trigger Tag (optional)</Label>
+              <Input
+                id="campaign-trigger-tag"
+                type="text"
+                value={triggerTag}
+                onChange={(e) => setTriggerTag(e.target.value)}
+                aria-describedby="campaign-trigger-tag-example campaign-trigger-tag-hint"
+              />
+              <p id="campaign-trigger-tag-example" className="mt-1 text-xs text-on-surface-variant">For example: Buyer</p>
+              <p id="campaign-trigger-tag-hint" className="mt-1 text-xs text-on-surface-variant">Saved as a label for now. Contacts are not added to a campaign automatically yet.</p>
             </div>
           </div>
 
@@ -105,19 +159,20 @@ export default function CampaignsPage() {
 
             <div className="space-y-3">
               {steps.map((step, index) => (
-                <div key={index} className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-lowest px-5 py-4">
+                <div key={index} className="space-y-2 rounded-xl border border-border bg-surface-container-lowest px-5 py-4">
+                <div className="flex items-center gap-3">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary-container text-on-primary-container text-xs font-semibold">
                     {index + 1}
                   </span>
 
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-medium text-on-surface-variant">Wait</span>
-                    <Input type="number" min="0" value={step.delayDays} onChange={(e) => updateStep(index, { delayDays: parseInt(e.target.value) || 0 })} className="w-16 text-center text-sm" />
+                    <Input type="number" min="0" aria-label={`Days to wait before step ${index + 1}`} value={step.delayDays} onChange={(e) => updateStep(index, { delayDays: parseInt(e.target.value) || 0 })} className="w-16 text-center text-sm" />
                     <span className="text-xs text-on-surface-variant">days</span>
                   </div>
 
                   <Select value={step.templateId} onValueChange={(v) => updateStep(index, { templateId: v as Id<"emailTemplates"> })}>
-                    <SelectTrigger className="flex-1"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="flex-1" aria-label={`Template for step ${index + 1}`}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                       {templates?.map((t: any) => <SelectItem key={t._id} value={t._id}>{t.name}</SelectItem>)}
@@ -143,6 +198,8 @@ export default function CampaignsPage() {
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </Button>
                   </div>
+                </div>
+                <WaitingTemplateNote template={templateById(step.templateId)} />
                 </div>
               ))}
               {steps.length === 0 && (
@@ -213,12 +270,18 @@ export default function CampaignsPage() {
                     </span>
                   )}
                 </div>
+                {/* Each template its steps use, once, when it has a field that cannot be filled in. */}
+                {[...new Set<Id<"emailTemplates">>(campaign.steps.map((step: Step) => step.templateId))].map((templateId) => (
+                  <div key={templateId} className="mt-1">
+                    <WaitingTemplateNote template={templateById(templateId)} />
+                  </div>
+                ))}
               </div>
             </div>
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => toggleActive({ id: campaign._id })}
+              onClick={() => void handleToggle(campaign._id)}
               className={`text-xs font-medium ${campaign.isActive ? "text-error hover:bg-error-container" : "text-success hover:bg-success-container"}`}
             >
               {campaign.isActive ? "Deactivate" : "Activate"}

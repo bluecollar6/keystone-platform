@@ -9,6 +9,7 @@ import { api as _api } from "../../../../../convex/_generated/api";
 const api = _api as any;
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { serverMessage } from "@/lib/server-message";
 import { FileText, Plus, Pencil, Trash2 } from "lucide-react";
 
 type Category = "drip" | "newsletter" | "alert" | "general";
@@ -32,7 +33,7 @@ export default function TemplatesPage() {
     try {
       await removeTemplate({ id });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete");
+      toast.error(serverMessage(err, "Failed to delete"));
     }
   };
 

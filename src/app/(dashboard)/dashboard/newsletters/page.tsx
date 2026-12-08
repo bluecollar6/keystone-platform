@@ -12,6 +12,8 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { newsletterRecipientsLabel } from "@/lib/newsletter-recipients";
+import { MergeFieldHints, mergeFieldHintIds } from "@/components/dashboard/merge-field-hints";
+import { serverMessage } from "@/lib/server-message";
 import {
   Plus,
   ArrowLeft,
@@ -115,7 +117,12 @@ export default function NewslettersPage() {
 
   const handleCreate = async () => {
     if (!name.trim() || !subject.trim()) return;
-    await createNewsletter({ name: name.trim(), subject: subject.trim(), body: body.trim() });
+    try {
+      await createNewsletter({ name: name.trim(), subject: subject.trim(), body: body.trim() });
+    } catch (error) {
+      toast.error(serverMessage(error, "The newsletter could not be saved. Please try again."));
+      return;
+    }
     resetForm(); setView("list");
   };
 
@@ -127,7 +134,12 @@ export default function NewslettersPage() {
 
   const handleUpdate = async () => {
     if (!editId || !name.trim() || !subject.trim()) return;
-    await saveForm(editId);
+    try {
+      await saveForm(editId);
+    } catch (error) {
+      toast.error(serverMessage(error, "The newsletter could not be saved. Please try again."));
+      return;
+    }
     resetForm(); setView("list");
   };
 
@@ -141,14 +153,14 @@ export default function NewslettersPage() {
       try {
         await saveForm(id);
       } catch (error) {
-        toast.error(`Your changes could not be saved, so nothing was sent. ${error instanceof Error ? error.message : "Please try again."}`);
+        toast.error(`Your changes could not be saved, so nothing was sent. ${serverMessage(error, "Please try again.")}`);
         return;
       }
       let count: { count: number; more: boolean };
       try {
         count = (await convex.query(api.newsletters.getSendCount, { id })) as { count: number; more: boolean };
       } catch (error) {
-        toast.error(`Could not count who will get it, so nothing was sent. ${error instanceof Error ? error.message : "Please try again."}`);
+        toast.error(`Could not count who will get it, so nothing was sent. ${serverMessage(error, "Please try again.")}`);
         return;
       }
       if (!confirm(`Send this newsletter to ${recipientCountLabel(count)} recipient(s) now?`)) return;
@@ -157,7 +169,7 @@ export default function NewslettersPage() {
         toast.success(`Sending to ${recipientCount} ${recipientCount === 1 ? "person" : "people"}. This page shows when it is done.`);
         resetForm(); setView("list");
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "The newsletter could not be sent. Please try again.");
+        toast.error(serverMessage(error, "The newsletter could not be sent. Please try again."));
       }
     } finally {
       sendingNow.current = false;
@@ -170,7 +182,7 @@ export default function NewslettersPage() {
       await reopenNewsletter({ id: nl._id });
       startEdit(nl);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "The change could not be saved. Please try again.");
+      toast.error(serverMessage(error, "The change could not be saved. Please try again."));
     }
   };
 
@@ -186,13 +198,13 @@ export default function NewslettersPage() {
       try {
         await saveForm(id);
       } catch (error) {
-        toast.error(`Your changes could not be saved, so it was not scheduled. ${error instanceof Error ? error.message : "Please try again."}`);
+        toast.error(`Your changes could not be saved, so it was not scheduled. ${serverMessage(error, "Please try again.")}`);
         return;
       }
       try {
         await scheduleNewsletter({ id, scheduledAt });
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "The newsletter could not be scheduled. Please try again.");
+        toast.error(serverMessage(error, "The newsletter could not be scheduled. Please try again."));
         return;
       }
       setScheduleDate(""); setScheduleTime("");
@@ -221,17 +233,34 @@ export default function NewslettersPage() {
 
         <div className="mt-6 space-y-6">
           <div>
-            <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Name</Label>
-            <Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Monthly Update" />
+            <Label htmlFor="newsletter-name" className="text-xs font-medium text-on-surface-variant mb-2 block">Name</Label>
+            <Input id="newsletter-name" type="text" value={name} onChange={(e) => setName(e.target.value)} aria-describedby="newsletter-name-example" />
+            <p id="newsletter-name-example" className="mt-1 text-xs text-on-surface-variant">For example: Monthly Update</p>
           </div>
           <div>
-            <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Subject Line</Label>
-            <Input type="text" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Your monthly real estate update" />
-            <p className="mt-1 text-xs text-on-surface-variant">Supports variables: {"{{firstName}}"}, {"{{agentName}}"}</p>
+            <Label htmlFor="newsletter-subject" className="text-xs font-medium text-on-surface-variant mb-2 block">Subject Line</Label>
+            <Input
+              id="newsletter-subject"
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              aria-describedby={`newsletter-subject-example ${mergeFieldHintIds("newsletter-subject")}`}
+            />
+            <p id="newsletter-subject-example" className="mt-1 text-xs text-on-surface-variant">For example: Your monthly real estate update</p>
+            <MergeFieldHints id="newsletter-subject" text={subject} />
           </div>
           <div>
-            <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Content</Label>
-            <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} className="font-mono text-sm" placeholder="Write newsletter content. HTML supported." />
+            <Label htmlFor="newsletter-body" className="text-xs font-medium text-on-surface-variant mb-2 block">Content</Label>
+            <Textarea
+              id="newsletter-body"
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={12}
+              className="font-mono text-sm"
+              aria-describedby={`newsletter-body-html ${mergeFieldHintIds("newsletter-body")}`}
+            />
+            <p id="newsletter-body-html" className="mt-1 text-xs text-on-surface-variant">HTML works here.</p>
+            <MergeFieldHints id="newsletter-body" text={body} />
           </div>
 
           {/* Recipients */}
@@ -249,8 +278,16 @@ export default function NewslettersPage() {
             </RadioGroup>
             {recipientFilter === "tags" && (
               <div>
-                <Input type="text" value={recipientTags} onChange={(e) => setRecipientTags(e.target.value)} placeholder="Buyer, Seller, Open House" />
-                <p className="mt-1 text-xs text-on-surface-variant">Comma-separated tags</p>
+                <Label htmlFor="newsletter-tags" className="text-xs font-medium text-on-surface-variant mb-2 block">Tags</Label>
+                <Input
+                  id="newsletter-tags"
+                  type="text"
+                  value={recipientTags}
+                  onChange={(e) => setRecipientTags(e.target.value)}
+                  aria-describedby="newsletter-tags-hint newsletter-tags-example"
+                />
+                <p id="newsletter-tags-hint" className="mt-1 text-xs text-on-surface-variant">Comma-separated tags</p>
+                <p id="newsletter-tags-example" className="text-xs text-on-surface-variant">For example: Buyer, Seller, Open House</p>
               </div>
             )}
             <div className="flex items-center gap-2">
@@ -268,8 +305,8 @@ export default function NewslettersPage() {
             <div className="rounded-xl border border-border bg-surface-container-lowest p-6 space-y-3">
               <p className="text-xs font-medium text-on-surface-variant">Schedule</p>
               <div className="flex gap-3">
-                <Input type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} />
-                <Input type="time" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} />
+                <Input type="date" aria-label="Send date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} />
+                <Input type="time" aria-label="Send time" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} />
               </div>
             </div>
           )}
