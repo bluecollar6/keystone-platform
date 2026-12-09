@@ -490,6 +490,26 @@ describe("the Contacts screen around opening, adding and loading people", () => 
     expect(state.push).toHaveBeenCalledWith("/dashboard/contacts/new1?sort=createdAt&order=desc");
   });
 
+  it("E-j: after Create Contact the right side shows the person just added, not the one before, while their page is on the way", () => {
+    realHook.use = true;
+    state.serve = () => paged(people(3), "Exhausted");
+    // From the list (the right side showed the first row) and with another person open.
+    for (const before of [undefined, "c3"]) {
+      const { rerender } = render(<ContactWorkspace selectedId={before as never} />);
+      fireEvent.click(screen.getByRole("button", { name: /Add Contact/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Finish saving" }));
+      // The address has not changed yet.
+      expect(screen.getByText("Open contact: new1")).toBeInTheDocument();
+      expect(screen.queryByText(/Open contact: c/)).not.toBeInTheDocument();
+      // Their page arrives; then another person opened is shown as before.
+      rerender(<ContactWorkspace selectedId={"new1" as never} />);
+      expect(screen.getByText("Open contact: new1")).toBeInTheDocument();
+      rerender(<ContactWorkspace selectedId={"c2" as never} />);
+      expect(screen.getByText("Open contact: c2")).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
   it("starts the list box at the top when a new order's first page arrives", () => {
     realHook.use = true;
     let byDate = paged([], "LoadingFirstPage");

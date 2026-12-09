@@ -99,6 +99,8 @@ export function ContactWorkspace({
   const [instant, setInstant] = useState(0);
   // The row just clicked stays open on the right while that person's page loads, whatever the list does meanwhile.
   const [pinned, setPinned] = useState<string | null>(null);
+  // The person just added, shown at once while their page is on the way (never the one open before the add form).
+  const [justAdded, setJustAdded] = useState<Id<"contacts"> | null>(null);
   const writable = useCanEdit();
   const current: ContactListState = { search, source, tag, reach, sort, descending, page };
   const latest = useRef(current);
@@ -184,6 +186,7 @@ export function ContactWorkspace({
       const next = recallContactList(userId, key) ?? (fresh && path === "/dashboard/contacts" ? fresh : latest.current);
       rememberContactList(userId, key, next);
       setPinned(null);
+      setJustAdded(null);
       // The add form belongs to the entry it was opened on: another entry shows it only if its address asks.
       setCreating(opensForm);
       adopt(next);
@@ -205,6 +208,7 @@ export function ContactWorkspace({
       if (url.origin !== window.location.origin || url.pathname !== "/dashboard/contacts") return;
       const fresh = contactListFromAddress(url.searchParams);
       setPinned(null);
+      setJustAdded(null);
       // Starting fresh closes an open add form too.
       setCreating(url.searchParams.get("new") === "true");
       if (navigation && url.pathname + url.search !== window.location.pathname + window.location.search) {
@@ -245,6 +249,7 @@ export function ContactWorkspace({
     setCreating(params.get("new") === "true");
     setLastFor(null);
     setPinned(null);
+    setJustAdded(null);
   }
   // What the controls and rows show: the list being put back is shown only once its rows are here.
   const at = showing ?? current;
@@ -329,7 +334,7 @@ export function ContactWorkspace({
             : `${shown} of more than ${ceiling}`
           : shown;
   const looking = !loadingFirst && view.stillLooking && (rows.length < PAGE_SIZE || goingLast);
-  const active = selectedId ?? (pinned as Id<"contacts"> | null) ?? rows[0]?._id;
+  const active = justAdded ?? selectedId ?? (pinned as Id<"contacts"> | null) ?? rows[0]?._id;
   const linkQuery = toAddress({ ...at, page: safePage });
   const queryString = linkQuery ? `?${linkQuery}` : "";
   // The list's search, filters, order and page as they are when the save finishes, not when it was pressed.
@@ -351,6 +356,7 @@ export function ContactWorkspace({
     setCreating(false);
     // Open the person who was just saved, so the next step is right there, keeping the list as it is.
     if (typeof savedId === "string") {
+      setJustAdded(savedId);
       router.push(`/dashboard/contacts/${savedId}${latestQuery.current}`);
     } else if (params.get("new") === "true") {
       router.replace(`/dashboard/contacts${queryString}`, { scroll: false });
