@@ -72,6 +72,39 @@ describe("personalize", () => {
     expect(await asA.query(api.personalize.get, {})).toMatchObject({ phone: "", writingStyle: null, closingLine: "" });
   });
 
+  it("M1: stores exactly this row for a messy Save (pinned: the form compares its kept changes on the same cleaning)", async () => {
+    const { t, asA } = await setup();
+    const long = (n: number) => "x".repeat(n);
+    await asA.mutation(api.personalize.save, {
+      name: ` ${long(130)} `, phone: ` ${long(50)}`, email: long(210), brokerageName: "  Sample Realty", licenseNumber: long(70),
+      website: ` a.${long(210)} `, title: long(70), officePhone: long(50), officeAddress: ` ${long(210)}`,
+      accentColor: "#1F3A5F", secondColor: "#C9A24B", fontStyle: "elegant", postLayout: "frame", flyerShowPrice: false,
+      flyerSmallPrint: ` ${long(310)}`, writingStyle: null, descriptionLength: "long", closingLine: ` ${long(170)} `,
+      avoidWords: ["nestled", " ", " nestled ", long(70), ...Array.from({ length: 40 }, (_, at) => `w${at}`)],
+      hashtags: ` ${long(310)}`, colorsChosen: true,
+      teamName: ` ${long(130)} `,
+      teamMembers: [{ name: " Jordan Lee ", phone: " 239 ", email: "" }, { name: " ", phone: "1" }],
+      usualCity: ` ${long(130)} `, usualState: long(70), usualPropertyType: long(90),
+      photoOrder: ["kitchen", "outside", "kitchen"],
+    });
+    const row = await t.run(async (ctx) => (await ctx.db.query("agentStyles").collect())[0]);
+    const { _id, _creationTime, organizationId, clerkUserId, updatedAt, ...stored } = row;
+    expect([typeof _id, typeof _creationTime, typeof organizationId, clerkUserId, typeof updatedAt]).toEqual([
+      "string", "number", "string", "user_test_default", "number",
+    ]);
+    expect(stored).toEqual({
+      name: long(120), phone: long(40), email: long(200), brokerageName: "Sample Realty", licenseNumber: long(60),
+      website: `a.${long(198)}`, title: long(60), officePhone: long(40),
+      officeAddress: long(200), accentColor: "#1f3a5f", secondColor: "#c9a24b", fontStyle: "elegant", postLayout: "frame",
+      flyerShowPrice: false, flyerSmallPrint: long(300), descriptionLength: "long", closingLine: long(160),
+      avoidWords: ["nestled", long(60), ...Array.from({ length: 28 }, (_, at) => `w${at}`)],
+      hashtags: long(300), colorsChosen: true, teamName: long(120),
+      teamMembers: [{ name: "Jordan Lee", phone: "239" }],
+      usualCity: long(120), usualState: long(60), usualPropertyType: long(80),
+      photoOrder: ["kitchen", "outside", "front", "entry", "living", "dining", "primary", "bedrooms", "extras", "air"],
+    });
+  });
+
   it("rejects a colour or website that is not one", async () => {
     const { asA } = await setup();
     await expect(asA.mutation(api.personalize.save, { accentColor: "red" })).rejects.toThrow("colour");

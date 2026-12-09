@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "user_sam", primaryEmailAddress: { emailAddress: "sam@example.com" } } }) }));
 vi.mock("convex/react", () => {
   const call = (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     const name = getFunctionName(ref);
@@ -57,6 +58,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  // Personalize keeps unsaved changes in the tab: none may carry into the next test.
+  window.sessionStorage.clear();
   state.saved = undefined;
   state.calls = [];
   state.results = {};

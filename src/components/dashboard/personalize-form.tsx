@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useUser } from "@clerk/nextjs";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
@@ -30,7 +31,9 @@ import { LOOK_FONTS, cssFont, loadLookFonts } from "@/lib/look-fonts";
 import { api } from "../../../convex/_generated/api";
 import { MAX_TEAM_PEOPLE, TEAM_MAX } from "../../../convex/lib/agentTeam";
 import { USUAL_MAX } from "../../../convex/lib/usualProperty";
-import { PHOTO_GROUPS, PHOTO_GROUP_LABELS, type PhotoGroup } from "../../../convex/lib/photoOrder";
+import { PHOTO_GROUPS, PHOTO_GROUP_LABELS, type PhotoGroup, usualPhotoOrder } from "../../../convex/lib/photoOrder";
+import { clearPersonalizeDraft, readPersonalizeDraft, writePersonalizeDraft, type PersonalizeDraft } from "@/lib/personalize-drafts";
+import { samePersonalizeCopy, sameStoredValue, storedPersonalize } from "../../../convex/lib/personalizeSave";
 import {
   FONT_STYLES,
   FONT_STYLE_LABELS,
@@ -64,6 +67,30 @@ const teamRow = (person: { name?: string; phone?: string; email?: string } = {})
   email: person.email ?? "",
 });
 const hasAnything = (row: TeamRow) => Boolean(row.name.trim() || row.phone.trim() || row.email.trim());
+
+/** The boxes whose value must be one of a few choices, and what those are. */
+const DRAFT_CHOICES: Record<string, readonly (string | null)[]> = {
+  fontStyle: FONT_STYLES,
+  postLayout: POST_LAYOUTS,
+  writingStyle: ["", "plain", "warm", "luxury"],
+  descriptionLength: ["short", "medium", "long"],
+};
+/**
+ * A kept draft's boxes put over the form, each only where it is the kind of value that box holds (and one of its
+ * choices, for a box of choices). Anything else keeps what the form has.
+ */
+function formFromDraft<F extends Record<string, unknown>>(form: F, kept: PersonalizeDraft["form"]): F {
+  const next: Record<string, unknown> = { ...form };
+  for (const [key, value] of Object.entries(kept)) {
+    if (!Object.hasOwn(form, key)) continue;
+    const fits =
+      key === "secondColor"
+        ? value === null || typeof value === "string"
+        : value !== null && typeof value === typeof form[key] && (!DRAFT_CHOICES[key] || DRAFT_CHOICES[key].includes(value as string));
+    if (fits) next[key] = value;
+  }
+  return next as F;
+}
 
 /**
  * The agent's own team: its name and the other people on it. Kept for them,
@@ -417,7 +444,19 @@ function Loaded({
   });
   const inputs: Inputs = { form, coloursChosen, teamName, people, photoOrder };
   const [baseline, setBaseline] = useState<Inputs>(inputs);
-  const changed = JSON.stringify(build(inputs)) !== JSON.stringify(build(baseline));
+  // No email known at all: the box starts with the sign-in's. Nothing made for the agent uses it until Save (the
+  // baseline keeps the empty one) and a line under the box says so. The agent changed nothing, though, so on its own
+  // it does not count as a change: leaving is not questioned and it is not kept as a draft. Save still sends it.
+  const { user } = useUser();
+  const signInEmail = user?.primaryEmailAddress?.emailAddress?.trim() ?? "";
+  const [offeredSignIn, setOfferedSignIn] = useState(false);
+  if (!offeredSignIn && !saved.email && signInEmail) {
+    setOfferedSignIn(true);
+    setForm((f) => (f.email ? f : { ...f, email: signInEmail }));
+  }
+  const fromSignIn = Boolean(signInEmail) && !baseline.form.email && form.email === signInEmail;
+  const agentsInputs = fromSignIn ? { ...inputs, form: { ...form, email: baseline.form.email } } : inputs;
+  const changed = JSON.stringify(build(agentsInputs)) !== JSON.stringify(build(baseline));
   // A part that saved to the server itself: the same values go into the form and the baseline, so they are not
   // "unsaved", while anything else typed meanwhile still is.
   const savedByPart = (values: Partial<typeof form>, colours = false) => {
@@ -425,8 +464,86 @@ function Loaded({
     setForm((f) => ({ ...f, ...values }));
     setBaseline((b) => ({ ...b, form: { ...b.form, ...values }, coloursChosen: b.coloursChosen || colours }));
   };
-  // With unsaved changes: the browser asks on reload or close, and a link to another page asks here first.
-  // (The browser's Back button is not caught.)
+  // Unsaved changes are kept in this tab for this person (lib/personalize-drafts), so a link, Back or a reload loses
+  // nothing. Read once, as soon as it is known who is signed in, and put back only if Personalize is still saved as it
+  // was when they were made; otherwise they are left out, and a line says so.
+  const userId = user?.id ?? null;
+  // The saved copy, as Save stores it (lib/personalizeSave): after a Save here the baseline is what was sent, which
+  // the server trims and tidies, so both sides are compared on that one cleaning. Whether the colours are the agent's
+  // own is worked out again when read (colorsAreOwn), so it is left out.
+  const savedCopyOf = (inputs: Inputs): Record<string, unknown> => {
+    const copy: Record<string, unknown> = { ...storedPersonalize(build(inputs)) };
+    delete copy.colorsChosen;
+    return copy;
+  };
+  const loadedCopy = JSON.stringify(savedCopyOf(baseline));
+  const [draftRead, setDraftRead] = useState<string | null>(null);
+  const [draftLeftOut, setDraftLeftOut] = useState(false);
+  if (userId && draftRead !== userId) {
+    setDraftRead(userId);
+    const kept = readPersonalizeDraft(userId);
+    let same = false;
+    try {
+      same = kept !== null && samePersonalizeCopy(JSON.parse(kept.loaded) as Record<string, unknown>, savedCopyOf(baseline));
+    } catch {
+      same = false;
+    }
+    // Never over anything already changed here (who is signed in can be known only after typing has started).
+    if (kept && same && !changed) {
+      // Only what the agent changed in the draft comes back: each value, as stored, against the draft's own saved
+      // copy. Anything else keeps what the page has now, which may be newer (a detail saved in another tab while it
+      // was empty in the draft's copy).
+      const drafted: Inputs = {
+        form: formFromDraft(form, kept.form),
+        coloursChosen: kept.coloursChosen,
+        teamName: kept.teamName,
+        people: kept.people.map((person) => teamRow(person)),
+        // Made whole with today's photo groups.
+        photoOrder: usualPhotoOrder(kept.photoOrder),
+      };
+      const earlier = JSON.parse(kept.loaded) as Record<string, unknown>;
+      const draftedCopy = savedCopyOf(drafted);
+      const madeHere = (key: string) => !sameStoredValue(key, earlier[key], draftedCopy[key]);
+      setForm((current) => {
+        const next: Record<string, unknown> = { ...current };
+        for (const key of Object.keys(current)) if (madeHere(key)) next[key] = drafted.form[key as keyof typeof form];
+        return next as typeof current;
+      });
+      setColoursChosen((current) => current || kept.coloursChosen);
+      if (madeHere("teamName")) setTeamName(drafted.teamName);
+      if (madeHere("teamMembers")) setPeople(drafted.people);
+      if (madeHere("photoOrder")) setPhotoOrder(drafted.photoOrder);
+    } else if (kept && !same) {
+      setDraftLeftOut(true);
+    }
+  }
+  // Said until the agent changes something here; it does not come back after that.
+  if (draftLeftOut && changed) setDraftLeftOut(false);
+  // Shown at the top (where someone coming back lands) and by Save; only the one by Save is read out.
+  const draftNote = changed
+    ? "Not saved yet: what you changed here is kept while this tab stays open. Press Save to keep it."
+    : draftLeftOut
+      ? "Changes you had not saved were left out, because Personalize was saved elsewhere since."
+      : "";
+  useEffect(() => {
+    if (!userId || draftRead !== userId) return;
+    if (!changed) {
+      clearPersonalizeDraft(userId);
+      return;
+    }
+    writePersonalizeDraft(userId, {
+      // The agent's own changes: the sign-in email offered in an empty box is not one (it is offered again on return,
+      // and must never be put back over an email saved in another tab since).
+      form: fromSignIn ? { ...form, email: "" } : form,
+      coloursChosen,
+      teamName,
+      people: people.map(({ name, phone, email }) => ({ name, phone, email })),
+      photoOrder,
+      loaded: loadedCopy,
+    });
+  }, [userId, draftRead, changed, form, fromSignIn, coloursChosen, teamName, people, photoOrder, loadedCopy]);
+  // With unsaved changes, a link to another page asks here first, and the browser asks before the tab is closed or
+  // reloaded (closing the tab loses what is kept in it). The browser's Back button is not caught: the changes are kept.
   const router = useRouter();
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
   useEffect(() => {
@@ -467,6 +584,8 @@ function Loaded({
     setSaving(true);
     try {
       // The inputs as they were when sent: anything typed while saving still counts as unsaved.
+      // A part that saves by itself and lands while this is on its way was sent before it (one client's mutations run
+      // in the order sent), so this Save wrote over what that part saved: rightly, it still counts as unsaved here.
       const sentFrom = inputs;
       await save(build(sentFrom));
       setBaseline(sentFrom);
@@ -482,12 +601,22 @@ function Loaded({
   const field = (
     key: "name" | "title" | "phone" | "officePhone" | "email" | "brokerageName" | "officeAddress" | "licenseNumber" | "website",
     label: string,
-    hint?: string,
+    example?: string,
     wide = false,
+    note?: string,
   ) => (
     <div className={wide ? "sm:col-span-2" : undefined}>
       <Label htmlFor={`me-${key}`}>{label}</Label>
-      <Input id={`me-${key}`} className="mt-1.5" value={form[key]} placeholder={hint} onChange={(e) => set(key)(e.target.value)} />
+      {/* An example is a line under the box, never grey text in it: grey text was read as a saved value. */}
+      <Input
+        id={`me-${key}`}
+        className="mt-1.5"
+        value={form[key]}
+        aria-describedby={[example ? `me-${key}-hint` : "", note ? `me-${key}-note` : ""].filter(Boolean).join(" ") || undefined}
+        onChange={(e) => set(key)(e.target.value)}
+      />
+      {example ? <p id={`me-${key}-hint`} className="mt-1.5 text-xs text-muted-foreground">For example: {example}</p> : null}
+      {note ? <p id={`me-${key}-note`} className="mt-1.5 text-xs text-muted-foreground">{note}</p> : null}
     </div>
   );
 
@@ -513,6 +642,11 @@ function Loaded({
       <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
         Set these once. Every flyer, picture, description and social post made for you follows them, on every listing.
       </p>
+      {draftNote ? (
+        <p aria-hidden="true" className="mt-3 max-w-2xl text-sm font-medium text-foreground">
+          {draftNote}
+        </p>
+      ) : null}
 
       <div role="group" aria-label="Parts of Personalize" className="mt-8 flex gap-x-7 overflow-x-auto border-b">
         {(Object.keys(PARTS) as Part[]).map((key) => (
@@ -557,7 +691,7 @@ function Loaded({
           {field("name", "Name")}
           {field("title", "Title (optional)", "Broker Associate")}
           {field("brokerageName", "Brokerage")}
-          {field("email", "Email")}
+          {field("email", "Email", undefined, false, fromSignIn ? "From your sign-in. Press Save to use it on everything made for you." : undefined)}
           {field("phone", "Phone", "(239) 555-0100")}
           {field("officePhone", "Office phone (optional)", "(239) 555-0199")}
           {field("officeAddress", "Office address (optional)", "100 Main St, Suite 2, Cape Coral, FL 33904", true)}
@@ -626,7 +760,8 @@ function Loaded({
           onUse={(colours) => savedByPart(colours, true)}
         />
         <WebsiteBrand
-          agent={{ brokerageName: form.brokerageName, phone: form.phone, email: form.email, website: form.website }}
+          // The sign-in address offered in the box is not the agent's choice yet, so the website's email is still offered.
+          agent={{ brokerageName: form.brokerageName, phone: form.phone, email: fromSignIn ? "" : form.email, website: form.website }}
           logoUrl={saved.logoUrl}
           colours={{ accentColor: form.accentColor, secondColor: form.secondColor }}
           coloursChosen={coloursChosen}
@@ -817,11 +952,14 @@ function Loaded({
             id="me-small"
             className="mt-1.5"
             maxLength={300}
-            placeholder="Equal Housing Opportunity. Information deemed reliable but not guaranteed."
+            aria-describedby="me-small-hint"
             value={form.flyerSmallPrint}
             onChange={(e) => set("flyerSmallPrint")(e.target.value)}
           />
-          <p className="mt-1.5 text-xs leading-5 text-muted-foreground">Printed in small type at the very bottom of each flyer. Ask your broker what is required.</p>
+          <p id="me-small-hint" className="mt-1.5 text-xs leading-5 text-muted-foreground">
+            Printed in small type at the very bottom of each flyer. Ask your broker what is required. For example: Equal
+            Housing Opportunity. Information deemed reliable but not guaranteed.
+          </p>
         </div>
       </section>
 
@@ -858,21 +996,22 @@ function Loaded({
             id="me-closing"
             className="mt-1.5"
             maxLength={160}
-            placeholder="Call Sam today for a private showing."
+            aria-describedby="me-closing-hint"
             value={form.closingLine}
             onChange={(e) => set("closingLine")(e.target.value)}
           />
+          <p id="me-closing-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Call me today for a private showing.</p>
         </div>
         <div>
           <Label htmlFor="me-avoid">Words you never use (optional)</Label>
           <Textarea
             id="me-avoid"
             className="mt-1.5 min-h-16"
-            placeholder="nestled, boasts, stunning"
+            aria-describedby="me-avoid-hint"
             value={form.avoidWords}
             onChange={(e) => set("avoidWords")(e.target.value)}
           />
-          <p className="mt-1.5 text-xs text-muted-foreground">Separate them with commas.</p>
+          <p id="me-avoid-hint" className="mt-1.5 text-xs text-muted-foreground">For example: nestled, boasts, stunning. Separate them with commas.</p>
         </div>
         <div>
           <Label htmlFor="me-tags">Your hashtags (optional)</Label>
@@ -880,10 +1019,11 @@ function Loaded({
             id="me-tags"
             className="mt-1.5"
             maxLength={300}
-            placeholder="#CapeCoralRealEstate #SWFLhomes"
+            aria-describedby="me-tags-hint"
             value={form.hashtags}
             onChange={(e) => set("hashtags")(e.target.value)}
           />
+          <p id="me-tags-hint" className="mt-1.5 text-xs text-muted-foreground">For example: #CapeCoralRealEstate #SWFLhomes</p>
         </div>
         </div>
       </section>
@@ -893,12 +1033,18 @@ function Loaded({
           {saving ? "Saving…" : "Save"}
         </Button>
         <span className="text-sm text-muted-foreground">Saves all three parts at once.</span>
+        <p role="status" className="w-full text-sm text-muted-foreground">
+          {draftNote}
+        </p>
       </div>
       <AlertDialog open={leavingTo !== null} onOpenChange={(open) => (open ? undefined : setLeavingTo(null))}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Leave without saving your changes?</AlertDialogTitle>
-            <AlertDialogDescription>What you changed on this page is not saved yet. To keep it, stay here and press Save.</AlertDialogDescription>
+            <AlertDialogTitle>Leave with changes not saved?</AlertDialogTitle>
+            <AlertDialogDescription>
+              What you changed is kept in this tab until you close it or sign out, but it is not used on anything until you
+              press Save at the bottom of the page.
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel variant="default">Stay here</AlertDialogCancel>
@@ -908,7 +1054,7 @@ function Loaded({
                 setLeavingTo(null);
                 if (to) router.push(to);
               }}>
-              Leave without saving
+              Leave
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

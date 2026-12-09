@@ -13,6 +13,11 @@ const state = vi.hoisted(() => ({
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+// Signed in with an email: while that address sits unsaved in an empty Email box, the website's email is still offered.
+const clerk = vi.hoisted(() => ({ email: "sam@signin.test" as string | null }));
+vi.mock("@clerk/nextjs", () => ({
+  useUser: () => ({ user: { id: "user_sam", primaryEmailAddress: clerk.email ? { emailAddress: clerk.email } : null } }),
+}));
 vi.mock("convex/react", () => {
   const call = (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     const name = getFunctionName(ref);
@@ -86,10 +91,13 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  // Personalize keeps unsaved changes in the tab: none may carry into the next test.
+  window.sessionStorage.clear();
   state.saved = undefined;
   state.calls = [];
   state.results = {};
   state.logo = null;
+  clerk.email = "sam@signin.test";
 });
 
 describe("bring in your brand from your website", () => {
@@ -169,6 +177,36 @@ describe("bring in your brand from your website", () => {
     expect(popup.getByText(/It may not be your logo/)).toBeTruthy();
     // The agent already has a phone and a brokerage name, so those are not called missing.
     expect(popup.getByText("Not found on your website: colours.")).toBeTruthy();
+  });
+
+  it("E-h: the sign-in address waiting unsaved in the Email box does not stop the website's email being offered, and the website's wins", async () => {
+    state.saved = saved({ email: "" });
+    state.results = {
+      "brandWebsiteActions:read": { ...FOUND, details: { email: "jane@janesmith.com" }, colors: [], logo: null },
+      "personalize:fillFromWebsite": { saved: ["email"], kept: [] },
+    };
+    render(<PersonalizeForm show="design" />);
+    const sayIt = "From your sign-in. Press Save to use it on everything made for you.";
+    expect(screen.getByLabelText("Email")).toHaveValue("sam@signin.test");
+    expect(screen.getByText(sayIt)).toBeTruthy();
+    await lookAt("janesmith.com");
+    const popup = within(await screen.findByRole("alertdialog"));
+    expect(popup.getByRole("checkbox", { name: /Email:\s*jane@janesmith\.com/ })).toBeChecked();
+    fireEvent.click(popup.getByRole("button", { name: /^Yes, fill/ }));
+    await waitFor(() => expect(called("personalize:fillFromWebsite")).toEqual([{ details: { email: "jane@janesmith.com" } }]));
+    await waitFor(() => expect(screen.getByLabelText("Email")).toHaveValue("jane@janesmith.com"));
+    expect(screen.queryByText(sayIt)).toBeNull();
+  });
+
+  it("E-h: an email the agent typed is theirs, so the website's is not offered", async () => {
+    state.saved = saved({ email: "" });
+    state.results = { "brandWebsiteActions:read": { ...FOUND, details: { email: "jane@janesmith.com" }, colors: [], logo: null } };
+    render(<PersonalizeForm show="design" />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "sam@typed.test" } });
+    await lookAt("janesmith.com");
+    await waitFor(() => expect(called("brandWebsiteActions:read")).toHaveLength(1));
+    expect(await screen.findByText(/you already have/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /Email/ })).toBeNull();
   });
 
   it("A2: the website box has no grey text; its example is a line under it", () => {
@@ -547,12 +585,8 @@ describe("use my logo's colours", () => {
 });
 
 describe("A9: parts that save by themselves are not unsaved changes", () => {
-  // Whether the browser would ask on reload, which is exactly when the page counts as unsaved.
-  const unloadAsks = () => {
-    const event = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
+  // Whether the page counts something as unsaved: the line by Save says so (E-g: a reload keeps changes, so never asks).
+  const unloadAsks = () => screen.queryAllByText(/^Not saved yet:/).length > 0;
 
   it.each([false, true])("Use my logo's colours (typed something else first: %s)", async (typedFirst) => {
     state.saved = saved({ logoUrl: "https://files.test/logo.png" });

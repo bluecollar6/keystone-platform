@@ -6,9 +6,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser } from "./auth";
 import { descriptionLength, fontStyle, photoGroup, postLayout, teamPerson, writingStyle } from "./schema";
-import { savedPhotoOrder, usualPhotoOrder } from "./lib/photoOrder";
-import { TEAM_MAX, cleanTeamPeople } from "./lib/agentTeam";
-import { USUAL_MAX } from "./lib/usualProperty";
+import { usualPhotoOrder } from "./lib/photoOrder";
 import {
   DEFAULT_ACCENT,
   LOOK_ESTIMATE_USD,
@@ -20,6 +18,7 @@ import {
   lookOf,
 } from "./lib/look";
 import { cleanFlyerDetails } from "./lib/flyerCopy";
+import { personalizeText, storedPersonalize } from "./lib/personalizeSave";
 
 /**
  * Personalize: the choices an agent makes once so that everything Estate
@@ -194,10 +193,7 @@ export const photoOrder = query({
   },
 });
 
-const text = (value: string | undefined, max: number) => {
-  const clean = value?.trim().slice(0, max);
-  return clean ? clean : undefined;
-};
+const text = personalizeText;
 
 export const save = mutation({
   args: {
@@ -239,46 +235,13 @@ export const save = mutation({
     const { org, identity } = await getAuthenticatedOrg(ctx);
     if (args.accentColor !== undefined && !isHex(args.accentColor)) throw new Error("Choose a colour");
     if (args.secondColor !== undefined && args.secondColor !== null && !isHex(args.secondColor)) throw new Error("Choose a colour");
-    const website = text(args.website, 200);
+    // The one cleaning (lib/personalizeSave), which the form also uses to compare the changes it keeps in the tab.
+    const stored = storedPersonalize(args);
+    const website = stored.website;
     if (website && !/^https?:\/\//i.test(website) && !/^[\w-]+(\.[\w-]+)+/.test(website)) {
       throw new Error("That website address does not look right");
     }
-    const avoid = [...new Set((args.avoidWords ?? []).map((word) => word.trim().slice(0, 60)).filter(Boolean))].slice(0, 30);
-    // The whole form is saved each time, so a field left blank is cleared.
-    // The team and the usual new-property values are the exception: touched only
-    // when given (given but blank clears them), so callers that leave them out
-    // never change them.
-    const values = {
-      name: text(args.name, 120),
-      phone: text(args.phone, 40),
-      email: text(args.email, 200),
-      brokerageName: text(args.brokerageName, 120),
-      licenseNumber: text(args.licenseNumber, 60),
-      website,
-      title: text(args.title, 60),
-      officePhone: text(args.officePhone, 40),
-      officeAddress: text(args.officeAddress, 200),
-      accentColor: args.accentColor?.toLowerCase(),
-      secondColor: args.secondColor?.toLowerCase(),
-      fontStyle: args.fontStyle,
-      postLayout: args.postLayout,
-      flyerShowPrice: args.flyerShowPrice,
-      flyerSmallPrint: text(args.flyerSmallPrint, 300),
-      writingStyle: args.writingStyle ?? undefined,
-      descriptionLength: args.descriptionLength,
-      closingLine: text(args.closingLine, 160),
-      avoidWords: avoid.length ? avoid : undefined,
-      hashtags: text(args.hashtags, 300),
-      ...(args.colorsChosen ? { colorsChosen: true } : {}),
-      ...(args.teamName !== undefined ? { teamName: text(args.teamName, TEAM_MAX.teamName) } : {}),
-      ...(args.teamMembers !== undefined ? { teamMembers: cleanTeamPeople(args.teamMembers) } : {}),
-      // The same caps properties.create enforces, so a usual value can never make Add property refuse.
-      ...(args.usualCity !== undefined ? { usualCity: text(args.usualCity, USUAL_MAX.city) } : {}),
-      ...(args.usualState !== undefined ? { usualState: text(args.usualState, USUAL_MAX.state) } : {}),
-      ...(args.usualPropertyType !== undefined ? { usualPropertyType: text(args.usualPropertyType, USUAL_MAX.propertyType) } : {}),
-      ...(args.photoOrder !== undefined ? { photoOrder: savedPhotoOrder(args.photoOrder) } : {}),
-      updatedAt: Date.now(),
-    };
+    const values = { ...stored, updatedAt: Date.now() };
     const existing = await styleOf(ctx, org._id, identity.subject);
     if (existing) await ctx.db.patch(existing._id, values);
     else await ctx.db.insert("agentStyles", { organizationId: org._id, clerkUserId: identity.subject, ...values });

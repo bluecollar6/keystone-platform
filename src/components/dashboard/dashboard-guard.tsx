@@ -9,6 +9,7 @@ import { forgetNetSheetDrafts } from "@/lib/net-sheet-drafts";
 import { forgetOfferDrafts } from "@/lib/offer-drafts";
 import { forgetShowingDrafts } from "@/lib/showing-drafts";
 import { forgetOpenHouseDrafts } from "@/lib/open-house-drafts";
+import { forgetPersonalizeDrafts } from "@/lib/personalize-drafts";
 import { api } from "../../../convex/_generated/api";
 
 const ONBOARDING_PATH = "/dashboard/onboarding";
@@ -26,7 +27,7 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isAuthenticated, isLoading } = useConvexAuth();
   // Signing out, on any dashboard page, forgets the Contacts list's remembered searches and any unsaved net sheet
-  // figures, offer terms or showing details kept in this tab.
+  // figures, offer terms, showing details or Personalize changes kept in this tab.
   const { isSignedIn } = useAuth();
   useEffect(() => {
     if (isSignedIn === false) {
@@ -35,6 +36,7 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
       forgetOfferDrafts();
       forgetShowingDrafts();
       forgetOpenHouseDrafts();
+      forgetPersonalizeDrafts();
     }
   }, [isSignedIn]);
   const org = useQuery(
