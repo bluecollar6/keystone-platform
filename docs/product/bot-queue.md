@@ -204,3 +204,16 @@ Colin answered the "waiting on me" list. Each line below is his decision; items 
 
 Ask Colin before building: the Social scheduler (on the "only if demand shows up" list, and it duplicates the finished social posts tool); the behavioural score / "Hot Leads" (leans toward the banned "likely to sell" scores, and is always empty until the portal is live). Replace with an honest "not connected yet" list rather than build: Integrations. Keep off until a paid service is chosen: email/phone Verify badges. Never switch on: the old full Today page, the old Settings overview (move their useful parts into the current pages).
 
+## Colin's answers, 2026-12-09
+
+| # | Decision | What to build | State |
+|---|---|---|---|
+| F-1 | Yes: fix Today's "Add a task" link so the task form opens | tasks page reads the address as Properties now does | ready |
+| F-2 | Yes: "Paste and fill in for about $X" on Add property becomes an outline button | one line | ready |
+| F-3 | Yes, if it helps the agent: every offer's net side by side | net sheet / offers, after the net-from-an-offer fixes are saved | ready |
+| F-4 | Social scheduler: "build the features we might have left out". Bot's reading: do not build a second social tool; add to the finished social posts tool what the hidden scheduler has and it lacks (a calendar of what is planned, a date on a post). Publishing straight to Facebook, Instagram or LinkedIn needs those companies' approval: Sign up list. | plan first | plan |
+| F-5 | Behavioural score and "Hot Leads": build it, knowing it will need fine tuning. Bot's reading: a score of what a client has actually done (opened, viewed, saved, asked for a showing), shown with its reasons; never a "likely to sell" prediction, which stays on the do-not-build list. Needs the client portal for most of its signals. | after the portal (H13) | later |
+| F-6 | Integrations: replace with an honest "not connected yet" list | with H-groundwork | ready |
+| F-7 | Remove the "Commission tracking" claim from the Features page | H16 | ready |
+| F-8 | He wants the project pushed to his personal GitHub. The bot is not allowed to push; he runs the command. Which repository counts as "personal" is asked. | needs Colin | asked |
+
