@@ -181,8 +181,9 @@ export const PROPERTY_STEPS: StepDefinition[] = [
     key: "open_house_held",
     stage: "live",
     label: "First open house held",
-    hint: "Tick this after your first open house.",
-    // Still ticked by hand: the Open house tool prints the sheet and lists who came.
+    hint: "Ticks itself when you add the first visitor from an open house that has happened. You can still tick or untick it.",
+    // A manual step: on a Live property, adding the first visitor from a past (or today's) open house ticks it
+    // (openHouseVisits.addFromPaper), and the agent may untick it; nothing unticks it on its own.
     tool: "openHouse",
   },
   {

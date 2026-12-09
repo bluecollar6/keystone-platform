@@ -185,9 +185,15 @@ describe("open house tool: typing in the paper sign-ins", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add visitor" }));
     expect(await screen.findByText(/to your contacts\./)).toBeTruthy();
     expect(state.calls).toEqual([
-      { name: "openHouseVisits:addFromPaper", args: { propertyId: "p1", name: "Ana Ruiz", email: "ana@example.com", phone: "", visitedOn: "2026-12-15" } },
+      {
+        name: "openHouseVisits:addFromPaper",
+        // The agent's own today goes with it: whether the open house has happened is their calendar's call.
+        args: { propertyId: "p1", name: "Ana Ruiz", email: "ana@example.com", phone: "", visitedOn: "2026-12-15", today: "2026-12-15" },
+      },
     ]);
     expect(screen.getByRole("link", { name: "Ana Ruiz" }).getAttribute("href")).toBe("/dashboard/contacts/c1");
+    // Nothing was ticked: nothing said about the checklist.
+    expect(screen.queryByText(/First open house held/)).toBeNull();
     expect(box(/^Name$/).value).toBe("");
     await waitFor(() => expect(document.activeElement).toBe(box(/^Name$/)));
   });
@@ -269,6 +275,17 @@ describe("open house tool: typing in the paper sign-ins", () => {
     open();
     expect(box(/^Date they came$/).value).toBe("2026-12-12");
     expect(screen.getByText(`${OPEN_HOUSE_WORDS.visitDateHelp} From the date on your sheet.`)).toBeTruthy();
+  });
+
+  it("when adding the visitor ticked \"First open house held\", says so under them, with how to untick it", async () => {
+    state.answer = { contactId: "c1", name: "Ana Ruiz", outcome: "new", sheetEmail: null, sheetPhone: null, heldTicked: true };
+    open();
+    type(/^Name$/, "Ana Ruiz");
+    type(/^Email$/, "ana@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Add visitor" }));
+    expect(
+      await screen.findByText("\u201cFirst open house held\u201d is now ticked on this property's checklist. You can untick it there."),
+    ).toBeTruthy();
   });
 
   it("while the sheet's open house is still to come, says so plainly, and visitors can still be added under an earlier day", async () => {
@@ -410,7 +427,7 @@ describe("open house tool: typing in the paper sign-ins", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add with the name only" }));
     await screen.findByText(/^Added/);
     expect(state.calls).toEqual([
-      { name: "openHouseVisits:addFromPaper", args: { propertyId: "p1", name: "T. Nguyen", email: "", phone: "", visitedOn: "2026-12-15", nameOnly: true } },
+      { name: "openHouseVisits:addFromPaper", args: { propertyId: "p1", name: "T. Nguyen", email: "", phone: "", visitedOn: "2026-12-15", nameOnly: true, today: "2026-12-15" } },
     ]);
     expect(screen.queryByText(/No email or phone you can read/)).toBeNull();
   });
@@ -444,8 +461,8 @@ describe("open house tool: typing in the paper sign-ins", () => {
     fireEvent.click(screen.getByRole("button", { name: "It is Helen Parks ((239) 555-0144): add the visit to them" }));
     await screen.findByText(/Already in your contacts/);
     expect(state.calls.map((call) => call.args)).toEqual([
-      { propertyId: "p1", name: "Helen Parks", email: "", phone: "", visitedOn: "2026-12-15", nameOnly: true },
-      { propertyId: "p1", name: "Helen Parks", email: "", phone: "", visitedOn: "2026-12-15", choice: { kind: "same", contactId: "c-h2" }, nameOnly: true },
+      { propertyId: "p1", name: "Helen Parks", email: "", phone: "", visitedOn: "2026-12-15", nameOnly: true, today: "2026-12-15" },
+      { propertyId: "p1", name: "Helen Parks", email: "", phone: "", visitedOn: "2026-12-15", choice: { kind: "same", contactId: "c-h2" }, nameOnly: true, today: "2026-12-15" },
     ]);
     expect(screen.queryByText("These details are not saved yet.")).toBeNull();
   });

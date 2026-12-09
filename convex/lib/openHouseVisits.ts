@@ -93,6 +93,22 @@ export function utcDay(at: number): string {
   return new Date(at).toISOString().slice(0, 10);
 }
 
+/**
+ * The agent's today, as their screen sent it, when it can be a real calendar's today somewhere (clocks run from 12
+ * hours behind UTC to 14 ahead); otherwise the earliest today anywhere, so a day is never taken as past too soon.
+ */
+export function agentToday(sent: string | undefined, now: number): string {
+  const earliest = utcDay(now - 12 * 3_600_000);
+  const latest = utcDay(now + 14 * 3_600_000);
+  return sent && /^\d{4}-\d{2}-\d{2}$/.test(sent) && sent >= earliest && sent <= latest ? sent : earliest;
+}
+
+/** The checklist step a visitor typed in from a past (or today's) open house ticks, once. */
+export const OPEN_HOUSE_HELD_STEP = "open_house_held";
+
+/** Said under the visitor just added, when adding them ticked the step. */
+export const OPEN_HOUSE_HELD_TICKED = "“First open house held” is now ticked on this property's checklist. You can untick it there.";
+
 /** Whether a visitor on the list can be texted, in the order of smsBlockReason's reasons (convex/lib/smsConsent.ts). */
 export const VISITOR_TEXTING = ["agreed", "askedNot", "marketingStopped", "notAgreed", "removed"] as const;
 export type VisitorTexting = (typeof VISITOR_TEXTING)[number];

@@ -7,8 +7,10 @@ import { contactMatchKeys, contactPhoneKey } from "./lib/contactMatchKeys";
 import { tagsAsChanged } from "./lib/tagChanges";
 import { carryEmailStop } from "./lib/emailOptOut";
 import {
+  OPEN_HOUSE_HELD_STEP,
   OPEN_HOUSE_VISITS_MAX,
   VISITOR_TEXTING,
+  agentToday,
   cleanVisitor,
   displayPhone,
   firstWordMatches,
@@ -233,11 +235,15 @@ export const addFromPaper = mutation({
      * Without it, one of the two is asked for.
      */
     nameOnly: v.optional(v.boolean()),
+    /** The agent's today on their own calendar ("YYYY-MM-DD"): whether the open house day has come. */
+    today: v.optional(v.string()),
   },
   returns: v.union(
     v.object({
       contactId: v.id("contacts"),
       name: v.string(),
+      /** Adding them ticked "First open house held" on the property's checklist. */
+      heldTicked: v.optional(v.boolean()),
       /** "new": a contact was made; "matched": an existing contact got the visit; "already": they were on the list. */
       outcome: v.union(v.literal("new"), v.literal("matched"), v.literal("already")),
       /** What the sheet says that the matched contact does not (never written to the contact). */
@@ -393,8 +399,24 @@ export const addFromPaper = mutation({
       },
     });
 
-    if (!matched) return { contactId, name: clean.name, outcome: "new" as const, sheetEmail: null, sheetPhone: null };
-    return { contactId, name: matched.primaryName, outcome: "matched" as const, sheetEmail, sheetPhone };
+    // On a Live property (the only stage whose checklist has the step), the first visitor on the list from an open
+    // house that has happened ticks "First open house held". While such a visitor is on the list, later ones never
+    // tick it again, so an untick is not overruled; with every one of them removed, the next one ticks it (and says
+    // so). Never unticked here.
+    const today = agentToday(args.today, now);
+    const held = (day: string) => day !== "" && day <= today;
+    let heldTicked = false;
+    if (property.stage === "live" && held(clean.visitedOn) && !visits.some((visit) => held(visit.visitedOn))) {
+      const ticked = new Set(property.completedSteps ?? []);
+      if (!ticked.has(OPEN_HOUSE_HELD_STEP)) {
+        await ctx.db.patch(property._id, { completedSteps: [...ticked, OPEN_HOUSE_HELD_STEP] });
+        heldTicked = true;
+      }
+    }
+    const tick = heldTicked ? { heldTicked: true } : {};
+
+    if (!matched) return { contactId, name: clean.name, outcome: "new" as const, sheetEmail: null, sheetPhone: null, ...tick };
+    return { contactId, name: matched.primaryName, outcome: "matched" as const, sheetEmail, sheetPhone, ...tick };
   },
 });
 

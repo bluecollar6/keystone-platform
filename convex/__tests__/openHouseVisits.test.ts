@@ -4,7 +4,9 @@ import type { Id } from "../_generated/dataModel";
 import { writeAddress } from "../lib/emailOptOut";
 import { contactNameFields } from "../lib/contactPaging";
 import {
+  OPEN_HOUSE_HELD_STEP,
   OPEN_HOUSE_VISITS_MAX,
+  agentToday,
   VISITOR_MESSAGES,
   VISITOR_TEXTING,
   VISITOR_TEXTING_LINES,
@@ -234,7 +236,8 @@ describe("open house visitors: typing in the paper sheet", () => {
     const before = await t.run(async (ctx) => [await ctx.db.get(byEmail), await ctx.db.get(byPhone)]);
 
     const one = await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("diaz, CARA", "CARA@example.com", "239 555 0111") });
-    expect(one).toEqual({ contactId: byEmail, name: "Cara Diaz", outcome: "matched", sheetEmail: null, sheetPhone: "239 555 0111" });
+    // The property's first visitor from a held open house: the checklist step ticks too (said once).
+    expect(one).toEqual({ contactId: byEmail, name: "Cara Diaz", outcome: "matched", sheetEmail: null, sheetPhone: "239 555 0111", heldTicked: true });
     const two = await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("Dev Shah", "", "+1 239.555.0199") });
     expect(two).toEqual({ contactId: byPhone, name: "Dev Shah", outcome: "matched", sheetEmail: null, sheetPhone: null });
     const three = await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("dev shah", "dev.new@example.com", "2395550199") });
@@ -624,5 +627,84 @@ describe("open house visitors: who may see and change them", () => {
     expect((await listed()).textingSetUp).toBe(false);
     await t.run((ctx) => ctx.db.patch(orgA, { twilio10dlcStatus: "approved" }));
     expect((await listed()).textingSetUp).toBe(true);
+  });
+});
+
+describe("open house visitors: \"First open house held\" ticks itself, once", () => {
+  const steps = async (base: Awaited<ReturnType<typeof setup>>) => (await base.t.run((ctx) => ctx.db.get(base.house)))!.completedSteps ?? [];
+  const add = (base: Awaited<ReturnType<typeof setup>>, name: string, visitedOn: string, today?: string) =>
+    base.owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: base.house, ...visitor(name, "", "", visitedOn), nameOnly: true, ...(today ? { today } : {}) });
+
+  it("the first visitor from a past open house ticks it, and says so; a second visitor does not tick it again", async () => {
+    const base = await setup();
+    expect(await add(base, "Ana Ruiz", "2026-12-12")).toMatchObject({ outcome: "new", heldTicked: true });
+    expect(await steps(base)).toEqual([OPEN_HOUSE_HELD_STEP]);
+    // Unticked by the agent: later visitors leave it as the agent set it.
+    await base.owner.mutation(api.properties.setStepDone, { id: base.house, key: OPEN_HOUSE_HELD_STEP, done: false });
+    expect(await add(base, "Bo Lee", "2026-12-12")).not.toHaveProperty("heldTicked");
+    expect(await add(base, "Cy Dunn", "2026-12-06")).not.toHaveProperty("heldTicked");
+    expect(await steps(base)).toEqual([]);
+  });
+
+  it("today counts on the agent's calendar; a day still to come never ticks it, and a later held one does", async () => {
+    // 15:00 UTC on December 13 is still the 13th in Florida.
+    const base = await setup();
+    expect(await add(base, "Ana Ruiz", "2026-12-14", "2026-12-13")).not.toHaveProperty("heldTicked");
+    expect(await steps(base)).toEqual([]);
+    expect(await add(base, "Bo Lee", "2026-12-13", "2026-12-13")).toMatchObject({ heldTicked: true });
+    expect(await steps(base)).toEqual([OPEN_HOUSE_HELD_STEP]);
+  });
+
+  it("already ticked by hand: left as it is, and nothing said; other steps are kept", async () => {
+    const base = await setup();
+    await base.t.run((ctx) => ctx.db.patch(base.house, { completedSteps: ["mls_entered", OPEN_HOUSE_HELD_STEP] }));
+    expect(await add(base, "Ana Ruiz", "2026-12-12")).not.toHaveProperty("heldTicked");
+    expect(await steps(base)).toEqual(["mls_entered", OPEN_HOUSE_HELD_STEP]);
+    const fresh = await setup();
+    await fresh.t.run((ctx) => ctx.db.patch(fresh.house, { completedSteps: ["mls_entered"] }));
+    await add(fresh, "Ana Ruiz", "2026-12-12");
+    expect(await steps(fresh)).toEqual(["mls_entered", OPEN_HOUSE_HELD_STEP]);
+  });
+
+  it("a question back ticks nothing; nor does adding to another workspace's property", async () => {
+    const other = await setup();
+    await expect(
+      other.owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: other.other, ...visitor("Ana Ruiz", "", "", "2026-12-12"), nameOnly: true }),
+    ).rejects.toThrow("Property not found");
+    expect((await other.t.run((ctx) => ctx.db.get(other.other)))!.completedSteps ?? []).toEqual([]);
+    await named(other.t, other.orgA, { primaryName: "Ana Ruiz" });
+    expect(await add(other, "Ana Ruiz", "2026-12-12")).toMatchObject({ outcome: "ask" });
+    expect(await steps(other)).toEqual([]);
+  });
+
+  it("only on a Live property, where the checklist has the step: other stages tick nothing and say nothing", async () => {
+    for (const stage of ["prospect", "prep", "marketing", "under_contract", "closed"]) {
+      const base = await setup();
+      await base.t.run((ctx) => ctx.db.patch(base.house, { stage } as never));
+      expect(await add(base, "Ana Ruiz", "2026-12-12")).not.toHaveProperty("heldTicked");
+      expect(await steps(base)).toEqual([]);
+    }
+  });
+
+  it("with every held visitor removed after an untick, the next one ticks it again, and says so", async () => {
+    const base = await setup();
+    const first = await add(base, "Ana Ruiz", "2026-12-12");
+    await base.owner.mutation(api.properties.setStepDone, { id: base.house, key: OPEN_HOUSE_HELD_STEP, done: false });
+    const visit = await base.t.run(async (ctx) => (await ctx.db.query("openHouseVisits").collect()).find((each) => each.contactId === (first as { contactId: Id<"contacts"> }).contactId)!);
+    await base.owner.mutation(api.openHouseVisits.remove, { id: visit._id });
+    expect(await add(base, "Bo Lee", "2026-12-12")).toMatchObject({ heldTicked: true });
+    expect(await steps(base)).toEqual([OPEN_HOUSE_HELD_STEP]);
+  });
+
+  it("the agent's today is trusted only within what a real clock can say", () => {
+    const now = Date.parse("2026-12-13T15:00:00Z");
+    expect(agentToday("2026-12-13", now)).toBe("2026-12-13");
+    expect(agentToday("2026-12-14", now)).toBe("2026-12-14");
+    // Further than any time zone: the earliest today anywhere instead.
+    expect(agentToday("2026-12-20", now)).toBe("2026-12-13");
+    expect(agentToday("2027-12-13", now)).toBe("2026-12-13");
+    expect(agentToday("2026-12-11", now)).toBe("2026-12-13");
+    expect(agentToday("soon", now)).toBe("2026-12-13");
+    expect(agentToday(undefined, Date.parse("2026-12-14T03:00:00Z"))).toBe("2026-12-13");
   });
 });

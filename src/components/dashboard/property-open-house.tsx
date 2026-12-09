@@ -38,6 +38,7 @@ import {
   displayPhone,
   visitorTextingLine,
   VISITOR_MESSAGES,
+  OPEN_HOUSE_HELD_TICKED,
   isRealDate,
   visitDateLabel,
   visitorCountLine,
@@ -70,6 +71,8 @@ type Added = {
   sheetEmail: string | null;
   sheetPhone: string | null;
   visitedOn: string;
+  /** Adding them ticked "First open house held" on the checklist. */
+  heldTicked?: boolean;
 };
 /** The name on the sheet is not the name of any contact holding the email or phone: who is this? */
 type Question = {
@@ -341,6 +344,8 @@ function OpenHouseBoard({
         visitedOn,
         ...(choice ? { choice } : {}),
         ...(nameOnly ? { nameOnly: true } : {}),
+        // Whether the open house day has come is the agent's calendar's call, not the server's clock.
+        today: localDay(),
       });
       if (result.outcome === "ask") {
         // Nothing was written: the agent says who this is.
@@ -596,6 +601,7 @@ function OpenHouseBoard({
           ) : null}
           <div role="status" className="mt-3 text-sm">
             {added ? <AddedLine added={added} /> : null}
+            {added?.heldTicked ? <p className="mt-1">{OPEN_HOUSE_HELD_TICKED}</p> : null}
           </div>
           {/* As Showings says it: what is typed in the boxes is not saved until the visitor is added. */}
           {typed ? <p className="mt-2 text-sm">{OPEN_HOUSE_WORDS.notSaved}</p> : null}
