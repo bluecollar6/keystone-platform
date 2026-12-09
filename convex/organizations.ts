@@ -33,27 +33,6 @@ export const getCurrent = query({
 });
 
 /**
- * Debug auth state — returns safe identity fields for the debug page.
- * TODO: Remove before go-to-market launch.
- */
-export const debugAuth = query({
-  args: {},
-  handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) {
-      return { hasIdentity: false } as const;
-    }
-    return {
-      hasIdentity: true,
-      subject: identity.subject,
-      issuer: identity.issuer,
-      orgId: getClerkClaims(identity).orgId,
-      tokenIdentifier: identity.tokenIdentifier,
-    } as const;
-  },
-});
-
-/**
  * Update onboarding progress for the current org.
  * Called when the user completes an activation step.
  */
