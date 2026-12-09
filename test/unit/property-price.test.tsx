@@ -15,6 +15,15 @@ const state = vi.hoisted(() => ({
   hold: null as Promise<void> | null,
 }));
 
+// The seller's PDF: what it is asked to print, and whether the screen still matched when it was ready.
+const pdf = vi.hoisted(() => ({ download: vi.fn(), result: true as boolean }));
+vi.mock("@/components/dashboard/property-price-history-pdf", () => ({
+  downloadPriceHistoryPdf: async (input: unknown, stillCurrent?: () => boolean) => {
+    pdf.download(input, stillCurrent);
+    return pdf.result;
+  },
+}));
+
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("convex/react", () => {
@@ -48,6 +57,7 @@ afterEach(() => {
   state.calls = [];
   state.fail = null;
   state.hold = null;
+  pdf.result = true;
 });
 
 const house = { _id: "p1" as Id<"properties">, stage: "live", listPrice: 489000 };
@@ -347,7 +357,19 @@ describe("new price: what still shows an earlier price", () => {
     state.remake = remake({ stillShows: [post] });
     render(<PriceChange property={after} canEdit onOpenTool={onOpenTool} />);
     fireEvent.click(screen.getAllByRole("link", { name: "Open Social posts" })[0]);
-    expect(onOpenTool).toHaveBeenCalledWith("social");
+    expect(onOpenTool).toHaveBeenCalledWith("social", false);
+  });
+
+  it("E-e: the picture post reminder's link opens Social posts on a price change, here or by its address", () => {
+    const onOpenTool = vi.fn();
+    state.history = changed();
+    state.remake = remake({ look: { ...look, photoCount: 3 } });
+    render(<PriceChange property={after} canEdit onOpenTool={onOpenTool} />);
+    const item = screen.getByText(/^A picture post/).closest("li")!;
+    const link = within(item).getByRole("link", { name: "Open Social posts" });
+    expect(link).toHaveAttribute("href", `/dashboard/properties/${after._id}?show=social&for=price_change`);
+    fireEvent.click(link);
+    expect(onOpenTool).toHaveBeenCalledWith("social", true);
   });
 
   it("ticking a reminder saves it, locked while it saves; done ones lose their link; all done says so", async () => {
@@ -378,7 +400,7 @@ describe("new price: what still shows an earlier price", () => {
     expect(within(sheet).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(sheet).getByRole("link", { name: "Open the net sheet" })).toHaveAttribute("href", "/dashboard/properties/p1?show=netSheet");
     fireEvent.click(within(sheet).getByRole("link", { name: "Open the net sheet" }));
-    expect(onOpenTool).toHaveBeenCalledWith("netSheet");
+    expect(onOpenTool).toHaveBeenCalledWith("netSheet", false);
     expect(screen.queryByText("Everything on this list is done.")).not.toBeInTheDocument();
     expect(screen.getByText("The price is now $475,000. These are yours to remake: nothing is changed for you.")).toBeInTheDocument();
     // The same for a description line.
@@ -474,7 +496,40 @@ describe("price history", () => {
     state.history = changed({ priceCents: null, cleared: true });
     render(<PriceHistory property={{ ...house, listPrice: undefined }} canEdit />);
     expect(screen.getByText("The price was removed in Property info.")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Download the price history (PDF)"]);
+  });
+
+  it("E-m: with at least one change, a plain button downloads the seller's copy: prices and when, never who", async () => {
+    state.history = history({
+      priceCents: 46_900_000,
+      changes: [change({ _id: "c2", fromCents: 47_500_000, toCents: 46_900_000, recordedAfterwards: true, byName: "Sam Agent" })],
+    });
+    const agent = { name: "Sam Agent", phone: "239-555-0100" } as never;
+    render(<PriceHistory property={{ ...house, listPrice: 469000 }} canEdit={false} address="12 Palm Ave, Naples, FL 34102" agent={agent} />);
+    // Also for those who only look.
+    const button = screen.getByRole("button", { name: "Download the price history (PDF)" });
+    expect(button).not.toHaveClass("bg-primary");
+    fireEvent.click(button);
+    await waitFor(() => expect(pdf.download).toHaveBeenCalledTimes(1));
+    const [sent, stillCurrent] = pdf.download.mock.calls[0] as [Record<string, unknown>, () => boolean];
+    expect(sent).toMatchObject({ address: "12 Palm Ave, Naples, FL 34102", priceCents: 46_900_000, agent });
+    expect(sent.changes).toEqual([{ fromCents: 47_500_000, toCents: 46_900_000, at: expect.any(Number), recordedAfterwards: true }]);
+    expect(JSON.stringify(sent.changes)).not.toContain("Sam Agent");
+    expect(stillCurrent()).toBe(true);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("E-m: no download with no changes; a cleared price prints no price now; a file made from an older history is refused", async () => {
+    state.history = history();
+    const { rerender } = render(<PriceHistory property={house} canEdit />);
+    expect(screen.queryByRole("button", { name: "Download the price history (PDF)" })).not.toBeInTheDocument();
+    state.history = changed({ priceCents: null, cleared: true });
+    rerender(<PriceHistory property={{ ...house, listPrice: undefined }} canEdit />);
+    pdf.result = false;
+    fireEvent.click(screen.getByRole("button", { name: "Download the price history (PDF)" }));
+    await waitFor(() => expect(pdf.download).toHaveBeenCalledTimes(1));
+    expect((pdf.download.mock.calls[0][0] as { priceCents: unknown }).priceCents).toBeNull();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The price history changed while the PDF was being made. Press Download again."));
   });
 
   it("adding refused: the reason under the button, which keeps the focus", async () => {
@@ -509,7 +564,7 @@ describe("price history", () => {
     expect(screen.getByText("Price changes are recorded with a date while the property is Live.")).toBeInTheDocument();
     state.history = changed({ priceCents: 46_900_000, untracked: true });
     rerender(<PriceHistory property={{ ...house, listPrice: 469000 }} canEdit={false} />);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Download the price history (PDF)"]);
     expect(screen.getByText("$475,000, down from $489,000")).toBeInTheDocument();
     expect(screen.getByText("Only people who can edit this property change the price.")).toBeInTheDocument();
   });

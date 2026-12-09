@@ -9,11 +9,14 @@ const state = vi.hoisted(() => ({
   setup: undefined as unknown,
   calls: [] as { name: string; args: unknown }[],
   pagedArgs: [] as unknown[],
+  search: "",
   // The server's side of the paged search: answers by the search sent.
   serve: (_args: Record<string, unknown>) => ({ results: [] as unknown[], status: "Exhausted", loadMore: () => {} }),
 }));
 
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "owner" } }) }));
+// The address as Next gives it, which can be ahead of the browser's address bar.
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.search) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
@@ -45,6 +48,7 @@ afterEach(() => {
   state.setup = undefined;
   state.calls = [];
   state.pagedArgs = [];
+  state.search = "";
   state.serve = () => ({ results: [], status: "Exhausted", loadMore: () => {} });
 });
 
@@ -148,6 +152,26 @@ describe("Today: the first-run contact steps", () => {
     state.setup = { hasContacts: false, hasTagged: false };
     render(<TestWorkspaceHome />);
     expect(screen.getByRole("link", { name: /Add a property/ })).toHaveAttribute("href", "/dashboard/properties?new=true");
+  });
+
+  it("F-1: Today's follow-up link, followed in the app, opens the new task form though the address bar has not changed yet", () => {
+    state.setup = { hasContacts: true, hasTagged: true };
+    render(<TestWorkspaceHome />);
+    // Both of Today's: the first-steps list's, and the one in the empty "Due this week" line.
+    const links = screen.getAllByRole("link", { name: "Add a follow-up" });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/dashboard/tasks?new=true", "/dashboard/tasks?new=true"]);
+    cleanup();
+    // As when following that link: Next already says ?new=true; the browser's address still shows Today.
+    state.search = "new=true";
+    window.history.pushState({}, "", "/dashboard");
+    render(<TasksPage />);
+    expect(screen.getByRole("button", { name: "Create Task" })).toBeInTheDocument();
+    cleanup();
+    // Without it, the plain list.
+    state.search = "";
+    render(<TasksPage />);
+    expect(screen.queryByRole("button", { name: "Create Task" })).not.toBeInTheDocument();
+    window.history.pushState({}, "", "/");
   });
 
   it("waits for setupProgress before showing the steps", () => {

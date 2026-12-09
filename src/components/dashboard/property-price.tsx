@@ -51,14 +51,27 @@ function errorText(error: unknown, fallback: string): string {
   return (match ? match[1] : message).trim() || fallback;
 }
 
-function ToolLink({ propertyId, tool, onOpenTool, children }: { propertyId: Id<"properties">; tool: PriceTool; onOpenTool?: (tool: PriceTool) => void; children: ReactNode }) {
+/** `forPrice`: Social posts opens on Price change with the picture maker open (the picture posts reminder). */
+function ToolLink({
+  propertyId,
+  tool,
+  forPrice = false,
+  onOpenTool,
+  children,
+}: {
+  propertyId: Id<"properties">;
+  tool: PriceTool;
+  forPrice?: boolean;
+  onOpenTool?: (tool: PriceTool, forPrice: boolean) => void;
+  children: ReactNode;
+}) {
   return (
     <Link
-      href={`/dashboard/properties/${propertyId}?show=${tool}`}
+      href={`/dashboard/properties/${propertyId}?show=${tool}${forPrice ? "&for=price_change" : ""}`}
       onClick={(event) => {
         if (!onOpenTool) return;
         event.preventDefault();
-        onOpenTool(tool);
+        onOpenTool(tool, forPrice);
       }}
       className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline sm:min-h-0"
     >
@@ -87,7 +100,7 @@ export function PriceChange({
 }: {
   property: PriceProperty;
   canEdit: boolean;
-  onOpenTool?: (tool: PriceTool) => void;
+  onOpenTool?: (tool: PriceTool, forPrice: boolean) => void;
   flyer?: PriceFlyer;
 }) {
   const [open, setOpen] = useState(false);
@@ -394,7 +407,7 @@ export function PriceChange({
                     </label>
                     {words.tool && words.link && !done.has(item) ? (
                       <span className="ml-6 block">
-                        <ToolLink propertyId={property._id} tool={words.tool} onOpenTool={onOpenTool}>
+                        <ToolLink propertyId={property._id} tool={words.tool} forPrice={item === "pictures"} onOpenTool={onOpenTool}>
                           {words.link}
                         </ToolLink>
                       </span>
@@ -410,12 +423,30 @@ export function PriceChange({
   );
 }
 
-export function PriceHistory({ property, canEdit }: { property: PriceProperty; canEdit: boolean }) {
+export function PriceHistory({
+  property,
+  canEdit,
+  address = "",
+  agent = null,
+}: {
+  property: PriceProperty;
+  canEdit: boolean;
+  /** For the seller's copy: the full address, and the agent's contact block at its foot. */
+  address?: string;
+  agent?: FlyerAgent | null;
+}) {
   const history = useAuthedQuery(api.propertyPrices.history, { propertyId: property._id }) as History | undefined;
   const addToHistory = useMutation(api.propertyPrices.addToHistory);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const [printing, setPrinting] = useState(false);
+  // What the screen shows now, so a PDF made from an older history is never given.
+  const shown = history ? JSON.stringify([history.priceCents, history.changes.map((row) => [row._id, row.toCents, row.at])]) : "";
+  const shownNow = useRef(shown);
+  useEffect(() => {
+    shownNow.current = shown;
+  }, [shown]);
 
   if (!history) {
     return (
@@ -438,6 +469,31 @@ export function PriceHistory({ property, canEdit }: { property: PriceProperty; c
       window.setTimeout(() => button.current?.focus(), 0);
     } finally {
       setSaving(false);
+    }
+  }
+
+  // The seller's copy: the asking prices and when, never who changed them.
+  async function download() {
+    if (!history) return;
+    const pressed = shown;
+    setPrinting(true);
+    try {
+      const { downloadPriceHistoryPdf } = await import("@/components/dashboard/property-price-history-pdf");
+      const saved = await downloadPriceHistoryPdf(
+        {
+          address,
+          priceCents: history.cleared ? null : history.priceCents,
+          changes: history.changes.map(({ fromCents, toCents, at, recordedAfterwards }) => ({ fromCents, toCents, at, recordedAfterwards })),
+          agent,
+          preparedOn: new Date(),
+        },
+        () => shownNow.current === pressed,
+      );
+      if (saved === false) toast.error("The price history changed while the PDF was being made. Press Download again.");
+    } catch {
+      toast.error("The PDF could not be made. Try again.");
+    } finally {
+      setPrinting(false);
     }
   }
 
@@ -482,6 +538,11 @@ export function PriceHistory({ property, canEdit }: { property: PriceProperty; c
           ))}
         </ul>
       )}
+      {history.changes.length > 0 ? (
+        <Button type="button" variant="outline" className="mt-3" disabled={printing} onClick={() => void download()}>
+          {printing ? "Making the PDF…" : "Download the price history (PDF)"}
+        </Button>
+      ) : null}
       {!canEdit ? <p className="mt-2 text-sm text-muted-foreground">Only people who can edit this property change the price.</p> : null}
     </section>
   );

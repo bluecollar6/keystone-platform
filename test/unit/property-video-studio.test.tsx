@@ -180,7 +180,9 @@ describe("the film editor on a property", () => {
     expect(log.getByText("About $0.69")).toBeInTheDocument();
     // E-c: the editor's suggestion, or an example, is a line under the box, not grey text in it.
     expect(screen.getByLabelText("Message to the AI editor")).not.toHaveAttribute("placeholder");
-    expect(document.getElementById(screen.getByLabelText("Message to the AI editor").getAttribute("aria-describedby") ?? "")?.textContent).toBeTruthy();
+    expect(document.getElementById(screen.getByLabelText("Message to the AI editor").getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Suggested: Is anything missing from the film?",
+    );
     fireEvent.change(screen.getByLabelText("Message to the AI editor"), { target: { value: "Shorter kitchen" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(named("chatSend")).toEqual([{ propertyId: "p1", text: "Shorter kitchen" }]));

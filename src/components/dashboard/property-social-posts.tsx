@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
@@ -41,11 +41,11 @@ type Social = NonNullable<FunctionReturnType<typeof api.propertySocial.forProper
 type Post = Social["posts"][number];
 
 const NOTE_HINT: Record<SocialOccasion, string> = {
-  just_listed: "Anything to mention? (optional)",
+  just_listed: "Anything to mention?",
   open_house: "Day and time, for example: Saturday 14 June, 1 to 4 pm",
   price_change: "The new price, for example: now $379,000",
-  under_contract: "Anything to mention? (optional)",
-  sold: "Anything to mention? (optional)",
+  under_contract: "Anything to mention?",
+  sold: "Anything to mention?",
 };
 
 /** Changes an agent often asks for. Pressing one fills the box; nothing is spent until they send it. */
@@ -79,7 +79,18 @@ function errorText(error: unknown, fallback: string): string {
  * its own posts. Facebook, Instagram and the short post sit on separate tabs,
  * because each is laid out its own way and is changed on its own.
  */
-export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEdit: boolean; stage: PropertyStage }) {
+/** `startOnPriceChange`: opened from the price list to remake a picture post: Price change, picture maker open. */
+export function SocialSection({
+  data,
+  canEdit,
+  stage,
+  startOnPriceChange = false,
+}: {
+  data: Workspace;
+  canEdit: boolean;
+  stage: PropertyStage;
+  startOnPriceChange?: boolean;
+}) {
   const { property, assistant, video } = data;
   const social = useAuthedQuery(api.propertySocial.forProperty, { propertyId: property._id }) as Social | null | undefined;
   const draft = useAction(api.propertyAssistantActions.draftSocialPosts);
@@ -108,6 +119,29 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
     setPictureOpen(true);
     window.setTimeout(() => document.getElementById("pictures")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
   };
+  // Sent from the price list to remake a picture post: Price change is chosen and the picture maker opens, once each
+  // time the link is followed (only where this stage has price change posts).
+  // The picture maker starts again on Price change each time (one already open too: `priceStarts` is in its key);
+  // otherwise it is never restarted, and starts as it always has. Closing it forgets the price start.
+  const [startedOnPrice, setStartedOnPrice] = useState(false);
+  const [priceStarts, setPriceStarts] = useState(0);
+  const [makerOnPrice, setMakerOnPrice] = useState(false);
+  const priceStart = startOnPriceChange && allowed.includes("price_change");
+  if (priceStart && !startedOnPrice) {
+    setStartedOnPrice(true);
+    setPicked("price_change");
+    setPictureOpen(true);
+    setPriceStarts((count) => count + 1);
+    setMakerOnPrice(true);
+  } else if (!priceStart && startedOnPrice) {
+    setStartedOnPrice(false);
+  }
+  useEffect(() => {
+    if (!startedOnPrice) return;
+    // After the page has moved to the tools.
+    const timer = window.setTimeout(() => document.getElementById("pictures")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 120);
+    return () => window.clearTimeout(timer);
+  }, [startedOnPrice]);
 
   const needsNote = occasion === "open_house" || occasion === "price_change";
   const choices: SocialChoices | null = social ? { ...social.choices, ...changed } : null;
@@ -375,7 +409,11 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
             type="button"
             variant={pictureOpen ? "outline" : "default"}
             aria-expanded={pictureOpen}
-            onClick={() => (pictureOpen ? setPictureOpen(false) : openPicture())}
+            onClick={() => {
+              if (!pictureOpen) return openPicture();
+              setPictureOpen(false);
+              setMakerOnPrice(false);
+            }}
           >
             {pictureOpen ? "Close the picture maker" : "Make a picture post"}
           </Button>
@@ -425,7 +463,15 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
             </ul>
           </div>
         ) : null}
-        {pictureOpen ? <PicturePostSection key={`pictures-${stage}`} data={data} stage={stage} /> : null}
+        {/* Changing the occasion above never restarts it: only the price list's link does, on Price change. */}
+        {pictureOpen ? (
+          <PicturePostSection
+            key={`pictures-${stage}-${priceStarts}`}
+            data={data}
+            stage={stage}
+            startOn={makerOnPrice ? "price_change" : undefined}
+          />
+        ) : null}
       </div>
     </section>
   );

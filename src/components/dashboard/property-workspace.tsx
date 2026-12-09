@@ -104,8 +104,12 @@ function errorText(error: unknown, fallback: string): string {
 }
 
 /** One property: its stage, the short list for that stage, and the tools that fill it in. */
-/** `show` names a tool to open straight away ("flyer"), which is how the Content page links to one. */
-export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: string }) {
+/**
+ * `show` names a tool to open straight away ("flyer"), which is how the Content page links to one.
+ * `forPriceChange` (the price list's link to remake a picture post) starts Social posts on Price change with the
+ * picture maker open.
+ */
+export function PropertyWorkspace({ id, show, forPriceChange = false }: { id: Id<"properties">; show?: string; forPriceChange?: boolean }) {
   const data = useAuthedQuery(api.properties.get, { id }) as Workspace | null | undefined;
   // Whether there are offers, for the stage card's link to them (asked only once the property is known).
   const offerList = useAuthedQuery(api.propertyOffers.list, data ? { propertyId: id } : "skip") as { _id: string }[] | undefined;
@@ -349,8 +353,8 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
         <PriceChange
           property={property}
           canEdit={canEdit}
-          onOpenTool={(tool) => {
-            router.push(`/dashboard/properties/${property._id}?show=${tool}`, { scroll: false });
+          onOpenTool={(tool, forPrice) => {
+            router.push(`/dashboard/properties/${property._id}?show=${tool}${forPrice ? "&for=price_change" : ""}`, { scroll: false });
             window.setTimeout(() => document.getElementById("tools")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
           }}
           flyer={{ property, agent: data.agent }}
@@ -448,7 +452,13 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
         ) : null}
         {mounted("social") && posts ? (
           <div hidden={showing !== "social"}>
-            <SocialSection key={`social-${viewing}`} data={data} canEdit={canEdit} stage={viewing} />
+            <SocialSection
+              key={`social-${viewing}`}
+              data={data}
+              canEdit={canEdit}
+              stage={viewing}
+              startOnPriceChange={forPriceChange && asked === "social"}
+            />
           </div>
         ) : null}
         {mounted("flyer") ? (
@@ -851,7 +861,12 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
         </p>
       ) : null}
       <div className="mt-8 border-t pt-6">
-        <PriceHistory property={property} canEdit={canEdit} />
+        <PriceHistory
+          property={property}
+          canEdit={canEdit}
+          address={[property.address, property.city, [property.state, property.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")}
+          agent={data.agent}
+        />
       </div>
     </section>
   );

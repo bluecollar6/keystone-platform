@@ -232,7 +232,7 @@ export function TestWorkspaceHome() {
           <p className="border-b py-8 text-sm leading-6 text-muted-foreground">
             Nothing is due in the next seven days.{" "}
             <Link
-              href="/dashboard/tasks"
+              href="/dashboard/tasks?new=true"
               className="font-medium text-primary underline-offset-4 hover:underline"
             >
               Add a follow-up

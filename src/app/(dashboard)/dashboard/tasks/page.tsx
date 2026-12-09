@@ -3,7 +3,8 @@
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { toast } from "sonner";
 import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { DUE_FILTERS, matchesDueFilter, type DueFilter } from "@/lib/task-due-filter";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
@@ -96,17 +97,30 @@ function formatDate(ts?: number) {
     : "—";
 }
 
+// The page reads its address (?new) as Next gives it, which needs a Suspense boundary.
 export default function TasksPage() {
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading your tasks…
+        </p>
+      }
+    >
+      <TasksScreen />
+    </Suspense>
+  );
+}
+
+function TasksScreen() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [dueFilter, setDueFilter] = useState<DueFilter>("all");
   const [search, setSearch] = useState("");
-  // "?new=true" opens the form directly, so links elsewhere can start a task in one click.
-  const [showCreate, setShowCreate] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("new") === "true",
-  );
+  // "?new=true" opens the form directly, so links elsewhere can start a task in one click. Read from Next, not the
+  // browser's address: following a link in the app, the address bar changes only after this page first draws.
+  const params = useSearchParams();
+  const [showCreate, setShowCreate] = useState(() => params.get("new") === "true");
 
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [now] = useState(() => Date.now());

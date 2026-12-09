@@ -294,6 +294,8 @@ describe("Properties list", () => {
     // Clicking before anything is copied from the page spends nothing and says what to do.
     const clipboard = { read: vi.fn(async () => { throw new Error("no"); }), readText: vi.fn(async () => ZILLOW) };
     Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
+    // F-2: a priced button is never the page's dark one; Add property is.
+    expect(screen.getByRole("button", { name: /Paste and fill in for about \$0\.03/ })).not.toHaveClass("bg-primary");
     fireEvent.click(screen.getByRole("button", { name: /Paste and fill in for about \$0\.03/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Nothing from the listing page is copied yet")));
     expect(state.calls).toEqual([]);
@@ -1394,6 +1396,68 @@ describe("Property page", () => {
     expect(screen.queryByRole("button", { name: /Draft with the assistant/ })).not.toBeInTheDocument();
   });
 
+  it("E-e: the price list's link (?show=social&for=price_change) starts the picture maker on Price change, with the price in it", () => {
+    const base = workspace() as unknown as { property: Record<string, unknown>; assistant: Record<string, unknown> };
+    state.workspace = {
+      ...base,
+      property: { ...base.property, stage: "live", description: "A canal-front home." },
+      assistant: { ...base.assistant, configured: true, socialEstimateUsd: 0.04 },
+    };
+    state.social = { choices: { tone: "plain", length: "medium", showPrice: true, emoji: false }, reviseEstimateUsd: 0.02, posts: [] };
+    // Arriving by the link's address.
+    render(<PropertyWorkspace id={"p1" as never} show="social" forPriceChange />);
+    const social = within(screen.getByRole("region", { name: "Social posts" }));
+    expect(social.getByLabelText("What is the post about?")).toHaveValue("price_change");
+    expect(social.getByRole("button", { name: "Close the picture maker" })).toHaveAttribute("aria-expanded", "true");
+    expect(social.getByLabelText("What is the picture about?")).toHaveValue("price_change");
+    expect(social.getByLabelText("The new price")).toHaveValue("Now $400,000");
+    cleanup();
+
+    // Without it, Social posts opens as before: the picture maker shut.
+    const { rerender } = render(<PropertyWorkspace id={"p1" as never} show="social" />);
+    expect(screen.queryByLabelText("What is the picture about?")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Social posts" })).getByLabelText("What is the post about?")).toHaveValue("open_house");
+    // Following the link in the app, already on the page: the page gets the new address and starts it the same way.
+    rerender(<PropertyWorkspace id={"p1" as never} show="social" forPriceChange />);
+    expect(screen.getByLabelText("What is the picture about?")).toHaveValue("price_change");
+    expect(screen.getByLabelText("The new price")).toHaveValue("Now $400,000");
+  });
+
+  it("E-e: changing the occasion in Social never restarts an open picture maker, which starts as before; the price link restarts it", () => {
+    const base = workspace() as unknown as { property: Record<string, unknown>; assistant: Record<string, unknown> };
+    state.workspace = {
+      ...base,
+      property: { ...base.property, stage: "live", description: "A canal-front home.", socialPosts: { occasion: "price_change", note: "Now only $389,000" } },
+      photos: [
+        { _id: "ph1", position: 0, url: "https://files.test/1.jpg" },
+        { _id: "ph2", position: 1, url: "https://files.test/2.jpg" },
+      ],
+      assistant: { ...base.assistant, configured: true, socialEstimateUsd: 0.04 },
+    };
+    state.social = { choices: { tone: "plain", length: "medium", showPrice: true, emoji: false }, reviseEstimateUsd: 0.02, posts: [] };
+    const { rerender } = render(<PropertyWorkspace id={"p1" as never} show="social" />);
+    const social = () => within(screen.getByRole("region", { name: "Social posts" }));
+    // As before: Social is on Open house, and the maker starts on the occasion of the saved note, with that note.
+    expect(social().getByLabelText("What is the post about?")).toHaveValue("open_house");
+    fireEvent.click(social().getByRole("button", { name: "Make a picture post" }));
+    expect(social().getByLabelText("What is the picture about?")).toHaveValue("price_change");
+    expect(social().getByLabelText("The new price")).toHaveValue("Now only $389,000");
+    // A photo chosen and a line typed stay when the occasion above changes.
+    fireEvent.click(social().getByRole("radio", { name: "Photo 2" }));
+    fireEvent.change(social().getByLabelText("The new price"), { target: { value: "Now $385,000" } });
+    fireEvent.change(social().getByLabelText("What is the post about?"), { target: { value: "price_change" } });
+    fireEvent.change(social().getByLabelText("What is the post about?"), { target: { value: "open_house" } });
+    expect(social().getByLabelText("The new price")).toHaveValue("Now $385,000");
+    expect(social().getByRole("radio", { name: "Photo 2" })).toBeChecked();
+    // The price link followed with the maker already open: it starts again, on Price change.
+    fireEvent.change(social().getByLabelText("What is the picture about?"), { target: { value: "open_house" } });
+    rerender(<PropertyWorkspace id={"p1" as never} show="social" forPriceChange />);
+    expect(social().getByLabelText("What is the post about?")).toHaveValue("price_change");
+    expect(social().getByLabelText("What is the picture about?")).toHaveValue("price_change");
+    expect(social().getByLabelText("The new price")).toHaveValue("Now only $389,000");
+    expect(social().getByRole("radio", { name: "Photo 1" })).toBeChecked();
+  });
+
   it("writes social posts with the agent's choices, and needs the open house time", async () => {
     const { toast } = await import("sonner");
     const base = workspace() as unknown as { property: Record<string, unknown>; assistant: Record<string, unknown> };
@@ -1412,6 +1476,10 @@ describe("Property page", () => {
     const launch = within(screen.getByRole("region", { name: "Social posts" }));
     expect(launch.getByText("Just listed posts")).toBeInTheDocument();
     expect(launch.queryByLabelText("What is the post about?")).not.toBeInTheDocument();
+    // The box's label already says it is optional; the line under it does not say so again.
+    expect(document.getElementById(launch.getByLabelText("Details (optional)").getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Anything to mention?",
+    );
     // Emoji start off, the price starts shown.
     expect(launch.getByLabelText("Emoji")).toHaveValue("no");
     expect(launch.getByLabelText("Price")).toHaveValue("show");

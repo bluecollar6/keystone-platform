@@ -669,7 +669,7 @@ export function PropertyAddForm({
                 </li>
                 <li>
                   Come back to this tab and click{" "}
-                  <Button type="button" size="sm" disabled={filling} onClick={() => void pasteAndFill()}>
+                  <Button type="button" size="sm" variant="outline" disabled={filling} onClick={() => void pasteAndFill()}>
                     {filling ? "Reading the listing…" : `Paste and fill in for about $${status.importEstimateUsd.toFixed(2)}`}
                   </Button>
                 </li>

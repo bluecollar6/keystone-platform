@@ -639,7 +639,7 @@ function EditorTab({ propertyId, working }: Props) {
       </form>
       {/* Under the box and its Send button: the editor's own suggestion when it has one, else an example. */}
       <p id="video-editor-hint" className="mt-1.5 text-xs text-muted-foreground">
-        {view.suggest || "For example: Scene 3: move slower. Scene 7: start on the island."}
+        {view.suggest ? `Suggested: ${view.suggest}` : "For example: Scene 3: move slower. Scene 7: start on the island."}
       </p>
     </div>
   );

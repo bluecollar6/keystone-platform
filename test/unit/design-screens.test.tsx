@@ -60,6 +60,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  // Personalize keeps unsaved changes in the tab: none may carry into the next test.
+  window.sessionStorage.clear();
   state.saved = undefined;
   state.calls = [];
   state.results = {};
@@ -237,19 +239,55 @@ describe("picture posts on a property", () => {
     expect(screen.getByRole("img", { name: "Open house picture for 12 Palm Way" })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("What is the picture about?"), { target: { value: "price_change" } });
-    // The day and time does not carry over as the new price.
-    expect((screen.getByLabelText("The new price") as HTMLInputElement).value).toBe("");
+    // The day and time does not carry over as the new price: E-e, the property's price does, which the agent can change.
+    expect((screen.getByLabelText("The new price") as HTMLInputElement).value).toBe("Now $400,000");
+    expect(screen.queryByText(/above to finish the picture/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("The new price"), { target: { value: "" } });
     expect(screen.getByText("Type the new price above to finish the picture.")).toBeTruthy();
+    // Back to the open house: an empty line, as before.
+    fireEvent.change(screen.getByLabelText("What is the picture about?"), { target: { value: "open_house" } });
+    expect((screen.getByLabelText("Day and time") as HTMLInputElement).value).toBe("");
+  });
+
+  it("E-e: switching to another occasion empties the line, even one with a saved note; only Price change starts filled", () => {
+    const typed = data("live");
+    (typed.property as Record<string, unknown>).socialPosts = { occasion: "open_house", note: "Saturday 1 to 4 pm" };
+    render(<PicturePostSection data={typed} stage="live" />);
+    expect((screen.getByLabelText("Day and time") as HTMLInputElement).value).toBe("Saturday 1 to 4 pm");
+    fireEvent.change(screen.getByLabelText("What is the picture about?"), { target: { value: "price_change" } });
+    expect((screen.getByLabelText("The new price") as HTMLInputElement).value).toBe("Now $400,000");
+    fireEvent.change(screen.getByLabelText("What is the picture about?"), { target: { value: "open_house" } });
+    expect((screen.getByLabelText("Day and time") as HTMLInputElement).value).toBe("");
+  });
+
+  it("E-e: starts on the occasion chosen in Social posts; a price change starts with the property's price, or the new price already typed", () => {
+    render(<PicturePostSection data={data("live")} stage="live" startOn="price_change" />);
+    expect((screen.getByLabelText("What is the picture about?") as HTMLSelectElement).value).toBe("price_change");
+    expect((screen.getByLabelText("The new price") as HTMLInputElement).value).toBe("Now $400,000");
+    cleanup();
+
+    const typed = data("live");
+    (typed.property as Record<string, unknown>).socialPosts = { occasion: "price_change", note: "Now only $389,000" };
+    render(<PicturePostSection data={typed} stage="live" startOn="price_change" />);
+    expect((screen.getByLabelText("The new price") as HTMLInputElement).value).toBe("Now only $389,000");
+    cleanup();
+
+    // No price on the property: nothing is made up.
+    const none = data("live");
+    delete (none.property as Record<string, unknown>).listPrice;
+    render(<PicturePostSection data={none} stage="live" startOn="price_change" />);
+    expect((screen.getByLabelText("The new price") as HTMLInputElement).value).toBe("");
+    cleanup();
+
+    // An occasion this stage does not have is ignored.
+    render(<PicturePostSection data={data("live")} stage="live" startOn="sold" />);
+    expect((screen.getByLabelText("What is the picture about?") as HTMLSelectElement).value).toBe("open_house");
   });
 });
 
 describe("A9: parts that save by themselves are not unsaved changes", () => {
-  // Whether the browser would ask on reload, which is exactly when the page counts as unsaved.
-  const unloadAsks = () => {
-    const event = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
+  // Whether the page counts something as unsaved: the line by Save says so (E-g: a reload keeps changes, so never asks).
+  const unloadAsks = () => screen.queryAllByText(/^Not saved yet:/).length > 0;
 
   it.each([false, true])("Use this look (typed something else first: %s)", async (typedFirst) => {
     state.saved = saved();

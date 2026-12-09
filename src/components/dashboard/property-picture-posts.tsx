@@ -21,6 +21,7 @@ import {
 } from "@/lib/picture-post";
 import type { api } from "../../../convex/_generated/api";
 import { lookOf } from "../../../convex/lib/look";
+import { formatPriceCents } from "../../../convex/lib/priceChange";
 import {
   SOCIAL_OCCASIONS,
   STAGE_SOCIAL_OCCASIONS,
@@ -46,15 +47,23 @@ const PHOTO_CHOICES = 12;
  * that belong to this stage, drawn in the agent's look. Made in the browser,
  * so it is free and always matches what is saved on the property.
  */
-export function PicturePostSection({ data, stage }: { data: Workspace; stage: PropertyStage }) {
+export function PicturePostSection({ data, stage, startOn }: { data: Workspace; stage: PropertyStage; startOn?: SocialOccasion }) {
   const { property, photos, agent } = data;
   const allowed = STAGE_SOCIAL_OCCASIONS[stage];
   const savedNote = property.socialPosts && allowed.includes(property.socialPosts.occasion) ? property.socialPosts : undefined;
-  const [occasion, setOccasion] = useState<SocialOccasion>(savedNote?.occasion ?? allowed[0]);
-  // Start from the details typed for the written posts, when they suit a picture.
-  const [line, setLine] = useState(
-    savedNote?.note && LINE_LABEL[savedNote.occasion].needed ? savedNote.note.slice(0, PICTURE_LINE_CHARS) : "",
-  );
+  // Starts on what is chosen in Social posts above, else what the written posts were for.
+  const first = startOn && allowed.includes(startOn) ? startOn : (savedNote?.occasion ?? allowed[0]);
+  const [occasion, setOccasion] = useState<SocialOccasion>(first);
+  // Start from the details typed for the written posts of this occasion, when they suit a picture; for a price change
+  // with none, from the property's price ("Now $379,000"), which the agent can change.
+  const lineFor = (which: SocialOccasion) => {
+    if (savedNote?.occasion === which && savedNote.note && LINE_LABEL[which].needed) return savedNote.note.slice(0, PICTURE_LINE_CHARS);
+    if (which === "price_change" && typeof property.listPrice === "number" && property.listPrice > 0) {
+      return `Now ${formatPriceCents(Math.round(property.listPrice * 100))}`;
+    }
+    return "";
+  };
+  const [line, setLine] = useState(() => lineFor(first));
   const [size, setSize] = useState<PictureSize>("square");
   const [photoId, setPhotoId] = useState(photos[0]?._id ?? null);
   const [assets, setAssets] = useState<PictureAssets>({ photo: null, headshot: null, logo: null });
@@ -179,9 +188,11 @@ export function PicturePostSection({ data, stage }: { data: Workspace; stage: Pr
                 className="mt-1.5"
                 value={occasion}
                 onChange={(e) => {
-                  setOccasion(e.target.value as SocialOccasion);
-                  // A day and time is not a price: each occasion starts with its own empty line.
-                  setLine("");
+                  const next = e.target.value as SocialOccasion;
+                  setOccasion(next);
+                  // A day and time is not a price: the line starts empty, except a price change, which starts with the
+                  // new price already known ("Now $X").
+                  setLine(next === "price_change" ? lineFor(next) : "");
                 }}
               >
                 {allowed.map((value) => (
