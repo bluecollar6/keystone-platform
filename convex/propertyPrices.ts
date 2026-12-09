@@ -46,6 +46,30 @@ async function changesOf(ctx: QueryCtx | MutationCtx, propertyId: Id<"properties
     .take(PRICE_CHANGES_MAX);
 }
 
+/**
+ * One row in the price history for a new asking price on a Live property: from the price it had, now (after the
+ * latest row), by whom. The New price tool and Property info both write it. Nothing is written when the property is
+ * not Live, had no price (a first price is not a change), is losing its price, keeps the same price, or already has
+ * the most rows on record (the history then says the change has no date on record). True when a row was written.
+ */
+export async function recordPriceChange(ctx: MutationCtx, property: Doc<"properties">, newDollars: number | undefined, by: string) {
+  if (property.stage !== "live" || property.listPrice === undefined || newDollars === undefined) return false;
+  const fromCents = centsOf(property.listPrice);
+  const toCents = centsOf(newDollars);
+  if (fromCents === toCents) return false;
+  const rows = await changesOf(ctx, property._id);
+  if (rows.length >= PRICE_CHANGES_MAX) return false;
+  await ctx.db.insert("propertyPriceChanges", {
+    organizationId: property.organizationId,
+    propertyId: property._id,
+    fromCents,
+    toCents,
+    at: Math.max(Date.now(), (rows[0]?.at ?? 0) + 1),
+    by,
+  });
+  return true;
+}
+
 const stalePrice = (currentDollars: number | undefined) =>
   currentDollars === undefined
     ? "The price was cleared somewhere else while you were typing. Look at it, then try again."
@@ -94,7 +118,7 @@ export const history = query({
         doneItems: v.array(reminder),
       }),
     ),
-    /** The price now differs from the latest recorded change: it was changed in Property info. */
+    /** The price now differs from the latest recorded change: changed without a dated record (not Live, at the most rows, or the listing fill). */
     untracked: v.boolean(),
     /** The price was removed in Property info after a change. */
     cleared: v.boolean(),
@@ -260,15 +284,8 @@ export const change = mutation({
     if (problem) throw new Error(problem);
     const rows = await changesOf(ctx, property._id);
     if (rows.length >= PRICE_CHANGES_MAX) throw new Error(`This property already has ${PRICE_CHANGES_MAX} price changes on record.`);
-    const at = Math.max(Date.now(), (rows[0]?.at ?? 0) + 1);
-    await ctx.db.insert("propertyPriceChanges", {
-      organizationId: org._id,
-      propertyId: property._id,
-      fromCents: currentCents,
-      toCents: args.newCents,
-      at,
-      by: identity.subject,
-    });
+    // Every check above holds, so the row is written.
+    await recordPriceChange(ctx, property, args.newCents / 100, identity.subject);
     await ctx.db.patch(property._id, { listPrice: args.newCents / 100 });
     return null;
   },

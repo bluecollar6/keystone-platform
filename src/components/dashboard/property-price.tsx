@@ -191,7 +191,7 @@ export function PriceChange({
     void save(checked.cents);
   }
 
-  // A price changed in Property info since the latest change: recorded from here, the full list follows.
+  // A price changed without a dated record since the latest change: recorded from here, the full list follows.
   async function record() {
     if (listPrice === undefined) return;
     setAdding(true);
@@ -348,8 +348,8 @@ export function PriceChange({
           {unrecorded ? (
             <div className="mt-1">
               <p className="text-sm">
-                The price was changed to {formatPriceCents(currentCents)} in Property info, which does not keep a record. Add it to the history to get the
-                full list for {formatPriceCents(currentCents)}.
+                The price was changed to {formatPriceCents(currentCents)} without a dated record. Add it to the history to get the full list for{" "}
+                {formatPriceCents(currentCents)}.
               </p>
               <Button
                 ref={addButton}
@@ -506,7 +506,7 @@ export function PriceHistory({
       {history.untracked && history.priceCents !== null ? (
         <div className="mt-2">
           <p className="text-sm">
-            The price is now {formatPriceCents(history.priceCents)}. It was changed in Property info, which does not keep a record of price changes.
+            The price is now {formatPriceCents(history.priceCents)}. That change has no date on record.
           </p>
           {canEdit && live ? (
             <Button ref={button} type="button" variant="outline" className="mt-2" disabled={saving} aria-describedby={error ? "price-history-error" : undefined} onClick={() => void add()}>

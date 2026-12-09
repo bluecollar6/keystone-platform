@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { agentCard, alreadyAttached } from "./personalize";
+import { recordPriceChange } from "./propertyPrices";
 import { cleanPhotoSource } from "./lib/photoRights";
 import { propertyStage } from "./schema";
 import { OFFERS_MAX } from "./lib/offers";
@@ -374,8 +375,8 @@ export const update = mutation({
   args: { id: v.id("properties"), ...editableFields, clearFields: v.optional(v.array(clearable)) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
-    await ownedProperty(ctx, org._id, args.id);
+    const { org, identity } = await getWritableOrg(ctx);
+    const before = await ownedProperty(ctx, org._id, args.id);
     await assertOwnedContact(ctx, org._id, args.sellerContactId);
     if (args.address !== undefined && !args.address.trim()) throw new Error("Enter the property address");
     if (args.address !== undefined && /^https?:\/\//i.test(args.address.trim())) {
@@ -396,6 +397,8 @@ export const update = mutation({
       patch[field] = undefined;
     }
     await ctx.db.patch(args.id, patch);
+    // A new asking price on a Live property goes in its price history, as the New price tool writes it.
+    await recordPriceChange(ctx, before, patch.listPrice as number | undefined, identity.subject);
     return null;
   },
 });

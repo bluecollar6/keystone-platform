@@ -386,6 +386,54 @@ describe("price change: on a property", () => {
     expect(await owner.query(api.propertyPrices.history, { propertyId: house })).toMatchObject({ priceCents: null, untracked: false, cleared: true });
   });
 
+  it("E-d: a new price saved in Property info on Live goes in the history as the New price tool writes it", async () => {
+    const { owner, helper, house } = await setup();
+    await owner.mutation(api.properties.update, { id: house, listPrice: 475000 });
+    let seen = await helper.query(api.propertyPrices.history, { propertyId: house });
+    expect(seen).toMatchObject({ priceCents: D(475_000), untracked: false, cleared: false });
+    expect(seen.changes.map((row) => [row.fromCents, row.toCents, row.byName, row.recordedAfterwards])).toEqual([[D(489_000), D(475_000), "Sam Agent", false]]);
+    // After a change from the New price tool too, newest first; a price with cents is kept to the cent.
+    await owner.mutation(api.propertyPrices.change, { propertyId: house, newCents: D(470_000), basedOn: 475000 });
+    await owner.mutation(api.properties.update, { id: house, listPrice: 469999.5 });
+    seen = await owner.query(api.propertyPrices.history, { propertyId: house });
+    expect(seen.changes.map((row) => [row.fromCents, row.toCents])).toEqual([
+      [D(470_000), 46_999_950],
+      [D(475_000), D(470_000)],
+      [D(489_000), D(475_000)],
+    ]);
+    expect(seen.changes[0].at).toBeGreaterThan(seen.changes[1].at);
+    expect(seen.untracked).toBe(false);
+  });
+
+  it("E-d: Property info writes no row for other details, the same price, a cleared price, a first price, another stage, or at the most rows", async () => {
+    const { t, owner, house } = await setup();
+    const rows = () => t.run((ctx) => ctx.db.query("propertyPriceChanges").collect());
+    await owner.mutation(api.properties.update, { id: house, beds: 3 });
+    await owner.mutation(api.properties.update, { id: house, listPrice: 489000 });
+    await owner.mutation(api.properties.update, { id: house, clearFields: ["listPrice"] });
+    expect(await rows()).toEqual([]);
+    // A first price is not a change.
+    await owner.mutation(api.properties.update, { id: house, listPrice: 489000 });
+    expect(await rows()).toEqual([]);
+    await t.run((ctx) => ctx.db.patch(house, { stage: "marketing" }));
+    await owner.mutation(api.properties.update, { id: house, listPrice: 479000 });
+    expect(await rows()).toEqual([]);
+    // At the most rows the save still goes through; the history then says it was changed in Property info.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(house, { stage: "live" });
+      const property = (await ctx.db.get(house))!;
+      for (let at = 1; at <= PRICE_CHANGES_MAX; at++) {
+        await ctx.db.insert("propertyPriceChanges", {
+          organizationId: property.organizationId, propertyId: house, fromCents: D(479_000), toCents: D(479_000), at, by: "user_test_default",
+        });
+      }
+    });
+    await owner.mutation(api.properties.update, { id: house, listPrice: 469000 });
+    expect(await rows()).toHaveLength(PRICE_CHANGES_MAX);
+    expect((await t.run((ctx) => ctx.db.get(house)))?.listPrice).toBe(469000);
+    expect((await owner.query(api.propertyPrices.history, { propertyId: house })).untracked).toBe(true);
+  });
+
   it("S1(c): nothing to remake until a change is on record, and only on Live", async () => {
     const { t, owner, house } = await setup({ description: "Offered at $489,000." });
     expect(await owner.query(api.propertyPrices.remake, { propertyId: house })).toBeNull();

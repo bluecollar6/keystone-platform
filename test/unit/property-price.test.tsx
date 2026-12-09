@@ -413,7 +413,7 @@ describe("new price: what still shows an earlier price", () => {
     expect(screen.getByText("Everything on this list is done.")).toBeInTheDocument();
   });
 
-  const unrecordedLine = "The price was changed to $469,000 in Property info, which does not keep a record. Add it to the history to get the full list for $469,000.";
+  const unrecordedLine = "The price was changed to $469,000 without a dated record. Add it to the history to get the full list for $469,000.";
 
   it("X1: a price changed in Property info since the latest change: the list says so first, with the button, and the found lines beneath", async () => {
     state.history = changed({ priceCents: 46_900_000, untracked: true, changes: [change({ doneItems: ["flyer", "mls"] })] });
@@ -486,7 +486,7 @@ describe("price history", () => {
   it("a price changed in Property info: a plain line, and for editors on Live a way to add it", async () => {
     state.history = changed({ priceCents: 46_900_000, untracked: true });
     render(<PriceHistory property={{ ...house, listPrice: 469000 }} canEdit />);
-    expect(screen.getByText("The price is now $469,000. It was changed in Property info, which does not keep a record of price changes.")).toBeInTheDocument();
+    expect(screen.getByText("The price is now $469,000. That change has no date on record.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add it to the history" }));
     expect(state.calls).toEqual([{ name: "propertyPrices:addToHistory", args: { propertyId: "p1", basedOn: 469000 } }]);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Added to the price history."));
