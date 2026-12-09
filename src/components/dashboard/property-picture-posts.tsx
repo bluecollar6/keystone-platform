@@ -196,10 +196,12 @@ export function PicturePostSection({ data, stage }: { data: Workspace; stage: Pr
               id="picture-line"
               className="mt-1.5"
               maxLength={PICTURE_LINE_CHARS}
-              placeholder={LINE_LABEL[occasion].hint}
+              aria-describedby="picture-line-hint"
               value={line}
               onChange={(e) => setLine(e.target.value)}
             />
+            {/* The example under the box, never grey text in it: grey text was taken for a saved value. */}
+            <p id="picture-line-hint" className="mt-1.5 text-xs text-muted-foreground">{LINE_LABEL[occasion].hint}</p>
           </div>
           <fieldset>
             <legend className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Shape</legend>

@@ -37,6 +37,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import {
   MAX_PHOTOS_PER_PROPERTY,
+  PHOTO_STRIP_MAX,
   PROPERTY_STAGES,
   STAGE_BLURBS,
   STAGE_LABELS,
@@ -91,6 +92,9 @@ const SECTION_FOR_TOOL: Record<Exclude<NonNullable<PropertyStep["tool"]>, "detai
 };
 
 const price = (n: number) => `$${n.toLocaleString("en-US")}`;
+
+/** "A", "A and B", "A, B and C". */
+const listWords = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
 
 function errorText(error: unknown, fallback: string): string {
   // Convex wraps a thrown message as "... Uncaught Error: <message>\n at ...".
@@ -373,8 +377,37 @@ export function PropertyWorkspace({ id, show }: { id: Id<"properties">; show?: s
         netSheetLink={stageLinks}
       />
 
+      {/* Past Prep the photos are not a tool of the stage: a small strip shows them and opens the photo tool. */}
+      {viewing !== "prep" && showing !== "photos" ? (
+        <PhotoStrip
+          photos={data.photos}
+          canEdit={canEdit}
+          onOpen={() => {
+            router.push(`/dashboard/properties/${property._id}?show=photos`, { scroll: false });
+            window.setTimeout(() => document.getElementById("tools")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
+          }}
+        />
+      ) : null}
+
       {/* Each stage shows its own tools and nothing else, one at a time. */}
       <div id="tools" className="mt-14 scroll-mt-6 border-t empty:hidden">
+        {/* Photos opened past Prep stands in for the stage's own tools: a way back to them, named, where no row shows. */}
+        {showing === "photos" && viewing !== "prep" && tools.length === 1 ? (
+          <p className="pt-4 text-sm">
+            <a
+              href={`/dashboard/properties/${property._id}`}
+              onClick={(event) => {
+                event.preventDefault();
+                router.push(`/dashboard/properties/${property._id}`, { scroll: false });
+              }}
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {STAGE_TOOLS[viewing].length
+                ? `Back to ${listWords(STAGE_TOOLS[viewing].map((one) => TOOL_LABELS[one]))}`
+                : "Close photos"}
+            </a>
+          </p>
+        ) : null}
         {tools.length > 1 ? (
           <div id="tool-row" role="group" aria-label="Tools for this stage" className="flex scroll-mt-24 flex-wrap gap-x-8 gap-y-1">
             {tools.map((tool) => (
@@ -826,6 +859,58 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
 
 // ─── Photos ─────────────────────────────────────────────────────────
 
+/** How many of the strip's PHOTO_STRIP_MAX show on a phone: one row always, so fewer there. */
+const STRIP_PHOTOS_NARROW = 3;
+
+/** The property's photos, kept small, on the stages that have no Photos tool. The link opens the full tool. */
+function PhotoStrip({ photos, canEdit, onOpen }: { photos: Photo[]; canEdit: boolean; onOpen: () => void }) {
+  const link = (words: string) => (
+    <a
+      href="?show=photos"
+      onClick={(event) => {
+        event.preventDefault();
+        onOpen();
+      }}
+      className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+    >
+      {words}
+    </a>
+  );
+  if (photos.length === 0) {
+    return (
+      <section aria-label="This property's photos" className="mt-10 text-sm text-muted-foreground">
+        No photos yet.{canEdit ? <> {link("Add photos")}</> : null}
+      </section>
+    );
+  }
+  return (
+    <section aria-label="This property's photos" className="mt-10 flex items-center gap-4">
+      {/* Named apart from the Photos tool itself. */}
+      <ul className="flex shrink-0 gap-1.5">
+        {photos.slice(0, PHOTO_STRIP_MAX).map((photo, index) => {
+          // Named as the Photos tool names it. The small copy where there is one (older photos have none).
+          const name = photo.caption ?? photo.reading?.roomType ?? `Photo ${index + 1}`;
+          const src = photo.smallUrl ?? photo.url;
+          return (
+            <li key={photo._id} className={index >= STRIP_PHOTOS_NARROW ? "hidden sm:block" : undefined}>
+              {src ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a stored file's own address, shown small
+                <img src={src} alt={name} loading="lazy" className="h-12 w-12 rounded object-cover" />
+              ) : (
+                <span role="img" aria-label={name} className="block h-12 w-12 rounded bg-muted" />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="min-w-0">
+        <p className="text-sm text-muted-foreground">{photos.length === 1 ? "1 photo" : `${photos.length} photos`}</p>
+        {link("Open photos")}
+      </div>
+    </section>
+  );
+}
+
 function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean }) {
   const { property, photos } = data;
   const uploadPhotos = usePhotoUpload();
@@ -966,8 +1051,10 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
           ) : unread.length === 0 ? (
             <p className="mt-3 text-sm">All {photos.length} photos have been read.</p>
           ) : canEdit ? (
+            // In outline: a paid step is offered, not pressed on the agent ("Add photos" stays the strong one).
             <Button
               type="button"
+              variant="outline"
               className="mt-3"
               disabled={reading !== null || progress !== null}
               onClick={() => void readAll()}

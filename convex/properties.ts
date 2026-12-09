@@ -8,6 +8,7 @@ import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { agentCard, alreadyAttached } from "./personalize";
 import { cleanPhotoSource } from "./lib/photoRights";
 import { propertyStage } from "./schema";
+import { OFFERS_MAX } from "./lib/offers";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
   DESCRIPTION_ESTIMATE_USD,
@@ -18,6 +19,7 @@ import {
   MAX_PHOTOS_PER_PROPERTY,
   MAX_PHOTO_BYTES,
   PHOTO_READING_ESTIMATE_USD,
+  PHOTO_STRIP_MAX,
   STAGE_LABELS,
   isManualStep,
   nextStep,
@@ -87,6 +89,14 @@ async function coverUrl(ctx: QueryCtx, propertyId: Id<"properties">): Promise<st
   return first ? await ctx.storage.getUrl(first.storageId) : null;
 }
 
+async function openOffersOn(ctx: QueryCtx, organizationId: Id<"organizations">, propertyId: Id<"properties">): Promise<number> {
+  const offers = await ctx.db
+    .query("propertyOffers")
+    .withIndex("by_propertyId_and_position", (q) => q.eq("propertyId", propertyId))
+    .take(OFFERS_MAX + 1);
+  return offers.filter((offer) => offer.organizationId === organizationId && offer.withdrawnAt === undefined).length;
+}
+
 // ─── Queries ────────────────────────────────────────────────────────
 
 /** The agent's properties, newest first, each with its cover photo and next step. */
@@ -118,6 +128,8 @@ export const list = query({
         coverUrl: await coverUrl(ctx, p._id),
         progress: stageProgress(p),
         nextStep: nextStep(p),
+        // Live houses only: the offers still standing (a withdrawn one is not counted). Bounded by the per-house cap.
+        openOffers: p.stage === "live" ? await openOffersOn(ctx, org._id, p._id) : null,
       })),
     );
   },
@@ -133,13 +145,16 @@ export const get = query({
 
     const photoRows = await photosOf(ctx, property._id);
     const photos = await Promise.all(
-      photoRows.map(async (photo) => ({
+      photoRows.map(async (photo, index) => ({
         _id: photo._id,
         position: photo.position,
         caption: photo.caption,
         reading: photo.reading,
         readingEditedAt: photo.readingEditedAt,
         url: await ctx.storage.getUrl(photo.storageId),
+        // The small copy, for the first few only: the strip past Prep draws them tiny and should not fetch originals.
+        smallUrl:
+          index < PHOTO_STRIP_MAX && photo.smallStorageId ? await ctx.storage.getUrl(photo.smallStorageId) : null,
       })),
     );
 

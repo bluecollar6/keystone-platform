@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import type { FunctionReturnType } from "convex/server";
 import { Home, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,8 +38,19 @@ export function PropertiesList() {
     | PropertyRow[]
     | undefined;
   const canEdit = useCanEdit();
-  const [adding, setAdding] = useState(false);
-  const showForm = adding;
+  // "?new=true" (Today's "Add a property") opens the form straight away, for those who may add. Read through Next, not
+  // window.location: arriving by a link, the address bar changes only after this page has first drawn.
+  const params = useSearchParams();
+  const [adding, setAdding] = useState(() => params.get("new") === "true");
+  // It is taken out of the address at once, so neither Cancel, nor Back from the house just added, nor a reload
+  // opens the form again.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("new") !== "true") return;
+    url.searchParams.delete("new");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, []);
+  const showForm = adding && canEdit;
   // Closed sales have their own list, so the working list stays short.
   const [list, setList] = useState<"active" | "closed">("active");
   const closedCount = properties?.filter((property) => property.stage === "closed").length ?? 0;
@@ -140,6 +152,8 @@ export function PropertiesList() {
                       <span className="tabular-nums text-muted-foreground">
                         {" "}
                         · {property.progress.done} of {property.progress.total} done
+                        {/* Only on a Live house, and only offers still standing. */}
+                        {property.openOffers ? ` · ${property.openOffers === 1 ? "1 offer" : `${property.openOffers} offers`}` : ""}
                         {property.nextStep ? ` · Next: ${property.nextStep.label}` : " · Ready for the next stage"}
                       </span>
                     </span>

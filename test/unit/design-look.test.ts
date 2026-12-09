@@ -51,9 +51,17 @@ describe("what goes on a picture post", () => {
       big: "$389,000",
       small: null,
       agentName: "Sam Agent",
-      agentLines: ["Sample Realty", "239-555-0100"],
+      agentLines: ["Sample Realty", "(239) 555-0100"],
     });
     expect(content.fileName("tall")).toBe("3609-Valle-Santa-Cir-just-listed-tall.png");
+  });
+
+  it("E-b: prints a US phone as (239) 555-0100 whatever way it was typed, and any other number as typed", () => {
+    const lines = (phone: string) => picturePostContent(HOME, { ...AGENT, phone }, "just_listed").agentLines;
+    expect(lines("+12395550100")).toEqual(["Sample Realty", "(239) 555-0100"]);
+    expect(lines(" 2395550100 ")).toEqual(["Sample Realty", "(239) 555-0100"]);
+    expect(lines("+44 20 7946 0958")).toEqual(["Sample Realty", "+44 20 7946 0958"]);
+    expect(lines("")).toEqual(["Sample Realty"]);
   });
 
   it("puts the open house day and time under the price", () => {

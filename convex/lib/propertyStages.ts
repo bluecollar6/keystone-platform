@@ -454,4 +454,6 @@ export const AI_BUDGET_PER_PROPERTY_USD = 5;
 /** The largest image the assistant can be sent. */
 export const MAX_READABLE_PHOTO_BYTES = 5 * 1024 * 1024;
 export const MAX_PHOTOS_PER_PROPERTY = 60;
+/** How many photos the property page's small strip shows past Prep: these get the address of their small copy too. */
+export const PHOTO_STRIP_MAX = 6;
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024;

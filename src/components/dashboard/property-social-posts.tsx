@@ -204,10 +204,12 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
               id="social-note"
               className="mt-1.5"
               maxLength={300}
-              placeholder={NOTE_HINT[occasion]}
+              aria-describedby="social-note-hint"
               value={note}
               onChange={(e) => setNotes((old) => ({ ...old, [occasion]: e.target.value }))}
             />
+            {/* The hint under the box, never grey text in it: grey text was taken for a saved value. */}
+            <p id="social-note-hint" className="mt-1.5 text-xs text-muted-foreground">{NOTE_HINT[occasion]}</p>
           </div> : null}
           {choices ? (
             <details className="rounded-lg border bg-background/60 px-4 py-2.5 sm:col-span-2">
@@ -281,10 +283,12 @@ export function SocialSection({ data, canEdit, stage }: { data: Workspace; canEd
               id="social-note"
               className="mt-1.5"
               maxLength={300}
-              placeholder={NOTE_HINT[occasion]}
+              aria-describedby="social-note-hint"
               value={note}
               onChange={(e) => setNotes((old) => ({ ...old, [occasion]: e.target.value }))}
             />
+            {/* The hint under the box, never grey text in it: grey text was taken for a saved value. */}
+            <p id="social-note-hint" className="mt-1.5 text-xs text-muted-foreground">{NOTE_HINT[occasion]}</p>
           </div>}
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
@@ -607,7 +611,7 @@ function PostPanel({
               id="social-change"
               className="min-w-0 flex-1 basis-64"
               maxLength={SOCIAL_INSTRUCTION_CHARS}
-              placeholder="For example: lead with the pool"
+              aria-describedby="social-change-hint"
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
               onKeyDown={(e) => {
@@ -618,6 +622,8 @@ function PostPanel({
               {busy === "change" ? "Changing the post…" : `Change it for about $${reviseEstimateUsd.toFixed(2)}`}
             </Button>
           </div>
+          {/* Under the box and its button, so the button stays beside the box. */}
+          <p id="social-change-hint" className="mt-1.5 text-xs text-muted-foreground">For example: lead with the pool</p>
           <div className="mt-2 max-w-xs">
             <Label htmlFor="social-quick" className="sr-only">Or pick a common change</Label>
             <NativeSelect

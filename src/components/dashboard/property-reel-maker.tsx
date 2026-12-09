@@ -392,15 +392,19 @@ export function ReelMaker({
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <div>
                 <Label htmlFor="reel-banner">Banner across the top</Label>
-                <Input id="reel-banner" className="mt-1.5" maxLength={34} placeholder="Leave empty for none" value={graphics.banner} onChange={(e) => dress({ banner: e.target.value })} />
+                <Input id="reel-banner" className="mt-1.5" maxLength={34} aria-describedby="reel-banner-hint" value={graphics.banner} onChange={(e) => dress({ banner: e.target.value })} />
+                {/* Said under the box, never grey text in it: grey text was taken for a saved value. */}
+                <p id="reel-banner-hint" className="mt-1.5 text-xs text-muted-foreground">Leave empty for none</p>
               </div>
               <div>
                 <Label htmlFor="reel-hook">Opening line (first two seconds)</Label>
-                <Input id="reel-hook" className="mt-1.5" maxLength={80} placeholder="Leave empty for none" value={graphics.hook} onChange={(e) => dress({ hook: e.target.value })} />
+                <Input id="reel-hook" className="mt-1.5" maxLength={80} aria-describedby="reel-hook-hint" value={graphics.hook} onChange={(e) => dress({ hook: e.target.value })} />
+                <p id="reel-hook-hint" className="mt-1.5 text-xs text-muted-foreground">Leave empty for none</p>
               </div>
               <div>
                 <Label htmlFor="reel-ask">Ask on the closing card</Label>
-                <Input id="reel-ask" className="mt-1.5" maxLength={40} placeholder="Leave empty for none" value={graphics.ask} onChange={(e) => dress({ ask: e.target.value })} />
+                <Input id="reel-ask" className="mt-1.5" maxLength={40} aria-describedby="reel-ask-hint" value={graphics.ask} onChange={(e) => dress({ ask: e.target.value })} />
+                <p id="reel-ask-hint" className="mt-1.5 text-xs text-muted-foreground">Leave empty for none</p>
               </div>
               {([
                 ["price", "Price tag", property.listPrice ? "" : "Add the price in Property info first."],

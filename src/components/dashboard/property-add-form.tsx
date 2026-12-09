@@ -772,9 +772,6 @@ export function PropertyAddForm({
               </button>
             </p>
           ) : null}
-          <Button type="button" className="mt-6" disabled={filling || saving} onClick={() => void fill()}>
-            {filling ? "Reading the listing…" : `Fill in the form for about $${status.importEstimateUsd.toFixed(2)}`}
-          </Button>
         </section>
       ) : null}
 
@@ -795,6 +792,14 @@ export function PropertyAddForm({
         ) : null}
         <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
           <div className="sm:col-span-2">{field("address", "Street address", 300, true)}</div>
+          {/* The paid reading sits under the address, in outline, so "Add property" stays the one dark button. */}
+          {status?.configured ? (
+            <div className="sm:col-span-2">
+              <Button type="button" variant="outline" disabled={filling || saving} onClick={() => void fill()}>
+                {filling ? "Reading the listing…" : `Fill in the form for about $${status.importEstimateUsd.toFixed(2)}`}
+              </Button>
+            </div>
+          ) : null}
           {field("city", "City", 120)}
           <div className="grid grid-cols-2 gap-4">
             {field("state", "State", 60)}
@@ -830,10 +835,14 @@ export function PropertyAddForm({
           <Textarea
             id="new-facts"
             className="mt-2 min-h-24"
-            placeholder={"Lot size: 0.23 acres\nHOA fee: $120 a month"}
+            aria-describedby="new-facts-hint"
             value={form.extraFacts}
             onChange={(e) => set("extraFacts")(e.target.value)}
           />
+          {/* An example as a line of its own, never grey text in the box: grey text was taken for a saved value. */}
+          <p id="new-facts-hint" className="mt-1.5 text-xs text-muted-foreground">
+            For example: Lot size: 0.23 acres, then HOA fee: $120 a month on the next line.
+          </p>
         </div>
         {filled || form.description ? (
           <div className="mt-8 space-y-5 border-t pt-8">

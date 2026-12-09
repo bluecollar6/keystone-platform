@@ -144,6 +144,12 @@ describe("Today: the first-run contact steps", () => {
     expect(screen.getByText(/2 of 4 done/)).toBeInTheDocument();
   });
 
+  it("A6: Add a property goes straight to the add form", () => {
+    state.setup = { hasContacts: false, hasTagged: false };
+    render(<TestWorkspaceHome />);
+    expect(screen.getByRole("link", { name: /Add a property/ })).toHaveAttribute("href", "/dashboard/properties?new=true");
+  });
+
   it("waits for setupProgress before showing the steps", () => {
     render(<TestWorkspaceHome />);
     expect(screen.queryByText("Bring in your contacts")).not.toBeInTheDocument();

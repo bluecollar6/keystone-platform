@@ -21,7 +21,7 @@ describe("the Content page", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading your content");
     state.rows = [];
     view.rerender(<ContentList />);
-    expect(screen.getByRole("link", { name: "add your first property" })).toHaveAttribute("href", "/dashboard/properties");
+    expect(screen.getByRole("link", { name: "add your first property" })).toHaveAttribute("href", "/dashboard/properties?new=true");
   });
 
   it("shows each property's video, posts and flyer, and each link opens that tool on the property", () => {
@@ -53,7 +53,7 @@ describe("the Content page", () => {
     ];
     render(<ContentList />);
     const empty = within(screen.getByRole("listitem", { name: "12 Palm Way" }));
-    expect(empty.getByRole("link", { name: "Add photos first" })).toHaveAttribute("href", "/dashboard/properties/p1");
+    expect(empty.getByRole("link", { name: "Add photos first" })).toHaveAttribute("href", "/dashboard/properties/p1?show=photos");
     expect(empty.queryByText("Promo video")).toBeNull();
     const early = within(screen.getByRole("listitem", { name: "9 Bay St" }));
     expect(early.getByText("Opens when the property reaches Marketing")).toBeInTheDocument();

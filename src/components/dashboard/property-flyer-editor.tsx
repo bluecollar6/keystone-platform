@@ -545,10 +545,12 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
                 id="flyer-open-house"
                 className="mt-1.5"
                 maxLength={FLYER_LINE_CHARS}
-                placeholder="Saturday 14 June, 1 to 4 pm"
+                aria-describedby="flyer-open-house-hint"
                 value={edits.openHouseLine ?? ""}
                 onChange={(e) => change({ openHouseLine: e.target.value })}
               />
+              {/* Examples under the boxes, never grey text in them: grey text was taken for a saved value. */}
+              <p id="flyer-open-house-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Saturday 14 June, 1 to 4 pm</p>
             </div>
             <div>
               <Label htmlFor="flyer-link">Web address for a QR code</Label>
@@ -557,11 +559,12 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
                 className="mt-1.5"
                 maxLength={FLYER_LINK_CHARS}
                 inputMode="url"
-                placeholder="yourname.com/12-palm-way"
+                aria-describedby="flyer-link-hint"
                 aria-invalid={linkProblem}
                 value={edits.qrLink ?? ""}
                 onChange={(e) => change({ qrLink: e.target.value })}
               />
+              <p id="flyer-link-hint" className="mt-1.5 text-xs text-muted-foreground">For example: yourname.com/12-palm-way</p>
             </div>
           </div>
           <p role={linkProblem ? "alert" : undefined} className={`!mt-1.5 text-xs ${linkProblem ? "font-medium" : "text-muted-foreground"}`}>

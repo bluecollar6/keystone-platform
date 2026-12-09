@@ -225,11 +225,17 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
                       aria-label={`What the camera does in ${title}`}
                       className="mt-2 min-h-14 text-sm"
                       maxLength={600}
-                      placeholder="For example: slow push in toward the window, smooth and steady"
+                      aria-describedby={`scene-${index}-prompt-hint`}
                       disabled={locked}
                       value={draft.prompt}
                       onChange={(e) => change(index, { prompt: e.target.value })}
                     />
+                  ) : null}
+                  {/* Examples under the boxes, never grey text in them: grey text was taken for a saved value. */}
+                  {numbered ? (
+                    <p id={`scene-${index}-prompt-hint`} className="mt-1.5 text-xs text-muted-foreground">
+                      For example: slow push in toward the window, smooth and steady
+                    </p>
                   ) : null}
                   <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm">
                     <label className="flex items-center gap-2">
@@ -344,10 +350,13 @@ function PlanTab({ propertyId, working, planEstimateUsd }: Props) {
           id="video-rules"
           className="mt-2 min-h-16"
           maxLength={2000}
-          placeholder="For example: Open on the pool, not the front. One clip of the kitchen is enough. Never link into the garage."
+          aria-describedby="video-rules-hint"
           value={rules}
           onChange={(e) => setRules(e.target.value)}
         />
+        <p id="video-rules-hint" className="mt-1.5 text-xs text-muted-foreground">
+          For example: Open on the pool, not the front. One clip of the kitchen is enough. Never link into the garage.
+        </p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={busy || rules === view.houseRules} onClick={() => void run(() => saveRules({ propertyId, house: rules }), "Rules saved.").then((ok) => (ok ? refresh() : undefined))}>
             Save the rules (free)
@@ -620,7 +629,7 @@ function EditorTab({ propertyId, working }: Props) {
         <Input
           aria-label="Message to the AI editor"
           maxLength={1500}
-          placeholder={view.suggest || "For example: Scene 3: move slower. Scene 7: start on the island."}
+          aria-describedby="video-editor-hint"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -628,6 +637,10 @@ function EditorTab({ propertyId, working }: Props) {
           Send
         </Button>
       </form>
+      {/* Under the box and its Send button: the editor's own suggestion when it has one, else an example. */}
+      <p id="video-editor-hint" className="mt-1.5 text-xs text-muted-foreground">
+        {view.suggest || "For example: Scene 3: move slower. Scene 7: start on the island."}
+      </p>
     </div>
   );
 }

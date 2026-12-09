@@ -100,7 +100,8 @@ export function TestWorkspaceHome() {
       title: "Add your first property",
       detail:
         "Paste a listing link or type an address. Photos, a description and a flyer follow from it.",
-      href: "/dashboard/properties",
+      // Straight to the add form, as "Add a task" opens the task form.
+      href: "/dashboard/properties?new=true",
       action: "Add a property",
     },
     {

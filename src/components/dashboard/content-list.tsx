@@ -68,7 +68,7 @@ export function ContentList() {
           </span>
           <p className="max-w-md text-sm leading-6 text-muted-foreground">
             Nothing here yet. Content is made from a property, so{" "}
-            <Link href="/dashboard/properties" className="font-medium text-primary underline-offset-4 hover:underline">
+            <Link href="/dashboard/properties?new=true" className="font-medium text-primary underline-offset-4 hover:underline">
               add your first property
             </Link>{" "}
             and its video, posts and flyer will show up here.
@@ -103,7 +103,8 @@ export function ContentList() {
                 {row.photoCount === 0 ? (
                   <p className="mt-5 text-sm leading-6 text-muted-foreground">
                     Content is made from the property&apos;s photos.{" "}
-                    <Link href={`/dashboard/properties/${row._id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                    {/* Straight to the photo tool, which opens on any stage (on Live there is no Photos button). */}
+                    <Link href={`/dashboard/properties/${row._id}?show=photos`} className="font-medium text-primary underline-offset-4 hover:underline">
                       Add photos first
                     </Link>
                     .

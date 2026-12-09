@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "user_sam", primaryEmailAddress: { emailAddress: "sam@example.com" } } }) }));
 vi.mock("convex/react", () => {
   const call = (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     const name = getFunctionName(ref);
@@ -226,6 +227,11 @@ describe("picture posts on a property", () => {
     expect((screen.getByLabelText("What is the picture about?") as HTMLSelectElement).value).toBe("open_house");
     expect(screen.getByText("Type the open house day and time above to finish the picture.")).toBeTruthy();
     expect((screen.getByRole("button", { name: /Download the square picture/ }) as HTMLButtonElement).disabled).toBe(true);
+    // E-c: no grey text in the box; the example is a line under it.
+    expect(screen.getByLabelText("Day and time")).not.toHaveAttribute("placeholder");
+    expect(document.getElementById(screen.getByLabelText("Day and time").getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "For example: Saturday 14 June, 1 to 4 pm",
+    );
     fireEvent.change(screen.getByLabelText("Day and time"), { target: { value: "Saturday 1 to 4 pm" } });
     expect(screen.queryByText(/above to finish the picture/)).toBeNull();
     expect(screen.getByRole("img", { name: "Open house picture for 12 Palm Way" })).toBeTruthy();

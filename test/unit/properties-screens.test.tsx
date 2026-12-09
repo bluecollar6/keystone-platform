@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   workspace: undefined as unknown,
   role: "owner",
   push: vi.fn(),
+  // What Next says the address's query is (it can differ from window.location while a link is being followed).
+  search: "",
   assistant: undefined as unknown,
   social: undefined as unknown,
   photoOrder: undefined as unknown,
@@ -21,7 +23,7 @@ const state = vi.hoisted(() => ({
   found: [] as unknown[],
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }), useSearchParams: () => new URLSearchParams(state.search) }));
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "someone-else" } }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("convex/react", () => {
@@ -65,6 +67,7 @@ afterEach(() => {
   state.social = undefined;
   state.photoOrder = undefined;
   state.role = "owner";
+  state.search = "";
   state.calls = [];
   state.results = {};
   state.pick = { contacts: [{ _id: "c1", primaryName: "Dana Seller" }], more: false };
@@ -124,6 +127,76 @@ describe("Properties list", () => {
     expect(link).toHaveAttribute("href", "/dashboard/properties/p1");
     expect(link).toHaveTextContent("Cape Coral · $400,000 · 3 bd");
     expect(link).toHaveTextContent("Prep · 1 of 4 done · Next: Add the listing photos");
+  });
+
+  it("A17: a Live house shows the offers still standing after its count of steps; nothing when there are none", () => {
+    const row = (overrides: Record<string, unknown>) => ({
+      _id: "p1", address: "12 Palm Way", stage: "live", photoCount: 0, coverUrl: null, progress: { done: 1, total: 4 },
+      nextStep: { label: "Log a showing" }, openOffers: null, ...overrides,
+    });
+    state.list = [
+      row({ openOffers: 3 }),
+      row({ _id: "p2", address: "2 One St", openOffers: 1 }),
+      row({ _id: "p3", address: "3 None St", openOffers: 0 }),
+    ];
+    render(<PropertiesList />);
+    expect(screen.getByRole("link", { name: /12 Palm Way/ })).toHaveTextContent("Live · 1 of 4 done · 3 offers · Next: Log a showing");
+    expect(screen.getByRole("link", { name: /2 One St/ })).toHaveTextContent("Live · 1 of 4 done · 1 offer · Next: Log a showing");
+    expect(screen.getByRole("link", { name: /3 None St/ })).toHaveTextContent("Live · 1 of 4 done · Next: Log a showing");
+  });
+
+  it("A3: the paid reading sits right under the address box, in outline, so Add property is the one dark button", () => {
+    state.list = [];
+    state.assistant = { configured: true, importEstimateUsd: 0.03 };
+    render(<PropertiesList />);
+    fireEvent.click(screen.getByRole("button", { name: "Add property" }));
+    const paid = screen.getByRole("button", { name: "Fill in the form for about $0.03" });
+    // Inside the form, in the row straight after the Street address box.
+    const addressRow = screen.getByLabelText("Street address").closest(".sm\\:col-span-2");
+    expect(addressRow?.nextElementSibling).toBe(paid.parentElement);
+    expect(paid).not.toHaveClass("bg-primary");
+    const dark = Array.from(document.querySelectorAll("button.bg-primary")).map((button) => button.textContent);
+    expect(dark).toEqual(["Add property"]);
+    // The paste section no longer has it.
+    expect(screen.getAllByRole("button", { name: /Fill in the form/ })).toHaveLength(1);
+  });
+
+  it("A2: More facts on the add form has no grey text; its example is a line under it", () => {
+    state.list = [];
+    render(<PropertiesList />);
+    fireEvent.click(screen.getByRole("button", { name: "Add property" }));
+    const box = screen.getByLabelText("More facts, one per line");
+    expect(box).not.toHaveAttribute("placeholder");
+    expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "For example: Lot size: 0.23 acres, then HOA fee: $120 a month on the next line.",
+    );
+  });
+
+  it("A6: arriving by a link with ?new=true opens the add form, though the address bar has not changed yet", () => {
+    // As when following Today's link: Next already says ?new=true; the browser's address still shows the old page.
+    state.list = [];
+    state.search = "new=true";
+    window.history.pushState({}, "", "/dashboard");
+    render(<PropertiesList />);
+    expect(screen.getByRole("form", { name: "Add a property" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form", { name: "Add a property" })).not.toBeInTheDocument();
+    cleanup();
+    // A viewer, who may not add, gets the plain list.
+    state.role = "viewer";
+    render(<PropertiesList />);
+    expect(screen.queryByRole("form", { name: "Add a property" })).not.toBeInTheDocument();
+    window.history.pushState({}, "", "/");
+  });
+
+  it("A6: ?new=true leaves the address at once, so neither Back from the house just added nor a reload opens the form again", () => {
+    state.list = [];
+    state.search = "new=true";
+    window.history.pushState({}, "", "/dashboard/properties?new=true#top");
+    render(<PropertiesList />);
+    expect(screen.getByRole("form", { name: "Add a property" })).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe("/dashboard/properties#top");
+    window.history.pushState({}, "", "/");
   });
 
   it("adds a property and opens it", async () => {
@@ -987,6 +1060,8 @@ describe("Property page", () => {
     state.results["propertyAssistantActions:readPhoto"] = { ok: true, costUsd: 0.03 };
     render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
     expect(screen.getByText(/Spent on this property so far: \$0.03 of a \$5 limit/)).toBeInTheDocument();
+    // E-i: the paid button is in outline, not the dark one.
+    expect(screen.getByRole("button", { name: "Read 1 photo for about $0.04" })).not.toHaveClass("bg-primary");
     fireEvent.click(screen.getByRole("button", { name: "Read 1 photo for about $0.04" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 photo read for $0.03."));
     expect(state.calls).toEqual([{ name: "propertyAssistantActions:readPhoto", args: { photoId: "ph2" } }]);
@@ -1348,6 +1423,11 @@ describe("Property page", () => {
     fireEvent.click(social.getByRole("button", { name: "Write the posts for about $0.04" }));
     expect(toast.error).toHaveBeenCalledWith("Type the open house day and time first.");
     expect(state.calls).toEqual([]);
+    // E-c: no grey text in the box; the hint is a line under it.
+    expect(social.getByLabelText("Details")).not.toHaveAttribute("placeholder");
+    expect(document.getElementById(social.getByLabelText("Details").getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Day and time, for example: Saturday 14 June, 1 to 4 pm",
+    );
     fireEvent.change(social.getByLabelText("Details"), { target: { value: "Saturday 1 to 4 pm" } });
     fireEvent.change(social.getByLabelText("Tone"), { target: { value: "upbeat" } });
     fireEvent.change(social.getByLabelText("Length"), { target: { value: "short" } });
@@ -1473,6 +1553,8 @@ describe("Property page", () => {
     expect(toast.error).toHaveBeenCalledWith("Type the change you want first.");
     fireEvent.change(social.getByLabelText("Or pick a common change"), { target: { value: "Make it shorter" } });
     expect(social.getByLabelText("Tell the assistant what to change in the short post")).toHaveValue("Make it shorter");
+    expect(social.getByLabelText("Tell the assistant what to change in the short post")).not.toHaveAttribute("placeholder");
+    expect(social.getByText("For example: lead with the pool")).toHaveAttribute("id", "social-change-hint");
     fireEvent.click(social.getByRole("button", { name: "Change it for about $0.02" }));
     await waitFor(() => expect(state.calls[2]).toEqual({
       name: "propertyAssistantActions:reviseSocialPost",
@@ -1707,5 +1789,133 @@ describe("Property page", () => {
     for (const name of ["Save details", "Add photos", "Approve and save", "Archive this property"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
+  });
+});
+
+describe("A5: the photos on every stage", () => {
+  const sevenPhotos = (stage: string, property: Record<string, unknown> = {}) => {
+    const base = workspace({ stage, photoCount: 7, photosReadCount: 0, ...property });
+    return {
+      ...base,
+      photos: Array.from({ length: 7 }, (_, at) => ({ _id: `ph${at}`, position: at, url: `https://files.test/${at}.jpg` })),
+    };
+  };
+  const strip = () => screen.queryByRole("link", { name: "Open photos" });
+  const STRIP = { name: "This property's photos" };
+
+  it("past Prep, a small strip: at most 6 photos in one row (3 on a phone), the count, and a link that opens the photo tool", () => {
+    state.workspace = sevenPhotos("live");
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    const shown = within(screen.getByRole("region", STRIP)).getAllByRole("img");
+    expect(shown.map((photo) => photo.getAttribute("alt"))).toEqual(["Photo 1", "Photo 2", "Photo 3", "Photo 4", "Photo 5", "Photo 6"]);
+    expect(shown.map((photo) => photo.closest("li")?.classList.contains("hidden"))).toEqual([false, false, false, true, true, true]);
+    // No small copy here (older photos have none): the photo itself.
+    expect(shown[0]).toHaveAttribute("src", "https://files.test/0.jpg");
+    expect(screen.getByText("7 photos")).toBeInTheDocument();
+    // It sits just above the tools row.
+    expect(screen.getByRole("region", STRIP).nextElementSibling).toBe(document.getElementById("tools"));
+    // The photo tool itself is not on screen.
+    expect(screen.queryByRole("region", { name: "Photos" })).not.toBeInTheDocument();
+    fireEvent.click(strip()!);
+    expect(state.push).toHaveBeenCalledWith("/dashboard/properties/p1?show=photos", { scroll: false });
+  });
+
+  it("draws the small copy where there is one, and names each photo as the Photos tool does", () => {
+    const base = sevenPhotos("live");
+    state.workspace = {
+      ...base,
+      photos: [
+        { ...base.photos[0], caption: "Front of the house", smallUrl: "https://files.test/0-small.jpg" },
+        { ...base.photos[1], reading: { roomType: "Kitchen" }, smallUrl: "https://files.test/1-small.jpg" },
+        ...base.photos.slice(2),
+      ],
+    };
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    const shown = within(screen.getByRole("region", STRIP)).getAllByRole("img");
+    expect(shown.slice(0, 3).map((photo) => [photo.getAttribute("alt"), photo.getAttribute("src")])).toEqual([
+      ["Front of the house", "https://files.test/0-small.jpg"],
+      ["Kitchen", "https://files.test/1-small.jpg"],
+      ["Photo 3", "https://files.test/2.jpg"],
+    ]);
+  });
+
+  it("with Photos open past Prep and no row of tools, one link goes back to the stage's own tools, named; on Closed it closes", () => {
+    for (const [stage, words] of [
+      ["live", "Back to Showings, Net sheet, Offers and Open house"],
+      ["under_contract", "Back to Net sheet"],
+      ["closed", "Close photos"],
+    ] as const) {
+      cleanup();
+      state.push.mockClear();
+      state.workspace = sevenPhotos(stage);
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} show="photos" />);
+      fireEvent.click(screen.getByRole("link", { name: words }));
+      expect(state.push).toHaveBeenCalledWith("/dashboard/properties/p1", { scroll: false });
+    }
+    // Not there when the stage's tools are already in view.
+    cleanup();
+    state.workspace = sevenPhotos("live");
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.queryByRole("link", { name: /^Back to / })).not.toBeInTheDocument();
+    // On Marketing the row stays, with Photos in it, so no link is needed.
+    cleanup();
+    state.workspace = sevenPhotos("marketing");
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} show="photos" />);
+    expect(screen.getByRole("group", { name: "Tools for this stage" })).toHaveTextContent("Promo video");
+    expect(screen.queryByRole("link", { name: /^Back to |^Close photos$/ })).not.toBeInTheDocument();
+  });
+
+  it("is not on Prep, where Photos is a tool of its own", () => {
+    state.workspace = sevenPhotos("prep");
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(strip()).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Photos/ })).toBeInTheDocument();
+  });
+
+  it("with no photos says so, with a link to add them for those who can, and nothing to press for a viewer", () => {
+    state.workspace = workspace({ stage: "closed" });
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.getByRole("region", STRIP)).toHaveTextContent("No photos yet. Add photos");
+    fireEvent.click(screen.getByRole("link", { name: "Add photos" }));
+    expect(state.push).toHaveBeenCalledWith("/dashboard/properties/p1?show=photos", { scroll: false });
+    cleanup();
+    state.role = "viewer";
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(screen.getByRole("region", STRIP)).toHaveTextContent(/^No photos yet\.$/);
+    expect(screen.queryByRole("link", { name: "Add photos" })).not.toBeInTheDocument();
+  });
+
+  it("?show=photos on Live, Under contract and Closed opens the whole photo tool, and the strip steps aside", () => {
+    for (const stage of ["live", "under_contract", "closed"]) {
+      cleanup();
+      state.workspace = sevenPhotos(stage);
+      render(<PropertyWorkspace id={"p1" as Id<"properties">} show="photos" />);
+      expect(strip()).not.toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /Photos/ })).toBeInTheDocument();
+      expect(screen.getByText(/7 of \d+\. The first photo is the cover\./)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add photos" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Replace all photos" })).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: /Move .* (earlier|later)|Delete/ }).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("on Live with a promo video, replacing them all is refused just as on Prep", () => {
+    state.workspace = sevenPhotos("live", { video: { state: "ready" } });
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} show="photos" />);
+    expect(screen.queryByRole("button", { name: "Replace all photos" })).not.toBeInTheDocument();
+    expect(screen.getByText("This property's promo video was made from these photos, so they cannot all be replaced at once.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add photos" })).toBeInTheDocument();
+  });
+
+  it("a viewer can open the photos on Live and see them, with nothing to change", () => {
+    state.role = "viewer";
+    state.workspace = sevenPhotos("live");
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} />);
+    expect(strip()).toBeInTheDocument();
+    cleanup();
+    render(<PropertyWorkspace id={"p1" as Id<"properties">} show="photos" />);
+    expect(screen.getByText(/7 of \d+\. The first photo is the cover\./)).toBeInTheDocument();
+    for (const name of ["Add photos", "Replace all photos"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
   });
 });

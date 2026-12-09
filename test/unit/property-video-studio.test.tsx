@@ -75,6 +75,14 @@ describe("the film editor on a property", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move Scene 2 earlier" }));
     // The photo that glides into the next one is first now, so the old first photo is where the camera lands.
     expect(titles()).toEqual(["Scene 1", "Scene 2, the camera lands here", "Scene 3", "Scene 4, left out"]);
+    // E-c: no grey text in the boxes; each example is a line under its box.
+    const said = (box: HTMLElement) => document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent?.replace(/\s+/g, " ").trim();
+    expect(screen.getByLabelText("What the camera does in Scene 3")).not.toHaveAttribute("placeholder");
+    expect(said(screen.getByLabelText("What the camera does in Scene 3"))).toBe("For example: slow push in toward the window, smooth and steady");
+    expect(screen.getByLabelText("Rules for this house")).not.toHaveAttribute("placeholder");
+    expect(said(screen.getByLabelText("Rules for this house"))).toBe(
+      "For example: Open on the pool, not the front. One clip of the kitchen is enough. Never link into the garage.",
+    );
     fireEvent.change(screen.getByLabelText("What the camera does in Scene 3"), { target: { value: "pull back slowly" } });
     // Leaving out the photo the camera lands on breaks the link into it.
     fireEvent.click(within(screen.getByRole("listitem", { name: "Scene 2, the camera lands here" })).getByRole("checkbox", { name: "Leave this photo out" }));
@@ -170,6 +178,9 @@ describe("the film editor on a property", () => {
     const log = within(await screen.findByRole("log"));
     expect(log.getByText("Done. The pool is first now.")).toBeInTheDocument();
     expect(log.getByText("About $0.69")).toBeInTheDocument();
+    // E-c: the editor's suggestion, or an example, is a line under the box, not grey text in it.
+    expect(screen.getByLabelText("Message to the AI editor")).not.toHaveAttribute("placeholder");
+    expect(document.getElementById(screen.getByLabelText("Message to the AI editor").getAttribute("aria-describedby") ?? "")?.textContent).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Message to the AI editor"), { target: { value: "Shorter kitchen" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(named("chatSend")).toEqual([{ propertyId: "p1", text: "Shorter kitchen" }]));

@@ -397,3 +397,61 @@ describe("properties: organization isolation", () => {
     await expect(asAssistant.mutation(api.properties.setStage, { id, stage: "prep" })).rejects.toThrow("Forbidden");
   });
 });
+
+describe("properties.list: the offers still standing on a Live house", () => {
+  it("counts only offers not withdrawn, only on Live houses, and never another workspace's", async () => {
+    const { t, orgA, orgB, asA, asB } = await twoOrgs();
+    const theirs = await asB.mutation(api.properties.create, { address: "9 Their St" });
+    const live = await asA.mutation(api.properties.create, { address: "1 Live St" });
+    const prep = await asA.mutation(api.properties.create, { address: "2 Prep St" });
+    const quiet = await asA.mutation(api.properties.create, { address: "3 Quiet St" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(live, { stage: "live" });
+      await ctx.db.patch(quiet, { stage: "live" });
+      await ctx.db.patch(prep, { stage: "prep" });
+      const offer = (propertyId: typeof live, position: number, withdrawnAt?: number) =>
+        ctx.db.insert("propertyOffers", {
+          organizationId: orgA, propertyId, position, label: `Offer ${position}`, priceCents: 40_000_000,
+          contingencies: { inspection: true, financing: true, appraisal: true, saleOfBuyersHome: false },
+          createdAt: 1, updatedAt: 1, updatedBy: "user_test_default",
+          ...(withdrawnAt ? { withdrawnAt } : {}),
+        });
+      await offer(live, 0);
+      await offer(live, 1);
+      await offer(live, 2, 5);
+      // On a house that is not Live, offers are not shown.
+      await offer(prep, 0);
+      // Another workspace's house, Live with an offer, is not in this list at all.
+      await ctx.db.patch(theirs, { stage: "live" });
+      await ctx.db.insert("propertyOffers", {
+        organizationId: orgB, propertyId: theirs, position: 0, label: "Theirs", priceCents: 1,
+        contingencies: { inspection: false, financing: false, appraisal: false, saleOfBuyersHome: false },
+        createdAt: 1, updatedAt: 1, updatedBy: "user_b",
+      });
+    });
+    const rows = await asA.query(api.properties.list, {});
+    const counts = Object.fromEntries(rows.map((row) => [row.address, row.openOffers]));
+    expect(counts).toEqual({ "1 Live St": 2, "2 Prep St": null, "3 Quiet St": 0 });
+  });
+});
+
+describe("properties.get: the small copies for the photo strip", () => {
+  it("gives the small copy's address for the first 6 photos only, and none where a photo has no small copy", async () => {
+    const { t, asA } = await twoOrgs();
+    const id = await asA.mutation(api.properties.create, { address: "12 Palm Way" });
+    const originals = [];
+    const smalls = [];
+    for (let at = 0; at < 8; at++) {
+      originals.push(await storeFile(t, "image/jpeg"));
+      // The third photo came in without a small copy.
+      smalls.push(at === 2 ? null : await storeFile(t, "image/jpeg"));
+    }
+    expect(await asA.mutation(api.properties.addPhotos, { propertyId: id, storageIds: originals, smallStorageIds: smalls })).toEqual({
+      added: 8,
+      rejected: [],
+    });
+    const photos = (await asA.query(api.properties.get, { id }))!.photos;
+    expect(photos.map((photo) => photo.smallUrl !== null)).toEqual([true, true, false, true, true, true, false, false]);
+    expect(photos.every((photo) => photo.url !== null)).toBe(true);
+  });
+});

@@ -162,6 +162,12 @@ describe("the flyer editor", () => {
     openWords();
     expect((screen.getByLabelText("Description") as HTMLTextAreaElement).value).toBe("Kept words.");
     expect((screen.getByLabelText("Open house day and time") as HTMLInputElement).value).toBe("Saturday 1 to 4 pm");
+    // E-c: no grey text in the boxes; each example is a line under its box.
+    const said = (box: HTMLElement) => document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(screen.getByLabelText("Open house day and time")).not.toHaveAttribute("placeholder");
+    expect(said(screen.getByLabelText("Open house day and time"))).toBe("For example: Saturday 14 June, 1 to 4 pm");
+    expect(screen.getByLabelText(/Web address for a QR code/)).not.toHaveAttribute("placeholder");
+    expect(said(screen.getByLabelText(/Web address for a QR code/))).toBe("For example: yourname.com/12-palm-way");
     expect(screen.getByRole("button", { name: "Start again from the listing" })).toBeTruthy();
   });
 

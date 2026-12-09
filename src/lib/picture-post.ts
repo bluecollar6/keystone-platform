@@ -1,6 +1,7 @@
 import type { FlyerAgent, FlyerProperty } from "@/lib/flyer-content";
 import { LOOK_FONTS, cssFont, type Face } from "@/lib/look-fonts";
 import { inkOn, luminance, type Look } from "../../convex/lib/look";
+import { displayPhone } from "../../convex/lib/openHouseVisits";
 import type { SocialOccasion } from "../../convex/lib/propertyStages";
 
 /**
@@ -71,7 +72,8 @@ export function picturePostContent(
     big: occasion === "price_change" ? note : asking,
     small: occasion === "price_change" ? null : note,
     agentName: agent?.name?.trim() ?? "",
-    agentLines: [agent?.brokerageName, agent?.phone].map((part) => part?.trim() ?? "").filter(Boolean),
+    // The phone prints as the flyer's does: "(239) 555-0100" for a US number, anything else as typed.
+    agentLines: [agent?.brokerageName?.trim() ?? "", displayPhone(agent?.phone?.trim() ?? "")].filter(Boolean),
     fileName: (size) => `${slug}-${occasion.replace(/_/g, "-")}-${size}.png`,
   };
 }
