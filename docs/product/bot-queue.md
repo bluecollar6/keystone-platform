@@ -178,3 +178,29 @@ Colin answered the "waiting on me" list. Each line below is his decision; items 
 | E-m | A printable price history for the seller | price tool | ready |
 | E-H | ALL hidden screens: finish each one completely and switch it on (deals, templates, campaigns, newsletters, billing, agent websites, portal, QR codes, open house sign-in page, audiences, social, showings, admin, settings sub-pages, contact activity/compose). He will remove what he does not want after seeing them. | inventory first (what each needs to be complete; what needs a service he has not signed up for), then one screen at a time through plan, build, review, walk; a screen goes on READY_DASHBOARD_ROUTES only when nothing on it is untrue. The do-not-build list still stands. | inventory |
 
+### E-H: hidden screens, the order (from the read-only inventory, 2026-12-08)
+
+39 hidden pages. Facts that shape the work: (1) the one switch also SWAPS whole finished pages (Today, Settings overview, sign-up steps, the marketing home) for older versions, so it cannot simply be turned on; each piece needs its own switch. (2) The stand-in web address realplatform.com is written into about 20 places with no single constant (printed QR codes, email from-addresses, the texting application, screen text). (3) Plan send limits are never enforced, yet an alert says "Sends are blocked until you upgrade". (4) Trial end posts "Subscribe to continue" with no way to subscribe. (5) With ENABLE_DEMO_TOOLS on, some backend code reports success it did not achieve: never on in production. No cross-workspace leak was found in the 37 backend files read.
+
+| Step | Screen | Size | Needs a service? | What is untrue or missing today |
+|---|---|---|---|---|
+| H0 | Groundwork: a switch per screen; no whole-page swaps; one PLATFORM_DOMAIN constant; delete old Property flyers (A23) and the developer Debug page | medium | no | see above |
+| H1 | Contact Timeline and Activity tabs | small | no | works; Activity mostly empty until the portal exists |
+| H2 | Email templates | small | no | delete has no confirmation; category always "general"; deleting one used by an inactive campaign orphans it |
+| H3 | Notifications page and bell | small | no | heading "Alerts" vs menu "Notifications"; no unread count; the two untrue alert texts |
+| H4 | Settings: Team | small | no (Clerk works) | extra seats not billed |
+| H5 | Settings: Texting | small | Twilio to truly work | website box prefilled with the stand-in address; a sentence that would become untrue if keys were set |
+| H6 | Deals (+ Tasks "Link Transaction", contact Transactions/Documents tabs), then #23, #27, #28, #34 | medium, large with the four | no | 500-contact picker; documents are links only while the screen says "upload"; contact tab lists nothing |
+| H7 | Showings, rebuilt on the finished per-property showings | medium | no | lists only portal requests (never any); reply text never delivered |
+| H8 | Compose email on the contact page | small | Resend to send | refusal only after typing the whole email; C40 undecided |
+| H9 | Newsletters | medium | Resend | no up-front notice; plain HTML box; no send limit (B29); opt-in rule (C38); brokerage name (C39) |
+| H10 | Campaigns | medium-large | Resend | nothing on screen can put a contact into a campaign; no edit, no list of who is enrolled |
+| H11 | Audiences | medium | no | "Meta"/"Google" export downloads a file with only the header row; attorney check on uploading client lists |
+| H12 | QR codes and the open house sign-in page | medium | real web address (or the backend address as a stand-in), Turnstile | every printed code points at an address that does not answer |
+| H13 | Website builder, Domain, agent website and client portal | large | real domain, Turnstile, Cloudflare, Resend, MLS | client sign-up says "We have sent a login link" and sends nothing; search always empty; listing page has dead buttons; blog has no editor |
+| H14 | Billing and the sign-up Plan step | medium-large | Stripe | shows "STRIPE_SECRET_KEY not set"; usage meters imply limits |
+| H15 | Admin (Colin only) | large | no | Impersonate and re-sync are stubs; flags read by nothing |
+| H16 | Public Features and Pricing pages | medium | no | many untrue claims; "Commission tracking" matches the do-not-build list; "Is SMS TCPA compliant? Yes." is a legal claim |
+
+Ask Colin before building: the Social scheduler (on the "only if demand shows up" list, and it duplicates the finished social posts tool); the behavioural score / "Hot Leads" (leans toward the banned "likely to sell" scores, and is always empty until the portal is live). Replace with an honest "not connected yet" list rather than build: Integrations. Keep off until a paid service is chosen: email/phone Verify badges. Never switch on: the old full Today page, the old Settings overview (move their useful parts into the current pages).
+
