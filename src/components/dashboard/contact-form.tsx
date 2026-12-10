@@ -7,6 +7,7 @@ import { api } from "../../../convex/_generated/api";
 import { type Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
+import { TAG_LIMITS, TAG_SEPARATE_HINT, tagLimitProblem, tagsFromText, withTags } from "../../../convex/lib/tagText";
 import {
   Select,
   SelectTrigger,
@@ -166,11 +167,13 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
     Boolean(contact?.secondaryAddress),
   );
 
+  // "Buyer, Past Client" adds two tags; one already given (capitals aside) is not added again. The contact's own
+  // tags stay exactly as stored. What is wrong with the box (only commas, or over the caps) is said under it.
+  const typedTags = tagsFromText(newTag);
+  const tagProblem = newTag.trim() && typedTags.length === 0 ? TAG_LIMITS.noTag : tagLimitProblem(tags, withTags(tags, newTag));
   const handleAddTag = () => {
-    const tag = newTag.trim();
-    if (tag && !tags.includes(tag)) {
-      setTags([...tags, tag]);
-    }
+    if (typedTags.length === 0 || tagProblem) return;
+    setTags(withTags(tags, newTag));
     setNewTag("");
   };
 
@@ -197,14 +200,18 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
       setError("The household member\u2019s email does not look right. Check it and try again.");
       return;
     }
+    // Over the caps: said before anything is sent (the server checks the same).
+    const capProblem = tagLimitProblem(contact?.tags ?? [], withTags(tags, newTag));
+    if (capProblem) {
+      setError(capProblem);
+      return;
+    }
 
     setSaving(true);
     setError(null);
 
-    // A tag typed but not yet added still counts.
-    const pendingTag = newTag.trim();
-    const allTags =
-      pendingTag && !tags.includes(pendingTag) ? [...tags, pendingTag] : tags;
+    // Tags typed but not yet added still count, split on commas like the rest.
+    const allTags = withTags(tags, newTag);
 
     try {
       const data = {
@@ -446,13 +453,20 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
             }}
             id="contact-new-tag"
             className="flex-1"
-            aria-describedby="contact-new-tag-hint"
+            aria-describedby={tagProblem ? "contact-new-tag-hint contact-new-tag-problem" : "contact-new-tag-hint"}
           />
-          <Button size="sm" variant="outline" onClick={handleAddTag}>
+          <Button size="sm" variant="outline" onClick={handleAddTag} disabled={typedTags.length === 0 || Boolean(tagProblem)}>
             Add
           </Button>
         </div>
-        <p id="contact-new-tag-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Buyer or Past Client</p>
+        {tagProblem ? (
+          <p id="contact-new-tag-problem" className="mt-1.5 text-sm text-destructive">
+            {tagProblem}
+          </p>
+        ) : null}
+        <p id="contact-new-tag-hint" className="mt-1.5 text-xs text-muted-foreground">
+          {TAG_SEPARATE_HINT} For example: Buyer, Past Client
+        </p>
       </div>
 
       {/* Notes */}

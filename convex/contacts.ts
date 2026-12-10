@@ -125,7 +125,8 @@ export const update = mutation({
       if (value !== undefined) patch[key] = value;
     }
     if (updates.primaryName !== undefined) Object.assign(patch, contactNameFields(updates.primaryName));
-    if (updates.tags !== undefined) patch.tags = await tagsAsChanged(ctx, org._id, updates.tags);
+    // The contact's own tags stay exactly as stored; only typed ones are cleaned (lib/tagText tagsToStore).
+    if (updates.tags !== undefined) patch.tags = await tagsAsChanged(ctx, org._id, updates.tags, contact.tags);
 
     for (const field of clearFields ?? []) {
       if (updates[field] !== undefined)
@@ -390,7 +391,7 @@ export const updateTags = mutation({
     if (!contact || contact.organizationId !== org._id) {
       throw new Error("Contact not found");
     }
-    await ctx.db.patch(args.id, { tags: await tagsAsChanged(ctx, org._id, args.tags) });
+    await ctx.db.patch(args.id, { tags: await tagsAsChanged(ctx, org._id, args.tags, contact.tags) });
   },
 });
 

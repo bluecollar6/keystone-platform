@@ -17,6 +17,10 @@ describe("contact spreadsheet mapping", () => {
     expect(prepareImportRows([["Name"], ["Jane"], ["", ""]]).rows).toHaveLength(1);
     expect(() => prepareImportRows([["Name"], ["Jane", "Lost data"]])).toThrow("more values");
   });
+  it("E-f2: a file's tags and the batch's tags are split on commas the same way as everywhere else, each kept once", () => {
+    const mapped = mapContactRow(["Name", "Tags"], ["Jane", " Buyer,past   client, BUYER ,,"], { Name: "primaryName", Tags: "tags" }, "SOI, Past Client");
+    expect(mapped.tags).toEqual(["Buyer", "past client", "SOI"]);
+  });
   it("does not force SOI onto later non-SOI imports", () => {
     expect(mapContactRow(["Name"], ["Jane"], { Name: "primaryName" }).tags).toBeUndefined();
   });

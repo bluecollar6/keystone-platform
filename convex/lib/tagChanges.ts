@@ -1,5 +1,6 @@
 import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
+import { tagLimitProblem, tagsToStore } from "./tagText";
 
 /** A tag rename, or a removal that may move people to another tag. */
 export type TagChange = { kind: "rename" | "remove"; from: string; to?: string };
@@ -28,13 +29,32 @@ export function changedTags(tags: string[] | undefined, change: TagChange): stri
 export async function tagsAsChanged<T extends string[] | undefined>(
   ctx: MutationCtx,
   organizationId: Id<"organizations">,
-  tags: T,
+  given: T,
+  /** The contact's tags now (none for a new contact): left exactly as stored. */
+  stored: readonly string[] = [],
+  /** Check the caps on the tags being added (an agent's typing or a file); not for a sign-in adding a set tag. */
+  limits = true,
 ): Promise<T> {
-  if (!tags?.length) return tags;
-  const running = await ctx.db
-    .query("tagChanges")
-    .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))
-    .first();
-  if (!running) return tags;
-  return (changedTags(tags, running) ?? tags) as T;
+  if (given === undefined) return given;
+  let tags: string[] = given;
+  let had: readonly string[] = stored;
+  if (tags.length) {
+    const running = await ctx.db
+      .query("tagChanges")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))
+      .first();
+    // The rename or removal first, on the tags as given and as stored, so what it touches is still known as stored.
+    if (running) {
+      tags = changedTags(tags, running) ?? tags;
+      had = [...stored, ...(changedTags([...stored], running) ?? [])];
+    }
+  }
+  // The backstop for every screen and file: only typed text is cleaned ("Buyer, Past Client" is two tags, a tag
+  // already there, capitals aside, is not added again); the contact's own tags stay byte for byte.
+  const next = tagsToStore(tags, had);
+  if (limits) {
+    const problem = tagLimitProblem(had, next);
+    if (problem) throw new Error(problem);
+  }
+  return next as T;
 }

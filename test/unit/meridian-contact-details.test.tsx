@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { ContactDetails } from "@/components/dashboard/contact-details";
@@ -16,11 +17,15 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   contact: {} as Record<string, unknown>,
 }));
-vi.mock("@/lib/feature-readiness", () => ({ get developmentFeaturesEnabled() { return state.development; } }));
+vi.mock("@/lib/feature-readiness", () => ({
+  get developmentFeaturesEnabled() { return state.development; },
+  featureOn: () => state.development,
+}));
 vi.mock("@clerk/nextjs", () => ({
   useUser: () => ({ user: { id: "member" } }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("convex/react", () => ({ useMutation: () => state.save }));
 vi.mock("@/components/dashboard/verification-badges", () => ({
   VerificationBadges: () => <p>Verification controls</p>,
@@ -86,7 +91,54 @@ it("A2: the new tag box has no grey text; its example is a line under it", () =>
   render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
   const box = screen.getByLabelText("New tag");
   expect(box).not.toHaveAttribute("placeholder");
-  expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent).toBe("For example: Buyer");
+  expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Separate tags with commas. For example: Buyer, Past Client");
+});
+
+it("E-f2: tags typed with commas on the contact's page are added as separate tags, each once", async () => {
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.change(screen.getByLabelText("New tag"), { target: { value: "soi, Buyer,  Past   Client" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(state.save).toHaveBeenCalledWith({ id: "contact", tags: ["SOI", "Buyer", "Past Client"] }));
+});
+
+it("E-f2 review: the contact's own tags go back byte for byte; only Seller is added and only Seller is said", async () => {
+  state.contact = { tags: ["Buyer, VIP", "buyer", "Buyer"] };
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.change(screen.getByLabelText("New tag"), { target: { value: "Seller" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(state.save).toHaveBeenCalledWith({ id: "contact", tags: ["Buyer, VIP", "buyer", "Buyer", "Seller"] }));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Tagged as Seller"));
+});
+
+it("E-f2 review: a tag the contact has is said in the contact's own spelling, and nothing is sent", () => {
+  state.contact = { tags: ["Past client"] };
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.change(screen.getByLabelText("New tag"), { target: { value: "PAST  CLIENT" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(toast.success).toHaveBeenCalledWith("Already tagged as Past client");
+  expect(state.save).not.toHaveBeenCalled();
+});
+
+it("E-f2 review: only commas grey Add and say why under the box; so does a tag over 60 characters", () => {
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  const box = screen.getByLabelText("New tag");
+  fireEvent.change(box, { target: { value: ",, ," } });
+  expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+  expect(screen.getByText("Commas alone are not a tag: type a tag name.")).toBeInTheDocument();
+  expect(box).toHaveAccessibleDescription(expect.stringContaining("Commas alone are not a tag"));
+  fireEvent.change(box, { target: { value: "x".repeat(61) } });
+  expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+  expect(screen.getByText("A tag can be at most 60 characters.")).toBeInTheDocument();
+  fireEvent.change(box, { target: { value: "" } });
+  expect(screen.queryByText(/Commas alone|at most 60/)).not.toBeInTheDocument();
+});
+
+it("E-f2 review: a contact at 50 tags is told before anything is sent", () => {
+  state.contact = { tags: Array.from({ length: 50 }, (_, at) => `T${at}`) };
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.change(screen.getByLabelText("New tag"), { target: { value: "One more" } });
+  expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+  expect(screen.getByText("A contact can have at most 50 tags. Remove one before adding another.")).toBeInTheDocument();
 });
 
 it("submits a real contact-linked note through its form", async () => {

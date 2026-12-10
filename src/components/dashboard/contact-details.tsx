@@ -9,12 +9,13 @@ import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id, Doc } from "../../../convex/_generated/dataModel";
 import { STAGE_LABELS } from "../../../convex/lib/propertyStages";
+import { TAG_LIMITS, TAG_SEPARATE_HINT, joinTags, tagKey, tagLimitProblem, tagsFromText, withTags } from "../../../convex/lib/tagText";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { featureOn } from "@/lib/feature-readiness";
 import { bouncedLine } from "@/lib/email-bounce";
 import { VerificationBadges } from "./verification-badges";
 import { ContactTextingConsent, useTextingConsent } from "./contact-texting-consent";
@@ -305,6 +306,9 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
         </Link>
       </div>
     );
+  // What is wrong with the New tag box, said under it while Add is greyed: only commas, or over the caps.
+  const tagProblem =
+    tag.trim() && tagsFromText(tag).length === 0 ? TAG_LIMITS.noTag : tagLimitProblem(contact.tags ?? [], withTags(contact.tags ?? [], tag));
   // A hard bounce counts only while that address is still on the contact, so changing the email clears it.
   const bounceOf = (email: string | undefined) => {
     const at = email ? contact.emailBounces?.find((bounce) => bounce.address === email.trim().toLowerCase())?.at : undefined;
@@ -444,7 +448,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
           </form>
         )}
         <Tabs value={tab} onValueChange={(value) => setTab(String(value))}>
-          {developmentFeaturesEnabled && (
+          {featureOn("contactTabs") && (
             <div className="mb-6 overflow-x-auto">
               <TabsList>
                 <TabsTrigger value="household">Household</TabsTrigger>
@@ -499,7 +503,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 <p className={`${LABEL} mb-1.5`}>Added</p>
                 <span className={contact.createdAt ? "tabular-nums" : "text-muted-foreground/80"}>{date(contact.createdAt)}</span>
               </div>
-              {developmentFeaturesEnabled && (
+              {featureOn("behaviouralScore") && (
                 <div>
                   <p className={`${LABEL} mb-1.5`}>
                     Behavioral score
@@ -518,7 +522,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 </p>
               </section>
             )}
-            {canEdit && developmentFeaturesEnabled && (
+            {canEdit && featureOn("verifyBadges") && (
               <VerificationBadges contactId={contactId} contact={contact} />
             )}
           </TabsContent>
@@ -703,7 +707,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             <p className="text-sm leading-6 text-muted-foreground">No notes yet. Use Add note to record a call, a meeting, or anything worth remembering.</p>
           )}
         </section>
-        {developmentFeaturesEnabled && (
+        {featureOn("contactCompose") && (
           <section className="mt-8 space-y-2 border-t pt-7">
             <h3 className={`${LABEL} mb-3`}>Communication</h3>
             <Button
@@ -774,23 +778,32 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               className="mt-4 flex gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (tag.trim())
-                  void attempt(
-                    () =>
-                      updateTags({
-                        id: contactId,
-                        tags: [
-                          ...new Set([...(contact.tags ?? []), tag.trim()]),
-                        ],
-                      }),
-                    () => setTag(""),
-                    `Tagged as ${tag.trim()}`,
-                  );
+                // "Buyer, Past Client" adds two tags; one the contact already has (capitals aside) is not added again.
+                // The contact's own tags are sent back exactly as stored.
+                const current = contact.tags ?? [];
+                const next = withTags(current, tag);
+                const added = next.slice(current.length);
+                if (tagProblem) return;
+                if (added.length === 0) {
+                  const typed = tagsFromText(tag);
+                  if (typed.length) {
+                    // Said in the contact's own spelling.
+                    const named = typed.map((each) => current.find((have) => tagKey(have) === tagKey(each)) ?? each);
+                    toast.success(`Already tagged as ${joinTags([...new Set(named)])}`);
+                    setTag("");
+                  }
+                  return;
+                }
+                void attempt(
+                  () => updateTags({ id: contactId, tags: next }),
+                  () => setTag(""),
+                  `Tagged as ${joinTags(added)}`,
+                );
               }}
             >
               <Input
                 aria-label="New tag"
-                aria-describedby="contact-page-tag-hint"
+                aria-describedby={tagProblem ? "contact-page-tag-hint contact-page-tag-problem" : "contact-page-tag-hint"}
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
               />
@@ -798,12 +811,19 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 type="submit"
                 variant="outline"
                 size="sm"
-                disabled={saving || !tag.trim()}
+                disabled={saving || tagsFromText(tag).length === 0 || Boolean(tagProblem)}
               >
                 Add
               </Button>
             </form>
-            <p id="contact-page-tag-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Buyer</p>
+            <p id="contact-page-tag-hint" className="mt-1.5 text-xs text-muted-foreground">
+              {TAG_SEPARATE_HINT} For example: Buyer, Past Client
+            </p>
+            {tagProblem ? (
+              <p id="contact-page-tag-problem" className="mt-1.5 text-sm text-destructive">
+                {tagProblem}
+              </p>
+            ) : null}
             </>
           )}
         </section>

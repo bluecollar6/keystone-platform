@@ -361,7 +361,7 @@ export const addFromPaper = mutation({
         primaryEmail: clean.email,
         primaryPhone: clean.phone,
         source: "openHouse",
-        tags: await tagsAsChanged(ctx, org._id, ["Open House"]),
+        tags: await tagsAsChanged(ctx, org._id, ["Open House"], [], false),
         createdAt: now,
       });
       // An address that already asked to stop marketing emails stays stopped (also at an address shared with

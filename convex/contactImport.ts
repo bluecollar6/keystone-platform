@@ -175,7 +175,9 @@ export const importBatch = mutation({
             // Merge tags
             if (contact.tags && contact.tags.length > 0) {
               const existingTags = dupe.tags ?? [];
-              patch.tags = await tagsAsChanged(ctx, org._id, [...new Set([...existingTags, ...contact.tags])]);
+              // The contact's own tags stay exactly as stored; only the file's are cleaned. Over the caps: this row is
+              // not imported, and the row's message says why.
+              patch.tags = await tagsAsChanged(ctx, org._id, [...new Set([...existingTags, ...contact.tags])], existingTags);
             }
 
             if (Object.keys(patch).length > 0) {

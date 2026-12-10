@@ -1,4 +1,5 @@
 import { contactSourceFromText } from "../../convex/lib/contactSource";
+import { cleanTags } from "../../convex/lib/tagText";
 
 export const CONTACT_FIELDS = [
   { value: "__skip__", label: "— Skip —" },
@@ -147,7 +148,7 @@ export function mapContactRow(headers: string[], row: string[], mapping: Record<
     if (/^\d{1,4}$/.test(address.zip) && /^(?:[A-Z]{2})$/i.test(address.state)) address.zip = address.zip.padStart(5, "0");
     if (Object.values(address).some(Boolean)) contact[target] = address;
   }
-  const tags = [...new Set([fields.tags, batchTags].filter(Boolean).join(",").split(",").map((tag) => tag.trim()).filter(Boolean))];
+  const tags = cleanTags([fields.tags ?? "", batchTags ?? ""]);
   if (tags.length) contact.tags = tags;
   if (notes.length) contact.notes = notes.join("\n");
   return contact;

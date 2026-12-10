@@ -101,12 +101,11 @@ export const storeRegistration = internalMutation({
 
     if (contact) {
       // Update existing contact — add tag if not present
-      const tags = contact.tags ?? [];
-      if (!tags.includes(openHouseTag)) {
-        tags.push(openHouseTag);
-      }
+      // The contact's own tags stay exactly as stored; a sign-in is never refused for the caps.
+      const stored = contact.tags ?? [];
+      const tags = stored.includes(openHouseTag) ? [...stored] : [...stored, openHouseTag];
       await ctx.db.patch(contact._id, {
-        tags: await tagsAsChanged(ctx, args.organizationId, tags),
+        tags: await tagsAsChanged(ctx, args.organizationId, tags, stored, false),
         lastContactedAt: Date.now(),
       });
     } else {
@@ -119,7 +118,7 @@ export const storeRegistration = internalMutation({
         primaryEmail: email,
         primaryPhone: phone,
         source: "openHouse",
-        tags: await tagsAsChanged(ctx, args.organizationId, [openHouseTag]),
+        tags: await tagsAsChanged(ctx, args.organizationId, [openHouseTag], [], false),
         notes: args.buyingTimeline
           ? `Buying timeline: ${sanitize(args.buyingTimeline)}${args.preApproved ? " (Pre-approved)" : ""}`
           : undefined,
