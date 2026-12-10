@@ -9,7 +9,8 @@ import { agentDetails, headerName, incrementUsage, oneLine } from "./communicati
 import { logger } from "./lib/logger";
 import { refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
 import { composeProblem, marketingProblem, marketingProblemMessage, marketingProblems, senderAddress } from "./lib/marketingReady";
-import { NEWSLETTER_CHANGED_WHILE_SAVING, newsletterNameProblem, newsletterVersion, sendEndedAlert, type EndReason } from "./lib/newsletterText";
+import { NEWSLETTER_CHANGED_WHILE_SAVING, newsletterNameProblem, newsletterVersion, sendEndedAlert, sentAny, type EndReason } from "./lib/newsletterText";
+import { tagsAimedNow } from "./lib/tagChanges";
 import { TEMPLATE_LIMITS, byteSize, characterCount } from "./lib/templateText";
 import { mergeFields, substituteVariables } from "./templates";
 import { TAG_COUNT_CAP } from "./lib/contactPaging";
@@ -295,8 +296,8 @@ function refuseNotReady(org: Doc<"organizations">) {
   throw new Error(marketingProblemMessage(problem));
 }
 
-/** Marks a newsletter as sending from its first person, and starts it (only if this saves). */
-async function startSending(ctx: MutationCtx, id: Id<"newsletters">) {
+/** Marks a newsletter as sending from its first person, and starts it (only if this saves); a scheduled one is counted again first. */
+async function startSending(ctx: MutationCtx, id: Id<"newsletters">, { wasScheduled = false } = {}) {
   const now = Date.now();
   await ctx.db.patch(id, {
     status: "sending" as const,
@@ -307,8 +308,27 @@ async function startSending(ctx: MutationCtx, id: Id<"newsletters">) {
     refused: 0,
     unconfirmed: 0,
   });
-  await ctx.scheduler.runAfter(0, internal.newsletterActions.sendNewsletter, { newsletterId: id });
+  if (wasScheduled) await ctx.scheduler.runAfter(0, internal.newsletters.countThenSend, { newsletterId: id });
+  else await ctx.scheduler.runAfter(0, internal.newsletterActions.sendNewsletter, { newsletterId: id });
 }
+
+/**
+ * A scheduled newsletter was counted when it was scheduled, maybe days ago: whoever asked to stop since is no surprise
+ * when it ends. Its own step, since a count reads thousands of contacts and many can be due at once; if it fails, startDue sends it.
+ */
+export const countThenSend = internalMutation({
+  args: { newsletterId: v.id("newsletters") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const newsletter = await ctx.db.get(args.newsletterId);
+    if (newsletter?.status !== "sending") return null;
+    const recipientTags = await tagsAimedNow(ctx, newsletter.organizationId, newsletter.recipientTags);
+    const { count } = await countRecipients(ctx, newsletter.organizationId, { ...newsletter, recipientTags });
+    await ctx.db.patch(newsletter._id, { recipientCount: count });
+    await ctx.scheduler.runAfter(0, internal.newsletterActions.sendNewsletter, { newsletterId: newsletter._id });
+    return null;
+  },
+});
 
 /**
  * Send a draft now, or at `scheduledAt`. Everything that would stop it is refused here, with why.
@@ -511,7 +531,7 @@ export const reopen = mutation({
     const { org } = await getWritableOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
     if (!newsletter || newsletter.organizationId !== org._id) throw new Error("Newsletter not found");
-    if (newsletter.status !== "failed" || (newsletter.stats?.sent ?? 0) + (newsletter.unconfirmed ?? 0) > 0) {
+    if (newsletter.status !== "failed" || sentAny(newsletter)) {
       throw new Error("Only a newsletter that sent nothing can be opened again");
     }
     await ctx.db.patch(args.id, {
@@ -551,10 +571,11 @@ async function endSend(ctx: MutationCtx, newsletter: Doc<"newsletters">, reason?
   const gone = (newsletter.stats?.sent ?? 0) + (newsletter.unconfirmed ?? 0);
   // Everyone was gone through and the service refused every one of them.
   const why: EndReason | undefined = reason ?? (gone === 0 && refused > 0 ? "refused" : undefined);
-  // Fewer may have been left to send to than were counted when Send was pressed (they asked to stop, or their tag was
+  // Fewer may have been left to send to than were counted when it started (they asked to stop, or their tag was
   // removed): the count stays, so the end says so. More can only be when the count stopped at the most it reads.
   const counted = Math.max(newsletter.recipientCount ?? 0, gone + refused);
-  const over = { sendAfter: undefined, lastPageAt: undefined };
+  const fewerLeft = !why && gone + refused < counted ? true : undefined;
+  const over = { sendAfter: undefined, lastPageAt: undefined, fewerLeft };
   let ended: Partial<Doc<"newsletters">>;
   if (gone > 0) {
     ended = { status: "sent", sentAt: Date.now(), ...(why ? { stoppedEarly: true, stopReason: stopReasonOf(why) } : { recipientCount: counted }) };
@@ -573,7 +594,7 @@ async function endSend(ctx: MutationCtx, newsletter: Doc<"newsletters">, reason?
   await ctx.db.insert("alerts", {
     organizationId: newsletter.organizationId,
     type: "system",
-    message: sendEndedAlert(newsletter.name, { ...newsletter, ...ended }),
+    message: sendEndedAlert(newsletter.name, { ...newsletter, ...over, ...ended }),
     isRead: false,
     createdAt: Date.now(),
   });
@@ -695,7 +716,8 @@ export const claimPage = internalMutation({
       return { is: "over", stoppedButOn };
     }
 
-    const next = await nextPeople(ctx, newsletter, newsletter.sendAfter ?? 0);
+    const recipientTags = await tagsAimedNow(ctx, org._id, newsletter.recipientTags);
+    const next = await nextPeople(ctx, { ...newsletter, recipientTags }, newsletter.sendAfter ?? 0);
     stoppedButOn.push(...next.stoppedButOn);
     // Those the service refused before are tried again, so they are no longer counted as refused.
     const refused = Math.max(0, (newsletter.refused ?? 0) - next.people.filter((one) => one.refusedBefore).length);
@@ -812,7 +834,7 @@ export const startDue = internalMutation({
       .query("newsletters")
       .withIndex("by_status_and_scheduledAt", (q) => q.eq("status", "scheduled").gt("scheduledAt", 0).lte("scheduledAt", now))
       .take(RUN_MAX);
-    for (const newsletter of due) await startSending(ctx, newsletter._id);
+    for (const newsletter of due) await startSending(ctx, newsletter._id, { wasScheduled: true });
 
     const sending = await ctx.db
       .query("newsletters")

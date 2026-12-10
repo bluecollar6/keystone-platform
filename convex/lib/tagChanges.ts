@@ -1,4 +1,4 @@
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { OPEN_HOUSE_TAG, tagLimitProblem, tagsToStore } from "./tagText";
 
@@ -21,12 +21,23 @@ export function changedTags(tags: string[] | undefined, change: TagChange): stri
 /**
  * The tags a newsletter is sent to, after the change, or null when the change does not touch them. Until the change
  * has reached every contact (`finished` false) it is sent to both names, so one going out meanwhile misses nobody;
- * then only to the new one. A removed tag with no other in its place just goes: none left is nobody, never everyone.
+ * then only to the new one. A removed tag with no other in its place goes at once, though contacts further down still
+ * carry it: the agent was told it reaches nobody. None left is nobody, never everyone.
  */
 export function aimedTags(tags: string[] | undefined, change: TagChange, finished: boolean): string[] | null {
   if (!tags?.includes(change.from)) return null;
-  if (finished) return changedTags(tags, change);
-  return change.to !== undefined && !tags.includes(change.to) ? [...tags, change.to] : null;
+  if (finished || change.to === undefined) return changedTags(tags, change);
+  return !tags.includes(change.to) ? [...tags, change.to] : null;
+}
+
+/** The rename or removal still going through the workspace, if any. */
+const runningChange = (ctx: QueryCtx, organizationId: Id<"organizations">) =>
+  ctx.db.query("tagChanges").withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId)).first();
+
+/** The tags a newsletter going out now is sent to, when a change that is still running has not reached it yet. */
+export async function tagsAimedNow(ctx: QueryCtx, organizationId: Id<"organizations">, tags: string[] | undefined) {
+  const running = tags?.length ? await runningChange(ctx, organizationId) : null;
+  return (running && aimedTags(tags, running, false)) ?? tags;
 }
 
 /**
@@ -60,10 +71,7 @@ export async function tagsAsChanged<T extends string[] | undefined>(
   let tags: string[] = given;
   let had: readonly string[] = stored;
   if (tags.length) {
-    const running = await ctx.db
-      .query("tagChanges")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))
-      .first();
+    const running = await runningChange(ctx, organizationId);
     // The rename or removal first, on the tags as given and as stored, so what it touches is still known as stored.
     if (running) {
       tags = changedTags(tags, running) ?? tags;

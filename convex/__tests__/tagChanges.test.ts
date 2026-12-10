@@ -1,13 +1,16 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
-import { createTestConvex, createTestOrg, makeIdentity, signInOnline } from "./helpers.test";
+import { REPLIES_TO, createTestConvex, createTestOrg, makeIdentity, signInOnline, stubMarketingEnv } from "./helpers.test";
 import { TAG_CHANGE_BUSY, TAG_CHANGE_FIRST_ROWS, TAG_CHANGE_MAX_RESUMES, TAG_CHANGE_STUCK_MS, stoppedTagChangeMessage } from "../tags";
+
+vi.mock("../lib/platformDomain", async (original) => ({ ...(await original<object>()), PLATFORM_DOMAIN: "platform.test" }));
 
 /** These tests seed hundreds or thousands of rows: on a loaded machine they can take longer than the 5 s default. */
 const HEAVY_TEST_MS = 60_000;
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 async function workspace(people: number, tagged: (i: number) => string[] | undefined, deleted: (i: number) => boolean = (i) => i % 97 === 5) {
@@ -43,7 +46,7 @@ describe("tag rename and removal", () => {
   it("past 1,000, carries on in the background, says so while it runs, and reaches every contact, deleted ones too", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, asA, tagsOf, settle, elsewhere } = await workspace(1300, (i) => (i % 3 ? ["Lead"] : ["Lead", "Prospect"]));
     const first = await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
-    expect(first).toEqual({ updated: TAG_CHANGE_FIRST_ROWS, done: false });
+    expect(first).toMatchObject({ updated: TAG_CHANGE_FIRST_ROWS, done: false });
     expect(await asA.query(api.tags.changeInProgress, {})).toEqual({ kind: "rename", from: "Lead", to: "Prospect" });
 
     // A second change waits for this one.
@@ -92,6 +95,65 @@ describe("tag rename and removal", () => {
     expect(await changes(t)).toHaveLength(0);
   });
 
+  it("a draft scheduled while a long list of newsletters is gone through is looked for again at the end", { timeout: HEAVY_TEST_MS }, async () => {
+    const { t, org, asA, settle } = await workspace(0, () => undefined);
+    const ids = await t.run(async (ctx) => {
+      const made = [];
+      for (let i = 0; i < 250; i++) {
+        made.push(await ctx.db.insert("newsletters", { organizationId: org, name: "N", subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Lead"], status: "draft", createdAt: i }));
+      }
+      return made;
+    });
+    expect(await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" })).toMatchObject({ done: false });
+    // Past the first call's 100: the scheduled ones were gone through before it was one.
+    await t.run((ctx) => ctx.db.patch(ids[240], { status: "scheduled", scheduledAt: Date.now() + 1e9 }));
+    await settle();
+    const aimed = await t.run(async (ctx) => (await ctx.db.query("newsletters").collect()).map((each) => each.recipientTags));
+    expect(aimed.every((tags) => tags?.length === 1 && tags[0] === "Prospect")).toBe(true);
+  });
+
+  describe("a newsletter going out while a tag change is still running", () => {
+    /** One person who can get email, first or last of 1,300 tagged Lead, and a newsletter to Lead. */
+    const going = async (at: number) => {
+      stubMarketingEnv();
+      vi.stubEnv("RESEND_API_KEY", "re_test_key");
+      const all = await workspace(1300, () => ["Lead"], () => false);
+      await all.t.run((ctx) => ctx.db.patch(all.ids[at], { primaryEmail: "ann@example.com" }));
+      const newsletter = (status: "scheduled" | "sending") =>
+        all.t.run((ctx) => ctx.db.insert("newsletters", {
+          organizationId: all.org, name: "N", subject: "S", body: "<p>Hi</p>", recipientFilter: "tags", recipientTags: ["Lead"], status, replyTo: REPLIES_TO,
+          scheduledAt: 1, sendStartedAt: Date.now() + 1e6, createdAt: 1,
+        }));
+      const reached = async (newsletterId: Awaited<ReturnType<typeof newsletter>>) => {
+        const addresses: string[] = [];
+        for (;;) {
+          const page = await all.t.mutation(internal.newsletters.claimPage, { newsletterId });
+          if (page.is === "over") return addresses;
+          addresses.push(...page.people.map((one) => one.address));
+        }
+      };
+      const row = (id: Awaited<ReturnType<typeof newsletter>>) => all.t.run((ctx) => ctx.db.get(id));
+      return { ...all, newsletter, reached, row };
+    };
+
+    it("a removed tag reaches nobody from that moment, though the last contacts still carry it", { timeout: HEAVY_TEST_MS }, async () => {
+      const { t, asA, newsletter, reached, row, ids } = await going(1299);
+      const waiting = await newsletter("scheduled");
+      const under = await newsletter("sending");
+      expect(await asA.mutation(api.tags.remove, { tagName: "Lead" })).toMatchObject({ done: false });
+      expect((await t.run((ctx) => ctx.db.get(ids[1299])))?.tags).toEqual(["Lead"]);
+      expect((await row(waiting))?.recipientTags).toEqual([]);
+      expect(await reached(under)).toEqual([]);
+      expect(await row(under)).toMatchObject({ status: "failed", failedReason: "no_recipients" });
+    });
+
+    it("a renamed one reaches someone the rename has passed, also before it is the newsletter's turn", { timeout: HEAVY_TEST_MS }, async () => {
+      const { asA, newsletter, reached } = await going(0);
+      await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+      expect(await reached(await newsletter("sending"))).toEqual(["ann@example.com"]);
+    });
+  });
+
   it("a removal that moves people to another tag, past 1,000", { timeout: HEAVY_TEST_MS }, async () => {
     const { asA, tagsOf, settle } = await workspace(1600, (i) => (i % 2 ? ["Old", "Buyer"] : ["Buyer"]));
     expect(await asA.mutation(api.tags.remove, { tagName: "Old", reassignTo: "Past Client" })).toMatchObject({ done: false });
@@ -137,7 +199,10 @@ describe("tag rename and removal", () => {
 
   it("a change that keeps failing is given up after 3 resumes at the same page, with one alert, and can be run again", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, org, asA, tagsOf, settle } = await workspace(1300, () => ["Lead"]);
-    await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    const { startedAt = 0 } = await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    const why = (who = asA, since = startedAt) => who.query(api.tags.changeStopped, { kind: "rename", from: "Lead", to: "Prospect", startedAt: since });
+    expect(startedAt).toBeGreaterThan(0);
+    expect(await why()).toBeNull();
     // Every page from here fails: a cursor no page can be read from.
     const [running] = await changes(t);
     await t.run(async (ctx) => {
@@ -168,6 +233,10 @@ describe("tag rename and removal", () => {
     const given = await alerts();
     expect(given).toHaveLength(1);
     expect(given[0]).toMatchObject({ type: "system", message: "Renaming Lead to Prospect stopped part way. Run it again: contacts already changed are left as they are." });
+    // What the Tags page shows in place of "Renamed to Prospect"; not of a later change, nor to another workspace.
+    expect(await why()).toBe(given[0].message);
+    expect(await why(asA, Date.now() + 1)).toBeNull();
+    expect(await why(t.withIdentity(makeIdentity("org_b", "user_b")))).toBeNull();
     await t.mutation(internal.tags.resumeStalledTagChanges, {});
     expect(await alerts()).toHaveLength(1);
 

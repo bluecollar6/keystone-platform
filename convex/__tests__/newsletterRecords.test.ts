@@ -365,7 +365,7 @@ describe("what stops everyone stops the send, and it can carry on", () => {
       await asA.mutation(api.tags.remove, { tagName: "Buyers" });
       await send();
       expect(sent).toEqual([]);
-      const line = `${PAGE_PEOPLE} of ${PEOPLE} were sent. The rest were not sent. They could not get it any more: they may have asked to stop, been deleted or lost the tag.`;
+      const line = `${PAGE_PEOPLE} of ${PEOPLE} were sent. The rest were not sent. They were not sent it: since it was counted they may have asked to stop, been deleted, lost the tag, or no longer have an address that works.`;
       const ended = (await newsletter())!;
       expect(ended).toMatchObject({ status: "sent", recipientTags: ["Buyers"], recipientCount: PEOPLE, stats: { sent: PAGE_PEOPLE } });
       expect([sendingLine(ended), sentWord(ended)]).toEqual([line, "Sent to some"]);

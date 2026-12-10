@@ -21,6 +21,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OPEN_HOUSE_TAG, TAG_RENAME, renameTarget, tagNameProblem } from "../../../../../../convex/lib/tagText";
 
+type TagChange = { kind: "rename" | "remove"; from: string; to?: string };
+
 export default function TagManagerPage() {
   const canEdit = useCanEdit();
   const [saving, setSaving] = useState(false);
@@ -34,26 +36,22 @@ export default function TagManagerPage() {
   const renameMutation = useMutation(api.tags.rename);
   const removeMutation = useMutation(api.tags.remove);
   // A rename or removal still going through the contacts (past 500 of them it carries on in the background).
-  const running = useAuthedQuery(api.tags.changeInProgress) as
-    | { kind: "rename" | "remove"; from: string; to?: string }
-    | null
-    | undefined;
+  const running = useAuthedQuery(api.tags.changeInProgress) as TagChange | null | undefined;
   // The usual message, kept until the change has gone through every contact.
   const whenDone = useRef<string | null>(null);
-  const [waiting, setWaiting] = useState(0);
+  const [background, setBackground] = useState<(TagChange & { startedAt: number }) | null>(null);
+  // Why that change was given up part way, if it was: then it is said, and never the usual message.
+  const stopped = useAuthedQuery(api.tags.changeStopped, background ?? "skip") as string | null | undefined;
+  const givenUp = background && running === null ? stopped : null;
   useEffect(() => {
-    if (running === null && whenDone.current) {
-      toast.success(whenDone.current);
-      whenDone.current = null;
-    }
-  }, [running, waiting]);
-  const finished = (result: { done: boolean } | undefined, message: string) => {
-    if (result && !result.done) {
-      whenDone.current = message;
-      setWaiting((count) => count + 1);
-    } else {
-      toast.success(message);
-    }
+    if (running !== null || !background || stopped === undefined || !whenDone.current) return;
+    if (stopped === null) toast.success(whenDone.current);
+    whenDone.current = null;
+  }, [running, background, stopped]);
+  const finished = (result: { done: boolean; startedAt?: number }, change: TagChange, message: string) => {
+    if (result.done) return void toast.success(message);
+    whenDone.current = message;
+    setBackground({ ...change, startedAt: result.startedAt ?? 0 });
   };
 
   const [editingTag, setEditingTag] = useState<string | null>(null);
@@ -73,12 +71,14 @@ export default function TagManagerPage() {
     setSaving(true);
     setError("");
     try {
+      setBackground(null);
       const result = await renameMutation({ oldName, newName: target.name });
       finished(
         result,
+        { kind: "rename", from: oldName, to: target.name },
         target.joins
           ? TAG_RENAME.moved(target.name)
-          : result && result.done && result.updated === 0
+          : result.done && result.updated === 0
             ? TAG_RENAME.noContactYet(target.name)
             : TAG_RENAME.renamed(target.name),
       );
@@ -95,12 +95,12 @@ export default function TagManagerPage() {
     setSaving(true);
     setError("");
     try {
-      const result = await removeMutation({
-        tagName,
-        reassignTo: reassignTo !== "none" ? reassignTo : undefined,
-      });
+      setBackground(null);
+      const to = reassignTo !== "none" ? reassignTo : undefined;
+      const result = await removeMutation({ tagName, reassignTo: to });
       finished(
         result,
+        { kind: "remove", from: tagName, ...(to ? { to } : {}) },
         reassignTo !== "none"
           ? `${tagName} removed. Those contacts are now tagged ${reassignTo}.`
           : `${tagName} removed`,
@@ -141,9 +141,9 @@ export default function TagManagerPage() {
         </Link>
       </p>
 
-      {error && (
+      {(error || givenUp) && (
         <p role="alert" className="mt-5 rounded-lg bg-error-container px-4 py-3 text-sm text-error">
-          {error}
+          {error || givenUp}
         </p>
       )}
       {!canEdit && (

@@ -1286,6 +1286,8 @@ export default defineSchema({
     unconfirmed: v.optional(v.number()),
     // Closed after it stopped part-way, and why: the rest were not sent, and it can carry on.
     stoppedEarly: v.optional(v.boolean()),
+    // It went through everyone, and fewer were left to send to than were counted when it started.
+    fewerLeft: v.optional(v.boolean()),
     stopReason: v.optional(
       v.union(
         v.literal("stopped"), // by hand

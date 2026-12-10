@@ -153,13 +153,14 @@ describe("the list", () => {
     state.list = [
       row("all", { stats: stats(60) }),
       row("some", { stats: stats(20), stoppedEarly: true, stopReason: "busy" }),
-      row("fewer", { stats: stats(20) }),
+      row("fewer", { stats: stats(20), fewerLeft: true }),
+      row("older", { stats: stats(20) }), // saved before anything said why
       row("none", { stats: stats(0), unconfirmed: 20, stoppedEarly: true, stopReason: "stopped" }),
       row("doubt", { stats: stats(0), unconfirmed: 60 }),
     ];
     render(<NewslettersPage />);
     const badge = (name: string, word: string) => within(screen.getByRole("link", { name }).closest("li")!).getByText(word);
-    expect(badge("all", "Sent").className).toContain("success");
+    for (const name of ["all", "older"]) expect(badge(name, "Sent").className).toContain("success");
     for (const [name, word] of [["some", "Sent to some"], ["fewer", "Sent to some"], ["none", "Not confirmed"], ["doubt", "Not confirmed"]]) {
       expect(badge(name, word).className).not.toContain("success");
     }

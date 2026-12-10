@@ -58,12 +58,11 @@ const FAILED_WORDS: Record<NonNullable<Doc<"newsletters">["failedReason"]>, stri
 
 type Sending = Pick<
   Doc<"newsletters">,
-  "status" | "stats" | "refused" | "unconfirmed" | "recipientCount" | "stoppedEarly" | "stopReason" | "failedReason"
+  "status" | "stats" | "refused" | "unconfirmed" | "recipientCount" | "stoppedEarly" | "fewerLeft" | "stopReason" | "failedReason"
 >;
 
-/** It went through everyone, and fewer were there to send to than were counted when Send was pressed. */
-export const reachedFewer = (newsletter: Pick<Sending, "stats" | "refused" | "unconfirmed" | "recipientCount">): boolean =>
-  (newsletter.stats?.sent ?? 0) + (newsletter.refused ?? 0) + (newsletter.unconfirmed ?? 0) < (newsletter.recipientCount ?? 0);
+/** Some of it went, or may have: it can never be opened again as a draft. */
+export const sentAny = (newsletter: Pick<Sending, "stats" | "unconfirmed">): boolean => (newsletter.stats?.sent ?? 0) + (newsletter.unconfirmed ?? 0) > 0;
 
 /** How far a send has got, or how it ended when it did not simply reach everyone; null when there is nothing to add. */
 export function sendingLine(newsletter: Sending): string | null {
@@ -83,7 +82,9 @@ export function sendingLine(newsletter: Sending): string | null {
     refused ? `${refused} ${refused === 1 ? "was" : "were"} refused by the email service.` : "",
     unconfirmed ? `${unconfirmed} could not be confirmed, so they may or may not have got it.` : "",
     newsletter.stoppedEarly || tried < total ? "The rest were not sent." : "",
-    !newsletter.stoppedEarly && tried < total ? "They could not get it any more: they may have asked to stop, been deleted or lost the tag." : "",
+    !newsletter.stoppedEarly && newsletter.fewerLeft
+      ? "They were not sent it: since it was counted they may have asked to stop, been deleted, lost the tag, or no longer have an address that works."
+      : "",
     stopped,
   ]
     .filter(Boolean)
@@ -93,12 +94,12 @@ export function sendingLine(newsletter: Sending): string | null {
 /** How a newsletter that is over reads at a glance: "Sent" only when nothing says otherwise. */
 export function sentWord(newsletter: Sending): "Sent" | "Sent to some" | "Not confirmed" {
   if ((newsletter.stats?.sent ?? 0) === 0) return "Not confirmed";
-  return newsletter.stoppedEarly || reachedFewer(newsletter) ? "Sent to some" : "Sent";
+  return newsletter.stoppedEarly || newsletter.fewerLeft ? "Sent to some" : "Sent";
 }
 
 /** The notification when a send ended without surely reaching everyone, since nobody may have been watching. */
 export function sendEndedAlert(name: string, newsletter: Sending): string {
-  const onlyInDoubt = newsletter.status === "sent" && !newsletter.stoppedEarly && !newsletter.refused && !reachedFewer(newsletter);
+  const onlyInDoubt = newsletter.status === "sent" && !newsletter.stoppedEarly && !newsletter.refused && !newsletter.fewerLeft;
   const named = newsletter.status === "sent" && Boolean(newsletter.refused || newsletter.unconfirmed);
   return [
     `Your newsletter "${name}" ${onlyInDoubt ? "may not have reached everyone" : "did not go to everyone"}.`,

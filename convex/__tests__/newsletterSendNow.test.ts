@@ -281,6 +281,27 @@ describe("scheduled, and a sender that died", () => {
     expect((await get(t, id))?.status).toBe("sent");
   });
 
+  it("is counted again when its time comes: someone who asked to stop in between is no surprise at the end", async () => {
+    vi.useFakeTimers();
+    const { t, draft, asA } = await setup(3);
+    const id = await draft();
+    const { sent } = stubResend();
+    await asA.mutation(api.newsletters.schedule, { id, scheduledAt: Date.now() + 60 * 60 * 1000 });
+    expect((await get(t, id))?.recipientCount).toBe(3);
+    await t.run(async (ctx) => {
+      const one = (await ctx.db.query("contacts").collect()).find((contact) => contact.primaryEmail === "p1@example.com")!;
+      await ctx.db.patch(one._id, { unsubscribed: true });
+    });
+    vi.setSystemTime(Date.now() + 61 * 60 * 1000);
+    await tick(t);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(sent.map((email) => email.to).sort()).toEqual(["p0@example.com", "p2@example.com"]);
+    const after = await get(t, id);
+    expect(after).toMatchObject({ status: "sent", recipientCount: 2, stats: { sent: 2 } });
+    expect(after?.fewerLeft).toBeUndefined();
+    expect(await t.run((ctx) => ctx.db.query("alerts").collect())).toEqual([]);
+  });
+
   it("can be taken back before its time, and then never goes", async () => {
     vi.useFakeTimers();
     const { t, draft, asA } = await setup(1);

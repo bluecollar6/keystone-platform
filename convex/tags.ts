@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { logger } from "./lib/logger";
+import { sentAny } from "./lib/newsletterText";
 import { aimedTags, changedTags, startingTagAfter, type TagChange } from "./lib/tagChanges";
 import { contactsInOrder } from "./contacts";
 import { TAG_COUNT_CAP } from "./lib/contactPaging";
@@ -127,12 +128,14 @@ async function applyPage(
 const AIM_ROWS = 100;
 const AIM_CHARACTERS = 1_500_000;
 /** The ones that can still go to somebody, in the order they are re-aimed: first those that go by themselves. A
- * scheduled one may start meanwhile, and one being sent may stop: each is looked for again where it would be then. */
-const AIMED = ["scheduled", "sending", "stopped", "draft"] as const;
-type NewsletterPlace = { status: (typeof AIMED)[number]; after: number };
+ * scheduled one may start meanwhile, and one being sent may stop or fail: each is looked for again where it would be then. */
+const AIMED = ["scheduled", "sending", "stopped", "failed", "draft"] as const;
+/** When they take more than one call, a draft may be scheduled or sent in between, behind the place reached: those again. */
+const STEPS: readonly (typeof AIMED)[number][] = [...AIMED, "scheduled", "sending", "stopped"];
+type NewsletterPlace = { step: number; after: number };
 
 /** The workspace's newsletters of one kind, from `after` on. "stopped": ended part-way, so it can carry on. */
-const newslettersOf = (ctx: MutationCtx, organizationId: Id<"organizations">, { status, after }: NewsletterPlace) =>
+const newslettersOf = (ctx: MutationCtx, organizationId: Id<"organizations">, status: (typeof AIMED)[number], after: number) =>
   status === "stopped"
     ? ctx.db
         .query("newsletters")
@@ -144,31 +147,36 @@ const newslettersOf = (ctx: MutationCtx, organizationId: Id<"organizations">, { 
         .withIndex("by_organizationId_and_status", (q) => q.eq("organizationId", organizationId).eq("status", status).gt("_creationTime", after));
 
 /**
- * Re-aim the workspace's newsletters that can still go to somebody (AIMED; one that is over or failed keeps what it was
- * sent to) at the tag's new name. One already under way sends nobody twice: whoever has a record of it is left out. A
- * tag removed with nothing in its place stays on one under way, to say who it went to: nobody has it any more, so it
- * reaches nobody else and its end says so (newsletters.endSend). Returns where to carry on from when there are more
- * than one call takes, or null when all are done. Running a batch twice changes nothing.
+ * Re-aim the workspace's newsletters that can still go to somebody (AIMED; one that is over, or failed with some of it
+ * perhaps sent, keeps what it was sent to; one that failed with nothing sent can be tried again) at the tag's new name.
+ * One already under way sends nobody twice: whoever has a record of it is left out. A tag removed with nothing in its
+ * place stays on one under way, to say who it went to: it reaches nobody else (lib/tagChanges tagsAimedNow) and its end
+ * says so (newsletters.endSend). Returns where to carry on from when there are more than one call takes, or null when
+ * all are done. Running a batch twice changes nothing.
  */
 async function aimNewsletters(
   ctx: MutationCtx,
   organizationId: Id<"organizations">,
   { kind, from, to }: TagChange,
   finished: boolean,
-  start: NewsletterPlace = { status: "scheduled", after: 0 },
+  start?: NewsletterPlace,
 ): Promise<NewsletterPlace | null> {
   let rows = 0;
   let characters = 0;
-  for (const status of AIMED.slice(AIMED.indexOf(start.status))) {
+  // All in one call: nothing can have moved in between.
+  const end = start ? STEPS.length : AIMED.length;
+  for (let step = start?.step ?? 0; step < end; step++) {
+    const status = STEPS[step];
     const underWay = status === "sending" || status === "stopped";
     if (underWay && to === undefined) continue;
-    let after = status === start.status ? start.after : 0;
-    for await (const newsletter of newslettersOf(ctx, organizationId, { status, after })) {
-      const tags = aimedTags(newsletter.recipientTags, { kind, from, to }, finished);
+    let after = step === start?.step ? start.after : 0;
+    for await (const newsletter of newslettersOf(ctx, organizationId, status, after)) {
+      const keeps = status === "failed" && sentAny(newsletter);
+      const tags = keeps ? null : aimedTags(newsletter.recipientTags, { kind, from, to }, finished);
       if (tags) await ctx.db.patch(newsletter._id, { recipientTags: tags });
       after = newsletter._creationTime;
       characters += newsletter.body.length + JSON.stringify(newsletter.blocks ?? []).length;
-      if (++rows >= AIM_ROWS || characters >= AIM_CHARACTERS) return { status, after };
+      if (++rows >= AIM_ROWS || characters >= AIM_CHARACTERS) return { step, after };
     }
   }
   return null;
@@ -176,11 +184,12 @@ async function aimNewsletters(
 
 /** The change's cursor once its contacts are done and its newsletters are not: where they have got to. */
 const NEWSLETTERS_FROM = "newsletters:";
-const newslettersCursor = ({ status, after }: NewsletterPlace) => `${NEWSLETTERS_FROM}${status}:${after}`;
+const newslettersCursor = ({ step, after }: NewsletterPlace) => `${NEWSLETTERS_FROM}${step}:${after}`;
 function newslettersPlace(cursor: string): NewsletterPlace | null {
   if (!cursor.startsWith(NEWSLETTERS_FROM)) return null;
-  const [status, after] = cursor.slice(NEWSLETTERS_FROM.length).split(":");
-  return { status: AIMED.find((one) => one === status) ?? "scheduled", after: Number(after) };
+  const [step, after] = cursor.slice(NEWSLETTERS_FROM.length).split(":").map(Number);
+  // One written before the steps were numbered starts over: running a batch twice changes nothing.
+  return STEPS[step] ? { step, after } : { step: 0, after: 0 };
 }
 
 /**
@@ -188,12 +197,12 @@ function newslettersPlace(cursor: string): NewsletterPlace | null {
  * finished with them (continueTagChange then aims every one at the new name).
  */
 export const aimAtBothNames = internalMutation({
-  args: { changeId: v.id("tagChanges"), status: v.union(...AIMED.map((one) => v.literal(one))), after: v.number() },
+  args: { changeId: v.id("tagChanges"), step: v.number(), after: v.number() },
   returns: v.null(),
-  handler: async (ctx, { changeId, status, after }) => {
+  handler: async (ctx, { changeId, step, after }) => {
     const change = await ctx.db.get(changeId);
     if (!change || newslettersPlace(change.cursor)) return null;
-    const next = await aimNewsletters(ctx, change.organizationId, change, false, { status, after });
+    const next = await aimNewsletters(ctx, change.organizationId, change, false, { step, after });
     if (next) await ctx.scheduler.runAfter(0, internal.tags.aimAtBothNames, { changeId, ...next });
     return null;
   },
@@ -240,8 +249,11 @@ async function startTagChange(ctx: MutationCtx, org: Doc<"organizations">, chang
   });
   await ctx.scheduler.runAfter(0, internal.tags.continueTagChange, { changeId, cursor });
   if (!first.isDone && more) await ctx.scheduler.runAfter(0, internal.tags.aimAtBothNames, { changeId, ...more });
-  return { updated: first.updated, done: false };
+  return { updated: first.updated, done: false, startedAt: now };
 }
+
+/** `startedAt`: only when it carries on in the background, to ask how it ended (changeStopped). */
+const tagChangeResult = v.object({ updated: v.number(), done: v.boolean(), startedAt: v.optional(v.number()) });
 
 /**
  * Rename a tag across all contacts in the organization, and in the newsletters that can still go to somebody and the
@@ -252,7 +264,7 @@ export const rename = mutation({
     oldName: v.string(),
     newName: v.string(),
   },
-  returns: v.object({ updated: v.number(), done: v.boolean() }),
+  returns: tagChangeResult,
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
     // One name, as typed text is stored: never a comma tag, never over the length (the page says why first).
@@ -273,7 +285,7 @@ export const remove = mutation({
     tagName: v.string(),
     reassignTo: v.optional(v.string()),
   },
-  returns: v.object({ updated: v.number(), done: v.boolean() }),
+  returns: tagChangeResult,
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
     const problem = args.reassignTo === undefined ? null : tagNameProblem(args.reassignTo);
@@ -281,6 +293,21 @@ export const remove = mutation({
     // Single-spaced like a new name, so moving people never starts a second spelling of the tag.
     const to = args.reassignTo?.trim().replace(/\s+/g, " ");
     return await startTagChange(ctx, org, { kind: "remove", from: args.tagName, to });
+  },
+});
+
+/**
+ * Why the change started at `startedAt` is not done, when it was given up part way (its notification's words), or null.
+ * The Tags page asks once changeInProgress says nothing is running, so it never says done when it is not.
+ */
+export const changeStopped = query({
+  args: { kind: v.union(v.literal("rename"), v.literal("remove")), from: v.string(), to: v.optional(v.string()), startedAt: v.number() },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { startedAt, ...change }) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const message = stoppedTagChangeMessage(change);
+    const latest = await ctx.db.query("alerts").withIndex("by_organizationId", (q) => q.eq("organizationId", org._id)).order("desc").take(50);
+    return latest.some((alert) => alert.createdAt >= startedAt && alert.message === message) ? message : null;
   },
 });
 

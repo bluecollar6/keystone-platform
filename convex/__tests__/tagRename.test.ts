@@ -130,7 +130,7 @@ describe("E-f1b: newsletters that can still go to somebody and campaigns follow 
     return { ...all, newsletter, campaign, aimed, starts };
   };
 
-  it("drafts, scheduled, sending and stopped ones go to the new name, once; one that is over or failed and another workspace's stay", async () => {
+  it("drafts, scheduled, sending, stopped and failed ones go to the new name, once; one that is over, or failed with some perhaps sent, and another workspace's stay", async () => {
     const { t, owner, orgB, newsletter, aimed } = await withNewsletters();
     const sending = await newsletter(["Lead"], "sending");
     const stopped = await newsletter(["Lead", "Seller"], "sent");
@@ -138,13 +138,16 @@ describe("E-f1b: newsletters that can still go to somebody and campaigns follow 
     const draft = await newsletter(["Seller", "Lead"], "draft");
     const both = await newsletter(["Lead", "Leads"], "scheduled");
     const apart = await newsletter(["Seller"], "scheduled");
-    const kept = [await newsletter(["Lead"], "sent"), await newsletter(["Lead"], "failed"), await newsletter(["Lead"], "draft", orgB)];
+    const failed = await newsletter(["Lead"], "failed"); // "Try again" makes it a draft
+    const inDoubt = await newsletter(["Lead"], "failed");
+    await t.run((ctx) => ctx.db.patch(inDoubt, { unconfirmed: 1 }));
+    const kept = [await newsletter(["Lead"], "sent"), inDoubt, await newsletter(["Lead"], "draft", orgB)];
     await owner.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" });
     expect([...((await aimed(draft)) ?? [])].sort()).toEqual(["Leads", "Seller"]);
     expect(await aimed(both)).toEqual(["Leads"]);
     expect(await aimed(apart)).toEqual(["Seller"]);
     for (const id of kept) expect(await aimed(id)).toEqual(["Lead"]);
-    expect(await aimed(sending)).toEqual(["Leads"]);
+    expect([await aimed(sending), await aimed(failed)]).toEqual([["Leads"], ["Leads"]]);
     expect(await aimed(stopped)).toEqual(["Leads", "Seller"]);
     // Removed with nothing in its place: one under way keeps it, to say who it went to.
     await owner.mutation(api.tags.remove, { tagName: "Leads" });
@@ -176,7 +179,7 @@ describe("E-f1b: newsletters that can still go to somebody and campaigns follow 
         }
       });
       const left = () => t.run(async (ctx) => (await ctx.db.query("newsletters").collect()).filter((each) => each.recipientTags?.includes("Lead")).length);
-      expect(await owner.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" })).toEqual({ updated: 0, done: false });
+      expect(await owner.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" })).toMatchObject({ updated: 0, done: false });
       expect(await left()).toBe(130);
       // Renamed on again now, the 130 would end up aimed at Leads, which nobody has.
       expect(await owner.query(api.tags.changeInProgress, {})).toEqual({ kind: "rename", from: "Lead", to: "Leads" });

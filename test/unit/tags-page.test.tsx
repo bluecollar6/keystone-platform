@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({
   // A rename or removal still going through the contacts, and what the rename or remove call answers.
   tagChange: null as null | { kind: "rename" | "remove"; from: string; to?: string },
   mutate: vi.fn(),
+  // Why the change that ran in the background was given up, as the server answers it; undefined while it is asked.
+  stopped: null as string | null | undefined,
   tags: [{ name: "Buyer", count: 37 }] as { name: string; count: number }[],
   role: "owner",
   // False past 4,000 contacts: the counts are of the first 4,000 by name only.
@@ -24,12 +26,13 @@ vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
 }));
 vi.mock("@/hooks/use-authed-query", () => ({
-  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args?: unknown) => {
     const name = getFunctionName(ref);
     if (name === "organizations:getCurrent") return { _id: "org", ownerId: state.role === "owner" ? "owner" : "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "tags:list") return { tags: state.tags, complete: state.complete };
     if (name === "tags:changeInProgress") return state.tagChange;
+    if (name === "tags:changeStopped") return args === "skip" ? undefined : state.stopped;
     return undefined;
   },
 }));
@@ -38,6 +41,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   state.tagChange = null;
+  state.stopped = null;
   state.mutate = vi.fn();
   state.tags = [{ name: "Buyer", count: 37 }];
   state.role = "owner";
@@ -106,6 +110,25 @@ describe("Settings → Tags while a change goes through many contacts", () => {
     rerender(<TagManagerPage />);
     expect(toast.success).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith("Renamed to Warm");
+  });
+
+  it("given up part way: it says so and what to do, never that it is done", async () => {
+    state.mutate = vi.fn(async () => {
+      state.tagChange = { kind: "remove", from: "Buyer" };
+      return { updated: 500, done: false, startedAt: 7 };
+    });
+    const { rerender } = render(<TagManagerPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Delete" })));
+    // Nothing is said until the server has answered how it ended.
+    state.tagChange = null;
+    state.stopped = undefined;
+    rerender(<TagManagerPage />);
+    expect(toast.success).not.toHaveBeenCalled();
+    state.stopped = "Removing Buyer stopped part way. Run it again: contacts already changed are left as they are.";
+    rerender(<TagManagerPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent(state.stopped);
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
 
