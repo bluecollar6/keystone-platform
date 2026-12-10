@@ -57,7 +57,7 @@ export const submissionLimits = new RateLimiter(components.rateLimiter, {
   // `${organizationId}:${ip}`, so one address cannot flood every open house.
   openHouseIp: { kind: "fixed window", rate: OPEN_HOUSE_SIGN_INS_PER_MINUTE, period: MINUTE },
   openHouseIpAllCodes: { kind: "fixed window", rate: OPEN_HOUSE_SIGN_INS_ACROSS_PER_MINUTE, period: MINUTE },
-  // One open house, from any address: key the code; and one email or phone there, `${code}:${person}`. Apart from the
+  // One open house, from any address: key the code; and each email and phone there, `${code}:${person}`. Apart from the
   // contact form's, so a flood at one open house closes neither that form nor another open house.
   openHouseCode: { kind: "fixed window", rate: 60, period: 10 * MINUTE },
   openHousePerson: { kind: "fixed window", rate: 3, period: 10 * MINUTE },

@@ -101,7 +101,36 @@ async function holdersOfNumber(ctx: QueryCtx, organizationId: Id<"organizations"
     )
     .take(HOLDERS_READ);
   // A stale key never matches: the phone on file decides.
-  return [...byPhone, ...bySpouse].filter((holder) => [holder.primaryPhone, holder.spousePhone].some((one) => one && stopKey(one) === key));
+  return [...byPhone, ...bySpouse].filter((holder) => holds(holder, key));
+}
+
+const holds = (contact: Doc<"contacts">, key: string) => [contact.primaryPhone, contact.spousePhone].some((one) => one && stopKey(one) === key);
+
+/**
+ * Whether a living contact other than this one has the number (a stopKey), also with an extension after it, which is
+ * kept in the contact's key. Read as sms.contactsByKey does: ":" sorts just after "9", so from the number up to the
+ * number and ":" is every key that begins with it. Four more reads than holdersOfNumber, so only for one tick at a time.
+ */
+async function anotherHas(ctx: QueryCtx, contact: Doc<"contacts">, key: string): Promise<boolean> {
+  const others = (found: Doc<"contacts">[]) => found.some((holder) => holder._id !== contact._id && holds(holder, key));
+  if (others(await holdersOfNumber(ctx, contact.organizationId, key))) return true;
+  if (key.length !== 10) return false;
+  for (const prefix of [key, `1${key}`]) {
+    const byPhone = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId_and_deletedAt_and_phoneKey", (q) =>
+        q.eq("organizationId", contact.organizationId).eq("deletedAt", undefined).gt("phoneKey", prefix).lt("phoneKey", `${prefix}:`),
+      )
+      .take(HOLDERS_READ);
+    const bySpouse = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId_and_deletedAt_and_spousePhoneKey", (q) =>
+        q.eq("organizationId", contact.organizationId).eq("deletedAt", undefined).gt("spousePhoneKey", prefix).lt("spousePhoneKey", `${prefix}:`),
+      )
+      .take(HOLDERS_READ);
+    if (others([...byPhone, ...bySpouse])) return true;
+  }
+  return false;
 }
 
 /**
@@ -211,7 +240,7 @@ export async function recordSmsConsent(
   const now = Date.now();
   const contactStopped = contact.smsConsent === "revoked";
   const numberStopped = await numberStoppedAt(ctx, args.org._id, args.phone);
-  const anothers = (await holdersOfNumber(ctx, args.org._id, stopKey(args.phone))).some((holder) => holder._id !== contact._id);
+  const anothers = await anotherHas(ctx, contact, stopKey(args.phone));
   const detail =
     numberStopped !== null ? TICKED_STOPPED_NUMBER : contactStopped ? TICKED_AFTER_STOP : anothers ? TICKED_ANOTHERS_NUMBER : null;
   await ctx.db.insert("consentRecords", {

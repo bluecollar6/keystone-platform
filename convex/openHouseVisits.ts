@@ -160,6 +160,8 @@ export async function addVisitorContact(
  * house has happened ticks "First open house held". `visits`: the list before this visitor. While such a visitor is on
  * the list, later ones never tick it again, so an untick is not overruled; with every one of them removed, the next
  * one ticks it. One put on the list before the day came ticked nothing, so the day's own first visitor still does.
+ * The day has come once it has everywhere (about seven in the morning in Florida): one clock for this visitor and the
+ * earlier ones, so one who ticked it always counts as having done so.
  * Never unticked here. True when this visitor ticked it.
  */
 export async function tickFirstHeld(
@@ -167,11 +169,11 @@ export async function tickFirstHeld(
   property: Doc<"properties">,
   visits: Doc<"openHouseVisits">[],
   visitedOn: string,
-  today: string,
+  now: number,
 ): Promise<boolean> {
-  const held = (day: string, on: string) => day !== "" && day <= on;
-  if (property.stage !== "live" || !held(visitedOn, today)) return false;
-  if (visits.some((visit) => held(visit.visitedOn, agentToday(undefined, visit.createdAt)))) return false;
+  const held = (day: string, at: number) => day !== "" && day <= agentToday(undefined, at);
+  if (property.stage !== "live" || !held(visitedOn, now)) return false;
+  if (visits.some((visit) => held(visit.visitedOn, visit.createdAt))) return false;
   const ticked = new Set(property.completedSteps ?? []);
   if (ticked.has(OPEN_HOUSE_HELD_STEP)) return false;
   await ctx.db.patch(property._id, { completedSteps: [...ticked, OPEN_HOUSE_HELD_STEP] });
@@ -376,7 +378,7 @@ export const addFromPaper = mutation({
      * Without it, one of the two is asked for.
      */
     nameOnly: v.optional(v.boolean()),
-    /** The agent's today on their own calendar ("YYYY-MM-DD"): whether the open house day has come. */
+    /** The agent's today, still sent by the screen. Not used: whether the day has come is told by one clock (tickFirstHeld). */
     today: v.optional(v.string()),
   },
   returns: v.union(
@@ -522,7 +524,7 @@ export const addFromPaper = mutation({
       },
     });
 
-    const heldTicked = await tickFirstHeld(ctx, property, visits, clean.visitedOn, agentToday(args.today, now));
+    const heldTicked = await tickFirstHeld(ctx, property, visits, clean.visitedOn, now);
     const tick = heldTicked ? { heldTicked: true } : {};
 
     if (!matched) return { contactId, name: clean.name, outcome: "new" as const, sheetEmail: null, sheetPhone: null, ...tick };

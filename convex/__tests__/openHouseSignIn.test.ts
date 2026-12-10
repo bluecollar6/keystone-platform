@@ -339,6 +339,20 @@ describe("what the sign-in refuses", () => {
     for (const name of ["One", "Two", "Three"]) await s.signIn({ name, phone: "(239) 555-0101" });
     expect(await s.signIn({ name: "Four", phone: "239.555.0101" })).toEqual({ ok: false, message: SIGN_IN_OFTEN });
     expect(await s.signIn({ name: "Four", phone: "239-555-0102" })).toEqual({ ok: true });
+    // A new email beside the phone, or a new phone beside the email, does not begin it again.
+    expect(await s.signIn({ name: "Five", email: "five@example.test", phone: "2395550101" })).toEqual({ ok: false, message: SIGN_IN_OFTEN });
+    // Refused for the phone: the email was not counted.
+    for (const at of [1, 2, 3]) expect(await s.signIn({ name: `Five ${at}`, email: "five@example.test", phone: `239-555-020${at}` })).toEqual({ ok: true });
+    expect(await s.signIn({ name: "Five", email: "five@example.test", phone: "239-555-0209" })).toEqual({ ok: false, message: SIGN_IN_OFTEN });
+  });
+
+  it("one email sent again and again does not close the open house to anyone else", async () => {
+    const s = await setup();
+    const answers = [];
+    for (let at = 0; at < 70; at++) answers.push(await s.signIn({ name: `Again ${at}`, email: "again@example.test" }));
+    expect(answers.filter((answer) => answer.ok)).toHaveLength(3);
+    expect(answers.at(-1)).toEqual({ ok: false, message: SIGN_IN_OFTEN });
+    expect(await s.signIn({ name: "Honest Visitor", email: "honest@example.test" })).toEqual({ ok: true });
   });
 
   it("a flood at one open house: held to so many in ten minutes, the agent told once, and no other form or open house closed by it", async () => {
@@ -385,6 +399,30 @@ describe("what the agent sees of it", () => {
     expect(alerts.map((alert) => [alert.message, alert.contactId])).toEqual([
       ["Visitors are signing in at your open house at 7 Egret Court. The list is on the property's Open house page.", undefined],
     ]);
+  });
+
+  it("neither notification comes again once visitors are taken off the list", async () => {
+    const s = await setup();
+    const clear = () => s.t.run(async (ctx) => {
+      for (const visit of await ctx.db.query("openHouseVisits").collect()) await ctx.db.delete(visit._id);
+    });
+    const many = async (from: number, count: number) => {
+      for (let at = from; at < from + count; at++) {
+        if (at % 50 === 0) vi.setSystemTime(Date.now() + 11 * 60_000); // within the 60 of ten minutes
+        expect(await s.signIn({ name: `Visitor ${at}`, email: `v${at}@example.test` })).toEqual({ ok: true });
+      }
+    };
+    await many(1, 1);
+    await clear();
+    await many(2, 49);
+    expect((await s.rows()).alerts).toHaveLength(2);
+    await clear();
+    await many(51, 55);
+    expect((await s.rows()).alerts).toHaveLength(2);
+    // The next open house has its own.
+    const code = await s.owner.mutation(api.openHouseSignIn.makeCode, { propertyId: s.house, openHouseOn: "2026-12-13" });
+    await s.t.mutation(internal.openHouseSignIn.store, { code, name: "Tomorrow", email: "tomorrow@example.test", phone: "" });
+    expect((await s.rows()).alerts).toHaveLength(3);
   });
 
   it("the first sign-in on the day ticks First open house held once; one the evening before does not, and does not stop it", async () => {

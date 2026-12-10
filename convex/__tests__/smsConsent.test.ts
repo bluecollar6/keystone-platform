@@ -137,6 +137,31 @@ describe("texting consent from public forms", () => {
     expect((await contactByEmail(t, "d@example.test"))?.smsConsent).toBe("granted");
   });
 
+  it("nor does one for a number another contact has with an extension, or typed with one; a number that only begins alike is someone else's", async () => {
+    const { t, orgA, asA } = await twoOrgs();
+    const onFile = async (phone: string, spouse?: string) => {
+      const id = await createTestContact(t, orgA, { primaryPhone: phone });
+      if (spouse) await t.run((ctx) => ctx.db.patch(id, { spousePhone: spouse, spousePhoneKey: spouse.replace(/[^0-9]/g, "") }));
+    };
+    await onFile("239-555-0181 x12");
+    await onFile("1-239-555-0182 ext 4");
+    await onFile("239-555-0100", "239-555-0183 x7");
+    await onFile("239-555-0184");
+    // Not a US number, whatever its digits: nobody's 239-555-0185.
+    await onFile("+23 95550185 99");
+    const tick = async (at: number, phone: string) => {
+      await t.mutation(internal.portalData.storeContactForm, { organizationId: orgA, name: "Someone", email: `t${at}@example.test`, phone, smsConsent: true });
+      const made = await contactByEmail(t, `t${at}@example.test`);
+      const seen = await asA.query(api.consent.forContact, { contactId: made!._id });
+      return [made?.smsConsent, seen?.records[0].detail];
+    };
+    const not = [undefined, TICKED_ANOTHERS_NUMBER];
+    for (const [at, phone] of ["239-555-0181", "239-555-0182", "239-555-0183", "239-555-0184 x3", "239-555-0181 x15"].entries()) {
+      expect([phone, ...(await tick(at, phone))]).toEqual([phone, ...not]);
+    }
+    expect((await tick(9, "239-555-0185"))[0]).toBe("granted");
+  });
+
   it("a tick counts only for the number on the contact, and adds no number", async () => {
     const { t, orgA } = await twoOrgs();
     const other = await createTestContact(t, orgA, { primaryEmail: "other@example.test", primaryPhone: "239-555-0111" });

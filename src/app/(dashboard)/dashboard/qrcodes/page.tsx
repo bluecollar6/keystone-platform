@@ -120,7 +120,6 @@ export default function QRCodesPage() {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="contact">Contact</SelectItem>
-                  <SelectItem value="openHouse">Open House</SelectItem>
                   <SelectItem value="newConstruction">New Construction</SelectItem>
                 </SelectContent>
               </Select>

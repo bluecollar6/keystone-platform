@@ -22,7 +22,7 @@ import {
   signInProblems,
   timelineNote,
 } from "./lib/openHouseSignIn";
-import { OPEN_HOUSE_VISITS_MAX, agentToday, isRealDate, sameName, utcDay, visitDateLabel } from "./lib/openHouseVisits";
+import { OPEN_HOUSE_VISITS_MAX, isRealDate, sameName, utcDay, visitDateLabel } from "./lib/openHouseVisits";
 import { OPEN_HOUSE_UNAVAILABLE_MESSAGE, submissionLimits, verifyPublicChallenge } from "./lib/publicForms";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { addVisitorContact, differentEmail, differentPhone, holderNamed, holdersOf, likelierFirst, propertyIn, tickFirstHeld, visitsOf } from "./openHouseVisits";
@@ -50,7 +50,7 @@ export async function openHouseOf(ctx: QueryCtx | MutationCtx, code: string) {
   const property = await ctx.db.get(row.propertyId);
   if (!org || org.status === "canceled" || !property || property.organizationId !== org._id) return null;
   if (property.archivedAt !== undefined || property.stage === "closed") return null;
-  return { org, property, openHouseOn: row.openHouseOn, agentClerkUserId: row.agentClerkUserId };
+  return { org, property, openHouseOn: row.openHouseOn, agentClerkUserId: row.agentClerkUserId, row };
 }
 
 /** What the public sign-in page shows. No ids, and nothing about who has signed in. */
@@ -131,15 +131,20 @@ export const store = internalMutation({
   handler: async (ctx, args): Promise<SignInResult> => {
     const found = await openHouseOf(ctx, args.code);
     if (!found) return { ok: false, message: OPEN_HOUSE_UNAVAILABLE_MESSAGE };
-    const { org, property, openHouseOn } = found;
+    const { org, property, openHouseOn, row } = found;
     const now = Date.now();
     if (!signInOpen(openHouseOn, now)) return { ok: false, message: SIGN_IN_CLOSED };
     const problem = Object.values(signInProblems(args))[0];
     if (problem) return { ok: false, message: problem };
     const clean = cleanSignIn(args);
-    const person = clean.email ?? `phone:${contactPhoneKey(clean.phone) ?? clean.phone}`;
+    // The email and the phone each count, so neither can be used again and again beside a new one. Looked at before
+    // anything is counted: one refused here uses up none of what the open house's other visitors have.
+    const people = [clean.email, clean.phone && `phone:${contactPhoneKey(clean.phone) ?? clean.phone}`].filter((one) => !!one);
+    for (const person of people) {
+      if (!(await submissionLimits.check(ctx, "openHousePerson", { key: `${args.code}:${person}` })).ok) return { ok: false, message: SIGN_IN_OFTEN };
+    }
     if (!(await submissionLimits.limit(ctx, "openHouseCode", { key: args.code })).ok) return { ok: false, message: SIGN_IN_BUSY };
-    if (!(await submissionLimits.limit(ctx, "openHousePerson", { key: `${args.code}:${person}` })).ok) return { ok: false, message: SIGN_IN_OFTEN };
+    for (const person of people) await submissionLimits.limit(ctx, "openHousePerson", { key: `${args.code}:${person}` });
 
     // Full is said to everyone, someone already on the list too: it must not tell who is.
     const visits = await visitsOf(ctx, property._id);
@@ -188,10 +193,12 @@ export const store = internalMutation({
       enteredBy: "online",
       createdAt: now,
     });
-    await tickFirstHeld(ctx, property, visits, openHouseOn, agentToday(undefined, now));
+    await tickFirstHeld(ctx, property, visits, openHouseOn, now);
 
     // One notification for each open house day, at its first online sign-in; and one more should there be a great many.
-    const count = online(today) + 1;
+    // Counted on the day's own code, which never goes down: taking visitors off the list must not bring either again.
+    const count = row.scanCount + 1;
+    await ctx.db.patch(row._id, { scanCount: count });
     const message =
       count === 1 ? firstSignInAlert(property.address) : count === SIGN_INS_MANY ? manySignInsAlert(property.address, visitDateLabel(openHouseOn)) : null;
     if (message) await ctx.db.insert("alerts", { organizationId: org._id, type: "activity", message, isRead: false, createdAt: now });
@@ -279,6 +286,7 @@ export const makeCode = mutation({
       type: "openHouse",
       // The sign carries the page's own address, built from the web address of the day: never sent through /qr/.
       destinationUrl: "",
+      // Here: how many sign-ins were kept with it (store), also those since taken off the list.
       scanCount: 0,
       propertyId: property._id,
       openHouseOn: args.openHouseOn,

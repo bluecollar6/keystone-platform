@@ -668,6 +668,17 @@ describe("open house visitors: \"First open house held\" ticks itself, once", ()
     expect(await steps(base)).toEqual([OPEN_HOUSE_HELD_STEP]);
   });
 
+  it("before seven in the morning in Florida the day has not come: nothing is ticked, and after an untick nothing ticks it again", async () => {
+    const base = await setup();
+    vi.setSystemTime(new Date("2026-12-13T11:00:00Z"));
+    expect(await add(base, "Ana Ruiz", "2026-12-13", "2026-12-13")).not.toHaveProperty("heldTicked");
+    vi.setSystemTime(new Date("2026-12-13T18:00:00Z"));
+    expect(await add(base, "Bo Lee", "2026-12-13", "2026-12-13")).toMatchObject({ heldTicked: true });
+    await base.owner.mutation(api.properties.setStepDone, { id: base.house, key: OPEN_HOUSE_HELD_STEP, done: false });
+    expect(await add(base, "Cy Dunn", "2026-12-13", "2026-12-13")).not.toHaveProperty("heldTicked");
+    expect(await steps(base)).toEqual([]);
+  });
+
   it("already ticked by hand: left as it is, and nothing said; other steps are kept", async () => {
     const base = await setup();
     await base.t.run((ctx) => ctx.db.patch(base.house, { completedSteps: ["mls_entered", OPEN_HOUSE_HELD_STEP] }));
