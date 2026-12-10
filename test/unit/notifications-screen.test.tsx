@@ -54,7 +54,8 @@ afterEach(() => {
   state.dismissFailure = null;
 });
 
-const now = Date.now();
+// Midday: "3 hours ago" is then the same day whatever time the tests are run (before 3 in the morning it is "Yesterday").
+const now = new Date(2026, 11, 9, 12, 0).getTime();
 const rows = [
   { _id: "a1", type: "activity", message: "New text from Ann: hello", isRead: false, contactId: "c1", createdAt: now - 5 * 60_000 },
   { _id: "a2", type: "behavioral", message: "Bob looked at 4 homes today", isRead: false, createdAt: now - 3 * 3_600_000 },
@@ -69,6 +70,7 @@ const lastToast = () => state.toast.mock.calls.at(-1) as [string, ToastOptions];
 
 describe("the notifications page", () => {
   it("says it is loading, then lists them in plain words with no kind labels", () => {
+    vi.useFakeTimers({ now });
     const { rerender } = render(<AlertsPage />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading your notifications…");
     state.list = rows;
