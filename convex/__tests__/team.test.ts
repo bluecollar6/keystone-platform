@@ -159,6 +159,23 @@ describe("joining by invitation", () => {
     expect((await owner.query(api.users.list, {})).find((one) => one.clerkUserId === "user_new")).toMatchObject({ role: "assistant", unchosen: false });
   });
 
+  it.each([[INVITE_DAYS - 1, "agent", false], [INVITE_DAYS + 1, "assistant", true]] as const)(
+    "what was chosen %i days before they joined makes them '%s', and is not kept either way",
+    async (days, role, unchosen) => {
+      const { t, owner, orgA, join } = await team();
+      const joined = Date.now();
+      await t.run(async (ctx) => {
+        for (const email of ["new@example.test", "other@example.test"]) {
+          await ctx.db.insert("teamInvites", { organizationId: orgA, email, access: "edit", createdAt: joined - days * 24 * 60 * 60 * 1000 });
+        }
+      });
+      await join(joined, "org:member", "user_new", "new@example.test");
+      expect((await owner.query(api.users.list, {})).find((one) => one.clerkUserId === "user_new")).toMatchObject({ role, unchosen });
+      // The other one's is kept: it can still be sent again with what was chosen.
+      expect((await owner.query(api.users.invites, {}))?.map((one) => one.email)).toEqual(["other@example.test"]);
+    },
+  );
+
   it("another workspace's invitation to the same address counts for nothing here", async () => {
     const { t, stranger, join } = await team();
     await stranger.mutation(api.users.keepInvite, { email: "new@example.test", access: "edit" });
@@ -331,6 +348,12 @@ it("a person is told which of their own other workspaces they never finished set
   expect(await owner.query(api.organizations.unfinishedWorkspaces, {})).toEqual([]);
   await t.run((ctx) => ctx.db.patch(mine, { onboardingCompletedAt: 1 }));
   expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual([]);
+  // Found behind more finished or cancelled ones than anyone may own now.
+  for (let at = 0; at < WORKSPACES_OWNED_MAX; at++) {
+    await createTestOrg(t, { clerkOrgId: `org_old_${at}`, ownerId: "user_agent", subdomain: `old-${at}`, status: "canceled" });
+  }
+  await createTestOrg(t, { clerkOrgId: "org_later", ownerId: "user_agent", subdomain: "later" });
+  expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual(["org_later"]);
   await expect(t.query(api.organizations.unfinishedWorkspaces, {})).rejects.toThrow("Not authenticated");
 });
 

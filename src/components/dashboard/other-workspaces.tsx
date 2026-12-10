@@ -30,6 +30,7 @@ export function OtherWorkspaces({ here, owns }: { here: { id: string; name: stri
   const { user } = useUser();
   const { isLoaded, setActive, createOrganization, userMemberships } = useOrganizationList(LISTS);
   const mayOwnMore = useAuthedQuery(api.organizations.canStartWorkspace, owns ? "skip" : {}) as boolean | undefined;
+  const unfinishedIds = useAuthedQuery(api.organizations.unfinishedWorkspaces, {}) as string[] | undefined;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [asking, setAsking] = useState(false);
@@ -38,8 +39,11 @@ export function OtherWorkspaces({ here, owns }: { here: { id: string; name: stri
 
   if (!isLoaded || !here) return null;
   const others = (userMemberships.data ?? []).filter((one) => one.organization.id !== here.id);
-  // Nothing is offered until the server has said whether they may own another.
-  const canStart = !owns && user?.createOrganizationEnabled !== false && mayOwnMore !== undefined;
+  // Their own, made but never set up: finished first, before another is offered.
+  const unfinished = others.filter((one) => unfinishedIds?.includes(one.organization.id));
+  // Nothing is offered until the server has said whether they may own another, and whether one is waiting.
+  const canStart =
+    !owns && user?.createOrganizationEnabled !== false && mayOwnMore !== undefined && unfinishedIds !== undefined && unfinished.length === 0;
   if (others.length === 0 && !canStart && !userMemberships.isError) return null;
   // Kept for the person, not the workspace: it would turn up as unsaved changes to their style in the other one.
   const unsaved = Boolean(user && readPersonalizeDraft(user.id));
@@ -50,11 +54,11 @@ export function OtherWorkspaces({ here, owns }: { here: { id: string; name: stri
     forgetPersonalizeDrafts();
     openPage(page);
   }
-  async function go(id: string) {
+  async function go(id: string, page: string) {
     setBusy(true);
     setProblem("");
     try {
-      await open(id, "/dashboard");
+      await open(id, page);
     } catch {
       setProblem("The workspace could not be opened. Please try again.");
       setBusy(false);
@@ -89,15 +93,29 @@ export function OtherWorkspaces({ here, owns }: { here: { id: string; name: stri
           <Button size="sm" variant="outline" onClick={() => void userMemberships.revalidate?.()}>Try again</Button>
         </div>
       ) : null}
+      {unfinished.length > 0 ? (
+        <p className="text-sm leading-6 text-muted-foreground">
+          You started a workspace of your own and have not finished setting it up. You carry on where you stopped.
+        </p>
+      ) : null}
       {others.length > 0 ? (
         <ul className="flex flex-wrap gap-2">
-          {others.map((one) => (
-            <li key={one.organization.id}>
-              <Button variant="outline" className="h-auto min-h-10 whitespace-normal py-2" disabled={busy} onClick={() => void go(one.organization.id)}>
-                Open {one.organization.name}
-              </Button>
-            </li>
-          ))}
+          {others.map((one) => {
+            const { id, name } = one.organization;
+            const toFinish = unfinished.includes(one);
+            return (
+              <li key={id}>
+                <Button
+                  variant="outline"
+                  className="h-auto min-h-10 whitespace-normal py-2"
+                  disabled={busy}
+                  onClick={() => void go(id, toFinish ? "/dashboard/onboarding" : "/dashboard")}
+                >
+                  {toFinish ? `Finish setting up ${name}` : `Open ${name}`}
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       {canStart && !mayOwnMore ? <p className="text-sm leading-6 text-muted-foreground">{OWNS_THE_MOST}</p> : null}

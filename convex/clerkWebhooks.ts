@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { getOrgUser } from "./auth";
 import { logger } from "./lib/logger";
-import { WORKSPACES_OWNED_MAX, ownerGoneAlert, roleFor, teamEmail } from "./lib/team";
+import { WORKSPACES_OWNED_MAX, inviteOver, ownerGoneAlert, roleFor, teamEmail } from "./lib/team";
 
 // Retain the latest event even after deletion. For equal timestamps prefer less access.
 async function acceptMembershipEvent(ctx: MutationCtx, args: { clerkOrgId: string; clerkUserId: string; timestamp: number }, accessRank: number) {
@@ -138,8 +138,8 @@ function detailsFrom(said: { email?: string; name?: string; imageUrl?: string },
  * Handle organizationMembership.created and .updated webhooks from Clerk.
  * Links a user to an organization in Convex, with the role worked out from
  * Clerk's (admin or member) and what an admin chose for them when inviting
- * them (lib/team roleFor). Someone whose address has no invitation here can
- * only look until an admin chooses.
+ * them (lib/team roleFor). Someone whose address has no invitation here, or one
+ * that had run out, can only look until an admin chooses.
  */
 export const handleMembershipCreated = internalMutation({
   args: {
@@ -169,17 +169,19 @@ export const handleMembershipCreated = internalMutation({
 
     const existing = await getOrgUser(ctx, org._id, args.clerkUserId);
     const email = teamEmail(args.email ?? existing?.email ?? "");
-    const invite = email
+    const kept = email
       ? await ctx.db
           .query("teamInvites")
           .withIndex("by_organizationId_and_email", (q) => q.eq("organizationId", org._id).eq("email", email))
           .unique()
       : null;
+    // Its link had run out when they joined: they came another way, and nobody has chosen for that.
+    const invite = kept && !inviteOver(kept.createdAt, args.timestamp) ? kept : null;
     const viewOnly = existing?.viewOnly ?? (invite && invite.access !== "admin" ? invite.access === "look" : undefined);
     const role = roleFor(args.role, org.ownerId === args.clerkUserId, viewOnly, existing?.role);
     if (!await acceptMembershipEvent(ctx, args, { assistant: 1, agent: 2, admin: 3, owner: 4 }[role])) return null;
-    // Used: they have joined.
-    if (invite) await ctx.db.delete(invite._id);
+    // Used, or run out: they have joined.
+    if (kept) await ctx.db.delete(kept._id);
     if (existing) {
       await ctx.db.patch(existing._id, { role, viewOnly, ...detailsFrom(args, existing) });
       return existing._id;

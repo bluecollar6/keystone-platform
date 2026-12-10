@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   mine: {} as Record<string, unknown>,
   mayCreate: true,
   mayOwnMore: true as boolean | undefined,
+  unfinished: [] as string[] | undefined,
   noOrganization: false,
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -67,6 +68,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (args === "skip") return undefined;
     const name = getFunctionName(ref);
     if (name === "organizations:canStartWorkspace") return state.mayOwnMore;
+    if (name === "organizations:unfinishedWorkspaces") return state.unfinished;
     return name === "users:list" ? state.people : state.invites;
   },
 }));
@@ -77,16 +79,17 @@ const person = (id: string, name: string, role: TeamMember["role"], more: Partia
 const list = (data: unknown[] = [], more = {}) => ({
   data, isFetching: false, isError: false, hasNextPage: false, fetchNext: vi.fn(), revalidate: vi.fn(async () => undefined), ...more,
 });
-const invitation = (email: string, role = "org:member", createdAt = new Date(Date.now() - DAY)) => ({
-  id: `inv_${email}`, emailAddress: email, role, createdAt, revoke: () => did("clerk cancel", email),
+const invitation = (email: string, role = "org:member", createdAt = new Date(Date.now() - DAY), status = "pending") => ({
+  id: `inv_${email}_${createdAt.getTime()}`, emailAddress: email, role, createdAt, status, revoke: () => did("clerk cancel", email),
 });
+const ranOut = (email: string, daysAgo = 40) => invitation(email, "org:member", new Date(Date.now() - daysAgo * DAY), "expired");
 const row = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
 const choice = (label: string) => screen.getByRole("radio", { name: new RegExp(`^${label}`) });
 
 beforeEach(() => {
   Object.assign(state, {
     me: "user_owner", invites: [], calls: [], fail: {}, invitations: list(), memberships: list(), most: 20, count: 4,
-    mine: list([{ organization: { id: "org_here", name: "Reyes Realty" } }]), mayCreate: true, mayOwnMore: true, noOrganization: false,
+    mine: list([{ organization: { id: "org_here", name: "Reyes Realty" } }]), mayCreate: true, mayOwnMore: true, unfinished: [], noOrganization: false,
     people: [person("owner", "Olive", "owner"), person("admin", "Adam", "admin"), person("agent", "Zed", "agent"), person("viewer", "Vera", "assistant")],
   });
 });
@@ -211,6 +214,15 @@ describe("inviting", () => {
     expect(document.body.textContent).not.toContain("Raw words");
   });
 
+  it("says what joining with a different address means, which is not the same for an admin", () => {
+    openForm();
+    const help = () => document.getElementById("invite-email-help");
+    expect(help()).toHaveTextContent("If they join with a different address, they can only look until you choose.");
+    fireEvent.click(choice("Admin"));
+    expect(help()).toHaveTextContent("If they join with a different address, they are still an admin.");
+    expect(help()).not.toHaveTextContent("only look");
+  });
+
   it("is off, and says why, when the workspace is full", () => {
     state.count = 20;
     render(<TeamPage />);
@@ -220,7 +232,7 @@ describe("inviting", () => {
   });
 });
 
-describe("open invitations", () => {
+describe("invitations", () => {
   it("say who, what they will be able to do, and when the link ends", () => {
     state.invites = [{ email: "wren@example.test", access: "look" }];
     state.invitations = list([
@@ -230,7 +242,7 @@ describe("open invitations", () => {
     ]);
     render(<TeamPage />);
     expect(row("Wren@example.test")).toHaveTextContent("Can only look");
-    expect(row("Wren@example.test")).toHaveTextContent("Sent Jan 5, 2026. The link ran out on Feb 4, 2026. Send it again.");
+    expect(row("Wren@example.test")).toHaveTextContent("Sent Jan 5, 2026. The link has run out, so it no longer works. Send it again.");
     expect(row("boss@example.test")).toHaveTextContent("Admin");
     expect(row("boss@example.test")).toHaveTextContent("The link works until");
     expect(row("odd@example.test")).toHaveTextContent("Can only look, until you choose");
@@ -290,6 +302,65 @@ describe("open invitations", () => {
     expect(state.calls.at(-1)).toEqual(["users:forgetInvite", { email: "wren@example.test" }]);
   });
 
+  it("asks for those that ran out too, and lists one only while its choice is kept and nothing later went to that address", () => {
+    state.invites = [{ email: "old@example.test", access: "edit" }, { email: "wren@example.test", access: "look" }, { email: "twice@example.test", access: "edit" }];
+    state.invitations = list([
+      ranOut("Old@example.test"), ranOut("gone@example.test"), ranOut("wren@example.test"), invitation("wren@example.test"), ranOut("twice@example.test", 90), ranOut("twice@example.test", 45),
+    ]);
+    render(<TeamPage />);
+    expect(state.asked).toMatchObject({ invitations: { status: ["pending", "expired"] } });
+    expect(row("Old@example.test")).toHaveTextContent("Can edit");
+    expect(row("Old@example.test")).toHaveTextContent("The link has run out, so it no longer works. Send it again.");
+    expect(screen.queryByText("gone@example.test")).toBeNull();
+    expect(row("wren@example.test")).toHaveTextContent("The link works until");
+    expect(screen.getAllByText("twice@example.test")).toHaveLength(1);
+  });
+
+  it("one that ran out can be sent again or removed though the sign-in service refuses to cancel it, and someone new can be invited at that address", async () => {
+    state.invites = [{ email: "old@example.test", access: "edit" }];
+    state.invitations = list([ranOut("old@example.test")]);
+    state.fail["clerk cancel"] = { status: 422 };
+    render(<TeamPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Send again to old@example.test" }));
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith(expect.stringContaining("Invitation sent to old@example.test again.")));
+    expect(state.calls.slice(1)).toEqual([
+      ["users:keepInvite", { email: "old@example.test", access: "edit" }],
+      ["clerk invite", { emailAddress: "old@example.test", role: "org:member" }],
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove invitation to old@example.test" }));
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("The invitation to old@example.test is removed."));
+    expect(state.calls.at(-1)).toEqual(["users:forgetInvite", { email: "old@example.test" }]);
+    state.calls = [];
+    fireEvent.click(screen.getByRole("button", { name: "Invite someone" }));
+    fireEvent.change(screen.getByLabelText("Their email address"), { target: { value: "old@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    await waitFor(() => expect(state.calls.map(([name]) => name)).toEqual(["users:keepInvite", "clerk invite"]));
+  });
+
+  it("one that ran out stays, and says so, when the sign-in service cannot be reached or the choice cannot be forgotten", async () => {
+    state.invites = [{ email: "old@example.test", access: "edit" }];
+    state.invitations = list([ranOut("old@example.test")]);
+    state.fail["clerk cancel"] = new Error("offline");
+    render(<TeamPage />);
+    const remove = screen.getByRole("button", { name: "Remove invitation to old@example.test" });
+    fireEvent.click(remove);
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith("The invitation could not be removed. Please try again."));
+    expect(state.calls.map(([name]) => name)).toEqual(["clerk cancel"]);
+    state.fail = { "users:forgetInvite": new Error("offline") };
+    fireEvent.click(remove);
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(2));
+    expect(state.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("an open one the sign-in service refuses to cancel is never called cancelled", async () => {
+    state.invitations = list([invitation("wren@example.test")]);
+    state.fail["clerk cancel"] = { status: 422 };
+    render(<TeamPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel invitation to wren@example.test" }));
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith("The invitation could not be cancelled. Please try again."));
+    expect(state.calls.map(([name]) => name)).toEqual(["clerk cancel"]);
+  });
+
   it("says so when they cannot be loaded", () => {
     const failed = list([], { isError: true });
     state.invitations = failed;
@@ -344,7 +415,7 @@ describe("changing what someone can do", () => {
   it("asks an admin to choose for someone nobody has chosen for, and 'only look' can be that choice", async () => {
     state.people = [person("owner", "Olive", "owner"), person("new", "Nia", "assistant", { unchosen: true })];
     render(<TeamPage />);
-    expect(row("Nia")).toHaveTextContent("Choose what they can do.");
+    expect(row("Nia")).toHaveTextContent("Nobody has chosen what they can do yet, so for now they can only look. Choose what they can do.");
     fireEvent.click(screen.getByRole("button", { name: "Change access for Nia" }));
     expect(await screen.findByText("Choose one to save it.")).toBeInTheDocument();
     fireEvent.click(choice("Can only look"));
@@ -439,6 +510,20 @@ describe("other workspaces", () => {
     state.fail = {};
     fireEvent.click(open);
     await waitFor(() => expect(state.calls.at(-1)).toEqual(["open page", "/dashboard"]));
+  });
+
+  it("one of their own they never finished is finished first: it opens where they stopped, and no new one is offered", async () => {
+    Object.assign(state, { me: "user_agent", unfinished: undefined });
+    state.mine = list([{ organization: { id: "org_b", name: "Coast Homes" } }, { organization: { id: "org_mine", name: "Zed's" } }]);
+    const { rerender } = render(<TeamPage />);
+    expect(screen.queryByRole("button", { name: "Start a new workspace" })).toBeNull();
+    state.unfinished = ["org_mine", "org_left"];
+    rerender(<TeamPage />);
+    expect(screen.getByText("You started a workspace of your own and have not finished setting it up. You carry on where you stopped.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start a new workspace" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open Coast Homes" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Finish setting up Zed's" }));
+    await waitFor(() => expect(state.calls).toEqual([["clerk open", { organization: "org_mine" }], ["open page", "/dashboard/onboarding"]]));
   });
 
   it("is not there for an owner with nowhere else to go, nor offered where the sign-in service does not allow it", () => {

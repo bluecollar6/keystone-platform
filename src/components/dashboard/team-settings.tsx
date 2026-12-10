@@ -17,7 +17,10 @@ import {
   TEAM_WORDS,
   accessLabel,
   accessOf,
+  cannotBeCancelled,
   clerkRoleFor,
+  inviteEnds,
+  inviteOver,
   isTeamEmail,
   signInProblem,
   teamEmail,
@@ -99,7 +102,7 @@ export function TeamSettings() {
   const manages = me?.role === "owner" || me?.role === "admin";
   const choices = useAuthedQuery(api.users.invites, manages ? {} : "skip") as Array<{ email: string; access: Access }> | null | undefined;
   const { organization, invitations, memberships } = useOrganization({
-    invitations: manages ? { infinite: true, pageSize: 50, status: ["pending"] } : undefined,
+    invitations: manages ? { infinite: true, pageSize: 50, status: ["pending", "expired"] } : undefined,
     memberships: manages ? { infinite: true, pageSize: 50 } : undefined,
   });
   useEveryPage(invitations);
@@ -134,7 +137,22 @@ export function TeamSettings() {
 
   const most = organization?.maxAllowedMemberships ?? 0;
   const full = most > 0 && (organization?.membersCount ?? 0) >= most;
-  const open = invitations?.data ?? [];
+  const choiceFor = (email: string) => choices?.find((one) => one.email === teamEmail(email))?.access;
+  // The sign-in service keeps an invitation that ran out for good, and may refuse to cancel it. So one is listed only
+  // while what was chosen for it is kept on our side, and only when no later invitation went to the same address.
+  const all = invitations?.data ?? [];
+  const open = all.filter((one) => one.status !== "expired");
+  const listed = all.filter(
+    (one) =>
+      one.status !== "expired" ||
+      (choiceFor(one.emailAddress) !== undefined &&
+        !all.some(
+          (other) =>
+            other.id !== one.id &&
+            teamEmail(other.emailAddress) === teamEmail(one.emailAddress) &&
+            (other.status !== "expired" || new Date(other.createdAt) > new Date(one.createdAt)),
+        )),
+  );
   const joining =
     memberships && !memberships.isFetching
       ? (memberships.data ?? []).filter((one) => {
@@ -242,7 +260,7 @@ export function TeamSettings() {
                 {access ? null : <p className="text-xs leading-5 text-muted-foreground">{OWNER_MEANS}</p>}
                 {manages && person.unchosen ? (
                   <p className="mt-1 text-xs font-medium leading-5">
-                    They joined without an invitation from this page, so for now they can only look. Choose what they can do.
+                    Nobody has chosen what they can do yet, so for now they can only look. Choose what they can do.
                   </p>
                 ) : null}
               </div>
@@ -278,19 +296,15 @@ export function TeamSettings() {
       </ul>
 
       {manages ? (
-        <OpenInvitations
+        <Invitations
           list={invitations}
-          accessFor={(email, clerkRole) =>
-            clerkRole === "org:admin"
-              ? "admin"
-              : choices === undefined
-                ? undefined
-                : (choices?.find((one) => one.email === teamEmail(email))?.access ?? null)
-          }
+          rows={listed}
+          accessFor={(email, clerkRole) => (clerkRole === "org:admin" ? "admin" : choices === undefined ? undefined : (choiceFor(email) ?? null))}
           onAgain={send}
-          onCancelled={async (email) => {
-            await forgetInvite({ email }).catch(() => undefined);
+          onForget={async (email) => {
+            const forgotten = await forgetInvite({ email }).then(() => true, () => false);
             await invitations?.revalidate?.();
+            return forgotten;
           }}
           most={most}
         />
@@ -377,7 +391,10 @@ function InviteForm({
           aria-invalid={problem ? true : undefined}
         />
         <p id="invite-email-help" className="mt-1.5 text-xs leading-5 text-muted-foreground">
-          For example: ana@example.com. They get an email with a link that works for {INVITE_DAYS} days. If they join with a different address, they can only look until you choose.
+          For example: ana@example.com. They get an email with a link that works for {INVITE_DAYS} days.{" "}
+          {access === "admin"
+            ? "If they join with a different address, they are still an admin."
+            : "If they join with a different address, they can only look until you choose."}
         </p>
       </div>
       <AccessChoices name="invite-access" value={access} onChange={setAccess} />
@@ -390,25 +407,29 @@ function InviteForm({
   );
 }
 
-type Invitations = NonNullable<ReturnType<typeof useOrganization>["invitations"]>;
+type InvitationList = ReturnType<typeof useOrganization>["invitations"];
+type Invitation = NonNullable<NonNullable<InvitationList>["data"]>[number];
 
-function OpenInvitations({
+function Invitations({
   list,
+  rows,
   accessFor,
   onAgain,
-  onCancelled,
+  onForget,
   most,
 }: {
-  list: ReturnType<typeof useOrganization>["invitations"] | undefined;
+  list: InvitationList | undefined;
+  rows: Invitation[];
   /** Null: nobody chose. Undefined: what was chosen is not loaded yet. */
   accessFor: (email: string, clerkRole: string) => Access | null | undefined;
   onAgain: (email: string, access: Access) => Promise<string | null>;
-  onCancelled: (email: string) => Promise<void>;
+  /** Forget what was chosen; whether that worked. */
+  onForget: (email: string) => Promise<boolean>;
   most: number;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
-  const rows = list?.data ?? [];
+  const over = (one: Invitation) => one.status === "expired" || inviteOver(new Date(one.createdAt).getTime(), now);
   if (list?.isError) {
     return (
       <div className="space-y-3">
@@ -419,39 +440,46 @@ function OpenInvitations({
   }
   if (rows.length === 0) return null;
 
-  async function act(one: NonNullable<Invitations["data"]>[number], again: boolean) {
+  async function act(one: Invitation, again: boolean) {
     const email = one.emailAddress;
     const access = accessFor(email, one.role);
     // Never sent again with less, or more, than was chosen.
     if (busy || (again && access === undefined)) return;
     setBusy(one.id);
+    const ended = over(one);
+    const notCancelled = ended ? "The invitation could not be removed. Please try again." : "The invitation could not be cancelled. Please try again.";
     try {
       await one.revoke();
     } catch (error) {
-      setBusy(null);
-      toast.error(signInProblem(error, again ? TEAM_WORDS.inviteFailed : "The invitation could not be cancelled. Please try again.", most));
-      return;
+      // A link that has run out lets nobody in, so it need not be cancelled, and the sign-in service may refuse to.
+      if (!(ended && cannotBeCancelled(error))) {
+        setBusy(null);
+        toast.error(signInProblem(error, again ? TEAM_WORDS.inviteFailed : notCancelled, most));
+        return;
+      }
     }
     if (again) {
       const refused = await onAgain(email, access ?? "look");
       if (refused) {
-        await onCancelled(email);
+        await onForget(email);
         toast.error(`${refused} The earlier invitation to ${email} no longer works, so invite them again.`);
       } else toast.success(`Invitation sent to ${email} again. The link in the earlier email no longer works.`);
     } else {
-      await onCancelled(email);
-      toast.success(`The invitation to ${email} is cancelled.`);
+      const forgotten = await onForget(email);
+      // One that ran out leaves the list only when what was chosen for it is forgotten.
+      if (ended && !forgotten) toast.error(notCancelled);
+      else toast.success(ended ? `The invitation to ${email} is removed.` : `The invitation to ${email} is cancelled.`);
     }
     setBusy(null);
   }
 
   return (
-    <section aria-labelledby="open-invitations" className="space-y-4">
-      <h4 id="open-invitations" className="font-display text-lg">Open invitations</h4>
+    <section aria-labelledby="invitations" className="space-y-4">
+      <h4 id="invitations" className="font-display text-lg">Invitations</h4>
       <ul className={`divide-y divide-border overflow-hidden ${CARD}`}>
         {rows.map((one) => {
           const sent = new Date(one.createdAt).getTime();
-          const ends = sent + INVITE_DAYS * 24 * 60 * 60 * 1000;
+          const ended = over(one);
           const access = accessFor(one.emailAddress, one.role);
           return (
             <li key={one.id} className="flex flex-wrap items-center gap-4 px-5 py-4 sm:px-6">
@@ -461,7 +489,7 @@ function OpenInvitations({
                   {access ? accessLabel(access) : access === null ? "Can only look, until you choose" : "Loading what you chose for them…"}
                 </p>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  Sent {day(sent)}. {ends > now ? `The link works until ${day(ends)}.` : `The link ran out on ${day(ends)}. Send it again.`}
+                  Sent {day(sent)}. {ended ? "The link has run out, so it no longer works. Send it again." : `The link works until ${day(inviteEnds(sent))}.`}
                 </p>
               </div>
               <div className="flex gap-2">
@@ -475,8 +503,14 @@ function OpenInvitations({
                 >
                   Send again
                 </Button>
-                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void act(one, false)} aria-label={`Cancel invitation to ${one.emailAddress}`}>
-                  Cancel invitation
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy !== null}
+                  onClick={() => void act(one, false)}
+                  aria-label={`${ended ? "Remove" : "Cancel"} invitation to ${one.emailAddress}`}
+                >
+                  {ended ? "Remove invitation" : "Cancel invitation"}
                 </Button>
               </div>
             </li>

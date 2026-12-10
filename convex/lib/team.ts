@@ -11,7 +11,8 @@ export const ACCESS_CHOICES: ReadonlyArray<{ access: Access; label: string; mean
   {
     access: "edit",
     label: "Can edit",
-    means: "Can add and change contacts, houses and tasks. Cannot change the workspace's settings or its people.",
+    means:
+      "Can add, change and delete contacts, houses, tasks and tags, send emails to clients, and use the tools that cost money, like making videos and having the assistant read a listing. Cannot change your website, mailing address or web address, or who is in the workspace.",
   },
   {
     access: "look",
@@ -91,6 +92,15 @@ export const teamFull = (most: number) =>
 
 /** How long an invitation's link works: the sign-in service's own limit. */
 export const INVITE_DAYS = 30;
+const INVITE_MS = INVITE_DAYS * 24 * 60 * 60 * 1000;
+export const inviteEnds = (sentAt: number) => sentAt + INVITE_MS;
+/** Whether an invitation's link had run out by `at`: what was chosen for it then counts for nothing. */
+export const inviteOver = (sentAt: number, at: number) => inviteEnds(sentAt) < at;
+/**
+ * Whether the sign-in service refused to cancel an invitation because of what it is (run out, or gone) and not because
+ * it could not be reached or will not let this person. Its codes for it are not documented.
+ */
+export const cannotBeCancelled = (error: unknown) => [400, 404, 409, 410, 422].includes((error as { status?: number } | null)?.status ?? 0);
 
 /**
  * Plain words for an error from the sign-in service. It gives a code and an HTTP status; its own sentences are never

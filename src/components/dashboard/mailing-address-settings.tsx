@@ -33,8 +33,7 @@ export function MailingAddressSettings() {
       toast.success(current.trim() ? "Mailing address saved." : "Mailing address removed. Marketing emails will not be sent until you add one.");
       setAddress(null);
     } catch (error) {
-      const message = serverMessage(error, "The address could not be saved. Please try again.");
-      toast.error(message.startsWith("Forbidden") ? "Only the owner or an admin can change the mailing address." : message);
+      toast.error(serverMessage(error, "The address could not be saved. Please try again."));
     } finally {
       setSaving(false);
     }

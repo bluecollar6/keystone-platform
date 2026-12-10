@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { canManageTeam } from "./lib/permissions";
-import { INVITE_DAYS, TEAM_INVITES_MAX, TEAM_MAX, TEAM_WORDS, isTeamEmail, teamEmail, type Access, type TeamMember } from "./lib/team";
+import { TEAM_INVITES_MAX, TEAM_MAX, TEAM_WORDS, inviteOver, isTeamEmail, teamEmail, type Access, type TeamMember } from "./lib/team";
 
 const access = v.union(v.literal("admin"), v.literal("edit"), v.literal("look"));
 
@@ -51,7 +51,10 @@ export const list = query({
   },
 });
 
-/** What was chosen for each open invitation, for the people who manage the team; null for everyone else. */
+/**
+ * What was chosen for each invitation, for the people who manage the team; null for everyone else. One whose link has
+ * run out is among them until it is sent again or removed: the page lists those only while a choice is kept here.
+ */
 export const invites = query({
   args: {},
   handler: async (ctx): Promise<Array<{ email: string; access: Access }> | null> => {
@@ -99,11 +102,11 @@ export const keepInvite = mutation({
       .withIndex("by_organizationId_and_email", (q) => q.eq("organizationId", org._id))
       .take(TEAM_INVITES_MAX);
     // Full: what was chosen for links that have run out makes room, and is not counted.
-    const over = Date.now() - INVITE_DAYS * 24 * 60 * 60 * 1000;
-    const ended = open.length >= TEAM_INVITES_MAX ? open.filter((row) => row.createdAt < over) : [];
+    const now = Date.now();
+    const ended = open.length >= TEAM_INVITES_MAX ? open.filter((row) => inviteOver(row.createdAt, now)) : [];
     for (const row of ended) await ctx.db.delete(row._id);
     if (open.length - ended.length >= TEAM_INVITES_MAX) throw new Error(TEAM_WORDS.tooManyInvites);
-    await ctx.db.insert("teamInvites", { organizationId: org._id, email, access: args.access, createdAt: Date.now() });
+    await ctx.db.insert("teamInvites", { organizationId: org._id, email, access: args.access, createdAt: now });
     return null;
   },
 });
