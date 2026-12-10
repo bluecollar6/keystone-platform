@@ -45,9 +45,9 @@ export const campaignFrom = (value: string | string[] | undefined): string | nul
  * The one form for a new template and for changing one: name, subject and the email, with the fields that can be
  * filled in, a preview with an example contact, and the same checks the server makes. Leaving with changes not saved
  * asks first. Someone who may not edit sees the template and its preview, read only. `from` is the campaign it was
- * opened from, gone back to once saved.
+ * opened from, gone back to once saved. `made`: this one was made a moment ago, and the new-template page led here.
  */
-export function TemplateForm({ template, canEdit, from = null }: { template?: SavedTemplate; canEdit: boolean; from?: string | null }) {
+export function TemplateForm({ template, canEdit, from = null, made = false }: { template?: SavedTemplate; canEdit: boolean; from?: string | null; made?: boolean }) {
   const router = useRouter();
   const listed = useAuthedQuery(api.templates.list, template ? {} : "skip") as
     | { templates: Array<{ _id: string; usedIn: string[] }>; usedInComplete: boolean }
@@ -70,6 +70,9 @@ export function TemplateForm({ template, canEdit, from = null }: { template?: Sa
   const [form, setForm] = useState<Copy>(() => copyOf(template));
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Set at once, where `saving` waits for the next drawing: two quick presses make one template. Let go only when a save
+  // is refused: after one that worked, this page stays on the screen until the next has loaded.
+  const working = useRef(false);
   const [error, setError] = useState("");
   const changed = !same(form, loaded);
   // The rich editor reads its text only when it is made, so it is made afresh (a new key) whenever the form is
@@ -105,8 +108,9 @@ export function TemplateForm({ template, canEdit, from = null }: { template?: Sa
     event.preventDefault();
     setTried(true);
     setError("");
-    if (problems.name || problems.subject || problems.body) return;
+    if (working.current || problems.name || problems.subject || problems.body) return;
     const sent = form;
+    working.current = true;
     setSaving(true);
     try {
       if (template) {
@@ -128,11 +132,11 @@ export function TemplateForm({ template, canEdit, from = null }: { template?: Sa
         const id = await create({ name: sent.name, subject: sent.subject, body: sent.body });
         setLoaded(sent);
         toast.success(from ? "Template created. Now choose it in your campaign." : "Template created");
-        router.push(from ?? `${LIST}/${id}`);
+        router.push(from ?? `${LIST}/${id}?made=1`);
       }
     } catch (cause) {
       setError(serverMessage(cause, "The template could not be saved. Try again."));
-    } finally {
+      working.current = false;
       setSaving(false);
     }
   }
@@ -190,6 +194,11 @@ export function TemplateForm({ template, canEdit, from = null }: { template?: Sa
         <h1 className="text-2xl text-primary">{heading}</h1>
         <p className="mt-1 text-sm text-muted-foreground">An email you write once and reuse as the steps of a campaign.</p>
         {usedLine ? <p className="mt-1 text-sm">{usedLine}</p> : null}
+        {made && !changed ? (
+          <p role="status" className="mt-3 rounded-lg bg-success-container px-4 py-3 text-sm text-success">
+            Saved. It is in your templates, ready to choose in a campaign. You can still change it here.
+          </p>
+        ) : null}
       </div>
       {savedElsewhere && changed ? (
         <div role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
@@ -257,10 +266,10 @@ export function TemplateForm({ template, canEdit, from = null }: { template?: Sa
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={saving}>
-          {saving ? "Saving…" : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : "Create template"}
+          {saving ? (editing ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : "Create template"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
-          {changed ? "Not saved yet." : ""}
+          {saving ? "" : changed ? "Not saved yet." : editing ? "Saved." : ""}
         </span>
       </div>
       {leaveWarning}

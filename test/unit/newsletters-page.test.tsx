@@ -276,10 +276,10 @@ describe("writing one", () => {
     state.sender = { ...READY, nameMissing: true, agent: { ...READY.agent, agentName: "Sam & Co" } };
     await openOne({ ...base, body: "<p>From {{agentName}}</p>" });
     expect(screen.getByLabelText("Email preview")).toHaveTextContent("From Sam & Co");
-    expect(screen.getByText("No name is saved for you, so the email says Sam & Co there. Add your name in Personalize, or type it in yourself.")).toBeInTheDocument();
+    expect(screen.getByText("The email says Sam & Co where your name goes. Add your name in Personalize, or type it in yourself.")).toBeInTheDocument();
     cleanup();
     await openOne(base);
-    expect(screen.queryByText(/No name is saved/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/where your name goes/)).not.toBeInTheDocument();
   });
 
   it("an email too long to keep is said on the screen, not sent to the server; an unfinished draft is still saved", async () => {

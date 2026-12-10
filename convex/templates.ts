@@ -47,6 +47,15 @@ export function mergeFields(
 }
 
 /**
+ * Whether {{agentName}} comes out as the workspace's name, for a preview to say so: nobody saved a name, or the one on
+ * the team record is the workspace's own (someone let in before they answered "Your name" is recorded under it).
+ */
+export async function nameIsWorkspaces(ctx: QueryCtx, org: Doc<"organizations">, clerkUserId: string, name: string | undefined) {
+  if (!name) return true;
+  return name === org.name.trim() && !(await styleOf(ctx, org._id, clerkUserId))?.name?.trim();
+}
+
+/**
  * Replace template variables with actual contact/org data, in one pass (text
  * that was put in is never read again). For an HTML body ("html") every value
  * is escaped, so a name can never become a link or markup; for a subject or a
@@ -175,7 +184,8 @@ export async function campaignAgent(
  *
  * Someone who may not edit is never given the phone or the email (the team list does not give them either): those come
  * back "" and `withheld` says which ones the sent email does carry. `signInEmail`: the email that goes out is the one
- * the owner signs in with, because Personalize has none; `own` is whether that is the person asking.
+ * the owner signs in with, because Personalize has none; `own` is whether that is the person asking. `mailingAddress`
+ * is the one printed under every campaign email, or null.
  */
 export const previewAgent = query({
   args: {},
@@ -187,6 +197,8 @@ export const previewAgent = query({
     withheld: v.object({ phone: v.boolean(), email: v.boolean() }),
     signInEmail: v.boolean(),
     own: v.boolean(),
+    nameMissing: v.boolean(),
+    mailingAddress: v.union(v.string(), v.null()),
   }),
   handler: async (ctx) => {
     const { identity, org } = await getAuthenticatedOrg(ctx);
@@ -205,6 +217,8 @@ export const previewAgent = query({
       withheld: { phone: !edits && phone !== "", email: !edits && email !== "" },
       signInEmail: edits && email !== "" && saved !== email,
       own: agent.clerkUserId === identity.subject,
+      nameMissing: await nameIsWorkspaces(ctx, org, agent.clerkUserId, agent.name),
+      mailingAddress: org.physicalAddress?.trim() || null,
     };
   },
 });

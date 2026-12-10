@@ -14,10 +14,10 @@ export default function TemplateEditPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ campaign?: string | string[] }>;
+  searchParams: Promise<{ campaign?: string | string[]; made?: string | string[] }>;
 }) {
   const { id } = use(params);
-  const { campaign } = use(searchParams);
+  const { campaign, made } = use(searchParams);
   const template = useAuthedQuery(api.templates.get, { id: id as Id<"emailTemplates"> });
   const access = useTemplateAccess();
 
@@ -41,5 +41,5 @@ export default function TemplateEditPage({
   }
 
   // Keyed by the template, so opening another one starts the form afresh.
-  return <TemplateForm key={template._id} template={template} canEdit={access} from={campaignFrom(campaign)} />;
+  return <TemplateForm key={template._id} template={template} canEdit={access} from={campaignFrom(campaign)} made={made === "1"} />;
 }

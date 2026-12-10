@@ -278,8 +278,8 @@ export function waitWords(delayDays: number, first: boolean): string {
       ? "At the first morning's send after they are added"
       : `At the first morning's send ${delayDays} or more days after they are added`;
   }
-  if (delayDays < 1) return "The morning after the email before (a wait of 0 days is sent as 1)";
-  return delayDays === 1 ? "The morning after the email before" : `${delayDays} mornings after the email before`;
+  if (delayDays < 1) return "1 day after the email before it, in the morning (a wait of 0 days is sent as 1)";
+  return `${delayDays} ${delayDays === 1 ? "day" : "days"} after the email before it, in the morning`;
 }
 
 /** The agent is told once a day per campaign when people wait on a text-message step (old data). */

@@ -4,11 +4,12 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { templateProblem } from "../../../convex/lib/templateText";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { MarketingFooterPreview } from "@/components/dashboard/marketing-footer-preview";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { safeHtml } from "@/lib/safe-html";
 import { fillTemplatePreview, type PreviewAgent } from "@/lib/template-variables";
 
-const uses = (text: string, field: "agentPhone" | "agentEmail") => new RegExp(`\\{\\{\\s*${field}\\s*\\}\\}`).test(text);
+const uses = (text: string, field: "agentName" | "agentPhone" | "agentEmail") => new RegExp(`\\{\\{\\s*${field}\\s*\\}\\}`).test(text);
 
 /** The agent's own details the template uses that nobody has filled in: they go out blank. */
 function blankDetails(text: string, agent: PreviewAgent): string[] {
@@ -18,7 +19,7 @@ function blankDetails(text: string, agent: PreviewAgent): string[] {
   ].filter(Boolean);
 }
 
-/** How an email reads: an example contact, signed with the agent's own name, phone, email and company. */
+/** How an email reads: an example contact, signed with the agent's own name, phone, email and company, and the footer each one carries. */
 export function TemplatePreview({ subject, body, live = false }: { subject: string; body: string; live?: boolean }) {
   const agent = useAuthedQuery(api.templates.previewAgent, {}) as PreviewAgent | undefined;
   const words = `${subject} ${body}`;
@@ -30,8 +31,10 @@ export function TemplatePreview({ subject, body, live = false }: { subject: stri
       <p id="template-preview-hint" className="text-xs text-muted-foreground">
         The contact, John Smith, is an example.{" "}
         {withheld.length > 0
-          ? `The agent's name and company are the real ones these emails carry. Their ${withheld.join(" and ")} ${withheld.length > 1 ? "are" : "is"} filled in when the email is sent; only people who can edit see ${withheld.length > 1 ? "them" : "it"} here.`
-          : "The agent's name, phone, email and company are the real ones your emails carry."}
+          ? `The agent's ${agent?.nameMissing ? "company is the real one" : "name and company are the real ones"} these emails carry. Their ${withheld.join(" and ")} ${withheld.length > 1 ? "are" : "is"} filled in when the email is sent; only people who can edit see ${withheld.length > 1 ? "them" : "it"} here.`
+          : agent?.nameMissing
+            ? "The agent's phone, email and company are the real ones your emails carry."
+            : "The agent's name, phone, email and company are the real ones your emails carry."}
         {live ? " Updates as you type." : ""}
       </p>
       <div aria-label="Email preview" aria-describedby="template-preview-hint" className="mt-2 rounded-lg border border-border bg-card p-5 text-foreground">
@@ -44,7 +47,19 @@ export function TemplatePreview({ subject, body, live = false }: { subject: stri
             dangerouslySetInnerHTML={{ __html: safeHtml(fillTemplatePreview(body, agent, "html")) }}
           />
         )}
+        <MarketingFooterPreview workspace={agent?.companyName} mailingAddress={agent?.mailingAddress} />
       </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        The lines at the bottom are added to every campaign email.
+        {agent?.mailingAddress === null ? " The mailing address is typed in Settings; no campaign email goes out without one." : ""}
+      </p>
+      {agent?.nameMissing && uses(words, "agentName") ? (
+        <p role="status" className="mt-2 text-xs font-medium text-error">
+          {agent.own
+            ? `The email says ${agent.agentName} where your name goes. Add your name in Personalize, or type it in yourself.`
+            : `The email says ${agent.agentName} where the workspace owner's name goes. They can add it in Personalize.`}
+        </p>
+      ) : null}
       {agent?.signInEmail && uses(words, "agentEmail") ? (
         <p role="status" className="mt-2 text-xs font-medium">
           {agent.own

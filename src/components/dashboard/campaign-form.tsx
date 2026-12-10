@@ -177,6 +177,9 @@ export function CampaignForm({
   const [saved, setSaved] = useState<{ rewaited: boolean } | null>(null);
   const [reading, setReading] = useState<TemplateChoice | null>(null);
   const [saving, setSaving] = useState(false);
+  // Set at once, where `saving` waits for the next drawing: two quick presses make one campaign. Not let go once one is
+  // made: this page stays on the screen until the campaign's own has loaded.
+  const working = useRef(false);
   const [error, setError] = useState("");
   const nextKey = useRef(1000);
   const changed = asText(form) !== asText(loaded);
@@ -254,6 +257,9 @@ export function CampaignForm({
 
   async function save() {
     setConfirmingReshape(false);
+    if (working.current) return;
+    working.current = true;
+    let leaving = false;
     const sent = form;
     const rewaited = rewaiting;
     setSaving(true);
@@ -275,12 +281,16 @@ export function CampaignForm({
         const id = await create({ name: sent.name, steps: toSteps(sent.rows) });
         setLoaded(sent);
         toast.success("Campaign made. Next: add people, then turn it on.");
+        leaving = true;
         router.push(`${LIST}/${id}`);
       }
     } catch (cause) {
       setError(serverMessage(cause, "The campaign could not be saved. Try again."));
     } finally {
-      setSaving(false);
+      if (!leaving) {
+        working.current = false;
+        setSaving(false);
+      }
     }
   }
 
@@ -492,7 +502,7 @@ export function CampaignForm({
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={saving}>
-          {saving ? "Saving…" : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save campaign") : "Make campaign"}
+          {saving ? (editing ? "Saving…" : "Making…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save campaign") : "Make campaign"}
         </Button>
         {!editing && changed ? (
           <Button type="button" variant="ghost" onClick={startOver}>
@@ -500,7 +510,9 @@ export function CampaignForm({
           </Button>
         ) : null}
         <span role="status" className="text-sm text-muted-foreground">
-          {changed
+          {saving && !editing
+            ? "Making your campaign. It opens by itself; this can take a moment."
+            : changed
             ? editing
               ? "Not saved yet."
               : "Not made yet. It is kept in this tab while you look around or write a template."

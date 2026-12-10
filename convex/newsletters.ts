@@ -12,7 +12,7 @@ import { composeProblem, marketingProblem, marketingProblemMessage, marketingPro
 import { NEWSLETTER_CHANGED_WHILE_SAVING, newsletterNameProblem, newsletterVersion, sendEndedAlert, sentAny, type EndReason } from "./lib/newsletterText";
 import { tagsAimedNow } from "./lib/tagChanges";
 import { TEMPLATE_LIMITS, byteSize, characterCount } from "./lib/templateText";
-import { mergeFields, substituteVariables } from "./templates";
+import { mergeFields, nameIsWorkspaces, substituteVariables } from "./templates";
 import { TAG_COUNT_CAP } from "./lib/contactPaging";
 import { contactsInOrder } from "./contacts";
 
@@ -157,8 +157,8 @@ export const sender = query({
     return {
       problems: marketingProblems(org),
       repliesTo,
-      /** No name is saved for the sender, so {{agentName}} is the workspace's name. */
-      nameMissing: !agent.name,
+      /** {{agentName}} comes out as the workspace's name. */
+      nameMissing: await nameIsWorkspaces(ctx, org, by, agent.name),
       agent: {
         agentName: fields["{{agentName}}"],
         agentPhone: fields["{{agentPhone}}"],

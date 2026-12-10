@@ -212,7 +212,29 @@ describe("new template", () => {
     fill("Welcome", "Hi {{firstName}}", "<p>Hello</p>");
     fireEvent.click(screen.getByRole("button", { name: "Create template" }));
     await waitFor(() => expect(state.calls).toEqual([{ name: "templates:create", args: { name: "Welcome", subject: "Hi {{firstName}}", body: "<p>Hello</p>" } }]));
-    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/templates/t1"));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/templates/t1?made=1"));
+    // Made, and the next page is still loading: another press makes no second one.
+    const button = screen.getByRole("button", { name: "Creating…" });
+    expect(button).toBeDisabled();
+    await act(async () => void fireEvent.submit(button.closest("form")!));
+    expect(state.calls).toHaveLength(1);
+  });
+
+  it("two presses before the server answers make one template; after a refusal it can be pressed again", async () => {
+    state.failure = WRAPPED("Not now.");
+    await renderNew();
+    fill("Welcome", "Hi", "<p>Hello</p>");
+    const form = screen.getByRole("button", { name: "Create template" }).closest("form")!;
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(state.calls).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Not now.");
+    state.failure = null;
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Create template" })));
+    expect(state.calls).toHaveLength(2);
+    expect(state.push).toHaveBeenCalledTimes(1);
   });
 
   it("shows the server's refusal plainly", async () => {
@@ -284,6 +306,43 @@ describe("edit template", () => {
       "The contact, John Smith, is an example. The agent's name, phone, email and company are the real ones your emails carry. Updates as you type.",
     );
     expect(screen.getByText("Your emails have no phone number to fill in, so that spot is left blank. Take the field out, or type it in yourself.")).toBeInTheDocument();
+  });
+
+  it("shows the footer every campaign email carries, and what is missing from it", async () => {
+    state.template = template;
+    state.agent = { mailingAddress: "1 Main St, Naples, FL" };
+    const view = await renderEdit();
+    const footer = "Sam & Co · 1 Main St, Naples, FLYou are getting this email because you are in Sam & Co's contacts. Unsubscribe from these emails.";
+    expect(screen.getByLabelText("Email preview")).toHaveTextContent(footer);
+    expect(screen.getByText("The lines at the bottom are added to every campaign email.")).toBeInTheDocument();
+    view.unmount();
+    state.agent = { mailingAddress: null };
+    await renderEdit();
+    expect(screen.getByLabelText("Email preview")).toHaveTextContent("Sam & Co · (your mailing address goes here)");
+    expect(screen.getByText(/The mailing address is typed in Settings; no campaign email goes out without one\./)).toBeInTheDocument();
+  });
+
+  it("says when the company's name stands where the agent's goes, only for an email that uses it", async () => {
+    state.template = { ...template, body: "<p>{{agentName}}</p>" };
+    state.agent = { agentName: "Sam & Co", nameMissing: true, own: true };
+    const view = await renderEdit();
+    expect(screen.getByText("The email says Sam & Co where your name goes. Add your name in Personalize, or type it in yourself.")).toBeInTheDocument();
+    expect(screen.queryByText(/The agent's name, phone/)).toBeNull();
+    fireEvent.change(body(), { target: { value: "<p>Hello</p>" } });
+    expect(screen.queryByText(/where your name goes/)).toBeNull();
+    view.unmount();
+    state.agent = { agentName: "Sam & Co", nameMissing: true, own: false };
+    await renderEdit();
+    expect(screen.getByText("The email says Sam & Co where the workspace owner's name goes. They can add it in Personalize.")).toBeInTheDocument();
+  });
+
+  it("just made: says it is saved and where it is, until something is changed", async () => {
+    state.template = template;
+    await act(async () => void render(<TemplateEditPage params={params} searchParams={Promise.resolve({ made: "1" })} />));
+    expect(screen.getByText("Saved. It is in your templates, ready to choose in a campaign. You can still change it here.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Other" } });
+    expect(screen.queryByText(/It is in your templates/)).toBeNull();
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
   });
 
   it("says so when the email address that goes out is the one the owner signs in with; not when the email does not use it", async () => {

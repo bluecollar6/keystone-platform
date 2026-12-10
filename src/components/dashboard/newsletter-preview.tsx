@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { footerReason } from "../../../convex/lib/newsletterText";
 import { SENDING_PROBLEM_LINES } from "../../../convex/lib/campaignText";
 import type { MarketingProblem } from "../../../convex/lib/marketingReady";
 import { bodyIsEmpty } from "../../../convex/lib/templateText";
+import { MarketingFooterPreview } from "@/components/dashboard/marketing-footer-preview";
 import { safeHtml } from "@/lib/safe-html";
 import { fillTemplatePreview, type PreviewAgent } from "@/lib/template-variables";
 
@@ -45,15 +45,11 @@ export function NewsletterPreview({ subject, body, sender, live = false }: { sub
             dangerouslySetInnerHTML={{ __html: safeHtml(fillTemplatePreview(body, sender?.agent, "html")) }}
           />
         )}
-        <p className="mt-6 border-t border-border pt-3 text-xs leading-5 text-muted-foreground">
-          {workspace} · {sender ? (sender.mailingAddress ?? "(your mailing address goes here)") : "…"}
-          <br />
-          {footerReason(workspace)} <span className="underline">Unsubscribe</span> from these emails.
-        </p>
+        <MarketingFooterPreview workspace={sender?.agent.companyName} mailingAddress={sender?.mailingAddress} />
       </div>
       {noName ? (
         <p role="status" className="mt-2 text-xs font-medium text-error">
-          No name is saved for {whose}, so the email says {workspace} there.{live ? " Add your name in Personalize, or type it in yourself." : ""}
+          The email says {workspace} where {live ? "your" : "the sender's"} name goes.{live ? " Add your name in Personalize, or type it in yourself." : ""}
         </p>
       ) : null}
       {blank.length > 0 ? (

@@ -136,7 +136,7 @@ describe("off then on: each person carries on with the wait they had left", () =
 describe("H10a M1: each email goes at the morning send the screen names", () => {
   it("[0, 1]: the first at the first send after they are added (the same morning, added before it), the second the next morning", async () => {
     expect(waitWords(0, true)).toBe("At the first morning's send after they are added");
-    expect(waitWords(1, false)).toBe("The morning after the email before");
+    expect(waitWords(1, false)).toBe("1 day after the email before it, in the morning");
     const { runAt, record } = await campaignWith([0, 1], "2026-12-07T13:00:00Z"); // Monday 8am Eastern
     expect(await runAt("2026-12-07T14:00:00.500Z")).toBe(1);
     // The next day's run starts a moment earlier in the minute than the last one: still picked up.
@@ -161,7 +161,7 @@ describe("H10a M1: each email goes at the morning send the screen names", () => 
   });
 
   it("[0, 3]: a later email goes exactly 3 mornings after the one before", async () => {
-    expect(waitWords(3, false)).toBe("3 mornings after the email before");
+    expect(waitWords(3, false)).toBe("3 days after the email before it, in the morning");
     const { runAt } = await campaignWith([0, 3], "2026-12-07T13:00:00Z");
     expect(await runAt("2026-12-07T14:00:00Z")).toBe(1);
     expect(await runAt("2026-12-08T14:00:00Z")).toBe(1);
@@ -170,7 +170,7 @@ describe("H10a M1: each email goes at the morning send the screen names", () => 
   });
 
   it("old data with 0 days before a later email: sent the next morning, never two in one morning", async () => {
-    expect(waitWords(0, false)).toBe("The morning after the email before (a wait of 0 days is sent as 1)");
+    expect(waitWords(0, false)).toBe("1 day after the email before it, in the morning (a wait of 0 days is sent as 1)");
     const { runAt } = await campaignWith([0, 0], "2026-12-07T13:00:00Z");
     expect(await runAt("2026-12-07T14:00:00Z")).toBe(1);
     expect(await runAt("2026-12-08T14:00:00Z")).toBe(2);

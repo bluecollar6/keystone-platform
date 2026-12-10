@@ -182,7 +182,7 @@ describe("a new campaign", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
     fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
     expect(screen.getByLabelText("Days to wait before email 1")).toHaveAccessibleDescription("At the first morning's send after they are added");
-    expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription("3 mornings after the email before");
+    expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription("3 days after the email before it, in the morning");
     // Nothing is chosen for them, not even the newest.
     expect(screen.getByLabelText("Template for email 1")).toHaveDisplayValue("Choose a template");
     expect(screen.getByLabelText("Template for email 1")).toHaveAccessibleDescription("Choose a template for this email.");
@@ -195,7 +195,7 @@ describe("a new campaign", () => {
     );
     expect(state.calls).toEqual([]);
     fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "1" } });
-    expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription("The morning after the email before");
+    expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription("1 day after the email before it, in the morning");
     fireEvent.click(screen.getByRole("button", { name: "Make campaign" }));
     await waitFor(() =>
       expect(state.calls).toEqual([
@@ -213,6 +213,12 @@ describe("a new campaign", () => {
     );
     expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
     expect(state.toast.success).toHaveBeenCalledWith("Campaign made. Next: add people, then turn it on.");
+    // Made, and its page is still loading: that is said, and another press makes no second one.
+    const button = screen.getByRole("button", { name: "Making…" });
+    expect(button).toBeDisabled();
+    expect(screen.getByText("Making your campaign. It opens by itself; this can take a moment.")).toBeInTheDocument();
+    await act(async () => void fireEvent.submit(button.closest("form")!));
+    expect(state.calls).toHaveLength(1);
     await waitFor(() => expect(readCampaignDraft("member")).toBeNull());
   });
 
@@ -465,7 +471,7 @@ describe("a campaign's page", () => {
     await renderCampaign();
     expect(screen.getByText("Only people who can edit can change campaigns.")).toBeInTheDocument();
     expect(screen.getByText("Email 2: Market update")).toBeInTheDocument();
-    expect(screen.getByText("3 mornings after the email before")).toBeInTheDocument();
+    expect(screen.getByText("3 days after the email before it, in the morning")).toBeInTheDocument();
     // They can read each email, and nothing else.
     expect(screen.queryAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Read it: email 1", "Read it: email 2"]);
     expect(screen.queryByRole("link", { name: /^(Edit|Add people)/ })).toBeNull();
@@ -510,7 +516,7 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     await renderCampaign();
     expect(screen.getByText("This was a text-message step. Texts are not sent from campaigns; saving makes it an email.")).toBeInTheDocument();
     expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription(
-      "The morning after the email before (a wait of 0 days is sent as 1) Wait a whole number of days, from 1 to 365.",
+      "1 day after the email before it, in the morning (a wait of 0 days is sent as 1) Wait a whole number of days, from 1 to 365.",
     );
   });
 
