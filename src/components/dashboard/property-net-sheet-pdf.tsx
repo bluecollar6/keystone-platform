@@ -18,6 +18,8 @@ export type NetSheetPrint = {
   lines: NetSheetLine[];
   agent?: FlyerAgent | null;
   preparedOn: Date;
+  /** The lines naming the offers the figures came from (NET_SHEET_FROM_OFFER.pdfPrice / pdfConcessions); none when typed. */
+  fromOffer?: string[] | null;
 };
 
 /** "December 8, 2026, 1:33:07 PM": the time to the second, so two copies made the same minute can be told apart. */
@@ -43,11 +45,13 @@ export function pdfFileName(kind: string, address: string, when: Date): string {
  * line and the agent's own contact block: no tax rate, no county custom, no advice, no platform name. Lines with
  * no amount are left off (they are not counted), unless the agent asked for one to print as not yet known.
  */
-export function netSheetPrintText({ address, sellerName, salePriceCents, lines, agent, preparedOn }: NetSheetPrint) {
+export function netSheetPrintText({ address, sellerName, salePriceCents, lines, agent, preparedOn, fromOffer }: NetSheetPrint) {
   const totals = netSheetTotals(salePriceCents, lines);
   const net = totals.netCents ?? 0;
   return {
     title: "Seller net sheet",
+    // Which offer it is for, so two copies for two offers can be told apart.
+    fromOffer: (fromOffer ?? []).map((line) => line.trim()).filter(Boolean),
     address,
     preparedFor: sellerName?.trim() ? `Prepared for ${sellerName.trim()}` : null,
     preparedOn: `Prepared ${preparedAt(preparedOn)}`,
@@ -106,6 +110,11 @@ export async function downloadNetSheetPdf(input: NetSheetPrint): Promise<void> {
         <Text style={styles.eyebrow}>ESTIMATE</Text>
         <Text style={styles.title}>{text.title}</Text>
         <View style={styles.rule} />
+        {text.fromOffer.map((line) => (
+          <Text key={line} style={styles.meta}>
+            {line}
+          </Text>
+        ))}
         <Text style={styles.meta}>{text.address}</Text>
         {text.preparedFor ? <Text style={styles.meta}>{text.preparedFor}</Text> : null}
         <Text style={styles.meta}>{text.preparedOn}</Text>

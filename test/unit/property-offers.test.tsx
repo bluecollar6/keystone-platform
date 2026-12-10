@@ -352,6 +352,46 @@ describe("offers: withdrawn", () => {
     expect(section().getByText("Every offer is withdrawn, so there is nothing to print.")).toBeInTheDocument();
   });
 
+  it("the Remove dialog says when the seller net sheet uses that offer's price or concessions, and only then", async () => {
+    const used = "The seller net sheet uses this offer's figures; they stay on the sheet until you change them.";
+    state.offers = [saved("o1", "Offer 1", 40_000_000), saved("o2", "Offer 2", 45_000_000), saved("o3", "Offer 3", 46_000_000)];
+    state.sheet = {
+      salePriceCents: 40_000_000,
+      lines: [],
+      priceFrom: { offerId: "o1", label: "Offer 1", priceCents: 40_000_000, termsAt: 1 },
+      concessionsFrom: { offerId: "o2", label: "Offer 2", cents: 600_000, termsAt: 1 },
+      updatedAt: 5,
+    };
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    const table = within(section().getByRole("table", { name: "Offers side by side" }));
+    for (const [label, says] of [["Offer 1", true], ["Offer 2", true], ["Offer 3", false]] as const) {
+      fireEvent.click(table.getByRole("button", { name: `Remove ${label}` }));
+      const dialog = within(await screen.findByRole("alertdialog"));
+      if (says) expect(dialog.getByText(new RegExp(`${used.replace(/[.;']/g, ".")}$`))).toBeInTheDocument();
+      else expect(dialog.queryByText(/seller net sheet/)).not.toBeInTheDocument();
+      fireEvent.click(dialog.getByRole("button", { name: "Keep it" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    }
+    // No net sheet: nothing said.
+    cleanup();
+    state.sheet = null;
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    fireEvent.click(within(section().getByRole("table", { name: "Offers side by side" })).getByRole("button", { name: "Remove Offer 1" }));
+    expect(within(await screen.findByRole("alertdialog")).queryByText(/seller net sheet/)).not.toBeInTheDocument();
+  });
+
+  it("under the offers, a way to the seller net sheet, as the other tools link to one another; none with no offers", () => {
+    state.offers = [saved("o1", "Offer 1", 40_000_000)];
+    render(<OffersSection property={house} agent={agent} canEdit={false} />);
+    const link = section().getByRole("link", { name: "Seller net sheet" });
+    expect(link).toHaveAttribute("href", `/dashboard/properties/${house._id}?show=netSheet`);
+    expect(link.closest("p")).toHaveTextContent("To see what the seller nets from an offer, open the Seller net sheet and choose the offer there.");
+    cleanup();
+    state.offers = [];
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    expect(section().queryByRole("link", { name: "Seller net sheet" })).not.toBeInTheDocument();
+  });
+
   it("removing still deletes; for a standing offer it points to marking it withdrawn instead; editing says it is withdrawn", async () => {
     state.offers = [saved("o1", "Offer 1", 40_000_000), saved("o2", "Offer 2", 45_000_000, { withdrawnAt: withdrawnOn })];
     render(<OffersSection property={house} agent={agent} canEdit />);

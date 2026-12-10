@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import { OFFER_NETS, offerNets, type OfferNetsSheet } from "../lib/offerNets";
+import type { NetSheetLine, OfferNow } from "../lib/netSheet";
+
+// Every standing offer's net, side by side, from the saved sheet's costs: read-only, nothing ranked.
+
+const line = (key: string, label: string, extra: Partial<NetSheetLine> = {}): NetSheetLine => ({ key, label, credit: false, ...extra });
+const offer = (id: string, priceCents: number, extra: Partial<OfferNow> = {}): OfferNow => ({
+  _id: id,
+  label: `Offer ${id}`,
+  priceCents,
+  updatedAt: 1_000,
+  ...extra,
+});
+const sheet = (lines: NetSheetLine[], extra: Partial<OfferNetsSheet> = {}): OfferNetsSheet => ({ salePriceCents: 40_000_000, lines, ...extra });
+
+describe("offer nets", () => {
+  it("works out percent lines again at each offer's price; amounts and credits as saved; in the board's order", () => {
+    const lines = [line("a", "Commission", { percentHundredths: 600 }), line("b", "Title", { amountCents: 200_000 }), line("c", "HOA credit", { credit: true, amountCents: 50_000 })];
+    const nets = offerNets(sheet(lines), [offer("2", 45_000_000), offer("1", 40_000_000)]);
+    expect(nets.columns.map((column) => column.offerId)).toEqual(["2", "1"]);
+    expect(nets.columns[0]).toMatchObject({ priceCents: 45_000_000, concessionsCents: 0, costsCents: 2_700_000 + 200_000, creditsCents: 50_000 });
+    expect(nets.columns[0].netCents).toBe(45_000_000 - 2_900_000 + 50_000);
+    expect(nets.columns[1]).toMatchObject({ costsCents: 2_400_000 + 200_000, netCents: 40_000_000 - 2_600_000 + 50_000 });
+    expect(nets).not.toHaveProperty("sheetConcessionsCents");
+  });
+
+  it("puts each offer's own concessions in the sheet's line (a percent line becomes the amount), or adds the row; $0 for none", () => {
+    const lines = [line("c", "Seller concessions", { percentHundredths: 100 }), line("t", "Title", { amountCents: 100_000 })];
+    const nets = offerNets(sheet(lines, { concessionsFrom: null }), [offer("1", 40_000_000, { concessionsCents: 600_000 }), offer("2", 41_000_000)]);
+    expect(nets.columns[0]).toMatchObject({ concessionsCents: 600_000, costsCents: 100_000, netCents: 40_000_000 - 700_000 });
+    expect(nets.columns[1]).toMatchObject({ concessionsCents: 0, costsCents: 100_000, netCents: 41_000_000 - 100_000 });
+    // No concessions line on the sheet: the row is still counted.
+    const bare = offerNets(sheet([line("t", "Title", { amountCents: 100_000 })]), [offer("1", 40_000_000, { concessionsCents: 600_000 })]);
+    expect(bare.columns[0]).toMatchObject({ concessionsCents: 600_000, costsCents: 100_000, netCents: 40_000_000 - 700_000 });
+    // A concessions line someone marked as a credit is still the offer's cost here.
+    const credited = offerNets(sheet([line("c", "Seller concessions", { credit: true, amountCents: 1 })], { concessionsFrom: null }), [offer("1", 1_000_000, { concessionsCents: 10_000 })]);
+    expect(credited.columns[0].netCents).toBe(990_000);
+  });
+
+  it("blank lines are counted as blank, never as $0 costs", () => {
+    const nets = offerNets(sheet([line("a", "Repairs"), line("b", "Title", { amountCents: 100 })]), [offer("1", 1_000)]);
+    expect(nets.columns[0]).toMatchObject({ blank: 1, costsCents: 100, netCents: 900 });
+  });
+
+  it("leaves withdrawn offers out and counts them; keeps escalations at the offer price", () => {
+    const nets = offerNets(sheet([]), [offer("1", 40_000_000, { escalationUpToCents: 43_000_000 }), offer("2", 42_000_000, { withdrawnAt: 5 }), offer("3", 1, { withdrawnAt: 6 })]);
+    expect(nets.columns).toHaveLength(1);
+    expect(nets.columns[0]).toMatchObject({ priceCents: 40_000_000, netCents: 40_000_000, escalationUpToCents: 43_000_000 });
+    expect(nets.leftOut).toBe(2);
+    expect(OFFER_NETS.leftOut(2)).toBe("2 withdrawn offers are left out.");
+    expect(OFFER_NETS.leftOut(1)).toBe("1 withdrawn offer is left out.");
+    expect(OFFER_NETS.escalation(43_000_000)).toBe("This offer can escalate up to $430,000.00; this net is at its offer price.");
+  });
+
+  describe("the sheet's own concessions figure: said once when no column uses it", () => {
+    const concessions = (cents: number) => [line("c", "Seller concessions", { amountCents: cents })];
+    const source = { offerId: "1", label: "Offer 1", cents: 600_000, termsAt: 1_000 };
+
+    it("typed: said, and the figure is the sheet's", () => {
+      const nets = offerNets(sheet(concessions(450_000), { concessionsFrom: null }), [offer("1", 40_000_000, { concessionsCents: 600_000 })]);
+      expect(nets.sheetConcessionsCents).toBe(450_000);
+      expect(OFFER_NETS.sheetConcessionsNotUsed(450_000)).toBe(
+        "Seller concessions here are each offer's own; the $4,500.00 on this sheet's Seller concessions line is not used.",
+      );
+    });
+
+    it("a percent line is said at the sheet's own price", () => {
+      const nets = offerNets(sheet([line("c", "Seller concessions", { percentHundredths: 150 })], { concessionsFrom: null }), [offer("1", 1)]);
+      expect(nets.sheetConcessionsCents).toBe(600_000);
+    });
+
+    it("an offer's figure, that offer shown: nothing said; that offer withdrawn or removed: said", () => {
+      expect(offerNets(sheet(concessions(600_000), { concessionsFrom: source }), [offer("1", 40_000_000, { concessionsCents: 600_000 })])).not.toHaveProperty(
+        "sheetConcessionsCents",
+      );
+      expect(offerNets(sheet(concessions(600_000), { concessionsFrom: source }), [offer("1", 40_000_000, { withdrawnAt: 2 })]).sheetConcessionsCents).toBe(600_000);
+      expect(offerNets(sheet(concessions(600_000), { concessionsFrom: source }), [offer("2", 40_000_000)]).sheetConcessionsCents).toBe(600_000);
+    });
+
+    it("an old sheet with no record: credited to its price's offer only while the line holds that figure", () => {
+      const priceFrom = { offerId: "1", label: "Offer 1", priceCents: 40_000_000, concessionsCents: 600_000, termsAt: 1_000 };
+      const shown = [offer("1", 40_000_000, { concessionsCents: 600_000 })];
+      expect(offerNets(sheet(concessions(600_000), { priceFrom }), shown)).not.toHaveProperty("sheetConcessionsCents");
+      expect(offerNets(sheet(concessions(450_000), { priceFrom }), shown).sheetConcessionsCents).toBe(450_000);
+    });
+
+    it("an empty line, or none: nothing said", () => {
+      expect(offerNets(sheet([line("c", "Seller concessions")], { concessionsFrom: null }), [offer("1", 1)])).not.toHaveProperty("sheetConcessionsCents");
+      expect(offerNets(sheet([], { concessionsFrom: null }), [offer("1", 1)])).not.toHaveProperty("sheetConcessionsCents");
+    });
+  });
+
+  it("says plainly that every column uses the same costs, and never ranks or recommends", () => {
+    expect(OFFER_NETS.sameCosts).toBe(
+      "Every column uses the same costs from the saved net sheet, so different closing dates or terms that would change the costs are not reflected here.",
+    );
+    const words = Object.values(OFFER_NETS)
+      .map((entry) => (typeof entry === "function" ? (entry as (value: number) => string)(1) : entry))
+      .join(" ");
+    expect(words).not.toMatch(/best|highest|recommend|winner|strongest|top/i);
+  });
+});

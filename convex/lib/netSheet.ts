@@ -177,3 +177,420 @@ export function netSheetProblem(salePriceCents: number | null, lines: NetSheetLi
   }
   return null;
 }
+
+/** The line an offer's seller-paid concessions go into (the starter line of that name). */
+export const CONCESSIONS_LABEL = "Seller concessions";
+
+/** Where an offer's concessions go: the first line called "Seller concessions" (capitals and spaces aside), or -1. */
+export function concessionsLineAt(labels: string[]): number {
+  return labels.findIndex((label) => label.trim().replace(/\s+/g, " ").toLowerCase() === CONCESSIONS_LABEL.toLowerCase());
+}
+
+/** The offer a net sheet's price came from, as it said then (sellerNetSheets.priceFrom). */
+export type PriceFrom = {
+  offerId: string;
+  label: string;
+  priceCents: number;
+  concessionsCents?: number;
+  /** The offer's updatedAt when its figures were taken. */
+  termsAt: number;
+  /**
+   * The offer's price and concessions the agent saw when choosing to keep this sheet's figures after the offer
+   * changed. While the offer still says exactly these, the sheet is "kept"; a change to its other terms does not
+   * matter, and any new change to these two asks again.
+   */
+  kept?: OfferFigures & { at: number };
+};
+
+/** An offer's two figures a net sheet uses. */
+export type OfferFigures = { priceCents: number; concessionsCents?: number };
+/** What the screen took from an offer, sent with Save: recorded as taken, never re-read from the offer at Save. */
+export type TakenFigures = OfferFigures & { termsAt: number };
+
+const sameFigures = (a: OfferFigures, b: OfferFigures) =>
+  a.priceCents === b.priceCents && (a.concessionsCents ?? null) === (b.concessionsCents ?? null);
+
+/** An offer as listed, with what the net sheet needs to know about it. */
+export type OfferNow = {
+  _id: string;
+  label: string;
+  priceCents: number;
+  concessionsCents?: number;
+  escalationUpToCents?: number;
+  updatedAt: number;
+  withdrawnAt?: number;
+};
+
+export type PriceFromStatus =
+  | { kind: "removed" }
+  | { kind: "withdrawn"; offer: OfferNow }
+  | { kind: "changed"; offer: OfferNow }
+  | { kind: "kept"; offer: OfferNow }
+  | { kind: "same"; offer: OfferNow };
+
+/**
+ * Where the sheet's offer stands now. Changed: its price or concessions differ from what the sheet took (a change
+ * to its other terms does not count), until the agent keeps this sheet's figures. Withdrawn comes before changed:
+ * a withdrawn offer locks nothing.
+ */
+export function priceFromStatus(from: PriceFrom, offers: OfferNow[]): PriceFromStatus {
+  const offer = offers.find((each) => each._id === from.offerId);
+  if (!offer) return { kind: "removed" };
+  if (offer.withdrawnAt !== undefined) return { kind: "withdrawn", offer };
+  if (sameFigures(offer, from)) return { kind: "same", offer };
+  return from.kept && sameFigures(offer, from.kept) ? { kind: "kept", offer } : { kind: "changed", offer };
+}
+
+/** What the sheet's Seller concessions line holds now: none, empty, an amount, or something else (a percent). */
+export type ConcessionsLine = { kind: "none" } | { kind: "blank" } | { kind: "amount"; cents: number } | { kind: "other" };
+
+export function concessionsLine(lines: NetSheetLine[]): ConcessionsLine {
+  const at = concessionsLineAt(lines.map((line) => line.label));
+  if (at < 0) return { kind: "none" };
+  const line = lines[at];
+  if (line.amountCents !== undefined) return { kind: "amount", cents: line.amountCents };
+  return line.percentHundredths !== undefined ? { kind: "other" } : { kind: "blank" };
+}
+
+/** Where the Seller concessions line's figure came from: an offer's concessions, as taken (sellerNetSheets.concessionsFrom). */
+/** A figure the agent kept from an offer after the offer changed it: theirs, said as "kept by you from {label}". */
+export type KeptFrom = { offerId: string; label: string; cents: number };
+
+/** kept: the agent kept this figure after the offer changed its concessions; theirs from then on ("kept by you from"). */
+export type ConcessionsFrom = { offerId: string; label: string; cents: number; termsAt: number; kept?: true };
+type Was = Pick<ConcessionsFrom, "label" | "cents">;
+
+/**
+ * The Seller concessions line's own state, decided again every time from what it holds now:
+ * - from: it holds exactly the figure of the offer it was last filled from (that offer, named);
+ * - typed: known to be the agent's (changed here, or saved as typed);
+ * - unknown: a figure whose source the sheet does not know (a sheet saved before this was kept);
+ * - empty, or none (no such line).
+ * Every sentence about the line is chosen from this, never from where the price came from.
+ */
+export type LineState =
+  | { kind: "from"; source: ConcessionsFrom }
+  | { kind: "typed"; cents: number | null; keptFrom?: KeptFrom }
+  | { kind: "unknown"; cents: number | null }
+  | { kind: "empty" }
+  | { kind: "none" };
+
+/**
+ * What the screen remembers about the line: the offer it was last filled from (replaced only by taking another
+ * offer, cleared only when the line is emptied for the list price or an offer with none), and the line as it was
+ * when its state was last known, so any change made here since makes it the agent's.
+ */
+export type ConcessionsMemory = {
+  source: ConcessionsFrom | null;
+  baseline: string;
+  known: boolean;
+  /** The agent kept this figure after its offer changed it ("kept by you from X"); said while the line still holds it. */
+  keptFrom?: KeptFrom;
+};
+
+/** The line as a short text that changes whenever anything the agent can change on it changes. */
+export function lineSignature(lines: NetSheetLine[]): string {
+  const at = concessionsLineAt(lines.map((line) => line.label));
+  if (at < 0) return "none";
+  const line = lines[at];
+  const credit = line.credit ? "c" : "";
+  if (line.amountCents !== undefined) return `a${credit}:${line.amountCents}`;
+  return line.percentHundredths !== undefined ? `p${credit}:${line.percentHundredths}` : `blank${credit}`;
+}
+
+/**
+ * Where a saved sheet's concessions figure came from: its record (an offer; or null, typed or none, which stays
+ * typed). A sheet saved before the record was kept (absent) credits the offer its price came from, while its line
+ * holds exactly that offer's figure (what the sheet already said of it); otherwise nothing is known (undefined).
+ */
+export function savedConcessionsFrom(sheet: {
+  priceFrom?: PriceFrom | null;
+  concessionsFrom?: ConcessionsFrom | null;
+  lines: NetSheetLine[];
+}): ConcessionsFrom | null | undefined {
+  if (sheet.concessionsFrom !== undefined) return sheet.concessionsFrom;
+  const from = sheet.priceFrom;
+  if (from && from.concessionsCents !== undefined) {
+    const inferred = { offerId: from.offerId, label: from.label, cents: from.concessionsCents, termsAt: from.termsAt };
+    if (sourceHolds(inferred, concessionsLine(sheet.lines))) return inferred;
+  }
+  return sheet.concessionsFrom;
+}
+
+/** What a saved sheet tells the screen about its line. */
+export function concessionsMemoryOf(sheet: { priceFrom?: PriceFrom | null; concessionsFrom?: ConcessionsFrom | null; lines: NetSheetLine[] } | null): ConcessionsMemory {
+  if (!sheet) return { source: null, baseline: "none", known: true };
+  const source = savedConcessionsFrom(sheet);
+  // Kept by the agent: theirs (typed), said as kept from that offer while the line holds it, whatever is taken since.
+  if (source?.kept) {
+    return { source: null, baseline: lineSignature(sheet.lines), known: true, keptFrom: { offerId: source.offerId, label: source.label, cents: source.cents } };
+  }
+  return { source: source ?? null, baseline: lineSignature(sheet.lines), known: source !== undefined };
+}
+
+/** The line's state now. `salePriceCents` works out a percent line's figure. */
+export function lineState(memory: ConcessionsMemory, lines: NetSheetLine[], salePriceCents: number | null): LineState {
+  const line = concessionsLine(lines);
+  if (line.kind === "none") return { kind: "none" };
+  if (sourceHolds(memory.source, line)) return { kind: "from", source: memory.source };
+  if (line.kind === "blank") return { kind: "empty" };
+  const cents = line.kind === "amount" ? line.cents : netSheetTotals(salePriceCents, [lines[concessionsLineAt(lines.map((each) => each.label))]]).lines[0].cents;
+  if (lineSignature(lines) === memory.baseline && !memory.known) return { kind: "unknown", cents };
+  return memory.keptFrom && cents === memory.keptFrom.cents ? { kind: "typed", cents, keptFrom: memory.keptFrom } : { kind: "typed", cents };
+}
+
+/** Whether the line still holds exactly the figure taken from that offer: then, and only then, it is that offer's. */
+export function sourceHolds(source: ConcessionsFrom | null | undefined, line: ConcessionsLine): source is ConcessionsFrom {
+  return source !== null && source !== undefined && line.kind === "amount" && line.cents === source.cents;
+}
+
+/** Where an offer the line's figure came from stands now: changed only when its concessions differ. */
+export type ConcessionsStatus = { kind: "removed" } | { kind: "withdrawn"; offer: OfferNow } | { kind: "changed"; offer: OfferNow } | { kind: "same"; offer: OfferNow };
+
+export function concessionsStatus(source: ConcessionsFrom, offers: OfferNow[]): ConcessionsStatus {
+  const offer = offers.find((each) => each._id === source.offerId);
+  if (!offer) return { kind: "removed" };
+  if (offer.withdrawnAt !== undefined) return { kind: "withdrawn", offer };
+  return offer.concessionsCents === source.cents ? { kind: "same", offer } : { kind: "changed", offer };
+}
+
+/** A line that held an offer's figure, emptied (by the list price, or by an offer with no concessions). */
+function emptiedLine(was: Was, capital: boolean): string {
+  return `${capital ? "The" : "the"} Seller concessions line, which held ${formatCents(was.cents)} from ${was.label}, is now empty.`;
+}
+
+const typedWords = (viewer: boolean) => (viewer ? "was typed on this sheet" : "is as you typed it");
+const holdsWords = (cents: number | null) => (cents === null ? "has a figure in it" : `holds ${formatCents(cents)}`);
+const checkWords = (viewer: boolean) => (viewer ? "." : ": check it.");
+
+/**
+ * Where the sale price came from, with what the Seller concessions line holds, said from the line's own state:
+ * the concessions are called this offer's only when the line's source is this offer and it holds that figure.
+ * `full`: the sheet has no room for another line. `emptied`: taking this offer emptied another offer's figure.
+ * `viewer`: facts only, no instructions.
+ */
+export function tookLine(
+  price: { offerId: string; label: string },
+  from: OfferFigures,
+  day: string,
+  line: LineState,
+  full: boolean,
+  { emptied = null, viewer = false }: { emptied?: Was | null; viewer?: boolean } = {},
+): string {
+  const start = `From ${price.label}: sale price ${formatCents(from.priceCents)}`;
+  const said = `${start}, as the offer said on ${day}`;
+  if (from.concessionsCents !== undefined) {
+    const lists = `${said}. The offer lists seller concessions of ${formatCents(from.concessionsCents)}`;
+    switch (line.kind) {
+      case "from":
+        return line.source.offerId === price.offerId && line.source.cents === from.concessionsCents
+          ? `${start} and seller concessions ${formatCents(from.concessionsCents)}, as the offer said on ${day}.`
+          : `${lists}; the Seller concessions line holds ${formatCents(line.source.cents)} from ${line.source.label}.`;
+      case "typed":
+        return line.keptFrom
+          ? `${said}; the Seller concessions line holds ${formatCents(line.keptFrom.cents)}, kept by you from ${line.keptFrom.label}.`
+          : `${said}; the Seller concessions line ${typedWords(viewer)}.`;
+      case "unknown":
+        return `${lists}; this sheet's Seller concessions line ${holdsWords(line.cents)}${checkWords(viewer)}`;
+      case "empty":
+        return `${lists}; the Seller concessions line is empty.`;
+      case "none":
+        return full ? `${lists}: the sheet is full, so that line was not added.` : `${lists}; this sheet has no Seller concessions line.`;
+    }
+  }
+  const none = `${said}. The offer lists no seller concessions`;
+  if (emptied) return `${none}: ${emptiedLine(emptied, false)}`;
+  switch (line.kind) {
+    case "from":
+      return `${none}; the Seller concessions line holds ${formatCents(line.source.cents)} from ${line.source.label}.`;
+    case "typed":
+      return line.keptFrom
+        ? `${none}; the Seller concessions line holds ${formatCents(line.keptFrom.cents)}, kept by you from ${line.keptFrom.label}.`
+        : `${none}: that line ${typedWords(viewer)}.`;
+    case "unknown":
+      return `${none}; this sheet's Seller concessions line ${holdsWords(line.cents)}${checkWords(viewer)}`;
+    case "empty":
+      return `${none}: that line is empty.`;
+    case "none":
+      return `${none}.`;
+  }
+}
+
+/**
+ * The concessions the line still holds from the offer the sheet used: its figure, when the offer had one and the
+ * Seller concessions line holds exactly that amount; otherwise undefined (typed by hand, emptied, or none).
+ */
+export function concessionsStillFrom(from: OfferFigures, line: ConcessionsLine): number | undefined {
+  return from.concessionsCents !== undefined && line.kind === "amount" && line.cents === from.concessionsCents ? from.concessionsCents : undefined;
+}
+
+const concessionsWords = (cents: number | undefined) => (cents !== undefined ? `seller concessions ${formatCents(cents)}` : "no seller concessions");
+
+/** Kept after a change: names the price, the concessions or both, whichever the offer changed. */
+function keptLine(label: string, from: PriceFrom, day: string, now: OfferFigures): string {
+  const priceMoved = now.priceCents !== from.priceCents;
+  const concessionsMoved = (now.concessionsCents ?? null) !== (from.concessionsCents ?? null);
+  const ours = [priceMoved ? `sale price ${formatCents(from.priceCents)}` : "", concessionsMoved ? concessionsWords(from.concessionsCents) : ""];
+  const theirs = [priceMoved ? formatCents(now.priceCents) : "", concessionsMoved ? concessionsWords(now.concessionsCents) : ""];
+  const join = (parts: string[]) => parts.filter(Boolean).join(" and ");
+  return `This sheet keeps the figures from ${label} as of ${day}: ${join(ours)}. The offer now says ${join(theirs)}.`;
+}
+
+/** The words for a net sheet taken from an offer, in one place (the screen and the tests read them from here). */
+export const NET_SHEET_FROM_OFFER = {
+  choose: "Use an offer's figures",
+  option: (label: string, priceCents: number) => `${label}, ${formatCents(priceCents)}`,
+  use: "Use this offer's figures",
+  help: "Fills in the sale price, and the Seller concessions line when the offer has concessions. Nothing is saved until you save the net sheet.",
+  withdrawnLeftOut: "Withdrawn offers are not listed.",
+  took: tookLine,
+  // An offer's label may be "Offer 2" or a buyer's name ("The Garcias"): it is named only after "From" or in
+  // brackets, and every other sentence says "the offer", so each reads right for either.
+  /** Always shown right under the From line, so "the offer" is the one just named. */
+  escalation: (upToCents: number) =>
+    `The offer can escalate up to ${formatCents(upToCents)}. This sheet uses its offer price: type the price it reaches if it escalates.`,
+  changed: (label: string, priceCents: number, concessionsCents: number | undefined) =>
+    `From ${label}, changed after this sheet took its figures: the offer now says ${formatCents(priceCents)} and ${concessionsWords(concessionsCents)}.`,
+  takeNew: (label: string) => `Use the new figures from ${label}`,
+  keep: "Keep this sheet's figures",
+  lock: (label: string) => `Choose first: the figures from ${label} changed since this sheet used them.`,
+  lockViewer: (label: string) => `The figures from ${label} changed since this sheet used them. An agent or owner needs to choose which figures it uses.`,
+  kept: keptLine,
+  // Gone offers: the concessions are named whenever the line still holds that offer's figure
+  // (concessionsStillFrom), so a seller is never handed a sheet still charging a gone buyer's concessions unsaid.
+  withdrawn: (label: string, priceCents: number, concessionsCents?: number, viewer = false) => {
+    const uses = `From ${label}, now withdrawn: this sheet still uses its price, ${formatCents(priceCents)}`;
+    if (viewer) return concessionsCents !== undefined ? `${uses}, and its seller concessions, ${formatCents(concessionsCents)}.` : `${uses}.`;
+    return concessionsCents !== undefined
+      ? `${uses}, and its seller concessions, ${formatCents(concessionsCents)}. Use the list price, or type another, and check the Seller concessions line.`
+      : `${uses}. Use the list price, or type another.`;
+  },
+  removed: (label: string, concessionsCents?: number, viewer = false) => {
+    if (viewer) {
+      return concessionsCents !== undefined
+        ? `The offer this sheet used (${label}) was removed. The sale price and the seller concessions of ${formatCents(concessionsCents)} stay as saved.`
+        : `The offer this sheet used (${label}) was removed. The sale price stays as saved.`;
+    }
+    return concessionsCents !== undefined
+      ? `The offer you used (${label}) was removed. The sale price and the seller concessions of ${formatCents(concessionsCents)} stay as saved: check both.`
+      : `The offer you used (${label}) was removed. The sale price stays as saved.`;
+  },
+  /** Figures taken and not saved yet, from an offer deleted since. */
+  removedBeforeSave: (label: string, concessionsCents?: number) =>
+    concessionsCents !== undefined
+      ? `The offer you used (${label}) was removed. Choose another offer, or type the price, and check the Seller concessions line: it still holds that offer's ${formatCents(concessionsCents)}.`
+      : `The offer you used (${label}) was removed. Choose another offer, or type the price.`,
+  /** The offer changed between using its figures and Save (or is not on this property). */
+  takeRefused: "That offer changed while you were choosing. Use its figures again.",
+  /** Under the Seller concessions row, while it holds an offer's figure. */
+  concessionsFrom: (label: string, cents: number) => `From ${label}: ${formatCents(cents)}`,
+  /** "Use the list price" emptied a line that held an offer's figure. */
+  listPriceEmptied: (was: Was) => emptiedLine(was, true),
+  /** The list price used while the line holds a figure whose source is not known: left as it is, and said. */
+  listPriceCheck: (cents: number | null, viewer = false) => `This sheet's Seller concessions line ${holdsWords(cents)}${checkWords(viewer)}`,
+  // The line still holds a gone offer's figure while the price is not that offer's (list price or typed): said of
+  // the concessions only, never of the price.
+  concessionsWithdrawn: (label: string, cents: number, viewer = false) =>
+    `The Seller concessions line holds ${formatCents(cents)} from ${label}, now withdrawn${checkWords(viewer)}`,
+  concessionsRemoved: (label: string, cents: number, viewer = false) =>
+    `The Seller concessions line holds ${formatCents(cents)} from ${label}, an offer since removed${checkWords(viewer)}`,
+  // The offer the line's figure came from changed its concessions (and the price's own "changed" does not cover it).
+  concessionsChanged: (label: string, nowCents: number | undefined, sheetCents: number) =>
+    `The seller concessions from ${label} changed after this sheet took them: the offer now lists ${nowCents !== undefined ? formatCents(nowCents) : "none"}; this sheet has ${formatCents(sheetCents)}.`,
+  takeNewConcessions: (label: string) => `Use the seller concessions from ${label} as they are now`,
+  keepConcessions: (cents: number) => `Keep ${formatCents(cents)} on this sheet`,
+  concessionsLock: (label: string) => `Choose first: the seller concessions from ${label} changed since this sheet used them.`,
+  concessionsLockViewer: (label: string) =>
+    `The seller concessions from ${label} changed since this sheet used them. An agent or owner needs to choose which figure it uses.`,
+  /** Under Download while the offers the saved sheet names have not been read yet. */
+  checkingOffers: "Checking the offers this sheet's figures came from\u2026",
+  /** Under a second line called Seller concessions. */
+  secondConcessionsLine: "Only the first Seller concessions line is filled in from an offer; this one is left as you typed it.",
+  secondConcessionsLineViewer: "Only the first Seller concessions line is filled in from an offer; this one was typed on this sheet.",
+  /** Under the Seller concessions row, after the agent kept a figure its offer has since changed. */
+  keptFromRow: (label: string, cents: number) => `Kept by you from ${label}: ${formatCents(cents)}`,
+  /** Beside "check it": the agent confirms a figure whose source is not known, without retyping it. */
+  figureIsRight: "This figure is right",
+  /** Keeping figures after the offer changed again meanwhile. */
+  keepRefused: "That offer changed again while you were choosing. Choose again which figures this sheet uses.",
+  offerGone: "That offer is no longer on this property. Choose an offer again, or type the price.",
+  /** Under a greyed Save, while figures used here and not saved changed on their offer since. */
+  chooseBeforeSave: (label: string) => `Choose above first: ${label} changed after you used its figures here.`,
+  /** The same, when the offer was also withdrawn meanwhile: nothing above to choose, so the way out is said. */
+  withdrawnBeforeSave: (label: string) => `${label} changed and was withdrawn after you used its figures here. Use the list price, or type another.`,
+  concessionsWithdrawnBeforeSave: (label: string) =>
+    `${label} changed and was withdrawn after you used its seller concessions here. Type the Seller concessions figure yourself, or empty that line.`,
+  // The PDF says which offer, under its title: true in every state. Never the escalation.
+  pdfPrice: (label: string, day: string, withConcessions: boolean, gone?: "withdrawn" | "removed") =>
+    `Sale price${withConcessions ? " and seller concessions" : ""} from ${label}, as the offer stood on ${day}.${gone ? ` The offer has since been ${gone}.` : ""}`,
+  pdfConcessions: (label: string, day: string, gone?: "withdrawn" | "removed") =>
+    `Seller concessions from ${label}, as the offer stood on ${day}.${gone ? ` The offer has since been ${gone}.` : ""}`,
+  /** Under a greyed Save while a gone offer's line shows. */
+  nothingToSave: "Nothing to save yet: change a figure, then save.",
+} as const;
+
+/** An offer as the server reads it when saving a sheet (null: not on this property). */
+export type OfferRecord = { _id: string; label: string; priceCents: number; concessionsCents?: number; updatedAt: number } | null;
+
+/**
+ * What a save records about where the price came from (the server's rule, in one place).
+ * - take: the offer's own figures, only when it has not changed since the screen took them (else refused, so the
+ *   screen asks again), and only while the sale price is the offer's. The offer must be on this property.
+ * - keep: the existing record, with the offer's figures as kept, only when the offer has not changed since the
+ *   agent chose (else refused).
+ * - neither: the existing record again while the price is still the one taken, its name as the offer's now while it
+ *   exists; a deleted offer never blocks the save.
+ * Any other price was typed by hand, and nothing is recorded.
+ */
+export function recordPriceFrom(
+  chosen: { offerId: string; take?: { termsAt: number }; keep?: { termsAt: number } },
+  salePriceCents: number | null,
+  existing: { priceFrom?: PriceFrom | null } | null,
+  offer: OfferRecord,
+  now: number,
+): PriceFrom | undefined {
+  const before = existing?.priceFrom?.offerId === chosen.offerId ? existing.priceFrom : undefined;
+  if (chosen.take && chosen.keep) throw new Error(NET_SHEET_FROM_OFFER.takeRefused);
+  if (!chosen.take && !chosen.keep) return before && salePriceCents === before.priceCents ? { ...before, label: offer?.label ?? before.label } : undefined;
+  if (!offer) throw new Error(NET_SHEET_FROM_OFFER.offerGone);
+  const figures = { priceCents: offer.priceCents, ...(offer.concessionsCents !== undefined ? { concessionsCents: offer.concessionsCents } : {}) };
+  if (chosen.take) {
+    if (chosen.take.termsAt !== offer.updatedAt) throw new Error(NET_SHEET_FROM_OFFER.takeRefused);
+    return salePriceCents === offer.priceCents ? { offerId: offer._id, label: offer.label, ...figures, termsAt: offer.updatedAt } : undefined;
+  }
+  if (chosen.keep?.termsAt !== offer.updatedAt) throw new Error(NET_SHEET_FROM_OFFER.keepRefused);
+  if (!before || salePriceCents !== before.priceCents) return undefined;
+  return { ...before, label: offer.label, kept: { ...figures, at: now } };
+}
+
+/**
+ * What a save records about where the Seller concessions figure came from (the server's rule, in one place): only
+ * while the saved line holds exactly that amount, else null; "unknown" unsets it. A take records the offer's own
+ * figure, and only when the offer has not changed since the screen took it; a take of an offer no longer on this
+ * property records null, so a removed offer never blocks a save. Keeping the saved source names it as it is now;
+ * `keep` marks it kept by the agent after its offer changed (a kept one stays kept until something is taken).
+ */
+export function recordConcessionsFrom(
+  chosen: { offerId: string; take?: { termsAt: number }; keep?: true } | null | "unknown",
+  lines: NetSheetLine[],
+  existing: { priceFrom?: PriceFrom | null; concessionsFrom?: ConcessionsFrom | null; lines: NetSheetLine[] } | null,
+  offer: OfferRecord,
+): ConcessionsFrom | null | undefined {
+  if (chosen === "unknown") return undefined;
+  if (!chosen) return null;
+  const line = concessionsLine(lines);
+  if (chosen.take && chosen.keep) throw new Error(NET_SHEET_FROM_OFFER.takeRefused);
+  if (!chosen.take) {
+    // The saved source again, or kept by the agent after its offer changed (S13): only while the saved record names
+    // that offer and the line holds exactly its figure; otherwise the figure is the agent's (null).
+    const saved = existing ? savedConcessionsFrom(existing) : undefined;
+    if (!saved || saved.offerId !== chosen.offerId || !sourceHolds(saved, line)) return null;
+    const { kept, ...record } = saved;
+    return { ...record, label: offer?.label ?? saved.label, ...(chosen.keep || kept ? { kept: true as const } : {}) };
+  }
+  if (!offer) return null;
+  if (chosen.take.termsAt !== offer.updatedAt) throw new Error(NET_SHEET_FROM_OFFER.takeRefused);
+  if (offer.concessionsCents === undefined) return null;
+  const taken = { offerId: offer._id, label: offer.label, cents: offer.concessionsCents, termsAt: offer.updatedAt };
+  return sourceHolds(taken, line) ? taken : null;
+}

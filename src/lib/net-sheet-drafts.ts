@@ -1,4 +1,12 @@
-import { NET_SHEET_MAX_LINES, type NetSheetLine } from "../../convex/lib/netSheet";
+import {
+  NET_SHEET_MAX_LINES,
+  type ConcessionsFrom,
+  type ConcessionsMemory,
+  type NetSheetLine,
+  type OfferFigures,
+  type PriceFrom,
+  type TakenFigures,
+} from "../../convex/lib/netSheet";
 
 /**
  * A net sheet's unsaved figures, kept in this tab only (sessionStorage) for one person and one property, so a menu
@@ -8,9 +16,36 @@ import { NET_SHEET_MAX_LINES, type NetSheetLine } from "../../convex/lib/netShee
 
 /** One line as it is on the screen: what was typed, before it is read as money. */
 export type NetSheetRow = { key: string; label: string; credit: boolean; percent: boolean; value: string; unknown?: boolean };
-export type SavedNetSheet = { salePriceCents: number | null; lines: NetSheetLine[]; updatedAt: number };
-/** The boxes as typed, and the saved copy they were started from (so a newer save elsewhere is noticed). */
-export type NetSheetDraft = { priceText: string; rows: NetSheetRow[]; loaded: SavedNetSheet | null };
+export type SavedNetSheet = {
+  salePriceCents: number | null;
+  lines: NetSheetLine[];
+  priceFrom?: PriceFrom | null;
+  /** null: typed or none; absent: saved before this was kept (nothing is claimed). */
+  concessionsFrom?: ConcessionsFrom | null;
+  updatedAt: number;
+};
+/**
+ * What the agent just did about an offer and not saved yet: took its figures into the boxes, or chose to keep the
+ * sheet's figures after the offer changed.
+ */
+export type OfferChoice = { offerId: string; label: string; take?: TakenFigures; keep?: TakenFigures };
+/**
+ * The boxes as typed, and the saved copy they were started from (so a newer save elsewhere is noticed).
+ * concessions: what the screen knows of the Seller concessions line (lib/netSheet ConcessionsMemory), so a reload
+ * never turns an offer's figure into a typed one; absent when it does not read right (then nothing is known).
+ * priceSuperseded: another offer or the list price was used here, so the saved sheet's price source no longer counts.
+ * emptied / check: what was just said about the line, still to be said.
+ */
+export type NetSheetDraft = {
+  priceText: string;
+  rows: NetSheetRow[];
+  loaded: SavedNetSheet | null;
+  choice?: OfferChoice | null;
+  concessions?: ConcessionsMemory;
+  priceSuperseded?: boolean;
+  emptied?: { label: string; cents: number } | null;
+  check?: { cents: number | null } | null;
+};
 
 const PREFIX = "realplatform.netSheetDraft.v1:";
 const keyFor = (userId: string, propertyId: string) => `${PREFIX}${userId}:${propertyId}`;
@@ -29,6 +64,47 @@ function isLine(value: unknown): value is NetSheetLine {
   const line = value as NetSheetLine;
   return Boolean(line) && text(line.key, 40) && text(line.label) && typeof line.credit === "boolean" && count(line.amountCents) && count(line.percentHundredths) && flag(line.showUnknown);
 }
+
+const isFigures = (value: unknown): value is OfferFigures => {
+  const figures = value as OfferFigures;
+  return Boolean(figures) && typeof figures.priceCents === "number" && Number.isFinite(figures.priceCents) && count(figures.concessionsCents);
+};
+
+/** A choice about an offer, or null: one that does not read right is dropped (the boxes stay, as typed figures). */
+function choiceOf(value: unknown): OfferChoice | null {
+  const choice = value as OfferChoice | null | undefined;
+  if (!choice || !text(choice.offerId, 64) || !text(choice.label)) return null;
+  const take = choice.take !== undefined && isFigures(choice.take) && typeof choice.take.termsAt === "number";
+  const keep = choice.keep !== undefined && isFigures(choice.keep) && typeof choice.keep.termsAt === "number";
+  return take !== keep ? choice : null;
+}
+
+const cents = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isWas = (value: unknown): value is { label: string; cents: number } => {
+  const was = value as { label: string; cents: number } | null;
+  return was !== null && was !== undefined && text(was.label) && cents(was.cents);
+};
+
+function isSource(value: unknown): value is ConcessionsFrom {
+  const source = value as ConcessionsFrom | null;
+  return source !== null && source !== undefined && text(source.offerId, 64) && text(source.label) && cents(source.cents) && cents(source.termsAt);
+}
+
+/** What is known of the line; anything that does not read right is dropped, so nothing is known: never "typed". */
+function memoryOf(value: unknown): ConcessionsMemory | undefined {
+  const memory = value as ConcessionsMemory | null;
+  if (!memory || typeof memory.known !== "boolean" || !text(memory.baseline, 40)) return undefined;
+  if (memory.source !== null && !isSource(memory.source)) return undefined;
+  const kept = memory.keptFrom;
+  const keptFrom =
+    kept && text(kept.offerId, 64) && text(kept.label) && cents(kept.cents) ? { keptFrom: { offerId: kept.offerId, label: kept.label, cents: kept.cents } } : {};
+  return { source: memory.source, baseline: memory.baseline, known: memory.known, ...keptFrom };
+}
+
+const checkOf = (value: unknown) => {
+  const check = value as { cents: number | null } | null;
+  return check && (check.cents === null || cents(check.cents)) ? { cents: check.cents } : null;
+};
 
 function isSaved(value: unknown): value is SavedNetSheet {
   const saved = value as SavedNetSheet;
@@ -55,7 +131,18 @@ export function readNetSheetDraft(userId: string, propertyId: string): NetSheetD
       draft.rows.every(isRow) &&
       new Set(draft.rows.map((row) => row.key)).size === draft.rows.length &&
       (draft.loaded === null || isSaved(draft.loaded));
-    return valid ? { priceText: draft.priceText, rows: draft.rows, loaded: draft.loaded } : null;
+    return valid
+      ? {
+          priceText: draft.priceText,
+          rows: draft.rows,
+          loaded: draft.loaded,
+          choice: choiceOf(draft.choice),
+          concessions: memoryOf(draft.concessions),
+          priceSuperseded: draft.priceSuperseded === true,
+          emptied: isWas(draft.emptied) ? draft.emptied : null,
+          check: checkOf(draft.check),
+        }
+      : null;
   } catch {
     return null;
   }

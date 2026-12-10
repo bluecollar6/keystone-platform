@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { FileText, Plus } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import Link from "next/link";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import type { FlyerAgent } from "@/lib/flyer-content";
 import {
@@ -53,6 +54,7 @@ import {
   type Financing,
   type OfferTerms,
   OFFER_WITHDRAWN,
+  OFFERS_AND_NET_SHEET,
   offersForSellerPage,
   type OfferStanding,
 } from "../../../convex/lib/offers";
@@ -269,6 +271,8 @@ function OffersBoard({
 }) {
   const moveOffer = useMutation(api.propertyOffers.move);
   const removeOffer = useMutation(api.propertyOffers.remove);
+  // The net sheet, read only to say in the Remove dialog when it uses an offer's figures (one indexed read).
+  const netSheet = useAuthedQuery(api.netSheets.get, { propertyId: property._id });
   const withdrawOffer = useMutation(api.propertyOffers.withdraw);
   const showOffer = useMutation(api.propertyOffers.showOnSellerPage);
   const draftKey = canEdit && userId ? userId : null;
@@ -373,6 +377,8 @@ function OffersBoard({
 
   // The seller's page: every offer not withdrawn, and a withdrawn one only when ticked back on.
   const sellerPage = offersForSellerPage(offers, dayOf);
+  /** Whether the net sheet's price or its concessions came from this offer. */
+  const sheetUses = (id: string) => netSheet?.priceFrom?.offerId === id || netSheet?.concessionsFrom?.offerId === id;
 
   async function download() {
     if (!sellerPage.offers.length) return;
@@ -620,6 +626,15 @@ function OffersBoard({
       {sellerPage.offers.length > 0 && rowsLeftOff(sellerPage.offers).length > 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">Rows with nothing entered are left off the PDF.</p>
       ) : null}
+      {offers.length > 0 ? (
+        <p className="mt-4 text-sm">
+          {OFFERS_AND_NET_SHEET.before}
+          <Link href={`/dashboard/properties/${property._id}?show=netSheet`} className="font-medium text-primary underline-offset-4 hover:underline">
+            {OFFERS_AND_NET_SHEET.link}
+          </Link>
+          {OFFERS_AND_NET_SHEET.after}
+        </p>
+      ) : null}
 
       <AlertDialog open={removing !== null} onOpenChange={(open) => (busy || open ? undefined : setRemoving(null))}>
         <AlertDialogContent>
@@ -632,6 +647,7 @@ function OffersBoard({
                 : offers.length >= OFFERS_MAX
                   ? ` ${OFFER_WITHDRAWN.stillCounts(OFFERS_MAX)}`
                   : ` ${OFFER_WITHDRAWN.removeInstead}`}
+              {removing && sheetUses(removing._id) ? ` ${OFFERS_AND_NET_SHEET.usedBySheet}` : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

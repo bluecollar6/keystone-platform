@@ -77,6 +77,16 @@ export const OFFERS_NOT_ADVICE_VIEWER =
 export const OFFERS_NOT_ADVICE_PRINT =
   "The terms your agent entered, side by side. This sheet does not rank the offers or recommend one; each offer has its full terms.";
 
+/** Offers and the seller net sheet: the way from one to the other, and what removing an offer leaves there. */
+export const OFFERS_AND_NET_SHEET = {
+  /** Under the offers; "Seller net sheet" is the link. */
+  before: "To see what the seller nets from an offer, open the ",
+  link: "Seller net sheet",
+  after: " and choose the offer there.",
+  /** In the Remove dialog, when the net sheet's price or concessions came from this offer. */
+  usedBySheet: "The seller net sheet uses this offer's figures; they stay on the sheet until you change them.",
+} as const;
+
 /** Whether an offer was withdrawn, and whether it is still to go on the seller's page. Not terms. */
 export type OfferStanding = { withdrawnAt?: number; onSellerPage?: boolean };
 
