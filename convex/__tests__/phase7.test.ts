@@ -16,18 +16,21 @@ describe("qrcodes:create", () => {
     const asOrgA = t.withIdentity(makeIdentity("org_a"));
 
     const qrId = await asOrgA.mutation(api.qrcodes.create, {
-      type: "openHouse",
-      destinationUrl: "https://example.com/open-house-signup",
+      type: "newConstruction",
+      destinationUrl: "https://example.com/new-homes",
     });
 
     expect(qrId).toBeDefined();
 
     const qr = await asOrgA.query(api.qrcodes.get, { id: qrId });
     expect(qr).not.toBeNull();
-    expect(qr!.type).toBe("openHouse");
-    expect(qr!.destinationUrl).toBe("https://example.com/open-house-signup");
+    expect(qr!.type).toBe("newConstruction");
+    expect(qr!.destinationUrl).toBe("https://example.com/new-homes");
     expect(qr!.scanCount).toBe(0);
     expect(qr!.code).toBeTruthy();
+    await expect(asOrgA.mutation(api.qrcodes.create, { type: "openHouse", destinationUrl: "https://example.com/open-house" })).rejects.toThrow(
+      "An open house code has to belong to a property, so it cannot be made here.",
+    );
   });
 });
 
@@ -42,8 +45,8 @@ describe("qrcodes:list", () => {
       destinationUrl: "https://example.com/contact",
     });
     await asOrgA.mutation(api.qrcodes.create, {
-      type: "openHouse",
-      destinationUrl: "https://example.com/open-house",
+      type: "newConstruction",
+      destinationUrl: "https://example.com/new-homes",
     });
 
     const all = await asOrgA.query(api.qrcodes.list, {});
@@ -174,7 +177,7 @@ describe("phase7:multi-tenant isolation", () => {
       destinationUrl: "https://org-a.example.com",
     });
     await asOrgB.mutation(api.qrcodes.create, {
-      type: "openHouse",
+      type: "newConstruction",
       destinationUrl: "https://org-b.example.com",
     });
 

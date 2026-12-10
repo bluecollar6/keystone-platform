@@ -156,10 +156,11 @@ export async function addVisitorContact(
 }
 
 /**
- * On a Live property (the only stage whose checklist has the step), the first visitor on the list from an open house
- * that has happened ticks "First open house held". `visits`: the list before this visitor. While such a visitor is on
+ * On a Live property (the only stage whose checklist has the step), the first visitor put on the list once the open
+ * house has happened ticks "First open house held". `visits`: the list before this visitor. While such a visitor is on
  * the list, later ones never tick it again, so an untick is not overruled; with every one of them removed, the next
- * one ticks it. Never unticked here. True when this visitor ticked it.
+ * one ticks it. One put on the list before the day came ticked nothing, so the day's own first visitor still does.
+ * Never unticked here. True when this visitor ticked it.
  */
 export async function tickFirstHeld(
   ctx: MutationCtx,
@@ -168,8 +169,9 @@ export async function tickFirstHeld(
   visitedOn: string,
   today: string,
 ): Promise<boolean> {
-  const held = (day: string) => day !== "" && day <= today;
-  if (property.stage !== "live" || !held(visitedOn) || visits.some((visit) => held(visit.visitedOn))) return false;
+  const held = (day: string, on: string) => day !== "" && day <= on;
+  if (property.stage !== "live" || !held(visitedOn, today)) return false;
+  if (visits.some((visit) => held(visit.visitedOn, agentToday(undefined, visit.createdAt)))) return false;
   const ticked = new Set(property.completedSteps ?? []);
   if (ticked.has(OPEN_HOUSE_HELD_STEP)) return false;
   await ctx.db.patch(property._id, { completedSteps: [...ticked, OPEN_HOUSE_HELD_STEP] });

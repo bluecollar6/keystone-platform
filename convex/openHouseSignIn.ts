@@ -8,15 +8,22 @@ import { contactPhoneKey } from "./lib/contactMatchKeys";
 import { OPEN_HOUSE_EMAIL_WORDING, recordEmailAgreement } from "./lib/emailConsent";
 import {
   BUYING_TIMELINES,
+  SIGN_INS_A_DAY_MAX,
+  SIGN_INS_A_HOUSE_MAX,
+  SIGN_INS_MANY,
+  SIGN_IN_BUSY,
   SIGN_IN_CLOSED,
   SIGN_IN_FULL,
+  SIGN_IN_OFTEN,
   cleanSignIn,
+  firstSignInAlert,
+  manySignInsAlert,
   signInOpen,
   signInProblems,
   timelineNote,
 } from "./lib/openHouseSignIn";
 import { OPEN_HOUSE_VISITS_MAX, agentToday, isRealDate, sameName, utcDay, visitDateLabel } from "./lib/openHouseVisits";
-import { OPEN_HOUSE_UNAVAILABLE_MESSAGE, limitPublicSubmission, verifyPublicChallenge } from "./lib/publicForms";
+import { OPEN_HOUSE_UNAVAILABLE_MESSAGE, submissionLimits, verifyPublicChallenge } from "./lib/publicForms";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { addVisitorContact, differentEmail, differentPhone, holderNamed, holdersOf, likelierFirst, propertyIn, tickFirstHeld, visitsOf } from "./openHouseVisits";
 import { generateShortCode } from "./qrcodes";
@@ -32,13 +39,17 @@ import { smsConsentDisclosure } from "../src/lib/sms-consent";
 const signInResult = v.union(v.object({ ok: v.literal(true) }), v.object({ ok: v.literal(false), message: v.string() }));
 type SignInResult = { ok: true } | { ok: false; message: string };
 
-/** The open house a code is for, while its workspace and its property are in use; null otherwise. */
+/**
+ * The open house a code is for, while its workspace and its property are in use; null otherwise. A house that has
+ * closed holds no open house. One under contract may (backup offers), and so may one not listed yet.
+ */
 export async function openHouseOf(ctx: QueryCtx | MutationCtx, code: string) {
   const row = await ctx.db.query("qrCodes").withIndex("by_code", (q) => q.eq("code", code)).unique();
   if (!row || row.type !== "openHouse" || !row.propertyId || !row.openHouseOn) return null;
   const org = await ctx.db.get(row.organizationId);
   const property = await ctx.db.get(row.propertyId);
-  if (!org || org.status === "canceled" || !property || property.organizationId !== org._id || property.archivedAt !== undefined) return null;
+  if (!org || org.status === "canceled" || !property || property.organizationId !== org._id) return null;
+  if (property.archivedAt !== undefined || property.stage === "closed") return null;
   return { org, property, openHouseOn: row.openHouseOn, agentClerkUserId: row.agentClerkUserId };
 }
 
@@ -126,7 +137,17 @@ export const store = internalMutation({
     const problem = Object.values(signInProblems(args))[0];
     if (problem) return { ok: false, message: problem };
     const clean = cleanSignIn(args);
-    await limitPublicSubmission(ctx, org._id, clean.email ?? `phone:${contactPhoneKey(clean.phone) ?? clean.phone}`);
+    const person = clean.email ?? `phone:${contactPhoneKey(clean.phone) ?? clean.phone}`;
+    if (!(await submissionLimits.limit(ctx, "openHouseCode", { key: args.code })).ok) return { ok: false, message: SIGN_IN_BUSY };
+    if (!(await submissionLimits.limit(ctx, "openHousePerson", { key: `${args.code}:${person}` })).ok) return { ok: false, message: SIGN_IN_OFTEN };
+
+    // Full is said to everyone, someone already on the list too: it must not tell who is.
+    const visits = await visitsOf(ctx, property._id);
+    const today = visits.filter((visit) => visit.visitedOn === openHouseOn);
+    const online = (some: typeof visits) => some.filter((visit) => visit.source === "online").length;
+    if (visits.length >= OPEN_HOUSE_VISITS_MAX || online(visits) >= SIGN_INS_A_HOUSE_MAX || online(today) >= SIGN_INS_A_DAY_MAX) {
+      return { ok: false, message: SIGN_IN_FULL };
+    }
 
     // Who this is: the contact holding the email or phone under this very name. Under another name it may be someone
     // else (a couple or a family share one), so the visit is put with the likeliest holder and the agent is asked.
@@ -134,14 +155,11 @@ export const store = internalMutation({
     const known = holderNamed(holders, clean.name);
     const asked = known ? null : (likelierFirst(holders, clean.name)[0]?.contact ?? null);
 
-    const visits = await visitsOf(ctx, property._id);
-    const today = visits.filter((visit) => visit.visitedOn === openHouseOn);
     // Signed in twice: one visit each, and the answer is the same as the first time.
     const twice = today.some((visit) =>
       known ? visit.contactId === known._id && !visit.askWho : asked !== null && visit.contactId === asked._id && sameName(visit.sheetName, clean.name),
     );
     if (twice) return { ok: true };
-    if (visits.length >= OPEN_HOUSE_VISITS_MAX) return { ok: false, message: SIGN_IN_FULL };
 
     const timeline = BUYING_TIMELINES.find((one) => one === args.timeline);
     const preApproved = args.preApproved === true;
@@ -172,16 +190,11 @@ export const store = internalMutation({
     });
     await tickFirstHeld(ctx, property, visits, openHouseOn, agentToday(undefined, now));
 
-    // One notification for each open house day, at its first online sign-in.
-    if (!today.some((visit) => visit.source === "online")) {
-      await ctx.db.insert("alerts", {
-        organizationId: org._id,
-        type: "activity",
-        message: `Visitors are signing in at your open house at ${property.address}. The list is on the property's Open house page.`,
-        isRead: false,
-        createdAt: now,
-      });
-    }
+    // One notification for each open house day, at its first online sign-in; and one more should there be a great many.
+    const count = online(today) + 1;
+    const message =
+      count === 1 ? firstSignInAlert(property.address) : count === SIGN_INS_MANY ? manySignInsAlert(property.address, visitDateLabel(openHouseOn)) : null;
+    if (message) await ctx.db.insert("alerts", { organizationId: org._id, type: "activity", message, isRead: false, createdAt: now });
     return { ok: true };
   },
 });
@@ -249,10 +262,12 @@ export const makeCode = mutation({
   handler: async (ctx, args) => {
     const { org, identity } = await getWritableOrg(ctx);
     const property = await propertyIn(ctx, org._id, args.propertyId);
+    // Before the code it may have: that one leads nowhere now (openHouseOf), so it is not to be printed again.
+    if (property.archivedAt !== undefined) throw new Error("This property is archived.");
+    if (property.stage === "closed") throw new Error("This property is closed, so it cannot have an open house.");
     const made = await codeRow(ctx, property._id, args.openHouseOn);
     if (made) return made.code;
     const now = Date.now();
-    if (property.archivedAt !== undefined) throw new Error("This property is archived.");
     if (!isRealDate(args.openHouseOn)) throw new Error("Pick the date of the open house.");
     if (args.openHouseOn < utcDay(now - 12 * 3_600_000)) throw new Error("That open house day has passed.");
     if (args.openHouseOn > utcDay(now + 366 * 86_400_000)) throw new Error("Pick a day within the next year.");

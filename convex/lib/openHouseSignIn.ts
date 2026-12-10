@@ -2,7 +2,7 @@
  * Signing in online at an open house: one set of rules and words for the public page, the server and the tests, so it
  * must not import server code. What a visitor is told never depends on whether the agent already knows them.
  */
-import { VISITOR_LIMITS, isRealDate, utcDay } from "./openHouseVisits";
+import { OPEN_HOUSE_VISITS_MAX, VISITOR_LIMITS, isRealDate, utcDay } from "./openHouseVisits";
 
 /** The answers to "When are you looking to buy?". Leaving it empty is fine. */
 export const BUYING_TIMELINES = ["immediately", "1-3 months", "3-6 months", "6-12 months", "just looking"] as const;
@@ -23,8 +23,29 @@ export const SIGN_IN_MESSAGES = {
 export const SIGNED_IN = "Thank you. You are signed in.";
 /** On any day but the open house's own. */
 export const SIGN_IN_CLOSED = "Sign-in for this open house is closed.";
-/** The list of visitors a house keeps is at its limit: the agent can still write them down. */
-export const SIGN_IN_FULL = "The sign-in list for this house is full. Please give your name to the agent.";
+/** No more online sign-ins are kept for this open house: the agent can still write them down. Said to everyone alike. */
+export const SIGN_IN_FULL = "The online sign-in list for this open house is full. Please give your name to the agent.";
+/** Many sign-ins at one open house within a few minutes. */
+export const SIGN_IN_BUSY = "A lot of people are signing in at this open house just now. Please wait a few minutes and try again, or give your name to the agent.";
+/** One email or phone used again and again within a few minutes. */
+export const SIGN_IN_OFTEN = "This email or phone number was just used to sign in several times. Please wait a few minutes and try again, or give your name to the agent.";
+
+/*
+ * Anyone who has the sign's code can type made-up people in. These keep that small, and the list usable by hand: online
+ * sign-ins fill at most half of a property's list (OPEN_HOUSE_VISITS_MAX), so there is always room for the paper sheet.
+ */
+/** The most online sign-ins kept for one open house day. */
+export const SIGN_INS_A_DAY_MAX = 150;
+/** The most online sign-ins kept for one property, over all its open houses. */
+export const SIGN_INS_A_HOUSE_MAX = OPEN_HOUSE_VISITS_MAX / 2;
+/** At this many in one open house day, the agent is told once to look at the list. */
+export const SIGN_INS_MANY = 50;
+
+/** What the agent is told at the first sign-in of an open house day, and when there are a great many. */
+export const firstSignInAlert = (address: string) =>
+  `Visitors are signing in at your open house at ${address}. The list is on the property's Open house page.`;
+export const manySignInsAlert = (address: string, day: string) =>
+  `${SIGN_INS_MANY} people have signed in online for your open house at ${address} on ${day}. If that is more than came, some may not be real: check the list on the property's Open house page.`;
 
 const digits = (phone: string) => phone.replace(/[^0-9]/g, "").length;
 

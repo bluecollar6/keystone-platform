@@ -3,7 +3,7 @@ import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { contactNameFields } from "../lib/contactPaging";
 import { writeAddress } from "../lib/emailOptOut";
-import { SIGN_IN_CLOSED, SIGN_IN_FULL, SIGN_IN_MESSAGES } from "../lib/openHouseSignIn";
+import { SIGN_INS_A_DAY_MAX, SIGN_INS_A_HOUSE_MAX, SIGN_IN_BUSY, SIGN_IN_CLOSED, SIGN_IN_FULL, SIGN_IN_MESSAGES, SIGN_IN_OFTEN } from "../lib/openHouseSignIn";
 import { OPEN_HOUSE_HELD_STEP, OPEN_HOUSE_VISITS_MAX } from "../lib/openHouseVisits";
 import { OPEN_HOUSE_UNAVAILABLE_MESSAGE } from "../lib/publicForms";
 import { EMAIL_TICKED_AFTER_STOP } from "../lib/emailConsent";
@@ -299,23 +299,81 @@ describe("what the sign-in refuses", () => {
     expect(await s.t.run(async (ctx) => (await ctx.db.query("qrCodes").collect()).map((row) => row.code))).toEqual(["old"]);
   });
 
-  it("a full list", async () => {
-    const s = await setup();
+  /** `count` visits already on the list, all Ana's. */
+  async function listed(s: Awaited<ReturnType<typeof setup>>, rows: Array<{ count: number; visitedOn: string; online?: boolean }>) {
     const ana = await s.known({ primaryName: "Ana Ruiz", primaryEmail: "ana@example.test" });
     await s.t.run(async (ctx) => {
-      for (let at = 0; at < OPEN_HOUSE_VISITS_MAX; at++) {
-        await ctx.db.insert("openHouseVisits", { organizationId: s.orgA, propertyId: s.house, contactId: ana, visitedOn: "2026-11-01", sheetName: "Ana Ruiz", enteredBy: "x", createdAt: at });
+      for (const { count, visitedOn, online } of rows) {
+        for (let at = 0; at < count; at++) {
+          await ctx.db.insert("openHouseVisits", {
+            organizationId: s.orgA, propertyId: s.house, contactId: ana, visitedOn, sheetName: "Ana Ruiz", enteredBy: "x", createdAt: at, ...(online ? { source: "online" as const } : {}),
+          });
+        }
       }
     });
-    expect(await s.signIn({ name: "New Person", email: "new@example.test" })).toEqual({ ok: false, message: SIGN_IN_FULL });
+  }
+  it.each([
+    ["the property's list is at its limit", [{ count: OPEN_HOUSE_VISITS_MAX, visitedOn: "2026-11-01" }]],
+    ["the day has had its most", [{ count: SIGN_INS_A_DAY_MAX, visitedOn: DAY, online: true }]],
+    ["the property's open houses have had their most", [{ count: SIGN_INS_A_HOUSE_MAX, visitedOn: "2026-11-01", online: true }]],
+  ])("full: %s; said to everyone alike, someone on the list too", async (_, rows) => {
+    const s = await setup();
+    await listed(s, rows);
+    const full = { ok: false, message: SIGN_IN_FULL };
+    expect(await s.signIn({ name: "New Person", email: "new@example.test" })).toEqual(full);
+    expect(await s.signIn({ name: "Ana Ruiz", email: "ana@example.test" })).toEqual(full);
     expect((await s.rows()).contacts).toHaveLength(1);
+  });
+
+  it("online sign-ins at their most leave half the list for the paper sheet", async () => {
+    const s = await setup();
+    await listed(s, [{ count: SIGN_INS_A_HOUSE_MAX, visitedOn: "2026-11-01", online: true }]);
+    expect(SIGN_INS_A_HOUSE_MAX).toBeLessThanOrEqual(OPEN_HOUSE_VISITS_MAX / 2);
+    expect(
+      await s.owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: s.house, name: "On Paper", email: "paper@example.test", phone: "", visitedOn: DAY }),
+    ).toMatchObject({ outcome: "new" });
   });
 
   it("the same email or phone too many times in ten minutes", async () => {
     const s = await setup();
     for (const name of ["One", "Two", "Three"]) await s.signIn({ name, phone: "(239) 555-0101" });
-    await expect(s.signIn({ name: "Four", phone: "239.555.0101" })).rejects.toThrow("Too many submissions. Please try again later.");
+    expect(await s.signIn({ name: "Four", phone: "239.555.0101" })).toEqual({ ok: false, message: SIGN_IN_OFTEN });
     expect(await s.signIn({ name: "Four", phone: "239-555-0102" })).toEqual({ ok: true });
+  });
+
+  it("a flood at one open house: held to so many in ten minutes, the agent told once, and no other form or open house closed by it", async () => {
+    const s = await setup();
+    const contactForm = (email: string) => s.t.mutation(internal.portalData.storeContactForm, { organizationId: s.orgA, name: "Web", email, message: "Hello" });
+    const answers = [];
+    for (let at = 0; at < 70; at++) answers.push(await s.signIn({ name: `Made Up ${at}`, email: `made${at}@example.test` }));
+    expect(answers.filter((answer) => answer.ok)).toHaveLength(60);
+    expect(answers.at(-1)).toEqual({ ok: false, message: SIGN_IN_BUSY });
+    expect((await s.rows()).alerts.map((alert) => alert.message)).toEqual([
+      "Visitors are signing in at your open house at 7 Egret Court. The list is on the property's Open house page.",
+      "50 people have signed in online for your open house at 7 Egret Court on Saturday, December 12, 2026. If that is more than came, some may not be real: check the list on the property's Open house page.",
+    ]);
+    expect(await contactForm("web@example.test")).toBeTruthy();
+    // The email signed in with is not used up on the contact form either.
+    for (let at = 0; at < 3; at++) expect(await contactForm("made1@example.test")).toBeTruthy();
+    const code = await s.owner.mutation(api.openHouseSignIn.makeCode, { propertyId: s.house, openHouseOn: "2026-12-13" });
+    expect(await s.t.mutation(internal.openHouseSignIn.store, { code, name: "Tomorrow", email: "tomorrow@example.test", phone: "" })).toEqual({ ok: true });
+  });
+
+  it("a house that has closed; one under contract or not listed yet still takes them", async () => {
+    const s = await setup();
+    const stage = (value: Doc<"properties">["stage"]) => s.t.run((ctx) => ctx.db.patch(s.house, { stage: value }));
+    for (const open of ["marketing", "under_contract"] as const) {
+      await stage(open);
+      expect(await s.signIn({ name: open, email: `${open}@example.test` })).toEqual({ ok: true });
+      expect(await s.owner.mutation(api.openHouseSignIn.makeCode, { propertyId: s.house, openHouseOn: DAY })).toBe(s.code);
+    }
+    await stage("closed");
+    expect(await s.signIn({ name: "Late", email: "late@example.test" })).toEqual({ ok: false, message: OPEN_HOUSE_UNAVAILABLE_MESSAGE });
+    expect(await s.t.query(api.openHouseSignIn.page, { code: s.code })).toBeNull();
+    // Not even the code it has: that sign would lead nowhere.
+    for (const openHouseOn of [DAY, "2026-12-19"]) {
+      await expect(s.owner.mutation(api.openHouseSignIn.makeCode, { propertyId: s.house, openHouseOn })).rejects.toThrow("This property is closed, so it cannot have an open house.");
+    }
   });
 });
 
@@ -329,14 +387,11 @@ describe("what the agent sees of it", () => {
     ]);
   });
 
-  it("the first sign-in on the day ticks First open house held once; one the evening before does not", async () => {
+  it("the first sign-in on the day ticks First open house held once; one the evening before does not, and does not stop it", async () => {
     const s = await setup("2026-12-11T23:00:00Z");
     const steps = async () => (await s.t.run((ctx) => ctx.db.get(s.house)))?.completedSteps ?? [];
     await s.signIn({ name: "Testing It", email: "me@example.test" });
     expect(await steps()).toEqual([]);
-    await s.t.run(async (ctx) => {
-      for (const visit of await ctx.db.query("openHouseVisits").collect()) await ctx.db.delete(visit._id);
-    });
     vi.setSystemTime(new Date(DURING));
     await s.signIn({ name: "One", email: "one@example.test" });
     expect(await steps()).toEqual([OPEN_HOUSE_HELD_STEP]);

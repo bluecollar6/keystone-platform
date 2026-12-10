@@ -61,6 +61,8 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
+    // Made with its property and its day (openHouseSignIn.makeCode): without them it takes no sign-ins.
+    if (args.type === "openHouse") throw new Error("An open house code has to belong to a property, so it cannot be made here.");
 
     for (const id of [args.associatedListingId, args.associatedContactId]) {
       if (id && (await ctx.db.get(id))?.organizationId !== org._id) throw new Error("Associated record not found");
