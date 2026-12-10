@@ -4,10 +4,14 @@ import { getFunctionName } from "convex/server";
 import { ContactDetails } from "@/components/dashboard/contact-details";
 import type { Id } from "../../convex/_generated/dataModel";
 
-// A visit typed in from a paper open house sheet, as the contact's Activity tab shows it: which open house it was.
+// A visit typed in from a paper open house sheet: on the contact's page under Open houses, never again in Activity.
 
 type Visit = { _id: string; propertyId: string; address: string; archived: boolean; visitedOn: string; day: string };
-const state = vi.hoisted(() => ({ development: true, visits: { visits: [] as Visit[], more: false } }));
+const state = vi.hoisted(() => ({
+  development: true,
+  visits: { visits: [] as Visit[], more: false },
+  activity: { items: [{ _id: "a2", at: Date.parse("2026-12-10T12:00:00Z"), text: "Looked at 48 Heron Lane" }], more: false },
+}));
 vi.mock("@/lib/feature-readiness", () => ({
   get developmentFeaturesEnabled() {
     return state.development;
@@ -27,16 +31,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "emailOptOut:forContact") return { unsubscribed: false, since: null, records: [] };
     if (name === "consent:forContact") return { status: "none", since: null, blockedReason: "x", records: [] };
     if (name === "openHouseVisits:forContact") return state.visits;
-    if (name === "contactActivity:listByContact")
-      return [
-        {
-          _id: "a1",
-          activityType: "open_house_paper_sign_in",
-          timestamp: Date.parse("2026-12-12T12:00:00Z"),
-          metadata: { address: "31 Sandpiper Drive", propertyAddress: "31 Sandpiper Drive", via: "paper" },
-        },
-        { _id: "a2", activityType: "listing_view", timestamp: Date.parse("2026-12-10T12:00:00Z") },
-      ];
+    if (name === "contactActivity:listByContact") return state.activity;
     return [];
   },
 }));
@@ -46,15 +41,15 @@ afterEach(() => {
   state.visits = { visits: [], more: false };
 });
 
-it("says which open house a paper visit was, and shows every other kind as before", () => {
+it("a paper visit is said once, under Open houses; Activity says the rest", () => {
+  state.visits = { visits: [{ _id: "v1", propertyId: "p1", address: "31 Sandpiper Drive", archived: false, visitedOn: "2026-12-12", day: "Saturday, December 12, 2026" }], more: false };
   render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
   const tab = screen.getByRole("tab", { name: "Activity" });
   fireEvent.mouseDown(tab);
   fireEvent.click(tab);
-  expect(screen.getByText("open house visit (paper sign-in): 31 Sandpiper Drive")).toBeInTheDocument();
-  // The tab capitalizes each word on screen: "Open House Visit (Paper Sign-In): 31 Sandpiper Drive".
-  expect(screen.getByText("open house visit (paper sign-in): 31 Sandpiper Drive").className).toContain("capitalize");
-  expect(screen.getByText("listing view")).toBeInTheDocument();
+  expect(within(screen.getByRole("list", { name: "Activity, newest first" })).getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.getByText("Looked at 48 Heron Lane")).toBeInTheDocument();
+  expect(screen.getAllByText(/31 Sandpiper Drive/)).toHaveLength(1);
 });
 
 it("with the development switch off (as the site runs today), the contact page has no Activity tab at all", () => {

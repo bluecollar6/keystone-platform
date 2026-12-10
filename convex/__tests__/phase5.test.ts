@@ -357,7 +357,7 @@ describe("contactActivity:log and listByContact", () => {
     const activities = await asOrg.query(api.contactActivity.listByContact, {
       contactId,
     });
-    expect(activities).toHaveLength(2);
+    expect(activities.items).toHaveLength(2);
   });
 
   it("returns activities in descending order", async () => {
@@ -388,10 +388,8 @@ describe("contactActivity:log and listByContact", () => {
     const activities = await asOrg.query(api.contactActivity.listByContact, {
       contactId,
     });
-    expect(activities).toHaveLength(2);
     // Desc order: newest first
-    expect(activities[0].activityType).toBe("favorite");
-    expect(activities[1].activityType).toBe("page_view");
+    expect(activities.items.map((item) => item.text)).toEqual(["Saved a home", "Opened a page on your website"]);
   });
 });
 

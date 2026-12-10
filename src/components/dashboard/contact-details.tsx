@@ -28,6 +28,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { featureOn } from "@/lib/feature-readiness";
 import { bouncedLine } from "@/lib/email-bounce";
 import { VerificationBadges } from "./verification-badges";
+import { ContactActivity } from "./contact-activity";
 import { ContactTextingConsent, useTextingConsent } from "./contact-texting-consent";
 import { ContactEmailChoice } from "./contact-email-choice";
 const ContactForm = dynamic(
@@ -268,10 +269,6 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   const tasks = useAuthedQuery(api.tasksCrud.list, {
     linkedContactId: contactId,
   }) as Doc<"tasks">[] | undefined;
-  const activities = useAuthedQuery(
-    api.contactActivity.listByContact,
-    tab === "activity" ? { contactId, limit: 20 } : "skip",
-  ) as Doc<"contactActivity">[] | undefined;
   const addNote = useMutation(api.communicationLog.addNote);
   const updateTags = useMutation(api.contacts.updateTags);
   const remove = useMutation(api.contacts.remove);
@@ -541,23 +538,8 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
           <TabsContent value="timeline" className="pt-6">
             {tab === "timeline" && <Timeline contactId={contactId} />}
           </TabsContent>
-          <TabsContent value="activity" className="space-y-4 pt-6">
-            {activities === undefined ? (
-              <p role="status" className="text-muted-foreground">Loading activity…</p>
-            ) : activities.length ? (
-              activities.map((item) => (
-                <div key={item._id} className="border-b pb-4 text-sm">
-                  <p className="font-medium capitalize">
-                    {item.activityType === "open_house_paper_sign_in" ? `open house visit (paper sign-in)${typeof item.metadata?.address === "string" ? `: ${item.metadata.address}` : ""}` : item.activityType.replaceAll("_", " ")}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {date(item.timestamp)}
-                  </p>
-                </div>
-              ))
-            ) : (
-              <p className="text-muted-foreground">No activity recorded.</p>
-            )}
+          <TabsContent value="activity" className="pt-6">
+            {tab === "activity" && <ContactActivity contactId={contactId} />}
           </TabsContent>
           <TabsContent value="transactions" className="pt-6">
             <p className="mb-3 text-sm text-muted-foreground">

@@ -72,53 +72,102 @@ export const logActivity = internalMutation({
 // ─── Dashboard queries (agent-side) ──────────────────────────────────────────
 
 /**
- * Get recent activity for a contact.
+ * The kinds the contact page's Activity shows. Opened emails and clicked links are left out (each email's own status
+ * on the Timeline says it), and so are visits typed in from a paper sign-in sheet (the page's Open houses list says
+ * them, from the real list of visitors).
+ */
+const SHOWN_KINDS = ["listing_view", "favorite", "showing_request", "search", "page_view", "qr_scan", "open_house_visit"] as const;
+type ShownKind = (typeof SHOWN_KINDS)[number];
+
+/** Shown at first, and the most the page ever asks for. */
+const ACTIVITY_AT_FIRST = 20;
+const ACTIVITY_MAX = 100;
+
+/**
+ * One event in words. `address` is the home as this workspace's own listing has it, never the text a visitor's
+ * browser sent; without it the sentence says "a home".
+ */
+function activityWords(kind: ShownKind, address: string | null, removed: boolean): string {
+  const home = address ?? "a home";
+  switch (kind) {
+    case "listing_view":
+      return `Looked at ${home}`;
+    case "favorite":
+      return removed ? `Removed ${home} from saved homes` : `Saved ${home}`;
+    case "showing_request":
+      return `Asked to see ${home}`;
+    case "search":
+      return "Searched homes on your website";
+    case "page_view":
+      return "Opened a page on your website";
+    case "qr_scan":
+      return "Scanned one of your QR codes";
+    case "open_house_visit":
+      return address ? `Signed in online at your open house at ${address}` : "Signed in online at your open house";
+  }
+}
+
+/** One thing the visitor's browser or a form sent with an event, when it is text. */
+const textIn = (metadata: unknown, key: string): string | null => {
+  const value = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>)[key] : undefined;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+};
+
+/**
+ * What a contact did on the website and at QR codes and online sign-ins, newest first by when it happened, as
+ * finished sentences. The stored details (a session id, whatever a browser sent) never leave the server. Nothing for
+ * a deleted contact or another workspace's. `limit` is how many to show, from 1 to 100.
  */
 export const listByContact = query({
   args: {
     contactId: v.id("contacts"),
     limit: v.optional(v.number()),
   },
+  returns: v.object({
+    items: v.array(v.object({ _id: v.id("contactActivity"), at: v.number(), text: v.string() })),
+    /** There are older ones than these. */
+    more: v.boolean(),
+  }),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-
     const contact = await ctx.db.get(args.contactId);
-    if (!contact || contact.organizationId !== org._id) {
-      throw new Error("Contact not found");
+    if (!contact || contact.organizationId !== org._id || contact.deletedAt) return { items: [], more: false };
+
+    const asked = Math.floor(args.limit ?? ACTIVITY_AT_FIRST);
+    const limit = Number.isFinite(asked) ? Math.min(ACTIVITY_MAX, Math.max(1, asked)) : ACTIVITY_AT_FIRST;
+    // The newest of each kind, then the newest of those: a much-opened email can never crowd the rest out.
+    const perKind = await Promise.all(
+      SHOWN_KINDS.map(async (kind) =>
+        (
+          await ctx.db
+            .query("contactActivity")
+            .withIndex("by_contactId_and_activityType_and_timestamp", (q) => q.eq("contactId", contact._id).eq("activityType", kind))
+            .order("desc")
+            .take(limit + 1)
+        ).map((row) => ({ kind, row })),
+      ),
+    );
+    const newest = perKind
+      .flat()
+      .filter(({ row }) => row.organizationId === org._id)
+      .sort((a, b) => b.row.timestamp - a.row.timestamp || b.row._creationTime - a.row._creationTime);
+
+    const items = [];
+    for (const { kind, row } of newest.slice(0, limit)) {
+      let address: string | null = null;
+      if (kind === "open_house_visit") address = textIn(row.metadata, "propertyAddress")?.slice(0, 120) ?? null;
+      else {
+        const listingId = ctx.db.normalizeId("listings", textIn(row.metadata, "listingId") ?? "");
+        const listing = listingId ? await ctx.db.get(listingId) : null;
+        if (listing && listing.organizationId === org._id) address = listing.address;
+      }
+      items.push({
+        _id: row._id,
+        at: row.timestamp,
+        text: activityWords(kind, address, textIn(row.metadata, "action") === "remove"),
+      });
     }
-
-    const activities = await ctx.db
-      .query("contactActivity")
-      .withIndex("by_contactId", (q) => q.eq("contactId", args.contactId))
-      .order("desc")
-      .take(args.limit ?? 50);
-
-    return activities;
-  },
-});
-
-/**
- * Get recent activity across the entire org.
- */
-export const listByOrg = query({
-  args: {
-    limit: v.optional(v.number()),
-    activityType: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
-
-    let activities = await ctx.db
-      .query("contactActivity")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .order("desc")
-      .take(args.limit ?? 100);
-
-    if (args.activityType) {
-      activities = activities.filter((a) => a.activityType === args.activityType);
-    }
-
-    return activities;
+    return { items, more: newest.length > limit };
   },
 });
 
