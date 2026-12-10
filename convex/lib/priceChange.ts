@@ -82,6 +82,26 @@ export function changeWords(fromCents: number, toCents: number): string {
   return `${formatPriceCents(toCents)}, ${toCents < fromCents ? "down" : "up"} from ${formatPriceCents(fromCents)}`;
 }
 
+/**
+ * The message an agent copies to the seller after a price change: "Hi Maria Perez, the asking price for 48 Heron
+ * Lane is now $475,000, down from $489,000, as of December 8, 2026." and the agent's own lines. Facts only. The seller
+ * is greeted by the name as saved, never a guessed first name (it may be two people or a company). A change recorded
+ * afterwards has no true date, so it gives none.
+ */
+export function sellerPriceMessage(input: {
+  sellerName: string | null;
+  address: string;
+  change: { fromCents: number; toCents: number; at: number; recordedAfterwards?: boolean };
+  agentLines: string[];
+}): string {
+  const name = (input.sellerName ?? "").trim().replace(/\s+/g, " ");
+  const when = input.change.recordedAfterwards
+    ? ""
+    : `, as of ${new Date(input.change.at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}`;
+  const sentence = `${name ? `Hi ${name}` : "Hi"}, the asking price for ${input.address} is now ${changeWords(input.change.fromCents, input.change.toCents)}${when}.`;
+  return input.agentLines.length > 0 ? `${sentence}\n\n${input.agentLines.join("\n")}` : sentence;
+}
+
 /** "December 8, 2026, 2:20 PM" in the reader's own time zone. */
 export function formatChangedAt(at: number): string {
   const when = new Date(at);

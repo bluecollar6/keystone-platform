@@ -4,11 +4,13 @@ import { getFunctionName } from "convex/server";
 import { toast } from "sonner";
 import { PriceChange, PriceHistory, type PriceFlyer } from "@/components/dashboard/property-price";
 import type { Id } from "../../convex/_generated/dataModel";
+import { sellerPriceMessage } from "../../convex/lib/priceChange";
 
 const state = vi.hoisted(() => ({
   history: undefined as unknown,
   remake: undefined as unknown,
   fact: undefined as unknown,
+  details: undefined as unknown,
   asked: [] as { name: string; args: unknown }[],
   calls: [] as { name: string; args: unknown }[],
   fail: null as string | null,
@@ -43,6 +45,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "propertyPrices:history") return state.history;
     if (name === "propertyPrices:remake") return state.remake;
     if (name === "propertyPrices:showingsFact") return state.fact;
+    if (name === "properties:get") return state.details;
     return undefined;
   },
 }));
@@ -53,6 +56,7 @@ afterEach(() => {
   state.history = undefined;
   state.remake = undefined;
   state.fact = undefined;
+  state.details = undefined;
   state.asked = [];
   state.calls = [];
   state.fail = null;
@@ -567,5 +571,126 @@ describe("price history", () => {
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Download the price history (PDF)"]);
     expect(screen.getByText("$475,000, down from $489,000")).toBeInTheDocument();
     expect(screen.getByText("Only people who can edit this property change the price.")).toBeInTheDocument();
+  });
+});
+
+describe("B37: a message to the seller saying the new price, to copy", () => {
+  const agent = { name: "Sam Lee", brokerageName: "Gulf Realty", phone: "2395550142" };
+  const details = (extra: Record<string, unknown> = {}) => ({ property: { address: "48 Heron Lane" }, seller: { _id: "c9", name: "Maria Perez" }, agent, ...extra });
+  const text = () => screen.getByRole("region", { name: "The message to the seller" }).textContent;
+  const clipboard = (writeText: () => Promise<void>) => {
+    const spy = vi.fn(writeText);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: spy } });
+    return spy;
+  };
+
+  it("sits first under After a price change, says the change with its date, and Copy copies exactly what is shown", async () => {
+    state.history = changed();
+    state.remake = remake();
+    state.details = details();
+    const copied = clipboard(async () => {});
+    render(<PriceChange property={after} canEdit />);
+    const section = screen.getByRole("heading", { name: "After a price change" }).closest("section") as HTMLElement;
+    expect(within(section).getByRole("heading", { name: "Tell the seller" })).toBeInTheDocument();
+    expect(text()).toBe(
+      "Hi Maria Perez, the asking price for 48 Heron Lane is now $475,000, down from $489,000, as of December 8, 2026.\n\nSam Lee · Gulf Realty\n(239) 555-0142",
+    );
+    expect(screen.getByText("A message to copy into your own email or text. Nothing is sent for you.")).toBeInTheDocument();
+    expect(screen.queryByText(/No seller is linked/)).toBeNull();
+    expect(screen.queryByRole("link", { name: /in Personalize/ })).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy the message" }));
+    });
+    expect(copied).toHaveBeenCalledWith(text());
+    expect(toast.success).toHaveBeenCalledWith("Copied. Paste it into your own email or message to the seller.");
+    expect(state.calls).toEqual([]);
+  });
+
+  it("no seller, or agent details missing: the message still reads right, and the reason and where to add them are under it", () => {
+    state.history = changed();
+    state.remake = remake();
+    state.details = details({ seller: null, agent: { name: "Sam Lee" } });
+    const { rerender } = render(<PriceChange property={after} canEdit />);
+    expect(text()).toBe("Hi, the asking price for 48 Heron Lane is now $475,000, down from $489,000, as of December 8, 2026.\n\nSam Lee");
+    expect(screen.getByText("No seller is linked to this property. Choose one under Seller in Property info, and the message greets them by name.")).toBeInTheDocument();
+    expect(screen.getByText(/^Your brokerage and phone number are missing from the end of it\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add them in Personalize" })).toHaveAttribute("href", "/dashboard/personalize");
+    state.details = details({ agent: null });
+    rerender(<PriceChange property={after} canEdit />);
+    expect(text()).toBe("Hi Maria Perez, the asking price for 48 Heron Lane is now $475,000, down from $489,000, as of December 8, 2026.");
+    expect(screen.getByText(/^Your name, brokerage and phone number are missing/)).toBeInTheDocument();
+  });
+
+  it("follows the newest change; a raise says up; one recorded afterwards gives no date", () => {
+    state.remake = remake();
+    state.details = details({ agent: { ...agent, phone: "" } });
+    state.history = changed({ changes: [change({ fromCents: 46_000_000 }), change({ _id: "c0" })] });
+    const { rerender } = render(<PriceChange property={after} canEdit />);
+    expect(text()).toContain("is now $475,000, up from $460,000, as of December 8, 2026.");
+    expect(screen.getByText(/^Your phone number is missing from the end of it\./)).toBeInTheDocument();
+    state.history = changed({ changes: [change({ recordedAfterwards: true })] });
+    rerender(<PriceChange property={after} canEdit />);
+    expect(text()).toContain("is now $475,000, down from $489,000.\n");
+  });
+
+  it("is not there with no change on record, when the price now is not the recorded one, while loading, or for a viewer", () => {
+    const gone = () => expect(screen.queryByRole("heading", { name: "Tell the seller" })).toBeNull();
+    state.remake = remake();
+    state.details = details();
+    state.history = history({ priceCents: 47_500_000 });
+    const { rerender } = render(<PriceChange property={after} canEdit />);
+    gone();
+    state.history = changed({ priceCents: 46_900_000, untracked: true });
+    rerender(<PriceChange property={{ ...house, listPrice: 469000 }} canEdit />);
+    gone();
+    state.history = changed();
+    state.details = undefined;
+    rerender(<PriceChange property={after} canEdit />);
+    gone();
+    state.details = details();
+    rerender(<PriceChange property={after} canEdit={false} />);
+    gone();
+    rerender(<PriceChange property={after} canEdit />);
+    expect(screen.getByRole("heading", { name: "Tell the seller" })).toBeInTheDocument();
+  });
+
+  it("a browser that refuses copying: the same message in a box, selected, with how to copy it", async () => {
+    state.history = changed();
+    state.remake = remake();
+    state.details = details();
+    clipboard(async () => {
+      throw new Error("NotAllowedError");
+    });
+    render(<PriceChange property={after} canEdit />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy the message" }));
+    });
+    const field = screen.getByLabelText("The message to copy") as HTMLTextAreaElement;
+    expect(field.value).toBe(text());
+    expect(field).toHaveFocus();
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+    expect(field).not.toHaveAttribute("placeholder");
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("a linked seller whose contact was removed: the line says so, and the message greets nobody", () => {
+    state.history = changed();
+    state.remake = remake();
+    state.details = details({ property: { address: "48 Heron Lane", sellerContactId: "c9" }, seller: null });
+    render(<PriceChange property={after} canEdit />);
+    expect(text()).toMatch(/^Hi, the asking price/);
+    expect(screen.getByText("The seller linked to this property was removed. Choose one under Seller in Property info.")).toBeInTheDocument();
+    expect(screen.queryByText(/No seller is linked/)).toBeNull();
+  });
+
+  it("greets the seller by the name as saved, never a guessed first name", () => {
+    const opening = (sellerName: string | null) =>
+      sellerPriceMessage({ sellerName, address: "48 Heron Lane", change: change(), agentLines: [] }).split(" the asking price")[0];
+    expect(opening("  Maria   Perez ")).toBe("Hi Maria Perez,");
+    expect(opening("Maria and Tom Perez")).toBe("Hi Maria and Tom Perez,");
+    expect(opening("Sunrise Homes")).toBe("Hi Sunrise Homes,");
+    expect(opening("Captain Tom Perez")).toBe("Hi Captain Tom Perez,");
+    expect(opening("   ")).toBe("Hi,");
+    expect(opening(null)).toBe("Hi,");
   });
 });

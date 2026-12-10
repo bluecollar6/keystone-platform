@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { Copy } from "lucide-react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
@@ -9,10 +10,11 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { FlyerEdits } from "../../../convex/lib/flyer";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
-import { flyerContent, flyerShows, type FlyerAgent, type FlyerProperty } from "@/lib/flyer-content";
+import { agentLinesOf, flyerContent, flyerShows, type FlyerAgent, type FlyerProperty } from "@/lib/flyer-content";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   bigChangeQuestion,
   raiseQuestion,
@@ -24,6 +26,7 @@ import {
   parseNewPrice,
   reminderWords,
   remindersFor,
+  sellerPriceMessage,
   showingsPriceLine,
   stillShowsWords,
   type PriceReminder,
@@ -42,6 +45,7 @@ export type PriceProperty = { _id: Id<"properties">; stage: string; listPrice?: 
 export type PriceFlyer = { property: FlyerProperty & { flyer?: FlyerEdits | null }; agent: FlyerAgent | null };
 type History = FunctionReturnType<typeof api.propertyPrices.history>;
 type Remake = FunctionReturnType<typeof api.propertyPrices.remake>;
+type Details = FunctionReturnType<typeof api.properties.get>;
 type ShowingsFact = FunctionReturnType<typeof api.propertyPrices.showingsFact>;
 
 function errorText(error: unknown, fallback: string): string {
@@ -90,6 +94,94 @@ function flyerPrints(line: StillShows, flyer: PriceFlyer | undefined): boolean {
     if (part === "description") return edits?.description === undefined && found.some((figure) => printed.description.includes(figure));
     return edits?.points === undefined && found.some((figure) => printed.points.some((point) => point.includes(figure)));
   });
+}
+
+/** "name", "name and phone number", "name, brokerage and phone number". */
+const listWords = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
+
+/**
+ * A short message to the seller saying the new price, for the agent to copy into their own email or text. Fixed
+ * words from what is saved; nothing is sent. Asks for the property as the page itself does, so it is one read shared.
+ */
+function SellerPriceMessage({ propertyId, change }: { propertyId: Id<"properties">; change: History["changes"][number] }) {
+  const details = useAuthedQuery(api.properties.get, { id: propertyId }) as Details | undefined;
+  // Copying refused by the browser: the same text in a box, selected, to copy by hand.
+  const [byHand, setByHand] = useState(false);
+  const textBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!byHand) return;
+    textBox.current?.focus();
+    textBox.current?.select();
+  }, [byHand]);
+
+  if (!details) return null;
+  const { agent, seller } = details;
+  const message = sellerPriceMessage({
+    sellerName: seller?.name ?? null,
+    address: details.property.address,
+    change,
+    agentLines: agentLinesOf(agent),
+  });
+  const missing = [
+    agent?.name?.trim() ? null : "name",
+    agent?.brokerageName?.trim() ? null : "brokerage",
+    agent?.phone?.trim() ? null : "phone number",
+  ].filter((part): part is string => part !== null);
+
+  function copy() {
+    setByHand(false);
+    // Written in the press itself, with nothing awaited first: Safari refuses a clipboard write after a wait.
+    let writing: Promise<void>;
+    try {
+      writing = navigator.clipboard.writeText(message);
+    } catch (error) {
+      writing = Promise.reject(error);
+    }
+    writing.then(
+      () => toast.success("Copied. Paste it into your own email or message to the seller."),
+      () => setByHand(true),
+    );
+  }
+
+  return (
+    <section aria-labelledby="price-seller-heading" className="mb-6 mt-3">
+      <h4 id="price-seller-heading" className="text-base font-medium">
+        Tell the seller
+      </h4>
+      <p className="mt-1 text-sm text-muted-foreground">A message to copy into your own email or text. Nothing is sent for you.</p>
+      <div role="region" aria-label="The message to the seller" className="mt-2 whitespace-pre-line break-words rounded-lg bg-linen px-4 py-3 text-sm">
+        {message}
+      </div>
+      <Button type="button" variant="outline" className="mt-3" onClick={copy}>
+        <Copy aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
+        Copy the message
+      </Button>
+      {!seller ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {details.property.sellerContactId
+            ? "The seller linked to this property was removed. Choose one under Seller in Property info."
+            : "No seller is linked to this property. Choose one under Seller in Property info, and the message greets them by name."}
+        </p>
+      ) : null}
+      {missing.length > 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Your {listWords(missing)} {missing.length === 1 ? "is" : "are"} missing from the end of it.{" "}
+          <Link href="/dashboard/personalize" className="font-medium text-primary underline-offset-4 hover:underline">
+            Add {missing.length === 1 ? "it" : "them"} in Personalize
+          </Link>
+        </p>
+      ) : null}
+      {byHand ? (
+        <div className="mt-4">
+          <Label htmlFor="price-seller-copy">The message to copy</Label>
+          <Textarea id="price-seller-copy" ref={textBox} readOnly className="mt-1.5 min-h-32" value={message} aria-describedby="price-seller-copy-help" />
+          <p id="price-seller-copy-help" className="mt-1.5 text-sm text-muted-foreground">
+            Your browser did not allow copying by button. Press Ctrl+C (Command+C on a Mac), or long-press and Copy.
+          </p>
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 export function PriceChange({
@@ -345,6 +437,8 @@ export function PriceChange({
           <h3 id="price-after-heading" tabIndex={-1} className="text-xl outline-none">
             After a price change
           </h3>
+          {/* Only for a recorded change that is still the price: the message never says an older figure. */}
+          {latest && current && history?.priceCents === currentCents ? <SellerPriceMessage propertyId={property._id} change={latest} /> : null}
           {unrecorded ? (
             <div className="mt-1">
               <p className="text-sm">
