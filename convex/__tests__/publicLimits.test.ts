@@ -319,6 +319,27 @@ it("the full MLS record never goes out: not through search, similar listings, or
   expect(Object.keys(publicListing({ ...one!, rawData: { PrivateRemarks: "x" } } as never))).not.toContain("rawData");
 });
 
+it("one listing carries only the fields the page prints, however much is stored, and nothing empty", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  const [bare, full] = await insertListings(t, org, 2);
+  await t.run((ctx) =>
+    ctx.db.patch(full, {
+      city: "Naples", state: "FL", zip: "34102", sqft: 2000, description: "Near the water", photoUrls: ["https://x.example/1.jpg"],
+      openHouses: [{ date: "2026-12-12", startTime: "1 pm", endTime: "3 pm" }], isNewConstruction: false, yearBuilt: 1999,
+      lotSize: 0.2, communityName: "Park Shore", latitude: 26.1, longitude: -81.8,
+    }),
+  );
+  // Listed here on purpose: a new one must be a decision to show it to strangers.
+  expect(Object.keys((await t.query(api.listings.portalGet, { id: full, organizationId: org }))!).sort()).toEqual([
+    "_id", "address", "baths", "beds", "city", "communityName", "description", "isNewConstruction", "lotSize", "mlsId",
+    "mlsStatus", "openHouses", "photoUrls", "price", "propertyType", "sqft", "state", "yearBuilt", "zip",
+  ]);
+  expect(Object.keys((await t.query(api.listings.portalGet, { id: bare, organizationId: org }))!).sort()).toEqual([
+    "_id", "address", "baths", "beds", "mlsId", "mlsStatus", "price", "propertyType",
+  ]);
+});
+
 it("one listing: a visitor sees only active ones; a signed-in client of that workspace also sees the rest", async () => {
   const t = createTestConvex();
   const a = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });

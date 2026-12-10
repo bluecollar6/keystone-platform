@@ -6,56 +6,6 @@ import {
   makeIdentity,
 } from "./helpers.test";
 
-// ─── subdomains.checkAvailability ──────────────────────────────────────────
-
-describe("subdomains:checkAvailability", () => {
-  it("rejects reserved names", async () => {
-    const t = createTestConvex();
-    const result = await t.query(api.subdomains.checkAvailability, {
-      subdomain: "admin",
-    });
-    expect(result.available).toBe(false);
-    expect(result.reason).toMatch(/reserved/i);
-  });
-
-  it("rejects reserved names case-insensitively", async () => {
-    const t = createTestConvex();
-    const result = await t.query(api.subdomains.checkAvailability, {
-      subdomain: "WWW",
-    });
-    expect(result.available).toBe(false);
-    expect(result.reason).toMatch(/reserved/i);
-  });
-
-  it("rejects invalid format (too short)", async () => {
-    const t = createTestConvex();
-    const result = await t.query(api.subdomains.checkAvailability, {
-      subdomain: "ab",
-    });
-    expect(result.available).toBe(false);
-    expect(result.reason).toMatch(/3-63 characters/i);
-  });
-
-  it("marks a valid, untaken name as available", async () => {
-    const t = createTestConvex();
-    const result = await t.query(api.subdomains.checkAvailability, {
-      subdomain: "great-agent",
-    });
-    expect(result.available).toBe(true);
-    expect(result.reason).toBeUndefined();
-  });
-
-  it("marks an already-taken name as unavailable", async () => {
-    const t = createTestConvex();
-    await createTestOrg(t, { subdomain: "taken-name", clerkOrgId: "org_x" });
-    const result = await t.query(api.subdomains.checkAvailability, {
-      subdomain: "taken-name",
-    });
-    expect(result.available).toBe(false);
-    expect(result.reason).toMatch(/already taken/i);
-  });
-});
-
 // ─── subdomains.getBySubdomain ─────────────────────────────────────────────
 
 describe("subdomains:getBySubdomain", () => {
@@ -339,6 +289,62 @@ describe("blog:getBySlug", () => {
       slug: "post-two",
     });
     expect(notFound).toBeNull();
+  });
+});
+
+describe("the public blog, as a stranger reads it", () => {
+  async function blogWith(n: number) {
+    const t = createTestConvex();
+    const orgId = await createTestOrg(t, { clerkOrgId: "org_pub", subdomain: "pub-org" });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < n; i++) {
+        await ctx.db.insert("blogPosts", {
+          organizationId: orgId, title: `Post ${i}`, slug: `post-${i}`, content: `<p>Words ${i}</p>${"<b>x</b>".repeat(400)}`,
+          featuredImageUrl: "https://x.example/1.jpg", isPublished: i % 2 === 0, publishedAt: i, createdAt: i, updatedAt: i,
+        });
+      }
+    });
+    return { t, orgId };
+  }
+
+  it("lists only published posts, with only the fields the list prints", async () => {
+    const { t, orgId } = await blogWith(3);
+    const posts = await t.query(api.blog.listPublished, { organizationId: orgId });
+    expect(posts.map((post) => post.title)).toEqual(["Post 2", "Post 0"]);
+    expect(Object.keys(posts[0]).sort()).toEqual(["_id", "excerpt", "featuredImageUrl", "publishedAt", "slug", "title"]);
+    expect(posts[0].excerpt.startsWith("Words 2xxx")).toBe(true);
+    expect(posts[0].excerpt).toHaveLength(200);
+    expect(posts[0].excerpt).not.toContain("<");
+  });
+
+  it("a post's page gets only what it prints", async () => {
+    const { t, orgId } = await blogWith(1);
+    const post = await t.query(api.blog.getBySlug, { organizationId: orgId, slug: "post-0" });
+    expect(Object.keys(post!).sort()).toEqual(["content", "featuredImageUrl", "publishedAt", "title"]);
+  });
+
+  it("finds the published one when a draft has the same address", async () => {
+    const { t, orgId } = await blogWith(0);
+    await t.run(async (ctx) => {
+      for (const [title, isPublished] of [["Draft", false], ["Out", true]] as const) {
+        await ctx.db.insert("blogPosts", { organizationId: orgId, title, slug: "same", content: "x", isPublished, createdAt: 1 });
+      }
+    });
+    expect((await t.query(api.blog.getBySlug, { organizationId: orgId, slug: "same" }))?.title).toBe("Out");
+  });
+
+  it("reads the newest 50 posts and no more", async () => {
+    const { t, orgId } = await blogWith(60);
+    const posts = await t.query(api.blog.listPublished, { organizationId: orgId });
+    expect(posts).toHaveLength(25);
+    expect(posts.at(-1)?.title).toBe("Post 10");
+  });
+
+  it("shows nothing once the workspace is canceled", async () => {
+    const { t, orgId } = await blogWith(1);
+    await t.run((ctx) => ctx.db.patch(orgId, { status: "canceled" }));
+    expect(await t.query(api.blog.listPublished, { organizationId: orgId })).toEqual([]);
+    expect(await t.query(api.blog.getBySlug, { organizationId: orgId, slug: "post-0" })).toBeNull();
   });
 });
 

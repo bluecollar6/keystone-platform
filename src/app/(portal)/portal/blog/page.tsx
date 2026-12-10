@@ -39,7 +39,7 @@ export default function PortalBlogPage() {
               title: string;
               slug: string;
               featuredImageUrl?: string | null;
-              content: string;
+              excerpt: string;
               publishedAt?: number | null;
             }) => (
               <a
@@ -65,7 +65,7 @@ export default function PortalBlogPage() {
                       </p>
                     )}
                     <p className="mt-3 text-sm leading-relaxed text-muted-foreground line-clamp-2">
-                      {post.content.replace(/<[^>]+>/g, "").slice(0, 200)}...
+                      {post.excerpt}...
                     </p>
                   </div>
                 </div>
