@@ -1,9 +1,11 @@
 "use client";
 
-import { TemplateForm } from "@/components/dashboard/template-form";
+import { use } from "react";
+import { campaignFrom, TemplateForm } from "@/components/dashboard/template-form";
 import { useTemplateAccess } from "@/components/dashboard/template-access";
 
-export default function NewTemplatePage() {
+export default function NewTemplatePage({ searchParams }: { searchParams: Promise<{ campaign?: string | string[] }> }) {
+  const { campaign } = use(searchParams);
   const access = useTemplateAccess();
   if (access === undefined) {
     return (
@@ -12,5 +14,5 @@ export default function NewTemplatePage() {
       </p>
     );
   }
-  return <TemplateForm canEdit={access} />;
+  return <TemplateForm canEdit={access} from={campaignFrom(campaign)} />;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
@@ -15,14 +15,16 @@ import {
   WAITING_WORDS,
   WORKSPACE_PROBLEMS,
   emailsNamed,
-  sendAtOrAfter,
-  type JoinProblem,
   type PersonState,
+  type PersonToAdd,
   type WaitingProblem,
 } from "../../../convex/lib/campaignText";
+import { goesWith, type SavedCampaign, type TemplateChoice } from "@/components/dashboard/campaign-form";
+import { emailDates, sendMorning } from "@/lib/campaign-dates";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -43,19 +45,6 @@ export type People = {
   complete: boolean;
   more: boolean;
 };
-
-/**
- * The morning (Eastern) an email due at `due` goes: the first daily send at or after it, or after now when that has
- * passed. With the year when it is not this one.
- */
-export function sendMorning(due: number, now: number = Date.now()): string {
-  const eastern = { timeZone: "America/New_York" } as const;
-  const send = new Date(sendAtOrAfter(Math.max(due, now)));
-  const year = (at: Date) => at.toLocaleDateString("en-US", { ...eastern, year: "numeric" });
-  return send.toLocaleDateString("en-US", {
-    ...eastern, weekday: "short", month: "short", day: "numeric", ...(year(send) === year(new Date(now)) ? {} : { year: "numeric" }),
-  });
-}
 
 /** What stops this person's emails now, when that is the thing to say (a campaign that is off stops everyone's). */
 const stoppedBy = (row: PersonRow, campaignOn: boolean): WaitingProblem | null =>
@@ -93,6 +82,7 @@ function standsAt(row: PersonRow, campaignOn: boolean): string {
     return `Email ${row.emailNumber} goes ${morning}`;
   }
   if (row.state === "paused") {
+    if (row.problem === "unsubscribed") return "Unsubscribed: they get no more of these emails";
     if (row.problem === "contact_deleted") return `Paused before ${email}: ${WAITING_WORDS.contact_deleted}`;
     return row.triedAgain === "refused" ? `Paused before ${email}: the email service refused it` : `Paused before ${email}`;
   }
@@ -102,39 +92,50 @@ function standsAt(row: PersonRow, campaignOn: boolean): string {
   return "Unsubscribed";
 }
 
-/** The counts, by where people stand. In a campaign that is off nobody is getting anything. */
-const countWords = (campaignOn: boolean): Array<[PersonState, string]> => [
-  ["in", campaignOn ? "getting the emails" : "in it"],
-  ["paused", "paused"],
-  ["finished", "had every email"],
-  ["taken_out", "taken out"],
-  ["unsubscribed", "unsubscribed"],
-];
-
-type Found = { _id: Id<"contacts">; primaryName: string; primaryEmail?: string; unsubscribed?: boolean };
-
-/** The most people a search lists. */
-const FOUND_MAX = 20;
-
-/** Why a found contact cannot be picked, from what the list already shows; the server makes the full check. */
-const pickProblem = (contact: Found): JoinProblem | null =>
-  contact.unsubscribed ? "unsubscribed" : !contact.primaryEmail?.trim() ? "no_email" : null;
+/**
+ * The counts, by where people stand. "Getting the emails" is only those whose next email can go: someone who
+ * unsubscribed counts as that at once, someone with no address (say) as waiting, and while nothing can be sent nobody
+ * is getting anything. That takes each person's row, so past the rows there are they are only said to be in it.
+ */
+export function countLine(people: People, sending: boolean): string {
+  const exact = !people.more;
+  const open = exact ? people.rows.filter((row) => row.state === "in" && !row.unsettled) : [];
+  const leaving = open.filter((row) => row.problem === "unsubscribed").length;
+  // Paused and unsubscribed since: unsubscribed is what they are.
+  const leavingPaused = exact ? people.rows.filter((row) => row.state === "paused" && !row.unsettled && row.problem === "unsubscribed").length : 0;
+  const stuck = sending ? open.filter((row) => row.problem && row.problem !== "unsubscribed" && !WORKSPACE_PROBLEMS.has(row.problem)).length : 0;
+  const { counts } = people;
+  const parts: Array<[number, string]> = [
+    [counts.in - leaving - stuck, sending && exact ? "getting the emails" : "in it"],
+    [stuck, "waiting"],
+    [counts.paused - leavingPaused, "paused"],
+    [counts.finished, "had every email"],
+    [counts.taken_out, "taken out"],
+    [counts.unsubscribed + leaving + leavingPaused, "unsubscribed"],
+  ];
+  return parts.filter(([n]) => n > 0).map(([n, words]) => `${n.toLocaleString("en-US")} ${words}`).join(" · ");
+}
 
 /**
- * A campaign's people: counts by where they stand, each person's row with what happens next for them, and, for
- * someone who can edit, adding people (found by name or email), pausing, letting go on and taking out.
+ * A campaign's people: counts by where they stand, each person's row with what happens next for them and the date of
+ * each email still to come, and, for someone who can edit, adding people (found by name, email or tag), pausing,
+ * letting go on and taking out. `canSend` is whether emails can go out at all (undefined while that is found out).
  */
 export function CampaignPeople({
-  campaignId,
-  campaignOn,
+  campaign,
+  canSend,
   people,
   canEdit,
 }: {
-  campaignId: Id<"dripCampaigns">;
-  campaignOn: boolean;
+  campaign: SavedCampaign & { isActive: boolean };
+  canSend: boolean | undefined;
   people: People | null | undefined;
   canEdit: boolean;
 }) {
+  const campaignOn = campaign.isActive;
+  const sending = campaignOn && canSend === true;
+  const listed = useAuthedQuery(api.templates.list, {}) as { templates: TemplateChoice[] } | undefined;
+  const goes = goesWith(listed?.templates);
   const pause = useMutation(api.enrollments.pause);
   const resume = useMutation(api.enrollments.resume);
   const takeOut = useMutation(api.enrollments.cancel);
@@ -154,11 +155,6 @@ export function CampaignPeople({
   }
 
   const nameOf = (row: PersonRow) => row.name ?? "A deleted contact";
-  const countLine = people
-    ? countWords(campaignOn).filter(([state]) => people.counts[state] > 0)
-        .map(([state, words]) => `${people.counts[state].toLocaleString("en-US")} ${words}`)
-        .join(" · ")
-    : "";
   const waitingLine = people
     ? (Object.entries(people.waiting) as Array<[WaitingProblem, number]>).map(([problem, n]) => `${WAITING_WORDS[problem]} (${n})`).join(" · ")
     : "";
@@ -168,7 +164,7 @@ export function CampaignPeople({
       <h2 id="campaign-people" className="font-display text-xl font-normal">
         People in this campaign
       </h2>
-      {canEdit ? <AddPeople campaignId={campaignId} /> : null}
+      {canEdit ? <AddPeople campaignId={campaign._id} campaignOn={campaignOn} canSend={canSend} /> : null}
 
       {people === undefined ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -181,7 +177,7 @@ export function CampaignPeople({
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            {countLine}
+            {countLine(people, sending)}
             {people.complete ? "" : ` (counted over the newest ${PEOPLE_COUNT_MAX.toLocaleString("en-US")} people added)`}
           </p>
           {waitingLine ? (
@@ -196,6 +192,8 @@ export function CampaignPeople({
             {people.rows.map((row) => {
               const name = nameOf(row);
               const waiting = stoppedBy(row, campaignOn) !== null;
+              // The next email is in the line above; these are the ones after it.
+              const later = emailDates(row, campaign.steps, sending, goes).slice(1);
               return (
                 <li key={row._id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                   <div className="min-w-0 flex-1">
@@ -207,6 +205,9 @@ export function CampaignPeople({
                       <span className="font-medium text-muted-foreground">{name}</span>
                     )}
                     <p className={`text-sm ${waiting ? "text-error" : "text-muted-foreground"}`}>{personWords(row, campaignOn)}</p>
+                    {later.length > 0 ? (
+                      <p className="text-sm text-muted-foreground">Then {later.map(({ email, date }) => `email ${email}: ${date}`).join(" · ")}</p>
+                    ) : null}
                   </div>
                   {canEdit && (row.state === "in" || row.state === "paused") ? (
                     <div className="flex gap-2">
@@ -220,7 +221,7 @@ export function CampaignPeople({
                         >
                           Pause
                         </Button>
-                      ) : (
+                      ) : row.problem === "unsubscribed" ? null : (
                         <Button
                           variant="outline"
                           size="sm"
@@ -273,32 +274,88 @@ export function CampaignPeople({
   );
 }
 
-/** Find people by name or email and add the ones picked; anyone the server refuses is listed with why. */
-function AddPeople({ campaignId }: { campaignId: Id<"dripCampaigns"> }) {
+/** Someone picked: their name, and the tag they were found by, when they were found by one. */
+type Pick = { name: string; tag: string };
+
+/** More than this many at once are added only after a confirm that says how many. */
+const ADD_WITHOUT_ASKING = 5;
+/** How long after the last keystroke the search is made. */
+const TYPING_MS = 300;
+
+/** What was typed, once the typing has stopped; an emptied box at once. */
+function useTyped(typed: string): string {
+  const [settled, setSettled] = useState(typed);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(typed), typed ? TYPING_MS : 0);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  return typed ? settled : "";
+}
+
+/** Under the search box: when someone added now gets their first email, as the campaign stands. */
+function firstEmailLine(campaignOn: boolean, canSend: boolean | undefined): string {
+  if (!campaignOn) return "The campaign is off: nobody you add is emailed until you turn it on, and their wait for the first email starts then.";
+  if (canSend === undefined) return "";
+  return canSend
+    ? "Their first email goes at the first morning's send after you add them, unless it waits longer."
+    : "Nothing can be sent yet: the top of this page says what is missing. Nobody you add is emailed before that is done.";
+}
+
+/**
+ * Find people by name, email or tag and add the ones picked; those in the campaign already are not listed, so people
+ * just added leave the list by themselves. Anyone who was in it before is marked and only ever picked by hand.
+ * People found by tag, and more than a few found any way, are added after a confirm that says how many. Anyone the
+ * server refuses is listed with why.
+ */
+function AddPeople({ campaignId, campaignOn, canSend }: { campaignId: Id<"dripCampaigns">; campaignOn: boolean; canSend: boolean | undefined }) {
   const add = useMutation(api.enrollments.enrollMany);
   const [search, setSearch] = useState("");
-  const [picked, setPicked] = useState<Map<Id<"contacts">, string>>(new Map());
+  const [tag, setTag] = useState("");
+  const [picked, setPicked] = useState<Map<Id<"contacts">, Pick>>(new Map());
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<string[]>([]);
   const term = search.trim();
-  const found = useAuthedQuery(api.contacts.list, term ? { search: term, limit: FOUND_MAX } : "skip") as Found[] | undefined;
+  const sent = useTyped(term);
+  const looking = Boolean(term || tag);
+  const answer = useAuthedQuery(
+    api.enrollments.toAdd,
+    sent || (tag && !term) ? { campaignId, ...(sent ? { search: sent } : {}), ...(tag ? { tag } : {}) } : "skip",
+  ) as { people: PersonToAdd[]; more: boolean } | null | undefined;
+  // Never the people found for something typed before: "Pick all" would pick them.
+  const result = sent === term ? answer : undefined;
+  const tagList = useAuthedQuery(api.tags.list, {}) as { tags: Array<{ name: string; count: number }>; complete: boolean } | undefined;
+  const found = result?.people ?? [];
   const full = picked.size >= PEOPLE_ADD_MAX;
+  // Never someone who was in it before: adding them again is the agent's own tick.
+  const canPick = found.filter((one) => !one.problem && !one.before && !picked.has(one._id)).slice(0, PEOPLE_ADD_MAX - picked.size);
+  const before = found.filter((one) => one.before && !one.problem).length;
+  const what = `${term ? ` matches “${term}”` : ""}${tag ? `${term ? " and" : ""} has the tag “${tag}”` : ""}`;
 
-  const toggle = (contact: Found) =>
+  const toggle = (one: PersonToAdd) =>
     setPicked((now) => {
       const next = new Map(now);
-      if (next.has(contact._id)) next.delete(contact._id);
-      else next.set(contact._id, contact.primaryName);
+      if (next.has(one._id)) next.delete(one._id);
+      else next.set(one._id, { name: one.name, tag });
       return next;
     });
+  const pickAll = () => setPicked((now) => new Map([...now, ...canPick.map((one) => [one._id, { name: one.name, tag }] as const)]));
+
+  const picks = [...picked.values()];
+  const asks = picks.some((one) => one.tag) || picks.length > ADD_WITHOUT_ASKING;
+  const oneTag = picks.length > 0 && picks.every((one) => one.tag === picks[0].tag) ? picks[0].tag : "";
+  const people = picked.size === 1 ? "1 person" : `${picked.size} people`;
 
   async function addPicked() {
+    setConfirming(false);
     setBusy(true);
     setRefused([]);
     try {
-      const result = await add({ campaignId, contactIds: [...picked.keys()] });
-      if (result.added > 0) toast.success(result.added === 1 ? "Added 1 person." : `Added ${result.added} people.`);
-      setRefused(result.refused.map((one) => `${one.name} ${JOIN_PROBLEM_WORDS[one.problem]}.`));
+      const done = await add({ campaignId, contactIds: [...picked.keys()] });
+      if (done.added > 0) {
+        toast.success(`Added ${done.added === 1 ? "1 person" : `${done.added} people`}.${campaignOn ? "" : " Next: turn the campaign on."}`);
+      }
+      setRefused(done.refused.map((one) => `${one.name} ${JOIN_PROBLEM_WORDS[one.problem]}.`));
       setPicked(new Map());
     } catch (cause) {
       toast.error(serverMessage(cause, "Nobody was added. Try again."));
@@ -309,55 +366,88 @@ function AddPeople({ campaignId }: { campaignId: Id<"dripCampaigns"> }) {
 
   return (
     <div className="space-y-3 rounded-xl bg-card p-4 ring-1 ring-foreground/[0.07]">
-      <div className="space-y-1.5">
-        <Label htmlFor="campaign-people-find">Add people: find them by name or email</Label>
-        <Input
-          id="campaign-people-find"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          aria-describedby="campaign-people-find-example"
-          autoComplete="off"
-        />
-        <p id="campaign-people-find-example" className="text-xs text-muted-foreground">
-          For example: Ana, or ana@example.com. Their first email goes at the first morning&apos;s send after you add them,
-          unless it waits longer.
-        </p>
+      <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+        <div className="space-y-1.5">
+          <Label htmlFor="campaign-people-find">Add people: find them by name or email</Label>
+          <Input
+            id="campaign-people-find"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            aria-describedby="campaign-people-find-example"
+            autoComplete="off"
+          />
+          <p id="campaign-people-find-example" className="text-xs text-muted-foreground">
+            For example: Ana, or ana@example.com. {firstEmailLine(campaignOn, canSend)}
+          </p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="campaign-people-tag">Or by tag</Label>
+          <NativeSelect id="campaign-people-tag" value={tag} onChange={(event) => setTag(event.target.value)}>
+            <option value="">Any tag</option>
+            {tagList?.tags
+              .filter((one) => one.count > 0 || one.name === tag)
+              .map((one) => (
+                <option key={one.name} value={one.name}>
+                  {tagList.complete ? `${one.name} (${one.count})` : one.name}
+                </option>
+              ))}
+          </NativeSelect>
+        </div>
       </div>
-      {term ? (
+      {looking ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {found === undefined
+          {result === undefined
             ? "Looking…"
             : found.length === 0
-              ? `Nobody matches “${term}”.`
-              : found.length >= FOUND_MAX
-                ? `Showing the first ${FOUND_MAX} matches. Type more of the name to find someone else.`
+              ? `Nobody else${what}${result?.more ? " among the contacts that could be looked through" : ""}. People already in this campaign are not shown here.`
+              : result?.more
+                ? `Showing the first ${found.length}. Once you add some, the next ones come up; or type more of the name.`
                 : ""}
         </p>
       ) : null}
-      {term && found !== undefined ? (
-        found.length === 0 ? null : (
+      {looking && found.length > 0 ? (
+        <>
+          {canPick.length > 0 || before > 0 ? (
+            <div className="flex flex-wrap items-center gap-3">
+              {canPick.length > 0 ? (
+                <Button type="button" variant="outline" size="sm" onClick={pickAll}>
+                  {canPick.length === 1 ? "Pick the 1 who can be added" : `Pick all ${canPick.length} who can be added`}
+                </Button>
+              ) : null}
+              {before > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {before === 1 ? "1 person was" : `${before} people were`} in this campaign before. To send it to them again from the first
+                  email, tick them yourself.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <ul aria-label="People found" className="max-h-64 space-y-1 overflow-y-auto">
-            {found.map((contact) => {
-              const problem = pickProblem(contact);
-              const id = `campaign-pick-${contact._id}`;
-              const checked = picked.has(contact._id);
+            {found.map((one) => {
+              const id = `campaign-pick-${one._id}`;
+              const checked = picked.has(one._id);
+              const note = one.problem
+                ? `Cannot be added: ${JOIN_PROBLEM_WORDS[one.problem]}.`
+                : one.before
+                  ? "Was in this campaign before."
+                  : null;
               return (
-                <li key={contact._id} className="flex items-start gap-2 text-sm">
+                <li key={one._id} className="flex items-start gap-2 text-sm">
                   <input
                     id={id}
                     type="checkbox"
                     className="mt-1 h-4 w-4"
                     checked={checked}
-                    disabled={problem !== null || (full && !checked)}
-                    aria-describedby={problem ? `${id}-why` : undefined}
-                    onChange={() => toggle(contact)}
+                    disabled={one.problem !== null || (full && !checked)}
+                    aria-describedby={note ? `${id}-note` : undefined}
+                    onChange={() => toggle(one)}
                   />
                   <label htmlFor={id} className="min-w-0 break-words">
-                    {contact.primaryName}
-                    {contact.primaryEmail ? <span className="text-muted-foreground"> · {contact.primaryEmail}</span> : null}
-                    {problem ? (
-                      <span id={`${id}-why`} className="block text-xs text-muted-foreground">
-                        Cannot be added: {JOIN_PROBLEM_WORDS[problem]}.
+                    {one.name}
+                    {one.email ? <span className="text-muted-foreground"> · {one.email}</span> : null}
+                    {note ? (
+                      <span id={`${id}-note`} className="block text-xs text-muted-foreground">
+                        {note}
                       </span>
                     ) : null}
                   </label>
@@ -365,25 +455,59 @@ function AddPeople({ campaignId }: { campaignId: Id<"dripCampaigns"> }) {
               );
             })}
           </ul>
-        )
+        </>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="button"
           disabled={busy || picked.size === 0}
           aria-describedby="campaign-people-add-why"
-          onClick={() => void addPicked()}
+          onClick={() => (asks ? setConfirming(true) : void addPicked())}
         >
-          {busy ? "Adding…" : picked.size === 0 ? "Add people" : picked.size === 1 ? "Add 1 person" : `Add ${picked.size} people`}
+          {busy ? "Adding…" : picked.size === 0 ? "Add people" : `Add ${people}`}
         </Button>
-        <p id="campaign-people-add-why" className="text-xs text-muted-foreground">
+        {picked.size > 0 && !busy ? (
+          <Button type="button" variant="ghost" onClick={() => setPicked(new Map())}>
+            Pick nobody
+          </Button>
+        ) : null}
+        <p id="campaign-people-add-why" className="min-w-0 text-xs text-muted-foreground">
           {picked.size === 0
             ? "Tick the people to add first."
-            : full
-              ? `${PEOPLE_ADD_MAX} picked, the most at a time.`
-              : `Picked: ${[...picked.values()].join(", ")}`}
+            : `${full ? `${PEOPLE_ADD_MAX} picked, the most at a time: ` : "Picked: "}${picks.map((one) => one.name).join(", ")}`}
         </p>
       </div>
+      <AlertDialog open={confirming} onOpenChange={(open) => (open ? undefined : setConfirming(false))}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Add {people}
+              {oneTag ? ` tagged ${oneTag}` : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {picked.size === 1 ? "They get" : "Each of them gets"} every email in this campaign, starting with the first.{" "}
+              {!campaignOn
+                ? "It is off now, so nobody is emailed until you turn it on."
+                : canSend === false
+                  ? "Nothing can be sent yet: the top of this page says what is missing."
+                  : canSend
+                    ? "The first email goes at the next morning's send, unless it waits longer."
+                    : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel variant="outline">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void addPicked();
+              }}
+            >
+              Add {people}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {refused.length > 0 ? (
         <div role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-3 text-sm">
           <p className="font-medium">Not added:</p>

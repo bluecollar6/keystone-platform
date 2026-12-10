@@ -1,13 +1,20 @@
 "use client";
 
 import Link from "next/link";
+import { useUser } from "@clerk/nextjs";
 import { ArrowLeft } from "lucide-react";
+import { api } from "../../../../../../convex/_generated/api";
+import type { Doc } from "../../../../../../convex/_generated/dataModel";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { CampaignForm } from "@/components/dashboard/campaign-form";
 import { CampaignSendingNotice } from "@/components/dashboard/campaign-sending-notice";
+import { campaignDraftOwner } from "@/lib/campaign-drafts";
 
 export default function NewCampaignPage() {
   const access = useEditAccess();
+  const { user } = useUser();
+  const org = useAuthedQuery(api.organizations.getCurrent, {}) as Doc<"organizations"> | null | undefined;
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Link href="/dashboard/campaigns" className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary">
@@ -17,17 +24,17 @@ export default function NewCampaignPage() {
       <div>
         <h1 className="text-2xl text-primary">New campaign</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          A set of emails sent to a person one after another, a few days apart, after you add them. It starts off: nothing
-          is sent until you turn it on.
+          A set of emails sent to a person one after another, a few days apart, after you add them. Make the campaign, add
+          people on the next screen, then turn it on. Nothing is sent until you do.
         </p>
       </div>
       <CampaignSendingNotice />
-      {access === undefined ? (
+      {access === undefined || !user || org === undefined ? (
         <p role="status" className="text-sm text-muted-foreground">
           Loading…
         </p>
-      ) : access ? (
-        <CampaignForm canEdit />
+      ) : access && org ? (
+        <CampaignForm key={org._id} canEdit draftFor={campaignDraftOwner(user.id, org._id)} />
       ) : (
         <p className="text-sm text-muted-foreground">Only people who can edit can change campaigns.</p>
       )}

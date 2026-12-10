@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
@@ -8,16 +9,16 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { templateProblem, templateVersion, type TemplateField } from "../../../convex/lib/templateText";
+import { templateProblem, templateVersion, usedInWords, type TemplateField } from "../../../convex/lib/templateText";
 import { RichTextEditor } from "@/components/shared/rich-text-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useLeaveWarning } from "@/hooks/use-leave-warning";
 import { MergeFieldHints, mergeFieldHintIds } from "@/components/dashboard/merge-field-hints";
-import { safeHtml } from "@/lib/safe-html";
+import { TemplatePreview } from "@/components/dashboard/template-preview";
 import { serverMessage } from "@/lib/server-message";
-import { fillTemplateSample } from "@/lib/template-variables";
 
 type Copy = { name: string; subject: string; body: string };
 export type SavedTemplate = Copy & { _id: Id<"emailTemplates"> };
@@ -30,13 +31,37 @@ const copyOf = (template: SavedTemplate | null | undefined): Copy =>
   template ? { name: template.name, subject: template.subject, body: template.body } : EMPTY;
 const same = (one: Copy, other: Copy) => one.name === other.name && one.subject === other.subject && one.body === other.body;
 
+/** Said wherever a template in use is changed: the send reads the template's words when each email goes. */
+const PART_WAY_LINE = "People part-way through get the new words from their next email.";
+
+/**
+ * The campaign this screen was opened from (?campaign=new, or the campaign's id), to go back to: "Write a template"
+ * and "Edit" in a campaign carry it. Anything else is ignored.
+ */
+export const campaignFrom = (value: string | string[] | undefined): string | null =>
+  typeof value === "string" && /^[A-Za-z0-9]+$/.test(value) ? `/dashboard/campaigns/${value}` : null;
+
 /**
  * The one form for a new template and for changing one: name, subject and the email, with the fields that can be
- * filled in, a preview with a sample contact, and the same checks the server makes. Leaving with changes not saved
- * asks first. Someone who may not edit sees the template and its preview, read only.
+ * filled in, a preview with an example contact, and the same checks the server makes. Leaving with changes not saved
+ * asks first. Someone who may not edit sees the template and its preview, read only. `from` is the campaign it was
+ * opened from, gone back to once saved.
  */
-export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; canEdit: boolean }) {
+export function TemplateForm({ template, canEdit, from = null }: { template?: SavedTemplate; canEdit: boolean; from?: string | null }) {
   const router = useRouter();
+  const listed = useAuthedQuery(api.templates.list, template ? {} : "skip") as
+    | { templates: Array<{ _id: string; usedIn: string[] }>; usedInComplete: boolean }
+    | undefined;
+  const usedIn = listed?.templates.find((one) => one._id === template?._id)?.usedIn ?? [];
+  const usedLine = usedIn.length
+    ? `Used in the ${usedIn.length === 1 ? "campaign" : "campaigns"} ${usedInWords(usedIn.map((name) => `"${name}"`))}${listed?.usedInComplete === false ? ", and possibly more" : ""}. ${PART_WAY_LINE}`
+    : null;
+  const subjectBox = useRef<HTMLInputElement>(null);
+  const subjectTouched = useRef(false);
+  const insertInBody = useRef<((text: string) => void) | null>(null);
+  const onInsertReady = useCallback((insert: ((text: string) => void) | null) => {
+    insertInBody.current = insert;
+  }, []);
   const create = useMutation(api.templates.create);
   const update = useMutation(api.templates.update);
   const editing = template !== undefined;
@@ -97,13 +122,13 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
         const stored = { ...sent, name: sent.name.trim(), subject: sent.subject.trim() };
         setLoaded(stored);
         setForm(stored);
-        toast.success("Template saved");
-        router.push(LIST);
+        toast.success(usedLine ? `Template saved. ${usedLine}` : "Template saved");
+        router.push(from ?? LIST);
       } else {
         const id = await create({ name: sent.name, subject: sent.subject, body: sent.body });
         setLoaded(sent);
-        toast.success("Template created");
-        router.push(`${LIST}/${id}`);
+        toast.success(from ? "Template created. Now choose it in your campaign." : "Template created");
+        router.push(from ?? `${LIST}/${id}`);
       }
     } catch (cause) {
       setError(serverMessage(cause, "The template could not be saved. Try again."));
@@ -115,28 +140,15 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
   const heading = editing ? (canEdit ? "Edit template" : template.name) : "New template";
   const preview = (
     <div>
-      <p className="text-sm font-medium">Preview</p>
-      <p id="template-preview-hint" className="mt-1 text-xs text-muted-foreground">
-        How this email reads with a sample contact filled in.{canEdit ? " Updates as you type." : ""}
-      </p>
-      <div aria-label="Email preview" aria-describedby="template-preview-hint" className="mt-2 rounded-lg border border-border bg-card p-5 text-foreground">
-        <p className="border-b border-border pb-3 text-sm font-semibold">{fillTemplateSample(form.subject) || "(no subject)"}</p>
-        {problems.body === "Write the email." ? (
-          <p className="mt-3 text-sm text-muted-foreground">Nothing written yet.</p>
-        ) : (
-          <div
-            className="prose prose-sm mt-3 max-w-none break-words"
-            dangerouslySetInnerHTML={{ __html: safeHtml(fillTemplateSample(form.body)) }}
-          />
-        )}
-      </div>
+      <p className="mb-1 text-sm font-medium">Preview</p>
+      <TemplatePreview subject={form.subject} body={form.body} live={canEdit} />
     </div>
   );
 
   const back = (
-    <Link href={LIST} className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary">
+    <Link href={from ?? LIST} className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary">
       <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-      Back to templates
+      {from ? "Back to your campaign" : "Back to templates"}
     </Link>
   );
 
@@ -152,6 +164,16 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
   }
 
   const set = (field: TemplateField) => (value: string) => setForm((now) => ({ ...now, [field]: value }));
+  // Into the subject where the caret was last (the box keeps its place when a button is pressed), at the end when they
+  // have not been in it yet, and back to typing.
+  const insertInSubject = (token: string) => {
+    const box = subjectBox.current;
+    const start = (subjectTouched.current ? box?.selectionStart : null) ?? form.subject.length;
+    const end = (subjectTouched.current ? box?.selectionEnd : null) ?? start;
+    flushSync(() => set("subject")(form.subject.slice(0, start) + token + form.subject.slice(end)));
+    box?.focus();
+    box?.setSelectionRange(start + token.length, start + token.length);
+  };
   const describedBy = (id: string, field: TemplateField, extra?: string) =>
     [extra, shown(field) ? `${id}-problem-line` : undefined].filter(Boolean).join(" ") || undefined;
   const problemLine = (id: string, field: TemplateField) =>
@@ -167,6 +189,7 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
       <div>
         <h1 className="text-2xl text-primary">{heading}</h1>
         <p className="mt-1 text-sm text-muted-foreground">An email you write once and reuse as the steps of a campaign.</p>
+        {usedLine ? <p className="mt-1 text-sm">{usedLine}</p> : null}
       </div>
       {savedElsewhere && changed ? (
         <div role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
@@ -197,12 +220,16 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
           <Label htmlFor="template-subject">Subject</Label>
           <Input
             id="template-subject"
+            ref={subjectBox}
+            onFocus={() => {
+              subjectTouched.current = true;
+            }}
             value={form.subject}
             onChange={(event) => set("subject")(event.target.value)}
             aria-invalid={shown("subject") ? true : undefined}
             aria-describedby={describedBy("template-subject", "subject", mergeFieldHintIds("template-subject"))}
           />
-          <MergeFieldHints id="template-subject" text={form.subject} />
+          <MergeFieldHints id="template-subject" text={form.subject} into="subject" onInsert={insertInSubject} />
           {problemLine("template-subject", "subject")}
         </div>
         <div className="space-y-1.5">
@@ -213,11 +240,12 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
               content={form.body}
               onChange={set("body")}
               autoFocus={focusEditor}
+              onInsertReady={onInsertReady}
               ariaLabelledBy="template-body-label"
               ariaDescribedBy={describedBy("template-body", "body", mergeFieldHintIds("template-body"))}
             />
           </div>
-          <MergeFieldHints id="template-body" text={form.body} />
+          <MergeFieldHints id="template-body" text={form.body} into="email" onInsert={(token) => insertInBody.current?.(token)} />
           {problemLine("template-body", "body")}
         </div>
         {preview}

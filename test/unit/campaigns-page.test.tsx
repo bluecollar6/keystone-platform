@@ -20,12 +20,13 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "templates:list") return { templates, full: false, usedInComplete: true };
     if (name === "organizations:getCurrent") return { ownerId: "owner" };
     if (name === "users:getCurrent") return { role: "owner" };
-    if (name === "campaigns:sendingProblem") return null;
+    if (name === "campaigns:sendingProblems") return [];
     return state.campaigns;
   },
 }));
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   state.campaigns = [];
 });
 
@@ -50,9 +51,9 @@ describe("campaigns", () => {
     const { container } = render(<NewCampaignPage />);
     expect(screen.getByLabelText("Name")).toHaveAccessibleDescription("For example: New buyer welcome. Only you and your team see it.");
     fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
-    // The first template is a good one: nothing to say.
+    expect(screen.getByLabelText("Template for email 1")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("Template for email 1"), { target: { value: "good" } });
     expect(screen.queryByText(/so this email waits/)).toBeNull();
-    expect(screen.getByLabelText("Template for email 1")).toHaveValue("good");
     expect(screen.getByLabelText("Days to wait before email 1")).toBeInTheDocument();
     expect(container.querySelectorAll("[placeholder]")).toHaveLength(0);
   });
@@ -65,6 +66,6 @@ describe("an email on a bad template", () => {
     fireEvent.change(screen.getByLabelText("Template for email 1"), { target: { value: "bad" } });
     const note = screen.getByText(/so this email waits and is not sent\./);
     expect(note).toHaveTextContent(WAITING);
-    expect(within(note).getByRole("link")).toHaveAttribute("href", "/dashboard/templates/bad");
+    expect(within(note).getByRole("link")).toHaveAttribute("href", "/dashboard/templates/bad?campaign=new");
   });
 });

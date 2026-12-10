@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
@@ -17,6 +17,7 @@ import {
   stepsProblem,
   WAS_TEXT_STEP,
   waitWords,
+  type PersonRow,
 } from "../../../convex/lib/campaignText";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +35,9 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useLeaveWarning } from "@/hooks/use-leave-warning";
+import { TemplateReader } from "@/components/dashboard/template-preview";
+import { clearCampaignDraft, readCampaignDraft, writeCampaignDraft, type CampaignDraft } from "@/lib/campaign-drafts";
+import { emailDates } from "@/lib/campaign-dates";
 import { serverMessage } from "@/lib/server-message";
 
 type Step = { delayDays: number; templateId: Id<"emailTemplates">; channel: "email" | "sms" };
@@ -53,8 +57,17 @@ const toRows = (steps: Step[], firstKey = 0): Row[] =>
 
 /** Whether a save changes which email sits at a place people may already be past or on (removed, moved or swapped). */
 const reshapes = (saved: Step[], rows: Row[]) => saved.some((step, at) => rows[at]?.templateId !== step.templateId);
+/** Whether a save changes how long an email that stays in its place waits. */
+const rewaits = (saved: Step[], rows: Row[]) => saved.some((step, at) => rows[at] !== undefined && parsedDelay(rows[at].delay) !== step.delayDays);
 const copyOf = (campaign: SavedCampaign | undefined): Copy =>
   campaign ? { name: campaign.name, rows: toRows(campaign.steps) } : { name: "", rows: [] };
+const fromDraft = (draft: CampaignDraft): Copy => ({
+  name: draft.name,
+  rows: draft.rows.map((row, at) => ({ ...row, key: at, wasText: false })),
+});
+/** Whether each email of a campaign would go, not wait: its template is here and every field in it can be filled in. */
+export const goesWith = (templates: TemplateChoice[] | undefined) => (step: { templateId: string }) =>
+  templates?.some((template) => template._id === step.templateId && template.cannotFill.length === 0) ?? false;
 const asText = (copy: Copy) => JSON.stringify([copy.name, copy.rows.map((row) => [row.templateId, row.delay])]);
 const parsedDelay = (delay: string) => (delay.trim() === "" ? Number.NaN : Number(delay));
 const toSteps = (rows: Row[]): Step[] =>
@@ -64,13 +77,13 @@ const toSteps = (rows: Row[]): Step[] =>
 const listFields = (fields: string[]) =>
   fields.length === 1 ? fields[0] : `${fields.slice(0, -1).join(", ")} and ${fields[fields.length - 1]}`;
 
-/** Under an email whose template uses a field that cannot be filled in: it waits and is not sent. */
-export function WaitingTemplateNote({ template }: { template: TemplateChoice | undefined }) {
+/** Under an email whose template uses a field that cannot be filled in: it waits and is not sent. `back`: see TemplateLinks. */
+export function WaitingTemplateNote({ template, back = "" }: { template: TemplateChoice | undefined; back?: string }) {
   if (!template || template.cannotFill.length === 0) return null;
   return (
     <p className="text-xs text-error">
       This template uses {listFields(template.cannotFill)}, which cannot be filled in, so this email waits and is not sent.{" "}
-      <Link href={`/dashboard/templates/${template._id}`} className="font-medium underline underline-offset-2">
+      <Link href={`/dashboard/templates/${template._id}${back}`} className="font-medium underline underline-offset-2">
         Fix the template &ldquo;{template.name}&rdquo;
       </Link>
     </p>
@@ -78,19 +91,74 @@ export function WaitingTemplateNote({ template }: { template: TemplateChoice | u
 }
 
 /**
+ * When a save changes a wait while people are in the campaign. Someone added while it is off has no wait counted yet:
+ * it starts, with the wait saved then, when the campaign is turned on (campaignEligibility.backInDueList).
+ */
+const rewaitLine = (on: boolean) =>
+  on
+    ? "People already waiting for an email keep the wait they have. The new wait is for those who have not got that far."
+    : "People who were waiting for an email when it was turned off keep the wait they had left. Everyone else gets the new wait, anyone added while it is off included.";
+
+/** Under each email: read it as it will look, or (for someone who can edit) change it and come back here. */
+function TemplateLinks({
+  template,
+  number,
+  onRead,
+  editBack,
+}: {
+  template: TemplateChoice | undefined;
+  number: number;
+  onRead: (template: TemplateChoice) => void;
+  editBack?: string;
+}) {
+  if (!template) return null;
+  // At least 44px each way on a phone.
+  const look =
+    "inline-flex min-h-11 min-w-11 items-center text-xs font-medium text-primary underline underline-offset-2 sm:min-h-8 sm:min-w-0";
+  return (
+    <div className="flex gap-4">
+      <button type="button" className={look} aria-label={`Read it: email ${number}`} onClick={() => onRead(template)}>
+        Read it
+      </button>
+      {editBack ? (
+        <Link href={`/dashboard/templates/${template._id}${editBack}`} className={look} aria-label={`Edit the template of email ${number}`}>
+          Edit
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * The one form for a new campaign and for changing one: its name and its emails (which template, and how long to
- * wait before each), with the same checks the server makes. Leaving with changes not saved asks first; a save made
+ * wait before each), with the same checks the server makes. Leaving with changes not saved asks first; one not made
+ * yet is kept in the tab instead, so the agent can go off to write a template and find it as it was. A save made
  * elsewhere is shown or said as on templates. Someone who may not edit sees the emails, read only.
  */
 export function CampaignForm({
   campaign,
   canEdit,
   partWay,
+  rows: personRows,
+  on = false,
+  sending = false,
+  next = null,
+  draftFor,
 }: {
   campaign?: SavedCampaign;
   canEdit: boolean;
   /** People in it now (running or paused), from its people list: a save that reshapes its emails asks first. */
   partWay?: { people: number; more: boolean };
+  /** The people's rows: with one person waiting for emails, each email says the date they get it. */
+  rows?: PersonRow[];
+  /** It is on. */
+  on?: boolean;
+  /** It is on and emails can be sent. */
+  sending?: boolean;
+  /** What to do next, said again beside a save. */
+  next?: string | null;
+  /** A new campaign: whose it is, to keep it in the tab. */
+  draftFor?: string;
 }) {
   const router = useRouter();
   const create = useMutation(api.campaigns.create);
@@ -100,8 +168,14 @@ export function CampaignForm({
   const editing = campaign !== undefined;
 
   const [loaded, setLoaded] = useState<Copy>(() => copyOf(campaign));
-  const [form, setForm] = useState<Copy>(() => copyOf(campaign));
+  const [form, setForm] = useState<Copy>(() => {
+    const draft = draftFor ? readCampaignDraft(draftFor) : null;
+    return draft ? fromDraft(draft) : copyOf(campaign);
+  });
   const [tried, setTried] = useState(false);
+  /** Just saved, and nothing changed since: what that did to people already waiting. */
+  const [saved, setSaved] = useState<{ rewaited: boolean } | null>(null);
+  const [reading, setReading] = useState<TemplateChoice | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const nextKey = useRef(1000);
@@ -114,7 +188,13 @@ export function CampaignForm({
     setLoaded(server);
     setForm(server);
   }
-  const leaveWarning = useLeaveWarning(changed, "What you changed in this campaign is lost if you leave now.");
+  // One not made yet is kept in the tab, through a reload too, so nothing is lost and nothing is asked.
+  const leaveWarning = useLeaveWarning(changed && editing, "What you changed in this campaign is lost if you leave now.");
+  useEffect(() => {
+    if (!draftFor) return;
+    if (changed) writeCampaignDraft(draftFor, { name: form.name, rows: form.rows.map(({ templateId, delay }) => ({ templateId, delay })) });
+    else clearCampaignDraft(draftFor);
+  }, [draftFor, changed, form]);
 
   const byId = (id: string) => templates?.find((template) => template._id === id);
   const nameProblem = campaignNameProblem(form.name);
@@ -129,6 +209,17 @@ export function CampaignForm({
   // Asked first when a save would change which email people part-way through get next.
   const [confirmingReshape, setConfirmingReshape] = useState(false);
 
+  const waiting = Boolean(partWay && partWay.people > 0);
+  const rewaiting = changed && waiting && campaign !== undefined && rewaits(campaign.steps, form.rows);
+  // With one person waiting for emails, the date each email reaches them; none for a campaign changed and not saved.
+  const dated = changed || !campaign ? [] : (personRows ?? [])
+    .map((row) => ({ name: row.name, dates: emailDates(row, campaign.steps, sending, goesWith(templates)) }))
+    .filter((one) => one.dates.length > 0);
+  const only = dated.length === 1 ? dated[0] : null;
+  const dateOf = (n: number) => only?.dates.find((one) => one.email === n)?.date;
+  /** Where "Write a template" and "Edit" come back to. */
+  const back = `?campaign=${campaign?._id ?? "new"}`;
+
   const setRows = (rows: Row[]) => setForm((now) => ({ ...now, rows }));
   const setRow = (key: number, change: Partial<Row>) =>
     setForm((now) => ({ ...now, rows: now.rows.map((row) => (row.key === key ? { ...row, ...change } : row)) }));
@@ -139,10 +230,14 @@ export function CampaignForm({
   };
   const addRow = () => {
     nextKey.current += 1;
-    setRows([
-      ...form.rows,
-      { key: nextKey.current, templateId: templates?.[0]?._id ?? "", delay: form.rows.length === 0 ? "0" : "3", wasText: false },
-    ]);
+    setRows([...form.rows, { key: nextKey.current, templateId: "", delay: form.rows.length === 0 ? "0" : "3", wasText: false }]);
+  };
+  const startOver = () => {
+    const typed = form;
+    setForm(copyOf(undefined));
+    setTried(false);
+    setError("");
+    toast.success("Cleared.", { action: { label: "Undo", onClick: () => setForm(typed) } });
   };
 
   function submit(event: FormEvent) {
@@ -160,6 +255,7 @@ export function CampaignForm({
   async function save() {
     setConfirmingReshape(false);
     const sent = form;
+    const rewaited = rewaiting;
     setSaving(true);
     try {
       if (campaign) {
@@ -173,11 +269,12 @@ export function CampaignForm({
         const stored = { name: sent.name.trim(), rows: sent.rows.map((row) => ({ ...row, wasText: false })) };
         setLoaded(stored);
         setForm(stored);
+        setSaved({ rewaited });
         toast.success("Campaign saved");
       } else {
         const id = await create({ name: sent.name, steps: toSteps(sent.rows) });
         setLoaded(sent);
-        toast.success("Campaign made. It is off: turn it on when you are ready.");
+        toast.success("Campaign made. Next: add people, then turn it on.");
         router.push(`${LIST}/${id}`);
       }
     } catch (cause) {
@@ -201,10 +298,13 @@ export function CampaignForm({
                 Email {at + 1}: {byId(row.templateId)?.name ?? "a template that is not here any more"}
               </p>
               <p className="text-muted-foreground">{waitWords(parsedDelay(row.delay), at === 0)}</p>
+              {dateOf(at + 1) ? <p className="text-muted-foreground">{only?.name} gets it {dateOf(at + 1)}</p> : null}
+              <TemplateLinks template={byId(row.templateId)} number={at + 1} onRead={setReading} />
               <WaitingTemplateNote template={byId(row.templateId)} />
             </li>
           ))}
         </ol>
+        <TemplateReader template={reading} onClose={() => setReading(null)} />
       </section>
     );
   }
@@ -269,6 +369,8 @@ export function CampaignForm({
             // A later email with 0 days (old data, or typed) says why at once: it is sent as 1 until changed.
             const laterZero = at > 0 && delay === 0;
             const problem = tried || laterZero ? rowProblem(row, at) : null;
+            // Said of the box it is about: the template until one is chosen that is here, then the wait.
+            const about = !problem ? null : templates && !byId(row.templateId) ? "template" : "wait";
             return (
               <li key={row.key} className="space-y-2 rounded-xl border border-border bg-card p-4">
                 <div className="flex flex-wrap items-end gap-3">
@@ -280,6 +382,8 @@ export function CampaignForm({
                     <NativeSelect
                       id={`campaign-template-${row.key}`}
                       aria-label={`Template for email ${n}`}
+                      aria-invalid={about === "template" ? true : undefined}
+                      aria-describedby={about === "template" ? `campaign-row-problem-${row.key}` : undefined}
                       value={templates && byId(row.templateId) ? row.templateId : ""}
                       onChange={(event) => setRow(row.key, { templateId: event.target.value })}
                     >
@@ -300,8 +404,8 @@ export function CampaignForm({
                     <Input
                       id={`campaign-wait-${row.key}`}
                       aria-label={`Days to wait before email ${n}`}
-                      aria-describedby={`campaign-wait-words-${row.key}${problem ? ` campaign-row-problem-${row.key}` : ""}`}
-                      aria-invalid={problem ? true : undefined}
+                      aria-describedby={`campaign-wait-words-${row.key}${about === "wait" ? ` campaign-row-problem-${row.key}` : ""}`}
+                      aria-invalid={about === "wait" ? true : undefined}
                       inputMode="numeric"
                       value={row.delay}
                       onChange={(event) => setRow(row.key, { delay: event.target.value })}
@@ -337,13 +441,19 @@ export function CampaignForm({
                     ? waitWords(delay, at === 0)
                     : `A whole number of days, from ${at === 0 ? 0 : 1} to ${CAMPAIGN_LIMITS.delayDays}.`}
                 </p>
+                {dateOf(n) ? (
+                  <p className="text-xs font-medium">
+                    {only?.name} gets it {dateOf(n)}
+                  </p>
+                ) : null}
+                <TemplateLinks template={byId(row.templateId)} number={n} onRead={setReading} editBack={back} />
                 {problem ? (
                   <p id={`campaign-row-problem-${row.key}`} className="text-xs font-medium text-error">
                     {problem}
                   </p>
                 ) : null}
                 {row.wasText ? <p className="text-xs font-medium text-error">{WAS_TEXT_STEP}</p> : null}
-                <WaitingTemplateNote template={byId(row.templateId)} />
+                <WaitingTemplateNote template={byId(row.templateId)} back={back} />
               </li>
             );
           })}
@@ -365,15 +475,12 @@ export function CampaignForm({
           {addReason ? (
             <p id="campaign-add-reason" className="text-xs text-muted-foreground">
               {addReason}
-              {noTemplates ? (
-                <>
-                  {" "}
-                  <Link href="/dashboard/templates/new" className="font-medium text-primary underline underline-offset-2">
-                    Write a template
-                  </Link>
-                </>
-              ) : null}
             </p>
+          ) : null}
+          {templates !== undefined ? (
+            <Link href={`/dashboard/templates/new${back}`} className="text-sm font-medium text-primary underline underline-offset-2">
+              Write a template
+            </Link>
           ) : null}
         </div>
       </fieldset>
@@ -387,10 +494,23 @@ export function CampaignForm({
         <Button type="submit" disabled={saving}>
           {saving ? "Saving…" : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save campaign") : "Make campaign"}
         </Button>
+        {!editing && changed ? (
+          <Button type="button" variant="ghost" onClick={startOver}>
+            Start over
+          </Button>
+        ) : null}
         <span role="status" className="text-sm text-muted-foreground">
-          {changed ? "Not saved yet." : ""}
+          {changed
+            ? editing
+              ? "Not saved yet."
+              : "Not made yet. It is kept in this tab while you look around or write a template."
+            : saved
+              ? `Saved.${saved.rewaited ? ` ${rewaitLine(on)}` : ""}${next ? ` Next: ${next}` : ""}`
+              : ""}
         </span>
       </div>
+      {rewaiting ? <p className="text-sm">{rewaitLine(on)}</p> : null}
+      <TemplateReader template={reading} onClose={() => setReading(null)} />
       {leaveWarning}
       <AlertDialog open={confirmingReshape} onOpenChange={(open) => (open ? undefined : setConfirmingReshape(false))}>
         <AlertDialogContent>

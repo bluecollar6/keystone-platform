@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Id } from "../../convex/_generated/dataModel";
 
@@ -12,6 +12,7 @@ vi.mock("convex/react", () => ({
     return null;
   },
 }));
+vi.mock("@/hooks/use-authed-query", () => ({ useAuthedQuery: () => undefined }));
 vi.mock("@/components/shared/rich-text-editor", async () => {
   const real = await import("@/components/shared/rich-text-editor-content");
   return { RichTextEditor: real.RichTextEditor };
@@ -63,6 +64,20 @@ it("when the caret was in the email, the new editor takes it; when it was elsewh
   view.rerender(<TemplateForm template={{ ...v2, body: "<p>Third</p>" }} canEdit />);
   await shown("Third");
   expect(document.activeElement).toBe(name);
+});
+
+it("Insert first name goes into the email: at the end before they have been in it, then where the caret is", async () => {
+  render(<TemplateForm template={v1} canEdit />);
+  await shown("Old body");
+  const insert = within(screen.getByRole("group", { name: "Insert into the email" })).getByRole("button", { name: "Insert first name" });
+  await act(async () => fireEvent.click(insert));
+  await shown("Old body{{firstName}}");
+  await act(async () => editorBox()!.editor.commands.insertContent(", hello"));
+  await act(async () => fireEvent.click(insert));
+  await shown("Old body{{firstName}}, hello{{firstName}}");
+  fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({ body: "<p>Old body{{firstName}}, hello{{firstName}}</p>" });
 });
 
 it("Show the saved version instead: the editor shows the saved email", async () => {

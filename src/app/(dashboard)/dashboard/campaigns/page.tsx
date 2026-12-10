@@ -8,13 +8,14 @@ import { api } from "../../../../../convex/_generated/api";
 import type { Doc } from "../../../../../convex/_generated/dataModel";
 import { CAMPAIGNS_MAX, SEND_TIME_LINE } from "../../../../../convex/lib/campaignText";
 import { Button } from "@/components/ui/button";
-import { CampaignSendingNotice } from "@/components/dashboard/campaign-sending-notice";
+import { CampaignSendingNotice, useSendingProblems } from "@/components/dashboard/campaign-sending-notice";
 import { WaitingTemplateNote, type TemplateChoice } from "@/components/dashboard/campaign-form";
 
 export default function CampaignsPage() {
   const read = useAuthedQuery(api.campaigns.list, {}) as Doc<"dripCampaigns">[] | undefined;
   const listed = useAuthedQuery(api.templates.list, {}) as { templates: TemplateChoice[] } | undefined;
   const access = useEditAccess();
+  const blocked = Boolean(useSendingProblems()?.length);
   const byId = (id: string) => listed?.templates.find((template) => template._id === id);
   // The list reads one past the most there can be: more than that (old data) is said, never hidden silently.
   const more = read !== undefined && read.length > CAMPAIGNS_MAX;
@@ -96,10 +97,10 @@ export default function CampaignsPage() {
                 </h2>
                 <span
                   className={`inline-flex h-6 items-center rounded-md px-2 text-xs font-medium ${
-                    campaign.isActive ? "bg-success-container text-success" : "bg-muted text-muted-foreground"
+                    campaign.isActive && !blocked ? "bg-success-container text-success" : "bg-muted text-muted-foreground"
                   }`}
                 >
-                  {campaign.isActive ? "On" : "Off"}
+                  {!campaign.isActive ? "Off" : blocked ? "On, but nothing can be sent yet" : "On"}
                 </span>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">

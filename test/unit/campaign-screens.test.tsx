@@ -4,20 +4,25 @@ import { getFunctionName } from "convex/server";
 import CampaignsPage from "@/app/(dashboard)/dashboard/campaigns/page";
 import NewCampaignPage from "@/app/(dashboard)/dashboard/campaigns/new/page";
 import CampaignPage from "@/app/(dashboard)/dashboard/campaigns/[id]/page";
-import { personWords, sendMorning } from "@/components/dashboard/campaign-people";
-import { CAMPAIGN_CHANGED_WHILE_SAVING, SEND_TIME_LINE, campaignVersion } from "../../convex/lib/campaignText";
+import { countLine, personWords } from "@/components/dashboard/campaign-people";
+import { emailDates, sendMorning } from "@/lib/campaign-dates";
+import { campaignDraftOwner, forgetCampaignDrafts, readCampaignDraft } from "@/lib/campaign-drafts";
+import { CAMPAIGN_CHANGED_WHILE_SAVING, CANNOT_SEND_LINE, SEND_TIME_LINE, campaignVersion } from "../../convex/lib/campaignText";
 
 const state = vi.hoisted(() => ({
   campaigns: undefined as unknown,
   campaign: undefined as unknown,
   templates: [] as unknown[],
-  problem: null as string | null,
+  problems: [] as string[] | undefined,
   role: "owner",
   failure: null as Error | null,
   calls: [] as Array<{ name: string; args: unknown }>,
   people: undefined as unknown,
   found: undefined as unknown,
+  asked: undefined as unknown,
+  template: undefined as unknown,
   removeDone: true,
+  org: "o1",
   addResult: { added: 0, refused: [] } as unknown,
   push: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
@@ -39,25 +44,32 @@ vi.mock("convex/react", () => ({
   },
 }));
 vi.mock("@/hooks/use-authed-query", () => ({
-  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref);
-    if (name === "organizations:getCurrent") return { ownerId: "someone else" };
+    if (name === "organizations:getCurrent") return { _id: state.org, ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "campaigns:list") return state.campaigns;
     if (name === "campaigns:get") return state.campaign;
-    if (name === "campaigns:sendingProblem") return state.problem;
+    if (name === "campaigns:sendingProblems") return state.problems;
     if (name === "templates:list") return { templates: state.templates, full: false, usedInComplete: true };
     if (name === "enrollments:people") return state.people;
-    if (name === "contacts:list") return state.found;
+    if (name === "enrollments:toAdd") {
+      state.asked = args;
+      return args === "skip" ? undefined : state.found;
+    }
+    if (name === "tags:list") return { tags: [{ name: "Buyer", count: 37 }, { name: "Investor", count: 0 }], complete: true };
+    if (name === "templates:get") return args === "skip" ? undefined : state.template;
+    if (name === "templates:previewAgent") return { agentName: "Sam Agent", agentPhone: "", agentEmail: "sam@example.test", companyName: "Sam & Co" };
     return undefined;
   },
 }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.sessionStorage.clear();
   Object.assign(state, {
-    campaigns: undefined, campaign: undefined, templates: [], problem: null, role: "owner", failure: null, calls: [],
-    people: undefined, found: undefined, removeDone: true, addResult: { added: 0, refused: [] },
+    campaigns: undefined, campaign: undefined, templates: [], problems: [], role: "owner", failure: null, calls: [],
+    people: undefined, found: undefined, asked: undefined, template: undefined, removeDone: true, org: "o1", addResult: { added: 0, refused: [] },
   });
 });
 
@@ -74,6 +86,9 @@ const campaign = {
     { delayDays: 0, templateId: "t1", channel: "email" },
     { delayDays: 3, templateId: "t2", channel: "email" },
   ],
+};
+const nobody = {
+  rows: [], counts: { in: 0, paused: 0, finished: 0, taken_out: 0, unsubscribed: 0 }, waiting: {}, complete: true, more: false,
 };
 const WRAPPED = (message: string) => new Error(`[CONVEX M(campaigns:x)] Server Error\nUncaught Error: ${message}\n    at handler (../convex/campaigns.ts:1:1)`);
 const params = Promise.resolve({ id: "c1" });
@@ -101,13 +116,23 @@ describe("the campaigns list", () => {
     expect(screen.queryByRole("button", { name: /^(All|Active|Inactive)$/ })).toBeNull();
   });
 
-  it("says plainly at the top when nothing can be sent yet", () => {
-    state.campaigns = [];
-    state.problem = "email_not_set_up";
+  it("lists everything that stops emails, the mailing address with a link to it; a campaign that is on says nothing can be sent", () => {
+    state.campaigns = [{ ...campaign, isActive: true }];
+    state.problems = ["email_not_set_up", "web_address_not_set_up", "no_mailing_address"];
+    const { unmount } = render(<CampaignsPage />);
+    const notice = screen.getByText(CANNOT_SEND_LINE).parentElement!;
+    expect(within(notice).getAllByRole("listitem").map((line) => line.textContent)).toEqual([
+      "The email service is not connected. This is ours to do, not yours.",
+      "The product's own web address is not set up, so the unsubscribe link in your emails would not work. This is ours to do, not yours.",
+      "Add your mailing address in Settings. The law requires it at the bottom of every marketing email. Open Settings",
+    ]);
+    expect(within(notice).getByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "/dashboard/settings#mailing-address");
+    expect(screen.getByText("On, but nothing can be sent yet")).toBeInTheDocument();
+    unmount();
+    // Someone who may not change Settings is not sent there.
+    state.role = "assistant";
     render(<CampaignsPage />);
-    expect(screen.getByText(
-      "Emails cannot be sent yet: the email service is not connected. You can build campaigns and add people now; nothing is sent until it is.",
-    )).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Settings" })).toBeNull();
   });
 
   it("with no campaigns and no templates, says to write a template first", () => {
@@ -137,8 +162,10 @@ describe("a new campaign", () => {
     const { container } = render(<NewCampaignPage />);
     expect(screen.getByRole("button", { name: "Add an email" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add an email" })).toHaveAccessibleDescription(
-      "Write a template first: each email in a campaign is one of your templates. Write a template",
+      "Write a template first: each email in a campaign is one of your templates.",
     );
+    // It comes back to this campaign, which is kept meanwhile.
+    expect(screen.getByRole("link", { name: "Write a template" })).toHaveAttribute("href", "/dashboard/templates/new?campaign=new");
     expect(screen.getByLabelText("Name")).toHaveAccessibleDescription("For example: New buyer welcome. Only you and your team see it.");
     expect(container.querySelectorAll("[placeholder]")).toHaveLength(0);
   });
@@ -156,6 +183,10 @@ describe("a new campaign", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
     expect(screen.getByLabelText("Days to wait before email 1")).toHaveAccessibleDescription("At the first morning's send after they are added");
     expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription("3 mornings after the email before");
+    // Nothing is chosen for them, not even the newest.
+    expect(screen.getByLabelText("Template for email 1")).toHaveDisplayValue("Choose a template");
+    expect(screen.getByLabelText("Template for email 1")).toHaveAccessibleDescription("Choose a template for this email.");
+    fireEvent.change(screen.getByLabelText("Template for email 1"), { target: { value: "t1" } });
     fireEvent.change(screen.getByLabelText("Template for email 2"), { target: { value: "t2" } });
     fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Make campaign" }));
@@ -181,7 +212,8 @@ describe("a new campaign", () => {
       ]),
     );
     expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
-    expect(state.toast.success).toHaveBeenCalledWith("Campaign made. It is off: turn it on when you are ready.");
+    expect(state.toast.success).toHaveBeenCalledWith("Campaign made. Next: add people, then turn it on.");
+    await waitFor(() => expect(readCampaignDraft("member")).toBeNull());
   });
 
   it("emails move and go with named buttons", () => {
@@ -189,6 +221,7 @@ describe("a new campaign", () => {
     render(<NewCampaignPage />);
     fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
     fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    fireEvent.change(screen.getByLabelText("Template for email 1"), { target: { value: "t1" } });
     fireEvent.change(screen.getByLabelText("Template for email 2"), { target: { value: "t2" } });
     expect(screen.getByRole("button", { name: "Move email 1 up" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Move email 2 up" }));
@@ -198,13 +231,60 @@ describe("a new campaign", () => {
     expect(screen.queryByLabelText("Template for email 2")).toBeNull();
   });
 
-  it("leaving with something typed asks first", () => {
-    render(<NewCampaignPage />);
+  it("what was typed is kept in the tab, through a reload too, so nothing is asked; in another workspace it does not turn up", () => {
+    const mine = campaignDraftOwner("member", "o1");
+    state.templates = templates;
+    const first = render(<NewCampaignPage />);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Drip" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    fireEvent.change(screen.getByLabelText("Days to wait before email 1"), { target: { value: "2" } });
+    expect(screen.getByText("Not made yet. It is kept in this tab while you look around or write a template.")).toBeInTheDocument();
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
     fireEvent.click(screen.getByRole("link", { name: "Back to campaigns" }));
-    expect(screen.getByRole("alertdialog", { name: "Leave with changes not saved?" })).toHaveTextContent(
-      "What you changed in this campaign is lost if you leave now.",
-    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    first.unmount();
+
+    state.org = "o2";
+    const elsewhere = render(<NewCampaignPage />);
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+    elsewhere.unmount();
+    state.org = "o1";
+
+    const back = render(<NewCampaignPage />);
+    expect(screen.getByLabelText("Name")).toHaveValue("Drip");
+    expect(screen.getByLabelText("Days to wait before email 1")).toHaveValue("2");
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+    expect(readCampaignDraft(mine)).toBeNull();
+    // Cleared by mistake: Undo puts it back.
+    const { action } = state.toast.success.mock.lastCall![1] as { action: { label: string; onClick: () => void } };
+    expect(action.label).toBe("Undo");
+    act(() => action.onClick());
+    expect(screen.getByLabelText("Name")).toHaveValue("Drip");
+    back.unmount();
+    // Signing out forgets it; a broken one is ignored.
+    expect(readCampaignDraft(mine)).toMatchObject({ name: "Drip" });
+    forgetCampaignDrafts();
+    expect(readCampaignDraft(mine)).toBeNull();
+    window.sessionStorage.setItem(`realplatform.campaignDraft.v1:${mine}`, '{"name":"x","rows":[{"templateId":5}]}');
+    expect(readCampaignDraft(mine)).toBeNull();
+  });
+
+  it("Read it shows the email as it goes out, signed with the agent's own details; Edit comes back here", () => {
+    state.templates = templates;
+    state.template = { subject: "Hi {{firstName}} from {{companyName}}", body: "<p>Call {{agentName}} on {{agentPhone}}</p>" };
+    render(<NewCampaignPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    expect(screen.queryByRole("button", { name: /^Read it/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Template for email 1"), { target: { value: "t1" } });
+    expect(screen.getByRole("link", { name: "Edit the template of email 1" })).toHaveAttribute("href", "/dashboard/templates/t1?campaign=new");
+    fireEvent.click(screen.getByRole("button", { name: "Read it: email 1" }));
+    const dialog = screen.getByRole("dialog", { name: "Welcome" });
+    expect(within(dialog).getByText("Hi John from Sam & Co")).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Call Sam Agent on/)).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("Your emails have no phone number to fill in, so that spot is left blank.");
   });
 });
 
@@ -212,17 +292,81 @@ describe("a campaign's page", () => {
   it("Off: says nobody is emailed; Turn on asks first, saying when emails go out and that nothing can be sent yet", async () => {
     state.campaign = campaign;
     state.templates = templates;
-    state.problem = "email_not_set_up";
+    state.problems = ["email_not_set_up"];
     await renderCampaign();
     expect(screen.getByRole("heading", { level: 2, name: "Off" })).toBeInTheDocument();
     expect(screen.getByText("Nobody is emailed. People in it wait where they are, and go on when it is turned on.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
     const dialog = screen.getByRole("alertdialog", { name: "Turn on “New buyer welcome”?" });
     expect(dialog).toHaveTextContent(SEND_TIME_LINE);
-    expect(dialog).toHaveTextContent("Emails cannot be sent yet: the email service is not connected.");
+    expect(dialog).toHaveTextContent("Nothing can be sent yet: the top of this page says what is missing.");
     expect(state.calls).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Turn on" }));
     await waitFor(() => expect(state.calls).toEqual([{ name: "campaigns:toggleActive", args: { id: "c1", on: true } }]));
+    expect(state.toast.success).toHaveBeenCalledWith("Turned on, but nothing can be sent yet. The top of the page says what is missing.");
+  });
+
+  it("On while nothing can go: never says the people in it are emailed, nor counts anyone as getting the emails", async () => {
+    state.campaign = { ...campaign, isActive: true };
+    state.templates = templates;
+    state.problems = ["email_not_set_up"];
+    state.people = { ...nobody, counts: { ...nobody.counts, in: 1 }, rows: [{
+      _id: "e1", contactId: "k1", name: "Ana Ruiz", email: "ana@example.test", state: "in", emailNumber: 1, nextActionAt: 1, enrolledAt: 1,
+      problem: "email_not_set_up", triedAgain: null, unsettled: false, heldUntil: null, unconfirmed: [],
+    }] };
+    const view = await renderCampaign();
+    expect(screen.getByRole("heading", { level: 2, name: "On, but nothing can be sent yet" })).toBeInTheDocument();
+    expect(screen.getByText("Nobody is emailed until everything listed above is done.")).toBeInTheDocument();
+    expect(screen.queryByText(/The people in it are emailed/)).toBeNull();
+    expect(screen.getByText("1 in it")).toBeInTheDocument();
+    // While that is still being found out, neither is said.
+    state.problems = undefined;
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.getByText("Checking whether emails can be sent…")).toBeInTheDocument();
+    expect(screen.queryByText(/The people in it are emailed/)).toBeNull();
+  });
+
+  it("says what to do next, from where it stands, with a way to Add people; and says it again beside a save", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    const view = await renderCampaign();
+    const box = screen.getByRole("region", { name: "Off" });
+    expect(box).toHaveTextContent("Next: add people, then turn it on.");
+    // Down to the box that finds people, leaving no entry of this page behind Back.
+    const entries = window.history.length;
+    const down = vi.fn();
+    Element.prototype.scrollIntoView = down;
+    fireEvent.click(within(box).getByRole("button", { name: "Find people to add" }));
+    expect(down).toHaveBeenCalled();
+    expect(screen.getByLabelText("Add people: find them by name or email")).toHaveFocus();
+    expect([window.history.length, window.location.hash]).toEqual([entries, ""]);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
+    expect(await screen.findByText("Saved. Next: add people, then turn it on.")).toBeInTheDocument();
+    state.people = { ...nobody, counts: { ...nobody.counts, in: 2 } };
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(box).toHaveTextContent("Next: turn it on. Nobody is emailed until you do.");
+  });
+
+  it("leaving a saved campaign with something typed asks first, and so does closing the tab; with nothing typed neither does", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    await renderCampaign();
+    const closing = () => {
+      const unload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unload);
+      return unload.defaultPrevented;
+    };
+    expect(closing()).toBe(false);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+    expect(closing()).toBe(true);
+    fireEvent.click(screen.getByRole("link", { name: "Back to campaigns" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Leave with changes not saved?" });
+    expect(dialog).toHaveTextContent("What you changed in this campaign is lost if you leave now.");
+    expect(state.push).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns");
   });
 
   it("On: Turn off goes at once", async () => {
@@ -268,9 +412,39 @@ describe("a campaign's page", () => {
     expect(screen.getByRole("button", { name: "Save mine over it" })).toBeInTheDocument();
   });
 
+  it("delete says how many are in it and offers to take them out and delete, then goes to the list without a 'not here'", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = { ...nobody, counts: { in: 2, paused: 1, finished: 4, taken_out: 0, unsubscribed: 0 } };
+    const view = await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Delete campaign" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Delete “New buyer welcome”?" });
+    expect(dialog).toHaveTextContent(
+      "3 people are in it. They are taken out and get no more of its emails. Emails already sent stay in each person's history. This cannot be undone.",
+    );
+    expect(within(dialog).queryByRole("button", { name: "Delete" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Take everyone out and delete" }));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns"));
+    expect(state.calls).toEqual([{ name: "campaigns:remove", args: { id: "c1", takeOut: true } }]);
+    expect(state.toast.success).toHaveBeenCalledWith("Campaign deleted");
+    state.campaign = null;
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.getByRole("status")).toHaveTextContent("Deleted. Going back to your campaigns…");
+    expect(screen.queryByText(/This campaign is not here/)).toBeNull();
+  });
+
+  it("delete waits until it is known who is in it", async () => {
+    state.campaign = campaign;
+    await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Delete campaign" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Checking who is in it…");
+    expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" })).toBeDisabled();
+  });
+
   it("delete asks first; a refusal is shown and nothing moves", async () => {
     state.campaign = campaign;
     state.templates = templates;
+    state.people = nobody;
     state.failure = WRAPPED("1 person is still in this campaign. Take them out first, then delete it.");
     await renderCampaign();
     fireEvent.click(screen.getByRole("button", { name: "Delete campaign" }));
@@ -292,7 +466,9 @@ describe("a campaign's page", () => {
     expect(screen.getByText("Only people who can edit can change campaigns.")).toBeInTheDocument();
     expect(screen.getByText("Email 2: Market update")).toBeInTheDocument();
     expect(screen.getByText("3 mornings after the email before")).toBeInTheDocument();
-    expect(screen.queryAllByRole("button")).toEqual([]);
+    // They can read each email, and nothing else.
+    expect(screen.queryAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Read it: email 1", "Read it: email 2"]);
+    expect(screen.queryByRole("link", { name: /^(Edit|Add people)/ })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
@@ -309,6 +485,7 @@ describe("a campaign's page", () => {
   it("a delete too big to do at once says it goes on in the background, and goes back to the list", async () => {
     state.campaign = campaign;
     state.templates = templates;
+    state.people = nobody;
     state.removeDone = false;
     await renderCampaign();
     fireEvent.click(screen.getByRole("button", { name: "Delete campaign" }));
@@ -345,10 +522,12 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     };
     await renderCampaign();
     fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    fireEvent.change(screen.getByLabelText("Template for email 3"), { target: { value: "t1" } });
     fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Campaign saved"));
     expect(state.calls).toHaveLength(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText(/keep the wait they have/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Remove email 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
@@ -357,6 +536,29 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     expect(state.calls).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(state.calls).toHaveLength(2));
+  });
+
+  it("a changed wait says, before and after the save, what happens to people already waiting; not when nobody is", async () => {
+    const line =
+      "People who were waiting for an email when it was turned off keep the wait they had left. Everyone else gets the new wait, anyone added while it is off included.";
+    const whileOn = "People already waiting for an email keep the wait they have. The new wait is for those who have not got that far.";
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    const view = await renderCampaign();
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "5" } });
+    expect(screen.queryByText(line)).toBeNull();
+    state.people = { ...nobody, counts: { ...nobody.counts, in: 1 } };
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.getByText(line)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
+    expect(await screen.findByText(`Saved. ${line} Next: turn it on. Nobody is emailed until you do.`)).toBeInTheDocument();
+    view.unmount();
+    state.campaign = { ...campaign, isActive: true };
+    await renderCampaign();
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "5" } });
+    expect(screen.getByText(whileOn)).toBeInTheDocument();
+    expect(screen.queryByText(line)).toBeNull();
   });
 });
 
@@ -402,8 +604,64 @@ describe("a campaign's people", () => {
       expect.stringContaining("A deleted contactTaken out before email 1"),
     ]);
     expect(within(items[0]).getByRole("link", { name: "Ana Ruiz" })).toHaveAttribute("href", "/dashboard/contacts/k1");
-    expect(screen.getByText("2 getting the emails · 1 paused · 1 had every email · 1 taken out")).toBeInTheDocument();
+    expect(screen.getByText("1 getting the emails · 1 waiting · 1 paused · 1 had every email · 1 taken out")).toBeInTheDocument();
     expect(screen.getByText("Waiting: no email address (1). Their emails are not sent until that changes.")).toBeInTheDocument();
+  });
+
+  it("someone who unsubscribed is counted as that, never as getting the emails; past the rows there are, nobody is said to be getting them", () => {
+    const two = { ...people, rows: [row({}), row({ _id: "e2", problem: "unsubscribed" })], counts: { in: 2, paused: 0, finished: 0, taken_out: 0, unsubscribed: 1 } };
+    expect(countLine(two as never, true)).toBe("1 getting the emails · 2 unsubscribed");
+    expect(countLine(two as never, false)).toBe("1 in it · 2 unsubscribed");
+    expect(countLine({ ...two, counts: { ...two.counts, in: 850 }, more: true } as never, true)).toBe("850 in it · 1 unsubscribed");
+  });
+
+  it("someone paused who unsubscribed reads and counts as unsubscribed, and can only be taken out", async () => {
+    state.campaign = { ...campaign, isActive: true };
+    state.templates = templates;
+    state.people = {
+      ...people, waiting: {}, counts: { in: 0, paused: 2, finished: 0, taken_out: 0, unsubscribed: 0 },
+      rows: [row({ state: "paused", problem: "unsubscribed" }), row({ _id: "e2", contactId: "k2", name: "Bo Lee", state: "paused" })],
+    };
+    await renderCampaign();
+    expect(screen.getByText("1 paused · 1 unsubscribed")).toBeInTheDocument();
+    const [ana, bo] = within(screen.getByRole("list", { name: "People in this campaign" })).getAllByRole("listitem");
+    expect(ana).toHaveTextContent("Unsubscribed: they get no more of these emails");
+    expect(ana).not.toHaveTextContent("Paused");
+    expect(within(ana).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Take out Ana Ruiz"]);
+    expect(within(bo).getByRole("button", { name: "Let go on: Bo Lee" })).toBeInTheDocument();
+  });
+
+  it("gives each email still to come its date, by the waits; stops where an email would wait; none when nothing is certain", () => {
+    const steps = [0, 4, 3, 1].map((delayDays, at) => ({ delayDays, templateId: at === 3 ? "bad" : "good", channel: "email" }));
+    const goes = (step: { templateId: string }) => step.templateId === "good";
+    const dates = (fields: Record<string, unknown>, on = true) =>
+      emailDates(row(fields) as never, steps, on, goes).map(({ email, date }) => `${email}: ${date}`);
+    expect(dates({ emailNumber: 1, nextActionAt: Date.UTC(2026, 11, 4, 17) })).toEqual(["1: Sat, Dec 5", "2: Wed, Dec 9", "3: Sat, Dec 12"]);
+    // Overdue: it goes tomorrow, and the rest count from then.
+    expect(dates({ nextActionAt: Date.UTC(2026, 11, 1) })).toEqual(["2: Sat, Dec 5", "3: Tue, Dec 8"]);
+    expect(dates({}, false)).toEqual([]);
+    for (const none of [{ problem: "unsubscribed" }, { unsettled: true }, { state: "paused" }, { nextActionAt: null }, { heldUntil: Date.UTC(2026, 11, 4, 19) }]) {
+      expect(dates(none)).toEqual([]);
+    }
+  });
+
+  it("the dates are on each person's row, and on the emails when one person is waiting for them", async () => {
+    const good = [templates[0], { ...templates[1], cannotFill: [] }];
+    state.campaign = { ...campaign, isActive: true };
+    state.templates = good;
+    state.people = { ...nobody, rows: [row({ emailNumber: 1 })], counts: { ...nobody.counts, in: 1 } };
+    const view = await renderCampaign();
+    const person = () => within(screen.getByRole("list", { name: "People in this campaign" })).getAllByRole("listitem")[0];
+    expect(person()).toHaveTextContent("Email 1 goes the morning of Tue, Dec 8Then email 2: Fri, Dec 11");
+    expect(screen.getByText("Ana Ruiz gets it Tue, Dec 8")).toBeInTheDocument();
+    expect(screen.getByText("Ana Ruiz gets it Fri, Dec 11")).toBeInTheDocument();
+    // A wait typed and not saved makes no dates on the emails.
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "9" } });
+    expect(screen.queryByText(/gets it/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "3" } });
+    state.people = { ...nobody, rows: [row({ emailNumber: 1 }), row({ _id: "e2", name: "Bo Lee" })], counts: { ...nobody.counts, in: 2 } };
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.queryByText(/gets it/)).toBeNull();
   });
 
   it("a row never promises a morning that has passed, nor one on which nothing would go", () => {
@@ -447,7 +705,7 @@ describe("a campaign's people", () => {
   it("in a campaign that is off, the counts say who is in it, not who is getting the emails", async () => {
     state.campaign = campaign;
     state.templates = templates;
-    state.people = { ...people, counts: { in: 3, paused: 0, finished: 0, taken_out: 0, unsubscribed: 0 }, waiting: {} };
+    state.people = { ...people, rows: [row({})], counts: { in: 3, paused: 0, finished: 0, taken_out: 0, unsubscribed: 0 }, waiting: {} };
     await renderCampaign();
     expect(screen.getByText("3 in it")).toBeInTheDocument();
   });
@@ -460,12 +718,94 @@ describe("a campaign's people", () => {
     fireEvent.change(screen.getByLabelText("Add people: find them by name or email"), { target: { value: "An" } });
     expect(screen.getByText("Looking…")).toBeInTheDocument();
     const again = async () => act(async () => rerender(<CampaignPage params={params} />));
-    state.found = Array.from({ length: 20 }, (_, at) => ({ _id: `f${at}`, primaryName: `Ann ${at}`, primaryEmail: `a${at}@example.test` }));
+    // Asked once the typing stops, not at every letter.
+    expect(state.asked).toBe("skip");
+    await waitFor(() => expect(state.asked).toEqual({ campaignId: "c1", search: "An" }));
+    state.found = { people: Array.from({ length: 50 }, (_, at) => find(`f${at}`, `Ann ${at}`)), more: true };
     await again();
-    expect(screen.getByText("Showing the first 20 matches. Type more of the name to find someone else.")).toBeInTheDocument();
-    state.found = [];
+    expect(screen.getByText("Showing the first 50. Once you add some, the next ones come up; or type more of the name.")).toBeInTheDocument();
+    state.found = { people: [], more: false };
     await again();
-    expect(screen.getByText("Nobody matches “An”.")).toBeInTheDocument();
+    expect(screen.getByText("Nobody else matches “An”. People already in this campaign are not shown here.")).toBeInTheDocument();
+  });
+
+  it("under the search box, says when someone added now gets their first email, as the campaign stands", async () => {
+    const hint = () => screen.getByLabelText("Add people: find them by name or email");
+    const cases: Array<[boolean, string[] | undefined, string]> = [
+      [false, [], " The campaign is off: nobody you add is emailed until you turn it on, and their wait for the first email starts then."],
+      [false, ["email_not_set_up"], " The campaign is off: nobody you add is emailed until you turn it on, and their wait for the first email starts then."],
+      [true, ["email_not_set_up"], " Nothing can be sent yet: the top of this page says what is missing. Nobody you add is emailed before that is done."],
+      [true, undefined, ""],
+      [true, [], " Their first email goes at the first morning's send after you add them, unless it waits longer."],
+    ];
+    for (const [isActive, problems, line] of cases) {
+      Object.assign(state, { campaign: { ...campaign, isActive }, templates, people: nobody, problems });
+      const view = await renderCampaign();
+      expect(hint()).toHaveAccessibleDescription(`For example: Ana, or ana@example.com.${line}`);
+      view.unmount();
+    }
+  });
+
+  it("more than a few found by name are asked about too, with the number; people found for something typed before are never picked", async () => {
+    state.campaign = { ...campaign, isActive: true };
+    state.templates = templates;
+    state.people = nobody;
+    state.found = { people: Array.from({ length: 6 }, (_, at) => find(`k${at}`, `Ann ${at}`)), more: false };
+    await renderCampaign();
+    const box = screen.getByLabelText("Add people: find them by name or email");
+    fireEvent.change(box, { target: { value: "Ann" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Pick all 6 who can be added" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add 6 people" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Add 6 people?" });
+    expect(dialog).toHaveTextContent("Each of them gets every email in this campaign, starting with the first. The first email goes at the next morning's send, unless it waits longer.");
+    expect(state.calls).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    // Five are added without asking.
+    fireEvent.click(screen.getByLabelText(/Ann 5/));
+    fireEvent.click(screen.getByRole("button", { name: "Add 5 people" }));
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    fireEvent.change(box, { target: { value: "Anna" } });
+    expect(screen.queryByRole("button", { name: /^Pick all/ })).toBeNull();
+    expect(screen.getByText("Looking…")).toBeInTheDocument();
+  });
+
+  const find = (_id: string, name: string, fields: Record<string, unknown> = {}) => ({
+    _id, name, email: `${_id}@example.test`, problem: null, before: false, ...fields,
+  });
+
+  it("by tag: picks everyone who can be added, never someone who was in it before, and asks with the number first", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    state.addResult = { added: 2, refused: [] };
+    state.found = { people: [find("k1", "Ana Ruiz"), find("k2", "Bo Lee", { before: true }), find("k3", "Cy Park", { problem: "stopped" }), find("k4", "Dee Fox")], more: false };
+    const view = await renderCampaign();
+    const tag = screen.getByLabelText("Or by tag");
+    // Only tags someone has.
+    expect(within(tag).getAllByRole("option").map((option) => option.textContent)).toEqual(["Any tag", "Buyer (37)"]);
+    fireEvent.change(tag, { target: { value: "Buyer" } });
+    expect(state.asked).toEqual({ campaignId: "c1", tag: "Buyer" });
+    expect(screen.getByLabelText(/Bo Lee/)).toHaveAccessibleDescription("Was in this campaign before.");
+    expect(screen.getByText("1 person was in this campaign before. To send it to them again from the first email, tick them yourself.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pick all 2 who can be added" }));
+    expect(screen.getByLabelText(/Ana Ruiz/)).toBeChecked();
+    expect(screen.getByLabelText(/Bo Lee/)).not.toBeChecked();
+    expect(screen.getByLabelText(/Cy Park/)).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 people" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Add 2 people tagged Buyer?" });
+    expect(dialog).toHaveTextContent(
+      "Each of them gets every email in this campaign, starting with the first. It is off now, so nobody is emailed until you turn it on.",
+    );
+    expect(state.calls).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add 2 people" }));
+    await waitFor(() => expect(state.calls).toEqual([{ name: "enrollments:enrollMany", args: { campaignId: "c1", contactIds: ["k1", "k4"] } }]));
+    expect(state.toast.success).toHaveBeenCalledWith("Added 2 people. Next: turn the campaign on.");
+    // The list is asked for again by itself, without the two just added.
+    state.found = { people: [find("k2", "Bo Lee", { before: true })], more: false };
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.queryByLabelText(/Ana Ruiz/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Pick/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add people" })).toBeDisabled();
   });
 
   it("in a campaign that is off, the people still in it say so", async () => {
@@ -504,25 +844,29 @@ describe("a campaign's people", () => {
     expect(screen.getByText("Bo Lee")).toBeInTheDocument();
     expect(screen.queryByLabelText(/Add people/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Pause|Take out|go on/i })).toBeNull();
+    expect(screen.queryByLabelText("Or by tag")).toBeNull();
   });
 
   it("add people: found by name, those who cannot be added say why, the rest are added and any refused are listed", async () => {
     state.campaign = { ...campaign, isActive: true };
     state.templates = templates;
     state.people = { ...people, rows: [] };
-    state.found = [
-      { _id: "k1", primaryName: "Ana Ruiz", primaryEmail: "ana@example.test" },
-      { _id: "k6", primaryName: "Ann Noemail" },
-      { _id: "k7", primaryName: "Anton Gone", primaryEmail: "anton@example.test", unsubscribed: true },
-      { _id: "k8", primaryName: "Anya Bounce", primaryEmail: "anya@example.test" },
-    ];
+    state.found = {
+      people: [
+        find("k1", "Ana Ruiz"),
+        find("k6", "Ann Noemail", { email: null, problem: "no_email" }),
+        find("k7", "Anton Gone", { problem: "unsubscribed" }),
+        find("k8", "Anya Bounce"),
+      ],
+      more: false,
+    };
     state.addResult = { added: 1, refused: [{ contactId: "k8", name: "Anya Bounce", problem: "bounced" }] };
     const { container } = await renderCampaign();
     expect(container.querySelectorAll("[placeholder]")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Add people" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add people" })).toHaveAccessibleDescription("Tick the people to add first.");
     fireEvent.change(screen.getByLabelText("Add people: find them by name or email"), { target: { value: "An" } });
-    expect(screen.getByLabelText(/Ann Noemail/)).toBeDisabled();
+    expect(await screen.findByLabelText(/Ann Noemail/)).toBeDisabled();
     expect(screen.getByLabelText(/Ann Noemail/)).toHaveAccessibleDescription("Cannot be added: has no email address.");
     expect(screen.getByLabelText(/Anton Gone/)).toHaveAccessibleDescription("Cannot be added: unsubscribed from your emails.");
     fireEvent.click(screen.getByLabelText(/Ana Ruiz/));

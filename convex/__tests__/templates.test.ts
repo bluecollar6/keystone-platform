@@ -85,9 +85,9 @@ describe("H2: email templates", () => {
     const id = await owner.mutation(api.templates.create, write);
     expect((await helper.query(api.templates.list, {})).templates.map((row) => row.name)).toEqual(["Welcome"]);
     expect(await helper.query(api.templates.get, { id })).toMatchObject({ name: "Welcome" });
-    await expect(helper.mutation(api.templates.create, write)).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.templates.update, { id, name: "X" })).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.templates.remove, { id })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.templates.create, write)).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.templates.update, { id, name: "X" })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.templates.remove, { id })).rejects.toThrow("but not change it");
     expect((await stranger.query(api.templates.list, {})).templates).toEqual([]);
     expect(await stranger.query(api.templates.get, { id })).toBeNull();
     await expect(stranger.mutation(api.templates.update, { id, name: "X" })).rejects.toThrow("Template not found");
@@ -161,6 +161,50 @@ describe("H2: email templates", () => {
       ctx.db.insert("emailTemplates", { organizationId: orgA, name: "Old", subject: "At {{propertyAddress}}", body: "<p>{{city}}</p>", createdAt: 1 }),
     );
     expect((await owner.query(api.templates.list, {})).templates[0].cannotFill).toEqual(["{{propertyAddress}}", "{{city}}"]);
+  });
+
+  it("the preview signs off as the sent email does: the owner's own details, empty where they are not filled in, only this workspace's", async () => {
+    const { t, orgA, owner, helper, stranger } = await setup();
+    await t.run((ctx) =>
+      ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_test_default", role: "owner", name: "Sam Agent", email: "sam@example.test", createdAt: 2 }),
+    );
+    const given = { withheld: { phone: false, email: false }, signInEmail: true, own: true };
+    const sam = { agentName: "Sam Agent", agentPhone: "", agentEmail: "sam@example.test", companyName: "Test Org", ...given };
+    expect(await owner.query(api.templates.previewAgent, {})).toEqual(sam);
+    expect(await stranger.query(api.templates.previewAgent, {})).toEqual({
+      agentName: "Test Org", agentPhone: "", agentEmail: "", companyName: "Test Org", ...given, signInEmail: false, own: false,
+    });
+    // Whoever looks, the email goes out signed by the owner. A teammate who can edit sees what goes out, and whose it is.
+    const helperRow = (await t.run((ctx) => ctx.db.query("users").collect())).find((one) => one.clerkUserId === "user_helper")!;
+    await t.run((ctx) => ctx.db.patch(helperRow._id, { role: "agent" }));
+    expect(await helper.query(api.templates.previewAgent, {})).toEqual({ ...sam, own: false });
+  });
+
+  it("someone who may only look never receives the owner's email or phone, anywhere in the answer; only that there is one", async () => {
+    const { t, orgA, owner, helper } = await setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        organizationId: orgA, clerkUserId: "user_test_default", role: "owner", name: "Sam Agent", email: "signin@example.test", phone: "555-0100", createdAt: 2,
+      });
+    });
+    const seen = async () => {
+      const answer = await helper.query(api.templates.previewAgent, {});
+      expect(JSON.stringify(answer)).not.toMatch(/555|example\.test/);
+      return answer;
+    };
+    expect(await seen()).toEqual({
+      agentName: "Sam Agent", agentPhone: "", agentEmail: "", companyName: "Test Org", withheld: { phone: true, email: true }, signInEmail: false, own: false,
+    });
+    // From Personalize, the same; and the owner is no longer told it is the sign-in one.
+    expect((await owner.query(api.templates.previewAgent, {})).signInEmail).toBe(true);
+    await t.run((ctx) =>
+      ctx.db.insert("agentStyles", { organizationId: orgA, clerkUserId: "user_test_default", email: " hello@example.test ", phone: "555-0200", updatedAt: 1 }),
+    );
+    expect((await seen()).withheld).toEqual({ phone: true, email: true });
+    expect(await owner.query(api.templates.previewAgent, {})).toMatchObject({ agentEmail: "hello@example.test", agentPhone: "555-0200", signInEmail: false });
+    // Someone with no record in the team is told no more than that.
+    const unknown = t.withIdentity(makeIdentity("org_a", "user_unknown"));
+    expect(JSON.stringify(await unknown.query(api.templates.previewAgent, {}))).not.toMatch(/555|example\.test/);
   });
 
   it("names and subjects count characters as a person does: a common emoji is one (not two)", async () => {

@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   more: false,
   complete: true,
   role: "owner" as string,
+  agent: {} as Record<string, unknown>,
   failure: null as Error | null,
   calls: [] as Array<{ name: string; args: unknown }>,
   push: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "organizations:getCurrent") return { ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "templates:list") return state.list === undefined ? undefined : { templates: state.list, full: state.full, more: state.more, usedInComplete: state.complete };
+    if (name === "templates:previewAgent") return { agentName: "Sam Agent", agentPhone: "", agentEmail: "sam@example.test", companyName: "Sam & Co", ...state.agent };
     return state.template;
   },
 }));
@@ -70,6 +72,7 @@ afterEach(() => {
   state.more = false;
   state.complete = true;
   state.role = "owner";
+  state.agent = {};
 });
 
 const body = () => screen.getByRole("textbox", { name: "Email" });
@@ -79,29 +82,127 @@ const fill = (name: string, subject: string, html: string) => {
   fireEvent.change(body(), { target: { value: html } });
 };
 
+const fromNowhere = Promise.resolve({});
+const renderNew = async (searchParams: Promise<{ campaign?: string }> = fromNowhere) => {
+  let view: ReturnType<typeof render> | undefined;
+  await act(async () => {
+    view = render(<NewTemplatePage searchParams={searchParams} />);
+  });
+  return view!;
+};
+/** The line over the buttons that put a field in. */
+const FIELDS = "For words that change with each person. {{firstName}} here becomes their first name in the email.";
+
 describe("new template", () => {
-  it("names every box, lists the fields that can be used, and has no placeholder text", () => {
-    const { container } = render(<NewTemplatePage />);
+  it("names every box, offers a button for each field, and has no placeholder text", async () => {
+    const { container } = await renderNew();
     expect(screen.getByLabelText("Name")).toHaveAccessibleDescription("For example: Open house follow-up. Only you and your team see it.");
-    expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(described(`You can use: ${KNOWN}`));
-    expect(body()).toHaveAccessibleDescription(described(`You can use: ${KNOWN}`));
+    expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(described(FIELDS));
+    expect(body()).toHaveAccessibleDescription(described(FIELDS));
+    for (const group of ["Insert into the subject", "Insert into the email"]) {
+      expect(within(screen.getByRole("group", { name: group })).getAllByRole("button").map((button) => button.textContent)).toEqual([
+        "Insert first name", "Insert last name", "Insert spouse's name", "Insert your name", "Insert your phone", "Insert your email", "Insert your company",
+      ]);
+    }
     expect(container.querySelectorAll("[placeholder]")).toHaveLength(0);
     // No categories anywhere.
     expect(screen.queryByText(/Category|Drip|Newsletter|Alert/)).toBeNull();
   });
 
-  it("says under the box, as they type, when a field cannot be filled in", () => {
-    render(<NewTemplatePage />);
+  it("Insert first name goes into the subject at the caret, or at the end before they have been in the box", async () => {
+    await renderNew();
+    const subject = screen.getByLabelText<HTMLInputElement>("Subject");
+    const insert = within(screen.getByRole("group", { name: "Insert into the subject" })).getByRole("button", { name: "Insert first name" });
+    fireEvent.change(subject, { target: { value: "Hello " } });
+    fireEvent.click(insert);
+    expect(subject).toHaveValue("Hello {{firstName}}");
+    expect(subject).toHaveFocus();
+    act(() => subject.focus());
+    fireEvent.change(subject, { target: { value: "Hi , welcome" } });
+    subject.setSelectionRange(3, 3);
+    fireEvent.click(insert);
+    expect(subject).toHaveValue("Hi {{firstName}}, welcome");
+    expect(subject.selectionStart).toBe("Hi {{firstName}}".length);
+  });
+
+  it("opened from a campaign, goes back to it once created; an address that is not one is ignored", async () => {
+    const { unmount } = await renderNew(Promise.resolve({ campaign: "new" }));
+    expect(screen.getByRole("link", { name: "Back to your campaign" })).toHaveAttribute("href", "/dashboard/campaigns/new");
+    fill("Welcome", "Hi", "<p>Hello</p>");
+    fireEvent.click(screen.getByRole("button", { name: "Create template" }));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/new"));
+    expect(toast.success).toHaveBeenCalledWith("Template created. Now choose it in your campaign.");
+    unmount();
+    await renderNew(Promise.resolve({ campaign: "../../evil.example" }));
+    expect(screen.getByRole("link", { name: "Back to templates" })).toBeInTheDocument();
+  });
+
+  it("the browser's Back asks too: Stay stays and asks again next time, Leave goes back; with nothing typed it just goes", async () => {
+    // A page before this one, to go back to.
+    window.history.pushState({ before: true }, "", "/dashboard/templates");
+    window.history.pushState({ kept: 1 }, "", "/dashboard/templates/new");
+    await renderNew();
+    fill("Welcome", "", "");
+    expect(window.history.state).toMatchObject({ kept: 1 });
+    await act(async () => window.history.back());
+    expect(await screen.findByRole("alertdialog", { name: "Leave with changes not saved?" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/dashboard/templates/new");
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
+    await act(async () => window.history.back());
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/dashboard/templates"));
+    cleanup();
+
+    window.history.pushState({}, "", "/dashboard/templates/new");
+    await renderNew();
+    fill("Welcome", "", "");
+    fill("", "", "");
+    await act(async () => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe("/dashboard/templates"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    window.history.pushState(null, "", "/");
+  });
+
+  it("Leave really leaves, past entries of this page a \"#\" link made; following one is not leaving, and Back asks from there too", async () => {
+    window.history.pushState({ before: true }, "", "/dashboard/templates");
+    window.history.pushState({}, "", "/dashboard/templates/new");
+    await renderNew();
+    const skip = document.createElement("a");
+    skip.href = "#main-content";
+    skip.textContent = "Skip to content";
+    document.body.append(skip);
+    const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 120))));
+    // One before anything is typed, and one after.
+    await act(async () => skip.click());
+    await settle();
+    fill("Welcome", "", "");
+    skip.href = "#other";
+    await act(async () => skip.click());
+    await settle();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(window.location.hash).toBe("#other");
+    await act(async () => window.history.back());
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/dashboard/templates"));
+    expect(state.push).not.toHaveBeenCalled();
+    skip.remove();
+    window.history.pushState(null, "", "/");
+  });
+
+  it("says under the box, as they type, when a field cannot be filled in", async () => {
+    await renderNew();
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "At {{propertyAddress}}" } });
     const message = `This uses {{propertyAddress}}, which cannot be filled in. Remove it or use one of: ${KNOWN}.`;
-    expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(`You can use: ${KNOWN} ${message}`);
+    expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(`${FIELDS} ${message}`);
     expect(screen.getByText(message)).toHaveAttribute("role", "status");
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Hi {{firstName}}" } });
     expect(screen.queryByText(message)).toBeNull();
   });
 
   it("says what is missing under each box and sends nothing; a good one is created without a category", async () => {
-    render(<NewTemplatePage />);
+    await renderNew();
     fill("  ", "", "<p> </p>");
     fireEvent.click(screen.getByRole("button", { name: "Create template" }));
     expect(screen.getByLabelText("Name")).toHaveAccessibleDescription(/Give the template a name\.$/);
@@ -116,14 +217,14 @@ describe("new template", () => {
 
   it("shows the server's refusal plainly", async () => {
     state.failure = WRAPPED("This uses {{city}}, which cannot be filled in.");
-    render(<NewTemplatePage />);
+    await renderNew();
     fill("Welcome", "Hi", "<p>Hi</p>");
     fireEvent.click(screen.getByRole("button", { name: "Create template" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/^This uses \{\{city\}\}, which cannot be filled in\.$/);
   });
 
   it("leaving with something typed asks first; Stay keeps it, Leave goes", async () => {
-    render(<NewTemplatePage />);
+    await renderNew();
     expect(screen.queryByText("Not saved yet.")).toBeNull();
     fill("Welcome", "", "");
     expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
@@ -140,9 +241,9 @@ describe("new template", () => {
     expect(state.push).toHaveBeenCalledWith("/dashboard/templates");
   });
 
-  it("someone who may not edit is told so, with no boxes", () => {
+  it("someone who may not edit is told so, with no boxes", async () => {
     state.role = "assistant";
-    render(<NewTemplatePage />);
+    await renderNew();
     expect(screen.getByText("Only people who can edit can change templates.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
@@ -158,18 +259,77 @@ describe("edit template", () => {
   const renderEdit = async () => {
     let view: ReturnType<typeof render> | undefined;
     await act(async () => {
-      view = render(<TemplateEditPage params={params} />);
+      view = render(<TemplateEditPage params={params} searchParams={fromNowhere} />);
     });
     return view!;
   };
+
+  it("in use: names the campaigns and says when people part-way get the new words, on the page and once saved", async () => {
+    state.template = template;
+    state.list = [{ _id: "t9", usedIn: ["Other"] }, { _id: "t1", usedIn: ["Buyer drip", "Sphere"] }];
+    await renderEdit();
+    const line = 'Used in the campaigns "Buyer drip" and "Sphere". People part-way through get the new words from their next email.';
+    expect(screen.getByText(line)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Open house 2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(`Template saved. ${line}`));
+  });
+
+  it("the preview signs off with the agent's own details and says when one is blank", async () => {
+    state.template = { ...template, body: "<p>{{agentName}}, {{companyName}}, {{ agentPhone }}</p>" };
+    await renderEdit();
+    const preview = screen.getByLabelText("Email preview");
+    expect(preview).toHaveTextContent("Sam Agent, Sam & Co,");
+    expect(preview).toHaveAccessibleDescription(
+      "The contact, John Smith, is an example. The agent's name, phone, email and company are the real ones your emails carry. Updates as you type.",
+    );
+    expect(screen.getByText("Your emails have no phone number to fill in, so that spot is left blank. Take the field out, or type it in yourself.")).toBeInTheDocument();
+  });
+
+  it("says so when the email address that goes out is the one the owner signs in with; not when the email does not use it", async () => {
+    state.template = { ...template, body: "<p>{{agentEmail}}</p>" };
+    state.agent = { signInEmail: true, own: true };
+    const view = await renderEdit();
+    expect(
+      screen.getByText("The email address in it, sam@example.test, is the one you sign in with. To give out another, put it in Personalize."),
+    ).toBeInTheDocument();
+    view.unmount();
+    state.agent = { signInEmail: true, own: false };
+    const teammate = await renderEdit();
+    expect(
+      screen.getByText("The email address in it, sam@example.test, is the one the workspace's owner signs in with. They can put another in Personalize."),
+    ).toBeInTheDocument();
+    teammate.unmount();
+    state.template = { ...template, body: "<p>{{agentName}}</p>" };
+    await renderEdit();
+    expect(screen.queryByText(/signs? in with/)).toBeNull();
+  });
+
+  it("someone who may only look is told the phone and email are filled in when it is sent, never that they are blank", async () => {
+    state.template = { ...template, body: "<p>{{agentName}}: {{agentPhone}}, {{agentEmail}}</p>" };
+    state.role = "assistant";
+    state.agent = { agentPhone: "", agentEmail: "", withheld: { phone: true, email: true } };
+    const view = await renderEdit();
+    const preview = screen.getByLabelText("Email preview");
+    expect(preview).toHaveTextContent("Sam Agent: (filled in when the email is sent), (filled in when the email is sent)");
+    expect(preview).toHaveAccessibleDescription(
+      "The contact, John Smith, is an example. The agent's name and company are the real ones these emails carry. Their phone and email are filled in when the email is sent; only people who can edit see them here.",
+    );
+    expect(screen.queryByText(/left blank/)).toBeNull();
+    view.unmount();
+    // One nobody has filled in is blank for them too, and said.
+    state.agent = { agentPhone: "", agentEmail: "", withheld: { phone: false, email: true } };
+    await renderEdit();
+    expect(screen.getByText(/^Your emails have no phone number to fill in/)).toBeInTheDocument();
+  });
 
   it("flags the field that cannot be filled, and previews with a sample contact", async () => {
     state.template = template;
     await renderEdit();
     expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(
-      `You can use: ${KNOWN} This uses {{propertyAddress}}, which cannot be filled in. Remove it or use one of: ${KNOWN}.`,
+      `${FIELDS} This uses {{propertyAddress}}, which cannot be filled in. Remove it or use one of: ${KNOWN}.`,
     );
-    expect(body()).toHaveAccessibleDescription(described(`You can use: ${KNOWN}`));
+    expect(body()).toHaveAccessibleDescription(described(FIELDS));
     expect(within(screen.getByLabelText("Email preview")).getByText("Hi John")).toBeInTheDocument();
     expect(screen.queryByText(/Category/)).toBeNull();
   });
@@ -208,11 +368,11 @@ describe("edit template", () => {
     state.template = template;
     const view = await renderEdit();
     state.template = { ...template, name: "Open house (new)" };
-    view.rerender(<TemplateEditPage params={params} />);
+    view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />);
     expect(screen.getByLabelText("Name")).toHaveValue("Open house (new)");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
     state.template = { ...template, name: "Theirs" };
-    view.rerender(<TemplateEditPage params={params} />);
+    view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />);
     expect(screen.getByText("This template was saved somewhere else since you opened it. Saving here replaces that version with yours.")).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Mine");
     expect(screen.getByRole("button", { name: "Save mine over it" })).toBeInTheDocument();
@@ -225,7 +385,7 @@ describe("edit template", () => {
     state.template = template;
     const view = await renderEdit();
     state.template = { ...template, body: "<p>New body from the other tab</p>" };
-    view.rerender(<TemplateEditPage params={params} />);
+    view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />);
     expect(body()).toHaveValue("<p>New body from the other tab</p>");
     fireEvent.change(body(), { target: { value: "<p>New body from the other tab, more</p>" } });
     fireEvent.click(screen.getByRole("button", { name: "Save template" }));
@@ -238,7 +398,7 @@ describe("edit template", () => {
     const view = await renderEdit();
     fireEvent.change(body(), { target: { value: "<p>Mine</p>" } });
     state.template = { ...template, body: "<p>Theirs</p>" };
-    view.rerender(<TemplateEditPage params={params} />);
+    view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />);
     expect(body()).toHaveValue("<p>Mine</p>");
     fireEvent.click(screen.getByRole("button", { name: "Show the saved version instead" }));
     expect(body()).toHaveValue("<p>Theirs</p>");

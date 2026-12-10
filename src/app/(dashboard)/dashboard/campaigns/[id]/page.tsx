@@ -10,7 +10,7 @@ import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
-import { REMOVE_RECORDS_MAX, SEND_TIME_LINE, sendingProblemLine } from "../../../../../../convex/lib/campaignText";
+import { REMOVE_RECORDS_MAX, SEND_TIME_LINE } from "../../../../../../convex/lib/campaignText";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -23,26 +23,42 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { CampaignForm } from "@/components/dashboard/campaign-form";
-import { CampaignSendingNotice, useSendingProblem } from "@/components/dashboard/campaign-sending-notice";
+import { CampaignSendingNotice, useSendingProblems } from "@/components/dashboard/campaign-sending-notice";
 import { CampaignPeople, type People } from "@/components/dashboard/campaign-people";
 import { serverMessage } from "@/lib/server-message";
+
+/** What to do next with this campaign, from where it stands; null when there is nothing left to do. */
+function nextStep(campaign: Doc<"dripCampaigns">, inIt: number | undefined): string | null {
+  if (inIt === undefined) return null;
+  if (campaign.steps.length === 0) return "add an email.";
+  if (inIt === 0) return campaign.isActive ? "add people." : "add people, then turn it on.";
+  return campaign.isActive ? null : "turn it on. Nobody is emailed until you do.";
+}
+
+/** Down to the people, in the box that finds them. Not a "#" link: that would leave an entry of this page behind Back. */
+function goToAddPeople() {
+  document.getElementById("campaign-people")?.scrollIntoView({ block: "start" });
+  document.getElementById("campaign-people-find")?.focus({ preventScroll: true });
+}
 
 export default function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
   const campaign = useAuthedQuery(api.campaigns.get, { id: id as Id<"dripCampaigns"> }) as Doc<"dripCampaigns"> | null | undefined;
   const access = useEditAccess();
-  const problem = useSendingProblem();
+  const problems = useSendingProblems();
   const people = useAuthedQuery(api.enrollments.people, { campaignId: id as Id<"dripCampaigns"> }) as People | null | undefined;
   const setOn = useMutation(api.campaigns.toggleActive);
   const removeCampaign = useMutation(api.campaigns.remove);
   const [asking, setAsking] = useState<"on" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Being deleted from here: once gone, the page is on its way back to the list, not "not here". */
+  const [deleting, setDeleting] = useState(false);
 
-  if (campaign === undefined || access === undefined) {
+  if (campaign === undefined || access === undefined || (campaign === null && deleting)) {
     return (
       <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
-        Loading the campaign…
+        {deleting ? "Deleted. Going back to your campaigns…" : "Loading the campaign…"}
       </p>
     );
   }
@@ -58,11 +74,29 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   }
 
   const current = campaign;
-  async function turn(on: boolean) {
+  const on = campaign.isActive;
+  const blocked = Boolean(problems?.length);
+  const canSend = problems === undefined ? undefined : !blocked;
+  // People in it now (running or paused), each once; "more than" when not everyone could be counted.
+  const inIt = people ? { people: people.counts.in + people.counts.paused, more: !people.complete } : undefined;
+  const next = nextStep(campaign, inIt?.people);
+  const stillIn = !inIt
+    ? "Checking who is in it…"
+    : inIt.people === 0
+      ? "Nobody is in it now."
+      : `${inIt.more ? "More than " : ""}${inIt.people === 1 && !inIt.more ? "1 person is" : `${inIt.people.toLocaleString("en-US")} people are`} in it. They are taken out and get no more of its emails.`;
+
+  async function turn(to: boolean) {
     setBusy(true);
     try {
-      await setOn({ id: current._id, on });
-      toast.success(on ? "Turned on." : "Turned off. Nobody is emailed until you turn it back on.");
+      await setOn({ id: current._id, on: to });
+      toast.success(
+        !to
+          ? "Turned off. Nobody is emailed until you turn it back on."
+          : blocked
+            ? "Turned on, but nothing can be sent yet. The top of the page says what is missing."
+            : "Turned on.",
+      );
       setAsking(null);
     } catch (cause) {
       setAsking(null);
@@ -72,17 +106,23 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     }
   }
 
-  async function remove() {
+  async function remove(takeOut: boolean) {
     setBusy(true);
+    setDeleting(true);
     try {
-      const { done } = await removeCampaign({ id: current._id });
+      const { done } = await removeCampaign({ id: current._id, ...(takeOut ? { takeOut } : {}) });
       toast.success(
         done
-          ? `Deleted "${current.name}"`
-          : `Deleting "${current.name}". It has records for more than ${REMOVE_RECORDS_MAX.toLocaleString("en-US")} people, so clearing them takes a few minutes. If anyone is still in it, it comes back to your list, turned off, and a notification says so.`,
+          ? "Campaign deleted"
+          : `Deleting "${current.name}". It has records for more than ${REMOVE_RECORDS_MAX.toLocaleString("en-US")} people, so clearing them takes a few minutes. ${
+              takeOut
+                ? "Nobody gets any more of its emails."
+                : "If anyone is still in it, it comes back to your list, turned off, and a notification says so."
+            }`,
       );
       router.push("/dashboard/campaigns");
     } catch (cause) {
+      setDeleting(false);
       setAsking(null);
       toast.error(serverMessage(cause, "The campaign could not be deleted. Try again."));
     } finally {
@@ -90,7 +130,6 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     }
   }
 
-  const on = campaign.isActive;
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <Link href="/dashboard/campaigns" className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary">
@@ -102,15 +141,35 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
 
       <section aria-labelledby="campaign-state" className="space-y-3 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
         <h2 id="campaign-state" className="font-display text-xl font-normal">
-          {on ? "On" : "Off"}
+          {!on ? "Off" : blocked ? "On, but nothing can be sent yet" : "On"}
         </h2>
         <p className="text-sm text-muted-foreground">
-          {on ? `The people in it are emailed. ${SEND_TIME_LINE}` : "Nobody is emailed. People in it wait where they are, and go on when it is turned on."}
+          {!on
+            ? "Nobody is emailed. People in it wait where they are, and go on when it is turned on."
+            : canSend === undefined
+              ? "Checking whether emails can be sent…"
+              : canSend
+                ? `The people in it are emailed. ${SEND_TIME_LINE}`
+                : "Nobody is emailed until everything listed above is done."}
         </p>
+        {access && next ? (
+          <p className="text-sm">
+            <span className="font-medium">Next:</span> {next}
+          </p>
+        ) : null}
         {access ? (
-          <Button variant={on ? "outline" : "default"} disabled={busy} onClick={() => (on ? void turn(false) : setAsking("on"))}>
-            {on ? "Turn off" : "Turn on"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-4">
+            <Button variant={on ? "outline" : "default"} disabled={busy} onClick={() => (on ? void turn(false) : setAsking("on"))}>
+              {on ? "Turn off" : "Turn on"}
+            </Button>
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-2"
+              onClick={goToAddPeople}
+            >
+              Find people to add
+            </button>
+          </div>
         ) : null}
       </section>
 
@@ -118,17 +177,20 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         key={campaign._id}
         campaign={campaign}
         canEdit={access}
-        partWay={people ? { people: people.counts.in + people.counts.paused, more: !people.complete } : undefined}
+        partWay={inIt}
+        rows={people?.rows}
+        on={on}
+        sending={on && canSend === true}
+        next={next}
       />
 
-      <CampaignPeople campaignId={campaign._id} campaignOn={on} people={people} canEdit={access} />
+      <CampaignPeople campaign={campaign} canSend={canSend} people={people} canEdit={access} />
 
       {access ? (
         <section aria-labelledby="campaign-delete" className="space-y-2 border-t border-border pt-6">
           <h2 id="campaign-delete" className="text-sm font-medium">
             Delete this campaign
           </h2>
-          <p className="text-xs text-muted-foreground">Only when nobody is in it any more.</p>
           <Button variant="outline" onClick={() => setAsking("delete")}>
             Delete campaign
           </Button>
@@ -144,7 +206,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                 <AlertDialogDescription>
                   {SEND_TIME_LINE} It sends the campaign as last saved. People already in it carry on with the wait they had
                   left when it was turned off; anyone added while it was off starts their wait now.
-                  {problem ? ` ${sendingProblemLine(problem)}` : ""}
+                  {blocked ? " Nothing can be sent yet: the top of this page says what is missing." : ""}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -166,7 +228,9 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
             <>
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete &ldquo;{campaign.name}&rdquo;?</AlertDialogTitle>
-                <AlertDialogDescription>This cannot be undone.</AlertDialogDescription>
+                <AlertDialogDescription>
+                  {stillIn} Emails already sent stay in each person&apos;s history. This cannot be undone.
+                </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel variant="default" disabled={busy}>
@@ -174,13 +238,13 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                 </AlertDialogCancel>
                 <AlertDialogAction
                   variant="destructive"
-                  disabled={busy}
+                  disabled={busy || !inIt}
                   onClick={(event) => {
                     event.preventDefault();
-                    void remove();
+                    void remove(Boolean(inIt?.people));
                   }}
                 >
-                  {busy ? "Deleting…" : "Delete"}
+                  {busy ? "Deleting…" : inIt?.people ? "Take everyone out and delete" : "Delete"}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
@@ -15,6 +16,8 @@ export interface RichTextEditorProps {
   ariaDescribedBy?: string;
   /** Put the caret at the end when the editor is made (when it replaces one the person was typing in). */
   autoFocus?: boolean;
+  /** Given what puts text in at the caret once the editor is made, and null when it goes (keep this one function stable). */
+  onInsertReady?: (insert: ((text: string) => void) | null) => void;
 }
 
 export function RichTextEditor({
@@ -24,6 +27,7 @@ export function RichTextEditor({
   ariaLabelledBy,
   ariaDescribedBy,
   autoFocus = false,
+  onInsertReady,
 }: RichTextEditorProps) {
   const editor = useEditor({
     extensions: [
@@ -57,6 +61,21 @@ export function RichTextEditor({
       orderedList: editor?.isActive("orderedList") ?? false,
     }),
   });
+
+  useEffect(() => {
+    if (!editor || !onInsertReady) return;
+    // At the caret where they left it; at the end when they have not been in the box yet.
+    let touched = editor.isFocused;
+    const onFocus = () => {
+      touched = true;
+    };
+    editor.on("focus", onFocus);
+    onInsertReady((text) => void editor.chain().focus(touched ? null : "end").insertContent(text).run());
+    return () => {
+      editor.off("focus", onFocus);
+      onInsertReady(null);
+    };
+  }, [editor, onInsertReady]);
 
   if (!editor) return null;
 

@@ -6,11 +6,18 @@ import { ArrowLeft } from "lucide-react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
-import { TemplateForm } from "@/components/dashboard/template-form";
+import { campaignFrom, TemplateForm } from "@/components/dashboard/template-form";
 import { useTemplateAccess } from "@/components/dashboard/template-access";
 
-export default function TemplateEditPage({ params }: { params: Promise<{ id: string }> }) {
+export default function TemplateEditPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ campaign?: string | string[] }>;
+}) {
   const { id } = use(params);
+  const { campaign } = use(searchParams);
   const template = useAuthedQuery(api.templates.get, { id: id as Id<"emailTemplates"> });
   const access = useTemplateAccess();
 
@@ -34,5 +41,5 @@ export default function TemplateEditPage({ params }: { params: Promise<{ id: str
   }
 
   // Keyed by the template, so opening another one starts the form afresh.
-  return <TemplateForm key={template._id} template={template} canEdit={access} />;
+  return <TemplateForm key={template._id} template={template} canEdit={access} from={campaignFrom(campaign)} />;
 }
