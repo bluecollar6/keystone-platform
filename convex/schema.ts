@@ -971,6 +971,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_and_status_and_dueDate", ["organizationId", "status", "dueDate"]) // what is due, soonest first
+    .index("by_organizationId_and_linkedContactId", ["organizationId", "linkedContactId"]) // a contact's tasks
     .index("by_organizationId_and_linkedTransactionId", ["organizationId", "linkedTransactionId"]), // a deal's tasks
 
   // ─── Properties (the agent's own listings) ────────────────────────

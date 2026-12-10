@@ -15,9 +15,11 @@ import {
   cleanPrice,
   DEAL_MESSAGES,
   DEAL_PAGE_ROWS,
+  DEAL_PICK_MAX,
   dealProgress,
   isOpenDeal,
-  SHIFT_DAYS_MAX,
+  movedDay,
+  shiftProblem,
   statusChangeLine,
   statusProblem,
 } from "./lib/deals";
@@ -32,10 +34,12 @@ const TIMELINE_SHOWN = 200;
 /** The most of each kind one step of a delete takes. Each document can also mean a stored file and its checks. */
 const REMOVE_DOCUMENTS = 25;
 const REMOVE_ROWS = 200;
+/** How long after a large delete began it is looked at again, in case it stopped. */
+const REMOVE_CHECK_MS = 60 * 60 * 1000;
+/** Deals being deleted that a short list reads past, at most, to fill itself. */
+const GONE_PASSED = 100;
 /** The old whole list, until the new screens replace it. */
 const LIST_MAX = 500;
-/** Open deals offered by the task picker, from each of Active and Pending. */
-const PICK_MAX = 100;
 /** A contact's deals shown on their page, and the documents shown under each. */
 const CONTACT_DEALS = 25;
 const CONTACT_DOCUMENTS = 20;
@@ -164,6 +168,18 @@ async function clientOf(ctx: QueryCtx, deal: Doc<"transactions">) {
     contactEmail: gone ? undefined : own.primaryEmail,
     contactPhone: gone ? undefined : own.primaryPhone,
   };
+}
+
+/** The first deals of a list that are not being deleted, and whether there are more of those. */
+async function firstDeals(rows: AsyncIterable<Doc<"transactions">>, organizationId: Id<"organizations">, most: number) {
+  const deals: Doc<"transactions">[] = [];
+  let read = 0;
+  for await (const deal of rows) {
+    if (deal.organizationId === organizationId && !isDealGone(deal)) deals.push(deal);
+    read++;
+    if (deals.length > most || read > most + GONE_PASSED) return { deals: deals.slice(0, most), more: true };
+  }
+  return { deals, more: false };
 }
 
 function requireToday(today: string) {
@@ -322,8 +338,27 @@ export const remove = mutation({
     const deal = await ownedDeal(ctx, org._id, args.id);
     await ctx.db.patch(deal._id, { deletingAt: Date.now() });
     const done = await removeStep(ctx, deal);
-    if (!done) await ctx.scheduler.runAfter(0, internal.transactions.removeInBatches, { id: deal._id });
+    if (!done) {
+      await ctx.scheduler.runAfter(0, internal.transactions.removeInBatches, { id: deal._id });
+      await ctx.scheduler.runAfter(REMOVE_CHECK_MS, internal.transactions.resumeRemoval, { id: deal._id });
+    }
     return { done };
+  },
+});
+
+/**
+ * An hour after a large delete began: if it stopped part way, start its batches again, and look again in an hour.
+ * Nobody can press Delete a second time, because the deal is already out of sight.
+ */
+export const resumeRemoval = internalMutation({
+  args: { id: v.id("transactions") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const deal = await ctx.db.get(args.id);
+    if (!deal || !isDealGone(deal)) return null;
+    await ctx.scheduler.runAfter(0, internal.transactions.removeInBatches, args);
+    await ctx.scheduler.runAfter(REMOVE_CHECK_MS, internal.transactions.resumeRemoval, args);
+    return null;
   },
 });
 
@@ -452,11 +487,13 @@ export const shiftDeadlines = mutation({
     const { org } = await getWritableOrg(ctx);
     const deal = await ownedDeal(ctx, org._id, args.transactionId);
     const days = args.shiftDays;
-    if (!Number.isInteger(days) || days === 0 || Math.abs(days) > SHIFT_DAYS_MAX) throw new Error(DEAL_MESSAGES.shift);
+    const items = await checklistOf(ctx, deal._id);
+    const problem = shiftProblem(items, days);
+    if (problem) throw new Error(problem);
 
-    for (const item of await checklistOf(ctx, deal._id)) {
+    for (const item of items) {
       if (item.completed || item.dueDate === undefined) continue;
-      await ctx.db.patch(item._id, { dueDate: cleanDay(item.dueDate + days * 24 * 60 * 60 * 1000) });
+      await ctx.db.patch(item._id, { dueDate: cleanDay(movedDay(item.dueDate, days)) });
     }
     const count = Math.abs(days);
     await addToTimeline(ctx, deal, "deadlines_shifted", `Open dates moved ${count} day${count === 1 ? "" : "s"} ${days > 0 ? "later" : "earlier"}`);
@@ -507,14 +544,16 @@ export const listPage = query({
     paginationOpts: paginationOptsValidator,
     status: dealStatus,
     dated: v.optional(v.boolean()),
-    type: v.optional(dealType),
     search: v.optional(v.string()),
     today: v.string(),
   },
   returns: paginationResultValidator(dealRow),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    if (args.paginationOpts.numItems > DEAL_PAGE_ROWS) throw new Error("Ask for fewer deals at a time");
+    const { numItems } = args.paginationOpts;
+    if (!Number.isInteger(numItems) || numItems < 1 || numItems > DEAL_PAGE_ROWS) {
+      throw new Error(`Ask for 1 to ${DEAL_PAGE_ROWS} deals at a time`);
+    }
     requireToday(args.today);
 
     const result = await ctx.db
@@ -527,7 +566,7 @@ export const listPage = query({
       .order(isOpenDeal(args.status) ? "asc" : "desc")
       .paginate(args.paginationOpts);
 
-    const wanted = result.page.filter((deal) => !isDealGone(deal) && (!args.type || deal.type === args.type));
+    const wanted = result.page.filter((deal) => !isDealGone(deal));
     const rows = await Promise.all(wanted.map((deal) => toRow(ctx, deal, args.today)));
     const term = args.search?.trim().toLowerCase();
     const page = term
@@ -556,19 +595,20 @@ export const forContact = query({
     const contact = await ctx.db.get(args.contactId);
     if (!contact || contact.organizationId !== org._id || contact.deletedAt !== undefined) return { deals: [], more: false };
 
-    const found = await ctx.db
-      .query("transactions")
-      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
-      .order("desc")
-      .take(CONTACT_DEALS + 1);
-    const own = found.slice(0, CONTACT_DEALS).filter((deal) => deal.organizationId === org._id && !isDealGone(deal));
+    const own = await firstDeals(
+      ctx.db.query("transactions").withIndex("by_contactId", (q) => q.eq("contactId", contact._id)).order("desc"),
+      org._id,
+      CONTACT_DEALS,
+    );
     const deals = await Promise.all(
-      own.map(async (deal) => {
-        const documents = await ctx.db
-          .query("transactionDocuments")
-          .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
-          .order("desc")
-          .take(CONTACT_DOCUMENTS + 1);
+      own.deals.map(async (deal) => {
+        const documents = (
+          await ctx.db
+            .query("transactionDocuments")
+            .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+            .order("desc")
+            .take(CONTACT_DOCUMENTS + 1)
+        ).filter((doc) => doc.organizationId === org._id);
         const opened = await Promise.all(documents.slice(0, CONTACT_DOCUMENTS).map((doc) => withOpenLink(ctx, doc)));
         return {
           ...(await toRow(ctx, deal, args.today)),
@@ -577,7 +617,7 @@ export const forContact = query({
         };
       }),
     );
-    return { deals, more: found.length > CONTACT_DEALS };
+    return { deals, more: own.more };
   },
 });
 
@@ -591,19 +631,21 @@ export const pickList = query({
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
     const newest = (status: "active" | "pending") =>
-      ctx.db
-        .query("transactions")
-        .withIndex("by_organizationId_status", (q) => q.eq("organizationId", org._id).eq("status", status))
-        .order("desc")
-        .take(PICK_MAX + 1);
-    const both = await Promise.all([newest("active"), newest("pending")]);
+      firstDeals(
+        ctx.db
+          .query("transactions")
+          .withIndex("by_organizationId_status", (q) => q.eq("organizationId", org._id).eq("status", status))
+          .order("desc"),
+        org._id,
+        DEAL_PICK_MAX,
+      );
+    const both = [await newest("active"), await newest("pending")];
     return {
       deals: both
-        .flatMap((found) => found.slice(0, PICK_MAX))
-        .filter((deal) => !isDealGone(deal))
+        .flatMap((found) => found.deals)
         .map((deal) => ({ _id: deal._id, propertyAddress: deal.propertyAddress }))
         .sort((a, b) => a.propertyAddress.localeCompare(b.propertyAddress)),
-      more: both.some((found) => found.length > PICK_MAX),
+      more: both.some((found) => found.more),
     };
   },
 });
@@ -647,17 +689,18 @@ export const list = query({
   },
 });
 
-/** One deal with its checklist and the newest lines of its timeline. Without `today`, nothing is called late. */
+/**
+ * One deal with its checklist and the newest lines of its timeline. What is late is left to the screen (dealProgress),
+ * so nothing asked for here changes at midnight and the page is never loaded again under someone typing.
+ */
 export const get = query({
-  args: { id: v.id("transactions"), today: v.optional(v.string()) },
+  args: { id: v.id("transactions") },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    if (args.today !== undefined) requireToday(args.today);
     const deal = await findDeal(ctx, org._id, args.id);
     if (!deal) return null;
 
     const items = await checklistOf(ctx, deal._id);
-    const progress = dealProgress(deal.status, items, args.today ?? "");
     const newest = await ctx.db
       .query("transactionTimelineEvents")
       .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
@@ -667,9 +710,9 @@ export const get = query({
     return {
       ...deal,
       ...(await clientOf(ctx, deal)),
-      ...progress,
       progressPercent: percentDone(items),
-      overdueCount: progress.late,
+      // An old count no longer kept up: never handed out.
+      overdueCount: undefined,
       checklist: items.map((row) => ({
         id: row.itemId,
         title: row.title,

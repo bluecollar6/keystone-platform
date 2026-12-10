@@ -27,6 +27,8 @@ export const DEAL_PRICE_MAX = 999_999_999;
 export const SHIFT_DAYS_MAX = 730;
 /** The most deals one page of the list reads. */
 export const DEAL_PAGE_ROWS = 50;
+/** Open deals offered when linking a task, from each of Active and Pending. */
+export const DEAL_PICK_MAX = 100;
 
 export const DEAL_MESSAGES = {
   notFound: "Deal not found. It may have been deleted.",
@@ -34,7 +36,7 @@ export const DEAL_MESSAGES = {
   addressMissing: "Enter the property address.",
   addressLong: `Keep the address to ${DEAL_LIMITS.address} characters.`,
   notesLong: `Keep the notes to ${DEAL_LIMITS.notes.toLocaleString("en-US")} characters.`,
-  price: "Enter a price above $0 and below $1 billion, or leave it empty.",
+  price: `Enter a price above $0 and up to $${DEAL_PRICE_MAX.toLocaleString("en-US")}, like 412,345, or leave it empty.`,
   date: "Pick a real date.",
   itemMissing: "Enter what needs doing.",
   itemLong: `Keep a checklist item to ${DEAL_LIMITS.item} characters.`,
@@ -42,8 +44,10 @@ export const DEAL_MESSAGES = {
   documentNameMissing: "Enter a name for the document.",
   documentNameLong: `Keep the name to ${DEAL_LIMITS.documentName} characters.`,
   documentsFull: `A deal holds ${DOCUMENTS_MAX} document links at most. Delete one you do not need first.`,
-  link: "Paste the document's web address. It starts with https://",
+  link: "That is not a web address that can be opened. Copy the document's link and paste it here.",
+  video: "A video cannot be kept as a deal document. Add a link to it instead.",
   shift: `Enter a whole number of days, up to ${SHIFT_DAYS_MAX} either way.`,
+  shiftTooFar: "That would move a date outside the years 2000 to 2100. Use fewer days.",
   closeFromPending: "Move this deal to Pending before you close it.",
 } as const;
 
@@ -75,25 +79,47 @@ export function cleanPrice(price: number): number {
   return clean;
 }
 
+/** A price as typed ("412,345", "$412,345.50") in dollars, or the plain refusal. Commas only between thousands. */
+export function parseDealPrice(text: string): { price: number } | { problem: string } {
+  const typed = text.trim().replace(/^\$/, "").trim();
+  const price = /^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(typed) ? Number(typed.replace(/,/g, "")) : 0;
+  return price > 0 && price <= DEAL_PRICE_MAX ? { price } : { problem: DEAL_MESSAGES.price };
+}
+
+const inRange = (at: number) => {
+  const year = Number.isFinite(at) && Math.abs(at) < 8.64e15 ? new Date(at).getUTCFullYear() : 0;
+  return year >= 2000 && year <= 2100;
+};
+
 /** A date as the calendar day it falls on, between 2000 and 2100: midnight UTC. */
 export function cleanDay(at: number): number {
-  const year = Number.isFinite(at) && Math.abs(at) < 8.64e15 ? new Date(at).getUTCFullYear() : 0;
-  if (year < 2000 || year > 2100) throw new Error(DEAL_MESSAGES.date);
+  if (!inRange(at)) throw new Error(DEAL_MESSAGES.date);
   return Date.parse(utcDay(at));
 }
 
+/** A date moved by whole days. */
+export const movedDay = (at: number, days: number) => at + days * 24 * 60 * 60 * 1000;
+
+/** Why the open dates of a checklist cannot be moved by this many days, or null when they can. */
+export function shiftProblem(items: { completed: boolean; dueDate?: number }[], days: number): string | null {
+  if (!Number.isInteger(days) || days === 0 || Math.abs(days) > SHIFT_DAYS_MAX) return DEAL_MESSAGES.shift;
+  const fits = items.every((item) => item.completed || item.dueDate === undefined || inRange(movedDay(item.dueDate, days)));
+  return fits ? null : DEAL_MESSAGES.shiftTooFar;
+}
+
 /**
- * A web address that is safe to open as a link, or null. Only http and https: a link can never run anything. An
- * address typed without its start ("drive.google.com/x") gets https://.
+ * A web address that is safe to open as a link, as the browser itself writes it, or null. Only http and https: a link
+ * can never run anything. An address typed without its start ("drive.google.com/x") gets https://.
  */
 export function dealLink(text: string): string | null {
   const typed = text.trim();
-  if (!typed || typed.length > DEAL_LIMITS.link || /\s/.test(typed)) return null;
-  const address = /^[a-z][a-z0-9+.-]*:/i.test(typed) ? typed : `https://${typed}`;
+  if (!typed || typed.length > DEAL_LIMITS.link || /[\s\p{Cc}]/u.test(typed)) return null;
+  const bare = /^[^/:?#@]+\.[^/:?#@]+(:\d+)?([/?#]|$)/.test(typed);
+  if (!bare && !/^https?:\/\//i.test(typed)) return null;
   try {
-    const url = new URL(address);
-    const real = (url.protocol === "https:" || url.protocol === "http:") && url.hostname.includes(".");
-    return real ? address : null;
+    const url = new URL(bare ? `https://${typed}` : typed);
+    const real = url.hostname.includes(".") && !url.username && !url.password;
+    return real && url.href.length <= DEAL_LIMITS.link ? url.href : null;
   } catch {
     return null;
   }

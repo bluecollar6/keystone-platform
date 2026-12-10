@@ -15,8 +15,11 @@ import { alreadyAttached } from "./personalize";
 async function looseUpload(ctx: MutationCtx, storageId: string): Promise<Id<"_storage">> {
   const id = ctx.db.system.normalizeId("_storage", storageId);
   if (!id) throw new Error("That is not an uploaded file");
-  if (!(await ctx.db.system.get("_storage", id))) throw new Error("The file did not finish uploading");
+  const file = await ctx.db.system.get("_storage", id);
+  if (!file) throw new Error("The file did not finish uploading");
   if (await alreadyAttached(ctx, id)) throw new Error("That file is already in use");
+  // A video may be a property's phone reel, which cannot be looked up (see alreadyAttached): refused, never deleted.
+  if (/^video\//.test(file.contentType ?? "")) throw new Error(DEAL_MESSAGES.video);
   return id;
 }
 
@@ -31,7 +34,7 @@ async function ownedDocument(ctx: MutationCtx, organizationId: Id<"organizations
 
 /**
  * Delete a document and its uploaded file, unless something else still uses the file. A video is never deleted here:
- * a property's phone reel cannot be looked up (see alreadyAttached), and deal documents are not videos.
+ * one can only be on a row from before videos were refused, and it may be a property's reel (see looseUpload).
  */
 export async function deleteDocument(ctx: MutationCtx, doc: Doc<"transactionDocuments">): Promise<void> {
   await ctx.db.delete(doc._id);
@@ -152,7 +155,8 @@ export const listByTransaction = query({
       .query("transactionDocuments")
       .withIndex("by_transactionId", (q) => q.eq("transactionId", args.transactionId))
       .take(DOCUMENTS_MAX);
-    const opened = await Promise.all(docs.map((doc) => withOpenLink(ctx, doc)));
+    const own = docs.filter((doc) => doc.organizationId === org._id);
+    const opened = await Promise.all(own.map((doc) => withOpenLink(ctx, doc)));
     return opened.sort((a, b) => b.uploadedAt - a.uploadedAt);
   },
 });

@@ -1,623 +1,278 @@
 "use client";
 
-import { useState, use } from "react";
+import { use, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { ArrowLeft } from "lucide-react";
+import { toast } from "sonner";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
-import { api as _api } from "../../../../../../convex/_generated/api";
-import { type Id } from "../../../../../../convex/_generated/dataModel";
+import { useEditAccess } from "@/hooks/use-edit-access";
+import { useLocalToday } from "@/hooks/use-local-today";
+import { useRun } from "@/hooks/use-run";
+import { DealChecklist, MoveDatesDialog } from "@/components/dashboard/deal-checklist";
+import { DealDocuments } from "@/components/dashboard/deal-documents";
+import { DealForm, NotesFull } from "@/components/dashboard/deal-form";
+import { DealDelete, DealStatusCard } from "@/components/dashboard/deal-status";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogClose,
-} from "@/components/ui/dialog";
-import {
-  ArrowLeft,
-  Phone,
-  Calendar,
-  FileText,
-  Clock,
-  Edit3,
-  Trash2,
-  Plus,
-  Download,
-  ExternalLink,
-  ArrowRight,
-  AlertCircle,
-  ArrowUp,
-  ArrowDown,
-} from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { closingWords, dayOf, daysUntil, dealPrice, timelineLine } from "@/lib/deal-words";
+import { api } from "../../../../../../convex/_generated/api";
+import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
+import { DEAL_LIMITS, DEAL_TYPE_WORDS, dealProgress, isOpenDeal } from "../../../../../../convex/lib/deals";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const api = _api as any;
+type Deal = NonNullable<FunctionReturnType<typeof api.transactions.get>>;
+const CARD = "rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]";
 
-const STATUS_STYLES: Record<string, string> = {
-  active: "bg-info-container text-info",
-  pending: "bg-warning-container text-warning",
-  closed: "bg-success-container text-success",
-  canceled: "bg-surface-container-highest text-on-surface-variant",
-};
-
-const NEXT_STATUS: Record<string, string | null> = {
-  active: "pending",
-  pending: "closed",
-  closed: null,
-  canceled: null,
-};
-
-const CATEGORY_LABELS: Record<string, string> = {
-  contract: "Contract",
-  disclosure: "Disclosure",
-  hoa: "HOA",
-  financing: "Financing",
-  title: "Title",
-  insurance: "Insurance",
-  inspection: "Inspection",
-  other: "Other",
-};
-
-type Tab = "checklist" | "documents" | "timeline" | "notes";
-
-function formatDate(ts?: number) {
-  return ts ? new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "—";
-}
-
-function formatPrice(price?: number) {
-  if (!price) return "—";
-  if (price >= 1000000) return `$${(price / 1000000).toFixed(2)}M`;
-  return `$${price.toLocaleString()}`;
-}
-
-export default function TransactionDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function DealPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const transactionId = id as Id<"transactions">;
-
-  const txn = useAuthedQuery(api.transactions.get, { id: transactionId });
-  const documents = useAuthedQuery(api.documents.listByTransaction, { transactionId });
-
   const router = useRouter();
-  const updateStatus = useMutation(api.transactions.updateStatus);
-  const updateTransaction = useMutation(api.transactions.update);
-  const removeTransaction = useMutation(api.transactions.remove);
-  const toggleItem = useMutation(api.transactions.toggleChecklistItem);
-  const addItem = useMutation(api.transactions.addChecklistItem);
-  const removeItem = useMutation(api.transactions.removeChecklistItem);
-  const updateItem = useMutation(api.transactions.updateChecklistItem);
-  const shiftDeadlines = useMutation(api.transactions.shiftDeadlines);
-  const reorderChecklist = useMutation(api.transactions.reorderChecklist);
-  const createDocument = useMutation(api.documents.create);
-  const removeDocument = useMutation(api.documents.remove);
+  const today = useLocalToday();
+  const access = useEditAccess();
+  const dealId = id as Id<"transactions">;
+  // Asked for without today's date, which would load the page again at midnight and lose anything half typed: what is
+  // late is worked out below.
+  const deal = useAuthedQuery(api.transactions.get, { id: dealId }) as Deal | null | undefined;
+  const documents = useAuthedQuery(api.documents.listByTransaction, { transactionId: dealId }) as
+    | Doc<"transactionDocuments">[]
+    | undefined;
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // Open when set; `by` is how far the closing date has just moved, when that is why.
+  const [moving, setMoving] = useState<{ by?: number } | null>(null);
 
-  const [activeTab, setActiveTab] = useState<Tab>("checklist");
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [newItemTitle, setNewItemTitle] = useState("");
-  const [editingNotes, setEditingNotes] = useState(false);
-  const [notesValue, setNotesValue] = useState("");
-  const [docName, setDocName] = useState("");
-  const [docUrl, setDocUrl] = useState("");
-  const [docCategory, setDocCategory] = useState("other");
-  const [docSignUrl, setDocSignUrl] = useState("");
-  const [showDocForm, setShowDocForm] = useState(false);
-  const [showShiftDialog, setShowShiftDialog] = useState(false);
-  const [shiftDaysValue, setShiftDaysValue] = useState("");
-  const [now] = useState(() => Date.now());
-  const [editingItemId, setEditingItemId] = useState<string | null>(null);
-  const [itemTitleValue, setItemTitleValue] = useState("");
-  const [editingClosing, setEditingClosing] = useState(false);
-  const [closingValue, setClosingValue] = useState("");
-  const [closingMoved, setClosingMoved] = useState(false);
-
-  if (txn === undefined) return <p className="py-20 text-center text-on-surface-variant">Loading...</p>;
-
-  if (txn === null) {
+  if (deal === undefined || access === undefined) {
     return (
-      <div className="mx-auto max-w-2xl py-20 text-center">
-        <h1 className="text-2xl text-primary">Transaction Not Found</h1>
-        <Link href="/dashboard/transactions" className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline">
-          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Transactions
+      <p role="status" className="mx-auto max-w-6xl text-sm text-muted-foreground">
+        Loading the deal…
+      </p>
+    );
+  }
+  if (deal === null) {
+    return (
+      <div className="mx-auto max-w-3xl py-20 text-center">
+        <p role="status" className="text-muted-foreground">
+          {deleting ? "Deal deleted." : "This deal is not here. It may have been deleted."}
+        </p>
+        <Link href="/dashboard/transactions" className="mt-4 inline-flex min-h-10 items-center gap-2 text-sm text-primary hover:underline">
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Back to deals
         </Link>
       </div>
     );
   }
 
-  const closingDays = txn.closingDate ? Math.ceil((txn.closingDate - now) / 86400000) : null;
-  const checklist = txn.checklist ?? [];
-
-  const handleStatusAdvance = async () => {
-    const next = NEXT_STATUS[txn.status];
-    if (!next) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await updateStatus({ id: transactionId, status: next as any });
-  };
-
-  const handleCancel = async () => {
-    if (txn.status === "closed" || txn.status === "canceled") return;
-    await updateStatus({ id: transactionId, status: "canceled" });
-  };
-
-  const handleDelete = async () => {
-    await removeTransaction({ id: transactionId });
-    router.push("/dashboard/transactions");
-  };
-
-  const handleAddItem = async () => {
-    const title = newItemTitle.trim();
-    if (!title) return;
-    await addItem({ transactionId, title });
-    setNewItemTitle("");
-  };
-
-  const orderedChecklist = [...checklist].sort(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (a: any, b: any) => a.order - b.order,
-  );
-
-  const handleRenameItem = async (itemId: string) => {
-    const title = itemTitleValue.trim();
-    setEditingItemId(null);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const current = checklist.find((i: any) => i.id === itemId);
-    if (!title || !current || current.title === title) return;
-    await updateItem({ transactionId, itemId, title });
-  };
-
-  const handleMoveItem = async (index: number, direction: -1 | 1) => {
-    const target = index + direction;
-    if (target < 0 || target >= orderedChecklist.length) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const ids = orderedChecklist.map((i: any) => i.id as string);
-    [ids[index], ids[target]] = [ids[target], ids[index]];
-    await reorderChecklist({ transactionId, itemIds: ids });
-  };
-
-  // Dates are entered and stored as the calendar day at UTC midnight, the
-  // same way the checklist due dates on this page are.
-  const handleSaveClosing = async () => {
-    if (!closingValue) return;
-    const next = new Date(closingValue).getTime();
-    if (Number.isNaN(next)) return;
-    setEditingClosing(false);
-    if (next === txn.closingDate) return;
-    const movedDays = txn.closingDate
-      ? Math.round((next - txn.closingDate) / 86400000)
-      : 0;
-    await updateTransaction({ id: transactionId, closingDate: next });
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const hasOpenDeadlines = checklist.some((i: any) => i.dueDate && !i.completed);
-    if (movedDays !== 0 && hasOpenDeadlines) {
-      setShiftDaysValue(String(movedDays));
-      setClosingMoved(true);
-      setActiveTab("checklist");
-      setShowShiftDialog(true);
-    }
-  };
-
-  const handleSaveNotes = async () => {
-    await updateTransaction({ id: transactionId, notes: notesValue });
-    setEditingNotes(false);
-  };
-
-  const handleAddDocument = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!docName || !docUrl) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await createDocument({ transactionId, name: docName, url: docUrl, category: docCategory as any, externalSignUrl: docSignUrl || undefined });
-    setDocName(""); setDocUrl(""); setDocCategory("other"); setDocSignUrl(""); setShowDocForm(false);
-  };
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const getItemStyle = (item: any) => {
-    if (item.completed) return "line-through text-on-surface-variant";
-    if (item.dueDate && item.dueDate < now) return "text-error font-medium";
-    if (item.dueDate && item.dueDate < now + 3 * 86400000) return "text-warning";
-    return "text-on-surface";
-  };
-
-  const tabs: { key: Tab; label: string; count?: number }[] = [
-    { key: "checklist", label: "Checklist", count: checklist.length },
-    { key: "documents", label: "Documents", count: documents?.length ?? 0 },
-    { key: "timeline", label: "Timeline" },
-    { key: "notes", label: "Notes" },
-  ];
+  const open = isOpenDeal(deal.status);
+  const closing = closingWords(deal, today);
+  const progress = dealProgress(deal.status, deal.checklist, today);
+  const before = deal.closingDate;
 
   return (
-    <div className="mx-auto max-w-7xl">
-      {/* Back nav */}
-      <Link href="/dashboard/transactions" className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-primary">
-        <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Transactions
+    <div className="mx-auto max-w-6xl space-y-8">
+      <Link
+        href="/dashboard/transactions"
+        className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary"
+      >
+        <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+        Back to deals
       </Link>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* ─── Left Column ─── */}
-        <div className="min-w-0 lg:col-span-8 space-y-8">
-          {/* Header */}
-          <div>
-            <div className="flex items-center gap-3 mb-2">
-              <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium capitalize ${STATUS_STYLES[txn.status] ?? ""}`}>
-                {txn.status}
-              </span>
-              <span className="text-xs font-medium text-on-surface-variant capitalize">{txn.type} Transaction</span>
-            </div>
-            <h1 className="text-2xl text-primary">{txn.propertyAddress}</h1>
-            <div className="mt-2 font-display tabular-nums text-3xl text-primary">{formatPrice(txn.price)}</div>
-          </div>
-
-          {/* Stats row */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
-              <p className="text-xs font-medium text-on-surface-variant">Closing</p>
-              <p className={`mt-2 font-display tabular-nums text-3xl ${closingDays !== null && closingDays < 7 ? "text-error" : closingDays !== null && closingDays < 30 ? "text-warning" : "text-on-surface"}`}>
-                {closingDays !== null ? (closingDays < 0 ? `${Math.abs(closingDays)}d Overdue` : closingDays === 0 ? "Today" : `${closingDays} Days`) : "—"}
+      <div className="grid gap-8 lg:grid-cols-12">
+        <div className="min-w-0 space-y-8 lg:col-span-8">
+          {editing && access ? (
+            <section aria-labelledby="deal-edit" className={`${CARD} space-y-5`}>
+              <h1 id="deal-edit" className="text-2xl text-primary">
+                Change the details
+              </h1>
+              <DealForm
+                deal={deal}
+                onCancel={() => setEditing(false)}
+                onSaved={(_id, after) => {
+                  setEditing(false);
+                  toast.success("Saved.");
+                  const by = before === undefined || after === undefined ? 0 : daysUntil(dayOf(before), after);
+                  if (by !== 0 && deal.checklist.some((item) => !item.completed && item.dueDate !== undefined)) setMoving({ by });
+                }}
+              />
+            </section>
+          ) : (
+            <header className="space-y-3">
+              <h1 className="break-words text-2xl text-primary">{deal.propertyAddress}</h1>
+              <p className="text-sm text-muted-foreground">{DEAL_TYPE_WORDS[deal.type]}</p>
+              <p className="font-display text-3xl tabular-nums text-primary">
+                {deal.price === undefined ? <span className="text-xl text-muted-foreground">No price yet</span> : dealPrice(deal.price)}
               </p>
-              <p className="mt-1 text-xs text-on-surface-variant">{formatDate(txn.closingDate)}</p>
-            </div>
-            <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
-              <p className="text-xs font-medium text-on-surface-variant">Progress</p>
-              <p className="mt-2 font-display tabular-nums text-3xl text-primary">{txn.progressPercent ?? 0}%</p>
-              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-              <p className="mt-1 text-xs text-on-surface-variant">{checklist.filter((i: any) => i.completed).length}/{checklist.length} items</p>
-            </div>
-            <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
-              <p className="text-xs font-medium text-on-surface-variant">Overdue Items</p>
-              <p className={`mt-2 font-display tabular-nums text-3xl ${(txn.overdueCount ?? 0) > 0 ? "text-error" : "text-on-surface"}`}>{txn.overdueCount ?? 0}</p>
-            </div>
-          </div>
-
-          {/* Progress bar */}
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-3 text-sm mb-2">
-              <span className="text-xs font-medium text-on-surface-variant">Completion</span>
-              <span className="font-semibold text-primary">{txn.progressPercent ?? 0}%</span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${txn.progressPercent ?? 0}%` }} />
-            </div>
-          </div>
-
-          {/* Tab nav */}
-          <div className="flex gap-7 overflow-x-auto border-b border-border">
-            {tabs.map((tab) => (
-              <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)}
-                className={`-mb-px shrink-0 border-b-2 pb-3 text-sm font-medium transition-colors ${activeTab === tab.key ? "border-gold text-primary" : "border-transparent text-on-surface-variant hover:text-primary"}`}>
-                {tab.label}{tab.count !== undefined ? ` (${tab.count})` : ""}
-              </button>
-            ))}
-          </div>
-
-          {/* ─── Checklist Tab ─── */}
-          {activeTab === "checklist" && (
-            <div className="space-y-3">
-              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-              {txn.closingDate && checklist.some((i: any) => i.dueDate) && (
-                <>
-                  <Button size="sm" variant="ghost" onClick={() => setShowShiftDialog(true)} className="rounded-md text-xs text-primary gap-1">
-                    <Calendar className="h-3.5 w-3.5" strokeWidth={1.5} /> Shift Deadlines
-                  </Button>
-                  <Dialog open={showShiftDialog} onOpenChange={(open) => { setShowShiftDialog(open); if (!open) setClosingMoved(false); }}>
-                    <DialogContent>
-                      <DialogHeader>
-                        <DialogTitle>Shift Deadlines</DialogTitle>
-                      </DialogHeader>
-                      <div className="space-y-4 py-4">
-                        {closingMoved && (
-                          <p className="text-sm text-on-surface">
-                            The closing date moved by {shiftDaysValue} days. Move the open deadlines by the same amount? Check each date afterwards; nothing is calculated from the contract.
-                          </p>
-                        )}
-                        <p className="text-sm text-on-surface-variant">
-                          Enter the number of days to shift all uncompleted deadlines. Use a negative number to shift earlier.
-                        </p>
-                        <Input
-                          type="number"
-                          value={shiftDaysValue}
-                          onChange={(e) => setShiftDaysValue(e.target.value)}
-                          placeholder="e.g. 7 or -3"
-                         
-                        />
-                      </div>
-                      <DialogFooter>
-                        <DialogClose>
-                          <Button variant="ghost" className="rounded-md">Cancel</Button>
-                        </DialogClose>
-                        <Button
-                          onClick={() => {
-                            const days = parseInt(shiftDaysValue);
-                            if (!isNaN(days)) {
-                              shiftDeadlines({ transactionId, shiftDays: days });
-                            }
-                            setShiftDaysValue("");
-                            setClosingMoved(false);
-                            setShowShiftDialog(false);
-                          }}
-                          disabled={!shiftDaysValue || isNaN(parseInt(shiftDaysValue))}
-                         
-                        >
-                          Shift Deadlines
-                        </Button>
-                      </DialogFooter>
-                    </DialogContent>
-                  </Dialog>
-                </>
-              )}
-
-              {orderedChecklist
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                .map((item: any, index: number) => (
-                  <div key={item.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:bg-secondary-fixed sm:px-5">
-                    <Checkbox
-                      id={`cl-${item.id}`}
-                      checked={item.completed}
-                      onCheckedChange={() => toggleItem({ transactionId, itemId: item.id })}
-                      className="shrink-0"
-                    />
-                    {editingItemId === item.id ? (
-                      <Input
-                        autoFocus
-                        aria-label="Checklist item name"
-                        value={itemTitleValue}
-                        onChange={(e) => setItemTitleValue(e.target.value)}
-                        onBlur={() => handleRenameItem(item.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") { e.preventDefault(); handleRenameItem(item.id); }
-                          if (e.key === "Escape") setEditingItemId(null);
-                        }}
-                        className="min-w-40 flex-1 rounded-lg text-sm"
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        title="Click to rename"
-                        onClick={() => { setItemTitleValue(item.title); setEditingItemId(item.id); }}
-                        className={`min-w-40 flex-1 text-left text-sm ${getItemStyle(item)}`}
-                      >
-                        {item.title}
-                      </button>
-                    )}
-                    {item.dueDate && (
-                      <span className={`text-xs font-medium ${!item.completed && item.dueDate < now ? "text-error" : !item.completed && item.dueDate < now + 3 * 86400000 ? "text-warning" : "text-on-surface-variant"}`}>
-                        {formatDate(item.dueDate)}
-                      </span>
-                    )}
-                    <Input type="date" value={item.dueDate ? new Date(item.dueDate).toISOString().split("T")[0] : ""}
-                      onChange={(e) => updateItem({ transactionId, itemId: item.id, dueDate: e.target.value ? new Date(e.target.value).getTime() : undefined })}
-                      className="w-36 text-xs" />
-                    <Button variant="ghost" size="sm" aria-label={`Move ${item.title} up`} disabled={index === 0} onClick={() => handleMoveItem(index, -1)}>
-                      <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.5} />
-                    </Button>
-                    <Button variant="ghost" size="sm" aria-label={`Move ${item.title} down`} disabled={index === orderedChecklist.length - 1} onClick={() => handleMoveItem(index, 1)}>
-                      <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />
-                    </Button>
-                    <Button variant="ghost" size="sm" aria-label={`Remove ${item.title}`} onClick={() => removeItem({ transactionId, itemId: item.id })} className="text-error/60 hover:text-error">
-                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                    </Button>
-                  </div>
-                ))}
-
-              <div className="flex gap-2 mt-4">
-                <Input type="text" value={newItemTitle} onChange={(e) => setNewItemTitle(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddItem(); } }}
-                  placeholder="Add checklist item..." className="flex-1" />
-                <Button size="sm" variant="ghost" onClick={handleAddItem} className="text-primary gap-1">
-                  <Plus className="h-4 w-4" strokeWidth={1.5} /> Add
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* ─── Documents Tab ─── */}
-          {activeTab === "documents" && (
-            <div className="space-y-4">
-              {!showDocForm ? (
-                <Button size="sm" variant="ghost" onClick={() => setShowDocForm(true)} className="rounded-md gap-1 text-primary">
-                  <Plus className="h-4 w-4" strokeWidth={1.5} /> Add Document
+              <p className={`text-sm ${closing.passed ? "font-medium text-error" : ""}`}>
+                {closing.text}
+                {closing.passed && access ? ". Change it, or close or cancel the deal." : ""}
+              </p>
+              {access ? (
+                <Button type="button" variant="outline" onClick={() => setEditing(true)}>
+                  Change the details
                 </Button>
               ) : (
-                <form onSubmit={handleAddDocument} className="rounded-xl border border-border bg-surface-container-lowest p-6 space-y-4">
-                  <p className="text-xs font-medium text-on-surface-variant">Add Document</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">Name *</Label><Input type="text" value={docName} onChange={(e) => setDocName(e.target.value)} required /></div>
-                    <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">Category</Label>
-                      <Select value={docCategory} onValueChange={(v) => v !== null && setDocCategory(v)}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>{Object.entries(CATEGORY_LABELS).map(([val, label]) => <SelectItem key={val} value={val}>{label}</SelectItem>)}</SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">URL *</Label><Input type="url" value={docUrl} onChange={(e) => setDocUrl(e.target.value)} required placeholder="https://..." /></div>
-                  <div><Label className="text-xs font-medium text-on-surface-variant mb-1 block">Signing URL (optional)</Label><Input type="url" value={docSignUrl} onChange={(e) => setDocSignUrl(e.target.value)} placeholder="DocuSign link..." /></div>
-                  <div className="flex gap-2">
-                    <Button type="submit" size="sm">Save</Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setShowDocForm(false)} className="rounded-md">Cancel</Button>
-                  </div>
-                </form>
+                <p className="text-sm text-muted-foreground">You can look at this deal. Only people who can edit can change it.</p>
               )}
-
-              {documents && documents.length > 0 ? (
-                <div className="space-y-2">
-                  {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                  {documents.map((doc: any) => (
-                    <div key={doc._id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 sm:px-5">
-                      <div className="flex items-center gap-3">
-                        <FileText className="h-5 w-5 text-primary" strokeWidth={1.5} />
-                        <div>
-                          <p className="text-sm font-semibold text-on-surface">{doc.name}</p>
-                          <p className="text-xs font-medium text-on-surface-variant">{CATEGORY_LABELS[doc.category] ?? doc.category} · {formatDate(doc.uploadedAt)}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <a href={doc.url} target="_blank" rel="noopener noreferrer" className="rounded-md p-2 text-primary hover:bg-surface-container-high"><Download className="h-4 w-4" strokeWidth={1.5} /></a>
-                        {doc.externalSignUrl && <a href={doc.externalSignUrl} target="_blank" rel="noopener noreferrer" className="rounded-md p-2 text-success hover:bg-surface-container-high"><ExternalLink className="h-4 w-4" strokeWidth={1.5} /></a>}
-                        <Button variant="ghost" size="sm" onClick={() => removeDocument({ id: doc._id })} className="rounded-md p-2 text-error/60 hover:text-error"><Trash2 className="h-4 w-4" strokeWidth={1.5} /></Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="py-8 text-center text-sm text-on-surface-variant">No documents uploaded yet.</p>
-              )}
-            </div>
+            </header>
           )}
 
-          {/* ─── Timeline Tab ─── */}
-          {activeTab === "timeline" && (
-            <div className="relative space-y-0 before:absolute before:left-[1.125rem] before:top-4 before:bottom-4 before:w-px before:bg-border">
-              {(txn.timeline ?? []).slice().reverse().map(
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (entry: any, idx: number) => (
-                  <div key={idx} className="relative flex gap-6 pb-6 items-start">
-                    <div className="z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold-bright/50">
-                      <Clock className="h-4 w-4" strokeWidth={1.5} />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <p className="text-sm font-semibold text-on-surface capitalize">{entry.action.replace(/_/g, " ")}</p>
-                        <span className="text-xs font-medium text-on-surface-variant">{new Date(entry.timestamp).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
-                      </div>
-                      {entry.details && <p className="mt-1 text-xs text-on-surface-variant">{entry.details}</p>}
-                    </div>
-                  </div>
-                )
-              )}
-              {(!txn.timeline || txn.timeline.length === 0) && (
-                <p className="py-8 text-center text-sm text-on-surface-variant">No timeline events yet.</p>
-              )}
-            </div>
-          )}
+          <Progress done={progress.done} total={progress.total} late={progress.late} />
 
-          {/* ─── Notes Tab ─── */}
-          {activeTab === "notes" && (
-            <div>
-              {editingNotes ? (
-                <div className="space-y-3">
-                  <Textarea value={notesValue} onChange={(e) => setNotesValue(e.target.value)} rows={6} />
-                  <div className="flex gap-2">
-                    <Button size="sm" onClick={handleSaveNotes}>Save</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setEditingNotes(false)} className="rounded-md">Cancel</Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-border bg-surface-container-lowest p-6">
-                  <p className="text-sm leading-relaxed whitespace-pre-wrap text-on-surface">
-                    {txn.notes || <span className="text-on-surface-variant">No notes yet.</span>}
-                  </p>
-                  <Button size="sm" variant="ghost" className="mt-4 rounded-md gap-1 text-primary"
-                    onClick={() => { setNotesValue(txn.notes ?? ""); setEditingNotes(true); }}>
-                    <Edit3 className="h-3.5 w-3.5" strokeWidth={1.5} /> Edit Notes
-                  </Button>
-                </div>
-              )}
+          <Tabs defaultValue="checklist">
+            <div className="overflow-x-auto">
+              <TabsList>
+                <TabsTrigger value="checklist">Checklist ({progress.total})</TabsTrigger>
+                <TabsTrigger value="documents">Documents{documents ? ` (${documents.length})` : ""}</TabsTrigger>
+                <TabsTrigger value="notes">Notes</TabsTrigger>
+                <TabsTrigger value="timeline">Timeline</TabsTrigger>
+              </TabsList>
             </div>
-          )}
+            {/* Kept in the page while another is open, so something half typed is still there on the way back. */}
+            <TabsContent value="checklist" keepMounted className="pt-5">
+              <DealChecklist
+                dealId={deal._id}
+                items={deal.checklist}
+                open={open}
+                today={today}
+                canEdit={access}
+                onMoveDates={() => setMoving({})}
+              />
+            </TabsContent>
+            <TabsContent value="documents" keepMounted className="pt-5">
+              <DealDocuments dealId={deal._id} documents={documents} canEdit={access} />
+            </TabsContent>
+            <TabsContent value="notes" keepMounted className="pt-5">
+              <DealNotes dealId={deal._id} notes={deal.notes ?? ""} canEdit={access} />
+            </TabsContent>
+            <TabsContent value="timeline" className="pt-5">
+              <Timeline events={deal.timeline} more={deal.timelineMore} />
+            </TabsContent>
+          </Tabs>
         </div>
 
-        {/* ─── Right Sidebar ─── */}
-        <div className="min-w-0 lg:col-span-4 space-y-6">
-          {/* Contact */}
-          <div className="rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
-            <p className="text-xs font-medium text-on-surface-variant mb-4">Client</p>
-            <Link href={`/dashboard/contacts/${txn.contactId}`} className="flex items-center gap-3 group">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gold-wash text-sm font-medium text-gold-deep ring-1 ring-gold-bright/50">
-                {txn.contactName?.split(" ").map((w: string) => w[0]).join("").slice(0, 2)}
-              </div>
-              <div>
-                <p className="font-semibold text-on-surface group-hover:text-primary transition-colors">{txn.contactName}</p>
-                <p className="text-xs text-on-surface-variant">{txn.contactEmail}</p>
-              </div>
-            </Link>
-            {txn.contactPhone && (
-              <div className="mt-3 flex items-center gap-2 text-on-surface-variant">
-                <Phone className="h-3.5 w-3.5" strokeWidth={1.5} />
-                <span className="text-sm">{txn.contactPhone}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Status Actions */}
-          <div className="space-y-3 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
-            <p className="text-xs font-medium text-on-surface-variant mb-2">Actions</p>
-            {NEXT_STATUS[txn.status] && (
-              <Button onClick={handleStatusAdvance} className="w-full gap-2">
-                Move to {NEXT_STATUS[txn.status]} <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
-              </Button>
-            )}
-            {txn.status !== "closed" && txn.status !== "canceled" && (
-              <Button variant="ghost" onClick={handleCancel} className="w-full rounded-md text-error gap-2">
-                <AlertCircle className="h-4 w-4" strokeWidth={1.5} /> Cancel Transaction
-              </Button>
-            )}
-          </div>
-
-          {/* Quick info */}
-          <div className="space-y-4 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
-            <div>
-              <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-on-surface-variant">Type</p>
-              <p className="text-sm font-medium capitalize">{txn.type}</p>
-            </div>
-            <div>
-              <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-on-surface-variant">Closing Date</p>
-              {editingClosing ? (
-                <div className="space-y-2">
-                  <Input type="date" aria-label="Closing date" value={closingValue} onChange={(e) => setClosingValue(e.target.value)} className="rounded-lg text-sm" />
-                  <div className="flex gap-2">
-                    <Button size="sm" onClick={handleSaveClosing} disabled={!closingValue}>Save</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setEditingClosing(false)} className="rounded-md">Cancel</Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-medium">{txn.closingDate ? new Date(txn.closingDate).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "—"}</p>
-                  <Button size="sm" variant="ghost" className="rounded-md gap-1 text-primary"
-                    onClick={() => { setClosingValue(txn.closingDate ? new Date(txn.closingDate).toISOString().split("T")[0] : ""); setEditingClosing(true); }}>
-                    <Edit3 className="h-3.5 w-3.5" strokeWidth={1.5} /> {txn.closingDate ? "Change" : "Set date"}
-                  </Button>
-                </div>
-              )}
-            </div>
-            <div>
-              <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-on-surface-variant">Created</p>
-              <p className="text-sm font-medium">{new Date(txn.createdAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</p>
-            </div>
-          </div>
-
-          {/* Delete */}
-          <div className="rounded-xl border border-error/20 p-6">
-            <p className="text-xs font-medium text-on-surface-variant mb-3">Danger Zone</p>
-            {!showDeleteConfirm ? (
-              <Button variant="ghost" size="sm" onClick={() => setShowDeleteConfirm(true)} className="w-full justify-start gap-2 rounded-lg text-sm text-error">
-                <Trash2 className="h-4 w-4" strokeWidth={1.5} /> Delete Transaction
-              </Button>
+        <div className="min-w-0 space-y-6 lg:col-span-4">
+          <DealStatusCard deal={deal} notTicked={progress.total - progress.done} canEdit={access} />
+          <section aria-labelledby="deal-person" className={`${CARD} space-y-1`}>
+            <h2 id="deal-person" className="text-xs font-medium text-muted-foreground">
+              Client
+            </h2>
+            {deal.contactGone ? (
+              <>
+                <p className="break-words font-medium">{deal.contactName}</p>
+                <p className="text-sm text-muted-foreground">No longer in your contacts.</p>
+              </>
             ) : (
-              <div className="space-y-2">
-                <p className="text-xs text-error">This cannot be undone.</p>
-                <div className="flex gap-2">
-                  <Button variant="destructive" size="sm" onClick={handleDelete} className="flex-1 rounded-lg">Confirm</Button>
-                  <Button variant="ghost" size="sm" onClick={() => setShowDeleteConfirm(false)} className="flex-1 rounded-lg">Cancel</Button>
-                </div>
-              </div>
+              <>
+                <Link href={`/dashboard/contacts/${deal.contactId}`} className="break-words font-medium text-primary hover:underline">
+                  {deal.contactName}
+                </Link>
+                {deal.contactEmail ? <p className="break-words text-sm text-muted-foreground">{deal.contactEmail}</p> : null}
+                {deal.contactPhone ? <p className="text-sm text-muted-foreground">{deal.contactPhone}</p> : null}
+              </>
             )}
-          </div>
+          </section>
+          {access ? (
+            <DealDelete
+              deal={deal}
+              documentCount={documents?.length}
+              onDeleting={setDeleting}
+              onDeleted={() => {
+                toast.success("Deal deleted.");
+                router.push("/dashboard/transactions");
+              }}
+            />
+          ) : null}
         </div>
       </div>
+
+      {moving ? <MoveDatesDialog dealId={deal._id} items={deal.checklist} movedBy={moving.by} onClose={() => setMoving(null)} /> : null}
+    </div>
+  );
+}
+
+function Progress({ done, total, late }: { done: number; total: number; late: number }) {
+  if (total === 0) return null;
+  return (
+    <div>
+      <p className="text-sm">
+        {done} of {total} checklist items done
+        {late > 0 ? <span className="font-medium text-error"> · {late} late</span> : null}
+      </p>
+      <div aria-hidden="true" className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round((done / total) * 100)}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function DealNotes({ dealId, notes, canEdit }: { dealId: Id<"transactions">; notes: string; canEdit: boolean }) {
+  const update = useMutation(api.transactions.update);
+  const { busy, run } = useRun();
+  // What is being typed; null while only reading.
+  const [typed, setTyped] = useState<string | null>(null);
+
+  if (typed === null) {
+    return (
+      <div className="space-y-4">
+        <p className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${notes ? "" : "text-muted-foreground"}`}>
+          {notes || "No notes yet."}
+        </p>
+        {canEdit ? (
+          <Button type="button" variant="outline" onClick={() => setTyped(notes)}>
+            {notes ? "Change the notes" : "Write a note"}
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void run(() => update({ id: dealId, notes: typed }), "The notes were not saved. Try again.").then((saved) => {
+          if (saved) setTyped(null);
+        });
+      }}
+    >
+      <Label htmlFor="deal-page-notes">Notes</Label>
+      <Textarea id="deal-page-notes" rows={8} maxLength={DEAL_LIMITS.notes} value={typed} onChange={(event) => setTyped(event.target.value)} />
+      <NotesFull length={typed.length} />
+      <p className="text-xs text-muted-foreground">Only people in your workspace can read these.</p>
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Save notes"}
+        </Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setTyped(null)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function Timeline({ events, more }: { events: Deal["timeline"]; more: boolean }) {
+  return (
+    <div className="space-y-3">
+      <ol aria-label="Timeline, newest first" className="space-y-3">
+        {[...events].reverse().map((event, index) => (
+          <li key={`${event.timestamp}-${index}`} className="flex flex-col gap-x-4 border-b border-border pb-3 sm:flex-row sm:justify-between">
+            <span className="min-w-0 break-words text-sm">{timelineLine(event)}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {new Date(event.timestamp).toLocaleString("en-US", {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {more ? <p className="text-sm text-muted-foreground">Only the newest {events.length} lines are shown.</p> : null}
     </div>
   );
 }

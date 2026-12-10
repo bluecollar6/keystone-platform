@@ -1,441 +1,225 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useMutation } from "convex/react";
-import { useAuthedQuery } from "@/hooks/use-authed-query";
-import { api as _api } from "../../../../../convex/_generated/api";
+import { AlertCircle, Building2, Plus } from "lucide-react";
+import { useDealPages, type DealRow } from "@/hooks/use-deal-pages";
+import { useEditAccess } from "@/hooks/use-edit-access";
+import { useLocalToday } from "@/hooks/use-local-today";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Search,
-  Plus,
-  Building2,
-  MapPin,
-  AlertCircle,
-  ChevronLeft,
-  ChevronRight,
-  ArrowLeft,
-} from "lucide-react";
+import { closingWords, dealDate, dealPrice, STATUS_MEANING } from "@/lib/deal-words";
+import { DEAL_STATUS_WORDS, DEAL_TYPE_WORDS, type DealStatus } from "../../../../../convex/lib/deals";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const api = _api as any;
+const VIEWS = [
+  { key: "open", label: "Open" },
+  { key: "closed", label: "Closed" },
+  { key: "canceled", label: "Canceled" },
+] as const;
+type View = (typeof VIEWS)[number]["key"];
 
-const STATUS_FILTERS = [
-  { value: "all", label: "All Status" },
-  { value: "active", label: "Active" },
-  { value: "pending", label: "Pending" },
-  { value: "closed", label: "Closed" },
-  { value: "canceled", label: "Canceled" },
-];
-
-const STATUS_STYLES: Record<string, string> = {
-  active: "bg-info-container text-info",
-  pending: "bg-warning-container text-warning",
-  closed: "bg-success-container text-success",
-  canceled: "bg-surface-container-highest text-on-surface-variant",
-};
-
-function formatPrice(price?: number) {
-  if (!price) return "—";
-  if (price >= 1000000) return `$${(price / 1000000).toFixed(2)}M`;
-  return `$${price.toLocaleString()}`;
-}
-
-function getDaysToClose(closingDate?: number): { text: string; color: string } {
-  if (!closingDate) return { text: "—", color: "text-on-surface-variant" };
-  const days = Math.ceil((closingDate - Date.now()) / 86400000);
-  if (days < 0) return { text: `${Math.abs(days)}d Overdue`, color: "text-error" };
-  if (days === 0) return { text: "Today", color: "text-error" };
-  if (days <= 7) return { text: `${days} Days`, color: "text-error" };
-  if (days <= 30) return { text: `${days} Days`, color: "text-warning" };
-  return { text: `${days} Days`, color: "text-on-surface" };
-}
-
-function extractShortAddress(address: string): { street: string; location: string } {
-  const parts = address.split(",");
-  return {
-    street: parts[0]?.trim() ?? address,
-    location: parts.slice(1).join(",").trim(),
-  };
-}
-
-const PAGE_SIZE = 25;
-
-export default function TransactionsPage() {
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [typeFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(0);
-  const [showCreate, setShowCreate] = useState(false);
-
-  const transactions = useAuthedQuery(api.transactions.list, {
-    status: statusFilter !== "all" ? statusFilter : undefined,
-    type: typeFilter !== "all" ? typeFilter : undefined,
-    search: search || undefined,
-  });
-
-  const paginated = useMemo(() => {
-    if (!transactions) return { items: [], total: 0 };
-    const total = transactions.length;
-    const items = transactions.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-    return { items, total };
-  }, [transactions, page]);
-
-  const totalPages = Math.ceil(paginated.total / PAGE_SIZE);
-
-  // Calculate total volume
-  const totalVolume = useMemo(() => {
-    if (!transactions) return 0;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return transactions.reduce((sum: number, t: any) => sum + (t.price ?? 0), 0);
-  }, [transactions]);
-
-  if (showCreate) {
-    return (
-      <div className="mx-auto max-w-2xl">
-        <button type="button" onClick={() => setShowCreate(false)} className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-primary">
-          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Transactions
-        </button>
-        <TransactionForm
-          onSave={() => setShowCreate(false)}
-          onCancel={() => setShowCreate(false)}
-        />
-      </div>
-    );
-  }
+export default function DealsPage() {
+  const access = useEditAccess();
+  const today = useLocalToday();
+  const [view, setView] = useState<View>("open");
+  const [typed, setTyped] = useState("");
+  const [sent, setSent] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSent(typed.trim()), typed.trim() ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  // Emptying the box shows everything again at once.
+  const search = typed.trim() ? sent : "";
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8">
-      {/* Page Header */}
+    <div className="mx-auto max-w-5xl space-y-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl text-primary">
-            Transactions
-          </h1>
-          <p className="mt-1.5 text-sm text-on-surface-variant">
-            {transactions ? `Overseeing ${transactions.length} transaction${transactions.length !== 1 ? "s" : ""} across your portfolio.` : "Loading..."}
+          <h1 className="text-2xl text-primary">Deals</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Each sale you are working on, with its checklist, its dates and links to its documents.
           </p>
         </div>
-        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
-          {/* Search */}
-          <div className="relative w-full sm:w-auto">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" strokeWidth={1.5} />
-            <Input
-              type="text"
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(0); }}
-              placeholder="Search address..."
-              className="w-full pl-10 sm:w-64"
-            />
-          </div>
-          <Button
-            onClick={() => setShowCreate(true)}
-            className="gap-2"
+        {access ? (
+          <Link
+            href="/dashboard/transactions/new"
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:bg-forest-soft hover:shadow-md"
           >
-            <Plus className="h-4 w-4" strokeWidth={1.5} /> Create Transaction
-          </Button>
-        </div>
+            <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            New deal
+          </Link>
+        ) : null}
       </div>
+      {access === false ? (
+        <p className="text-sm text-muted-foreground">Only people who can edit can start or change a deal.</p>
+      ) : null}
 
-      {/* Filter bar */}
-      <div className="border-b border-border">
-        <div className="flex flex-wrap gap-x-7 gap-y-1">
-          {STATUS_FILTERS.map((f) => (
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div role="group" aria-label="Which deals" className="flex flex-wrap gap-x-7 gap-y-1 border-b border-border">
+          {VIEWS.map(({ key, label }) => (
             <button
-              key={f.value}
+              key={key}
               type="button"
-              onClick={() => { setStatusFilter(f.value); setPage(0); }}
-              className={`-mb-px border-b-2 px-0.5 pb-3 pt-1 text-sm font-medium transition-colors ${
-                statusFilter === f.value
-                  ? "border-gold text-primary"
-                  : "border-transparent text-on-surface-variant hover:text-primary"
+              aria-pressed={view === key}
+              onClick={() => setView(key)}
+              className={`-mb-px min-h-10 border-b-2 px-0.5 text-sm font-medium transition-colors ${
+                view === key ? "border-gold text-primary" : "border-transparent text-muted-foreground hover:text-primary"
               }`}
             >
-              {f.label}
+              {label}
             </button>
           ))}
         </div>
+        <div className="w-full sm:w-72">
+          <Label htmlFor="deal-search">Search by address or client</Label>
+          <Input
+            id="deal-search"
+            type="search"
+            className="mt-1.5"
+            maxLength={200}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </div>
       </div>
 
-      {/* Transaction Cards */}
-      {paginated.items.length > 0 ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-          {paginated.items.map((txn: any, i: number) => {
-            const { street, location } = extractShortAddress(txn.propertyAddress);
-            const closing = getDaysToClose(txn.closingDate);
-            const isFirst = i === 0;
-
-            if (isFirst) {
-              // Featured card — spans 8 columns
-              return (
-                <Link
-                  key={txn._id}
-                  href={`/dashboard/transactions/${txn._id}`}
-                  className="min-w-0 lg:col-span-12 lg:col-span-8 group relative flex overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]"
-                >
-                  {/* Left content */}
-                  <div className="flex min-w-0 flex-1 flex-col justify-between p-5 sm:p-8">
-                    <div>
-                      <div className="flex items-center gap-2 text-primary mb-3">
-                        <MapPin className="h-4 w-4" strokeWidth={1.5} />
-                        <span className="text-xs font-medium">{location || "—"}</span>
-                      </div>
-                      <h3 className="font-display text-3xl font-normal leading-tight text-on-surface">
-                        {street}
-                      </h3>
-                      <p className="mt-1.5 text-sm text-on-surface-variant capitalize">{txn.type} — {txn.contactName}</p>
-                      <div className="mt-6 font-display tabular-nums text-3xl text-primary">
-                        {formatPrice(txn.price)}
-                      </div>
-                    </div>
-                    <div className="mt-8 space-y-4">
-                      <div className="flex flex-wrap items-end justify-between gap-4">
-                        <div>
-                          <p className="mb-1 text-xs font-medium text-on-surface-variant">Closing Countdown</p>
-                          <p className={`font-display tabular-nums text-3xl ${closing.color}`}>{closing.text}</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="mb-1 text-xs font-medium text-on-surface-variant">Checklist</p>
-                          <p className="font-semibold text-primary">{txn.progressPercent ?? 0}%</p>
-                        </div>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                        <div className="h-full rounded-full bg-primary" style={{ width: `${txn.progressPercent ?? 0}%` }} />
-                      </div>
-                    </div>
-                  </div>
-                  {/* Right side — visual */}
-                  <div className="hidden w-1/3 items-center justify-center border-l border-border bg-muted lg:flex">
-                    <Building2 className="h-16 w-16 text-gold/40" strokeWidth={0.75} />
-                  </div>
-                </Link>
-              );
-            }
-
-            // Standard cards
-            return (
-              <Link
-                key={txn._id}
-                href={`/dashboard/transactions/${txn._id}`}
-                className="min-w-0 lg:col-span-4 flex flex-col rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] transition-shadow hover:shadow-md"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                  <Building2 className="h-5 w-5 text-gold-deep" strokeWidth={1.5} />
-                  <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium capitalize ${STATUS_STYLES[txn.status] ?? ""}`}>
-                    {txn.status}
-                  </span>
-                </div>
-                <h3 className="font-display text-xl font-normal text-on-surface mb-1">{street}</h3>
-                <p className="text-sm text-on-surface-variant mb-1">{location}</p>
-                <p className="text-sm text-on-surface-variant mb-4 capitalize">{txn.contactName}</p>
-                <div className="font-display tabular-nums text-2xl text-primary mb-6">
-                  {formatPrice(txn.price)}
-                </div>
-                {(txn.overdueCount ?? 0) > 0 && (
-                  <div className="flex items-center gap-2 mb-4 text-sm font-medium text-error">
-                    <AlertCircle className="h-4 w-4" strokeWidth={1.5} />
-                    {txn.overdueCount} item{txn.overdueCount > 1 ? "s" : ""} overdue
-                  </div>
-                )}
-                <div className="mt-auto pt-4 border-t border-border">
-                  <div className="mb-2 flex justify-between text-xs font-medium text-muted-foreground">
-                    <span>Checklist</span>
-                    <span>{txn.progressPercent ?? 0}%</span>
-                  </div>
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
-                    <div className="h-full rounded-full bg-primary" style={{ width: `${txn.progressPercent ?? 0}%` }} />
-                  </div>
-                </div>
-              </Link>
-            );
-          })}
-
-          {/* Volume metric card */}
-          <div className="min-w-0 lg:col-span-4 surface-forest relative flex flex-col items-center justify-center overflow-hidden rounded-xl p-10 text-center shadow-soft">
-            <p className="eyebrow mb-4 !text-gold-bright">Total Volume</p>
-            <div className="font-display tabular-nums text-3xl">{formatPrice(totalVolume)}</div>
-            <p className="mt-4 text-xs text-cream/70">Active Portfolio Value</p>
-          </div>
-        </div>
+      {view === "open" ? (
+        <OpenDeals key={`open|${search}`} search={search} today={today} canStart={access === true} />
       ) : (
-        <div className="flex flex-col items-center px-4 py-16 text-center">
-          {transactions === undefined ? (
-            <p className="text-on-surface-variant">Loading...</p>
-          ) : (
-            <>
-              <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50"><Building2 className="h-7 w-7 text-gold-deep" strokeWidth={1.25} /></div>
-              <h3 className="font-display text-xl font-normal text-on-surface">No Transactions</h3>
-              <p className="mt-1.5 max-w-sm text-sm text-on-surface-variant">Create your first transaction to start tracking deals.</p>
-              <Button onClick={() => setShowCreate(true)} className="mt-6">
-                Create Transaction
-              </Button>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-8">
-          <p className="text-xs text-on-surface-variant">
-            Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, paginated.total)} of {paginated.total} transactions
-          </p>
-          <div className="flex gap-2">
-            <button type="button" aria-label="Previous transactions" disabled={page === 0} onClick={() => setPage(page - 1)} className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-card text-on-surface-variant transition-colors hover:border-gold/60 hover:text-primary disabled:opacity-40">
-              <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
-            </button>
-            {Array.from({ length: Math.min(totalPages, 5) }).map((_, i) => (
-              <button key={i} type="button" onClick={() => setPage(i)} className={`flex h-10 w-10 items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors ${page === i ? "bg-primary text-on-primary" : "border border-border bg-card text-on-surface-variant hover:border-gold/60 hover:text-primary"}`}>
-                {i + 1}
-              </button>
-            ))}
-            <button type="button" aria-label="Next transactions" disabled={page >= totalPages - 1} onClick={() => setPage(page + 1)} className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-card text-on-surface-variant transition-colors hover:border-gold/60 hover:text-primary disabled:opacity-40">
-              <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
-            </button>
-          </div>
-        </div>
+        <FinishedDeals key={`${view}|${search}`} status={view} search={search} today={today} />
       )}
     </div>
   );
 }
 
-// ─── Inline Transaction Creation Form ─────────────────────────
+type Pages = ReturnType<typeof useDealPages>;
 
-function TransactionForm({ onSave, onCancel }: { onSave: () => void; onCancel: () => void }) {
-  const contacts = useAuthedQuery(api.contacts.list, {});
-  const createTransaction = useMutation(api.transactions.create);
-
-  const [contactId, setContactId] = useState("none");
-  const [propertyAddress, setPropertyAddress] = useState("");
-  const [price, setPrice] = useState("");
-  const [closingDate, setClosingDate] = useState("");
-  const [type, setType] = useState<"buyer" | "seller" | "dual">("buyer");
-  const [checklistTemplate, setChecklistTemplate] = useState<"buyer" | "seller" | "dual">("buyer");
-  const [notes, setNotes] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (contactId === "none" || !propertyAddress) {
-      setError("Contact and property address are required.");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      await createTransaction({
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        contactId: contactId as any,
-        propertyAddress,
-        price: price ? parseFloat(price) : undefined,
-        closingDate: closingDate ? new Date(closingDate).getTime() : undefined,
-        type,
-        checklistTemplate,
-        notes: notes || undefined,
-      });
-      onSave();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (err: any) {
-      setError(err.message ?? "Failed to create transaction");
-    } finally {
-      setSaving(false);
-    }
-  };
-
+/** Under contract first: those are the ones with dates to keep. */
+function OpenDeals({ search, today, canStart }: { search: string; today: string; canStart: boolean }) {
+  const pending = useDealPages("pending", search, today);
+  const active = useDealPages("active", search, today);
+  if (pending.everything && active.everything && pending.rows.length + active.rows.length === 0) {
+    return search ? (
+      <NothingFound search={search} where="open deals" />
+    ) : (
+      <Empty title="No open deals">
+        {canStart
+          ? "Start one with New deal. It comes with a checklist you can change to fit."
+          : "None have been started yet, or they are all closed or canceled."}
+      </Empty>
+    );
+  }
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <h1 className="text-2xl text-primary">New Transaction</h1>
+    <div className="space-y-10">
+      <DealSection status="pending" pages={pending} today={today} searching={search !== ""} />
+      <DealSection status="active" pages={active} today={today} searching={search !== ""} />
+    </div>
+  );
+}
 
-      {error && (
-        <div className="rounded-lg border border-error/30 bg-error-container p-4 text-sm text-on-error-container">
-          {error}
-        </div>
-      )}
+function FinishedDeals({ status, search, today }: { status: "closed" | "canceled"; search: string; today: string }) {
+  const pages = useDealPages(status, search, today);
+  if (pages.everything && pages.rows.length === 0) {
+    return search ? (
+      <NothingFound search={search} where={`${status} deals`} />
+    ) : (
+      <Empty title={`No ${status} deals`}>
+        {status === "closed"
+          ? "A deal comes here when you close it on its page."
+          : "A deal comes here when you cancel it on its page. It keeps its checklist and documents."}
+      </Empty>
+    );
+  }
+  return <DealSection status={status} pages={pages} today={today} searching={search !== ""} />;
+}
 
-      <div>
-        <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Contact *</Label>
-        <Select value={contactId} onValueChange={(v) => v !== null && setContactId(v)}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Select a contact..." />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">Select a contact...</SelectItem>
-            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-            {contacts?.map((c: any) => (
-              <SelectItem key={c._id} value={c._id}>
-                {c.primaryName}{c.primaryEmail ? ` (${c.primaryEmail})` : ""}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div>
-        <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Property Address *</Label>
-        <Input type="text" value={propertyAddress} onChange={(e) => setPropertyAddress(e.target.value)} placeholder="123 Main St, City, State ZIP" required />
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Price</Label>
-          <Input type="number" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="350000" />
-        </div>
-        <div>
-          <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Closing Date</Label>
-          <Input type="date" value={closingDate} onChange={(e) => setClosingDate(e.target.value)} />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Type</Label>
-          <Select value={type} onValueChange={(v) => { const val = v as "buyer" | "seller" | "dual"; setType(val); setChecklistTemplate(val); }}>
-            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="buyer">Buyer</SelectItem>
-              <SelectItem value="seller">Seller</SelectItem>
-              <SelectItem value="dual">Dual</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Checklist</Label>
-          <Select value={checklistTemplate} onValueChange={(v) => v !== null && setChecklistTemplate(v as "buyer" | "seller" | "dual")}>
-            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="buyer">Buyer (20 items)</SelectItem>
-              <SelectItem value="seller">Seller (16 items)</SelectItem>
-              <SelectItem value="dual">Dual (combined)</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      <div>
-        <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Notes</Label>
-        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Optional notes..." />
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={saving}>
-          {saving ? "Creating..." : "Create Transaction"}
+function DealSection({ status, pages, today, searching }: { status: DealStatus; pages: Pages; today: string; searching: boolean }) {
+  const { rows, looking, everything, more, showMore } = pages;
+  // An empty half of the open deals is left out rather than shown as a heading over nothing.
+  if (everything && rows.length === 0) return null;
+  const heading = `deals-${status}`;
+  return (
+    <section aria-labelledby={heading}>
+      <h2 id={heading} className="font-display text-xl font-normal">
+        {DEAL_STATUS_WORDS[status]}
+        {/* A number only when every one of them is on the screen. */}
+        {everything && !searching ? ` (${rows.length})` : ""}
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">{STATUS_MEANING[status]}</p>
+      {rows.length > 0 ? (
+        <ul aria-labelledby={heading} className="mt-4 space-y-4">
+          {rows.map((deal) => (
+            <DealCard key={deal._id} deal={deal} today={today} />
+          ))}
+        </ul>
+      ) : null}
+      {looking ? (
+        <p role="status" className="mt-4 text-sm text-muted-foreground">
+          {rows.length > 0 ? "Looking for more…" : "Loading your deals…"}
+        </p>
+      ) : more ? (
+        <Button type="button" variant="outline" className="mt-4" onClick={showMore}>
+          Show more {DEAL_STATUS_WORDS[status].toLowerCase()} deals
         </Button>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
+      ) : null}
+    </section>
+  );
+}
+
+function DealCard({ deal, today }: { deal: DealRow; today: string }) {
+  const closing = closingWords(deal, today);
+  return (
+    <li className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:px-6">
+      <div className="flex flex-col gap-x-6 gap-y-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h3 className="break-words font-display text-lg font-normal">
+            <Link href={`/dashboard/transactions/${deal._id}`} className="text-primary hover:underline">
+              {deal.propertyAddress}
+            </Link>
+          </h3>
+          <p className="mt-1 break-words text-sm text-muted-foreground">
+            {deal.contactName} · {DEAL_TYPE_WORDS[deal.type]}
+          </p>
+        </div>
+        {deal.price === undefined ? null : (
+          <p className="shrink-0 font-display text-xl tabular-nums text-primary">{dealPrice(deal.price)}</p>
+        )}
       </div>
-    </form>
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-border pt-3 text-sm text-muted-foreground">
+        <span className={closing.passed ? "font-medium text-error" : ""}>{closing.text}</span>
+        <span>
+          {deal.total === 0 ? "No checklist items" : `${deal.done} of ${deal.total} checklist items done`}
+        </span>
+        {deal.late > 0 ? (
+          <span className="inline-flex items-center gap-1.5 font-medium text-error">
+            <AlertCircle className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            {deal.late} late
+          </span>
+        ) : deal.nextDue !== undefined ? (
+          <span>Next date: {dealDate(deal.nextDue)}</span>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function Empty({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center px-4 py-16 text-center">
+      <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
+        <Building2 className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
+      </div>
+      <h2 className="font-display text-xl font-normal">{title}</h2>
+      <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{children}</p>
+    </div>
+  );
+}
+
+function NothingFound({ search, where }: { search: string; where: string }) {
+  return (
+    <p role="status" className="break-words py-8 text-sm text-muted-foreground">
+      None of your {where} has “{search}” in its address or its client&rsquo;s name. You can look in the other two lists above.
+    </p>
   );
 }

@@ -13,7 +13,7 @@ export const CORE_NAVIGATION = [
   { href: "/dashboard/content", label: "Content" },
   { href: "/dashboard/tasks", label: "Tasks" },
   { href: "/dashboard/personalize", label: "Personalize" },
-  { href: "/dashboard/transactions", label: "Transactions" },
+  { href: "/dashboard/transactions", label: "Deals" },
   ...(!oldSettings
     ? [{ href: "/dashboard/settings", label: "Settings" }]
     : []),

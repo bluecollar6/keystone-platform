@@ -149,7 +149,7 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
   vi.resetModules();
   const dev = await import("@/lib/navigation");
   expect(
-    dev.CORE_NAVIGATION.some((item) => item.label === "Transactions"),
+    dev.CORE_NAVIGATION.some((item) => item.label === "Deals"),
   ).toBe(true);
   expect(
     dev.NAVIGATION_GROUPS.some((group) => group.label === "Marketing"),

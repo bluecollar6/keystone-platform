@@ -1,0 +1,49 @@
+import { isOpenDeal, type DealStatus } from "../../convex/lib/deals";
+import { centsOf, formatPriceCents } from "../../convex/lib/priceChange";
+
+/** How a deal's dates, price and history are put in words. Dates are calendar days, read in no time zone. */
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** "YYYY-MM-DD" of a date kept on a deal, for a date box. */
+export const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
+
+/** Whole days from one calendar day ("YYYY-MM-DD") to a date kept on a deal; below zero when it has passed. */
+export const daysUntil = (today: string, at: number) => Math.round((Date.parse(dayOf(at)) - Date.parse(today)) / DAY);
+
+/** "Dec 20, 2026". */
+export const dealDate = (at: number) =>
+  new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+export const dealPrice = (price: number) => formatPriceCents(centsOf(price));
+
+const days = (count: number) => `${count} day${count === 1 ? "" : "s"}`;
+
+/** When a deal closes. `passed` is a closing date gone by on a deal still open: the date or the status needs changing. */
+export function closingWords(
+  deal: { closingDate?: number; status: DealStatus },
+  today: string,
+): { text: string; passed: boolean } {
+  if (deal.closingDate === undefined) return { text: "No closing date yet", passed: false };
+  const date = dealDate(deal.closingDate);
+  if (!isOpenDeal(deal.status)) return { text: `Closing date: ${date}`, passed: false };
+  const left = daysUntil(today, deal.closingDate);
+  if (left < 0) return { text: `The closing date, ${date}, has passed`, passed: true };
+  return { text: `Closing ${date} (${left === 0 ? "today" : left === 1 ? "tomorrow" : `in ${days(left)}`})`, passed: false };
+}
+
+/** What each status means, so an agent knows which one to choose. */
+export const STATUS_MEANING: Record<DealStatus, string> = {
+  active: "You are working on it, and it is not under contract yet.",
+  pending: "Under contract, waiting to close.",
+  closed: "The sale is finished.",
+  canceled: "It did not go through.",
+};
+
+/** A line of the deal's timeline, in words. Older lines were written by earlier versions and are shown as kept. */
+export function timelineLine(event: { action: string; details?: string }): string {
+  if (event.action === "created") return "Deal started";
+  if (event.action === "item_completed") return `Ticked: ${event.details ?? "a checklist item"}`;
+  if (event.action === "item_uncompleted") return `Unticked: ${event.details ?? "a checklist item"}`;
+  return event.details ?? "Changed";
+}

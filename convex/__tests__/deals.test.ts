@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { cleanDay, dealLink, dealProgress, isLate } from "../lib/deals";
+import { cleanDay, dealLink, dealProgress, isLate, parseDealPrice } from "../lib/deals";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -21,19 +21,23 @@ async function setup() {
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
 
-const detail = async ({ a }: Setup, id: Id<"transactions">, today = TODAY) =>
-  (await a.query(api.transactions.get, { id, today }))!;
+/** The deal as its page shows it: what is late is worked out from the agent's own date. */
+const detail = async ({ a }: Setup, id: Id<"transactions">, today = TODAY) => {
+  const deal = (await a.query(api.transactions.get, { id }))!;
+  return { ...deal, ...dealProgress(deal.status, deal.checklist, today) };
+};
 
 const page = (
   { a }: Setup,
-  args: { status: Doc<"transactions">["status"]; dated?: boolean; search?: string; type?: "buyer" | "seller" | "dual" },
+  args: { status: Doc<"transactions">["status"]; dated?: boolean; search?: string },
   numItems = 50,
 ) => a.query(api.transactions.listPage, { today: TODAY, paginationOpts: { numItems, cursor: null }, ...args });
 
 async function settle(t: Setup["t"]) {
   vi.useFakeTimers();
   try {
-    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+    // Through the hour too: a large delete also looks again later, in case it stopped.
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
   } finally {
     vi.useRealTimers();
   }
@@ -66,10 +70,24 @@ describe("the rules a deal shares with its screens", () => {
 
   it("opens only web addresses, and adds the start when it was left out", () => {
     expect(dealLink(" https://drive.example.com/x ")).toBe("https://drive.example.com/x");
-    expect(dealLink("http://example.com")).toBe("http://example.com");
+    // Kept the way a browser writes it.
+    expect(dealLink("http://Example.com")).toBe("http://example.com/");
     expect(dealLink("drive.google.com/file/1")).toBe("https://drive.google.com/file/1");
-    for (const bad of ["", "contract", "two words.com", "javascript:alert(1)", "JavaScript:alert(1)//a.com", "data:text/html,x.y", "file:///etc/x.y", `https://a.com/${"x".repeat(2000)}`]) {
+    expect(dealLink("files.example.com:8443/a?b=c:d")).toBe("https://files.example.com:8443/a?b=c:d");
+    for (const bad of [
+      "", "contract", "two words.com", "javascript:alert(1)", "JavaScript:alert(1)//a.com", "javascript://a.com/%0Aalert(1)", "data:text/html,x.y",
+      "file:///etc/x.y", "ftp://a.com", "dana@example.com", "mailto:dana@example.com", "https://user:pass@a.com", "https://a.com/\u0000x", "https://a.com/\u007f",
+      `https://a.com/${"x".repeat(2000)}`, `https://a.com/${"é".repeat(1000)}`,
+    ]) {
       expect(dealLink(bad), bad).toBeNull();
+    }
+  });
+
+  it("reads a price as typed, up to the most a deal can hold, and the sentence names that amount", () => {
+    expect(parseDealPrice(" $412,345.50 ")).toEqual({ price: 412_345.5 });
+    expect(parseDealPrice("999999999")).toEqual({ price: 999_999_999 });
+    for (const bad of ["0", "-5", "400k", "41,23", "1.234", "999,999,999.01", "1000000000"]) {
+      expect(parseDealPrice(bad), bad).toEqual({ problem: "Enter a price above $0 and up to $999,999,999, like 412,345, or leave it empty." });
     }
   });
 
@@ -186,6 +204,12 @@ describe("a deal's checklist", () => {
     for (const shiftDays of [0, 1.5, NaN, 731]) {
       await expect(s.a.mutation(api.transactions.shiftDeadlines, { transactionId: id, shiftDays })).rejects.toThrow("Enter a whole number of days");
     }
+    // Nothing was picked here, so it never says to pick a date; and nothing moves when one of them cannot.
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: one.id, dueDate: day("2100-12-30") });
+    await expect(s.a.mutation(api.transactions.shiftDeadlines, { transactionId: id, shiftDays: 7 })).rejects.toThrow(
+      "That would move a date outside the years 2000 to 2100. Use fewer days.",
+    );
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: one.id, dueDate: day("2026-12-15") });
     await s.a.mutation(api.transactions.shiftDeadlines, { transactionId: id, shiftDays: -3 });
     const after = await detail(s, id);
     expect(after.checklist[0].dueDate).toBe(day("2026-12-12"));
@@ -201,11 +225,11 @@ describe("a deal's document links", () => {
     const id = await s.deal();
     const add = (more: object) =>
       s.a.mutation(api.documents.create, { transactionId: id, name: "Contract", url: "https://example.com/c", category: "contract", ...more });
-    await expect(add({ url: "javascript:alert(1)" })).rejects.toThrow("Paste the document's web address. It starts with https://");
-    await expect(add({ externalSignUrl: "javascript:alert(1)" })).rejects.toThrow("Paste the document's web address.");
+    await expect(add({ url: "javascript:alert(1)" })).rejects.toThrow("That is not a web address that can be opened. Copy the document's link and paste it here.");
+    await expect(add({ externalSignUrl: "javascript:alert(1)" })).rejects.toThrow("That is not a web address");
     await expect(add({ name: "  " })).rejects.toThrow("Enter a name for the document.");
     const doc = await add({ url: "drive.example.com/c", externalSignUrl: "https://sign.example.com/c" });
-    await expect(s.a.mutation(api.documents.update, { id: doc, externalSignUrl: "data:text/html,a.b" })).rejects.toThrow("Paste the document's web address.");
+    await expect(s.a.mutation(api.documents.update, { id: doc, externalSignUrl: "data:text/html,a.b" })).rejects.toThrow("That is not a web address");
     const [kept] = await s.a.query(api.documents.listByTransaction, { transactionId: id });
     expect([kept.url, kept.externalSignUrl]).toEqual(["https://drive.example.com/c", "https://sign.example.com/c"]);
     await s.a.mutation(api.documents.update, { id: doc, externalSignUrl: "" });
@@ -214,6 +238,22 @@ describe("a deal's document links", () => {
     await s.t.run((ctx) => ctx.db.patch(doc, { url: "javascript:alert(1)", externalSignUrl: "javascript:alert(2)" }));
     const [old] = await s.a.query(api.documents.listByTransaction, { transactionId: id });
     expect([old.url, old.externalSignUrl]).toEqual(["", undefined]);
+  });
+
+  it("refuses a video, which may be a property's reel, and never shows a row of another workspace", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    const film = await storeFile(s.t, "video/mp4");
+    await expect(
+      s.a.mutation(api.documents.create, { transactionId: id, storageId: film, name: "Film", url: "https://example.com", category: "other" }),
+    ).rejects.toThrow("A video cannot be kept as a deal document. Add a link to it instead.");
+    expect(await s.t.run((ctx) => ctx.db.system.get("_storage", film))).not.toBeNull();
+
+    await s.t.run((ctx) =>
+      ctx.db.insert("transactionDocuments", { organizationId: s.orgB, transactionId: id, name: "Theirs", url: "https://example.com", category: "other", uploadedAt: 1 }),
+    );
+    expect(await s.a.query(api.documents.listByTransaction, { transactionId: id })).toEqual([]);
+    expect((await s.a.query(api.transactions.forContact, { contactId: s.dana, today: TODAY })).deals[0].documents).toEqual([]);
   });
 
   it("holds 200 documents on one deal", async () => {
@@ -293,7 +333,7 @@ describe("deleting a deal", () => {
 
     // Half done underneath, and gone on every screen.
     expect((await rows(s, id)).deal).toBe(true);
-    expect(await s.a.query(api.transactions.get, { id, today: TODAY })).toBeNull();
+    expect(await s.a.query(api.transactions.get, { id })).toBeNull();
     expect(await s.a.query(api.transactions.list, {})).toEqual([]);
     expect((await page(s, { status: "active" })).page).toEqual([]);
     expect(await s.a.query(api.transactions.pickList, {})).toEqual({ deals: [], more: false });
@@ -324,7 +364,57 @@ describe("deleting a deal", () => {
     const s = await setup();
     const id = await s.deal();
     await s.t.mutation(internal.transactions.removeInBatches, { id });
+    await s.t.mutation(internal.transactions.resumeRemoval, { id });
+    await settle(s.t);
     expect((await detail(s, id)).checklist.length).toBeGreaterThan(0);
+  });
+
+  it("starts again by itself when its batches stopped part way", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    // What a stopped delete leaves: marked, with things still on it and nothing running.
+    await s.t.run((ctx) => ctx.db.patch(id, { deletingAt: 1 }));
+    await s.t.mutation(internal.transactions.resumeRemoval, { id });
+    await settle(s.t);
+    expect(await rows(s, id)).toEqual({ deal: false, items: 0, events: 0, documents: 0 });
+  });
+
+  it("arranges that later check as a large delete begins", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    await s.t.run(async (ctx) => {
+      for (let n = 0; n < 200; n++) {
+        await ctx.db.insert("transactionTimelineEvents", { organizationId: s.orgA, transactionId: id, action: "x", timestamp: n });
+      }
+    });
+    const pressed = Date.now();
+    await s.a.mutation(api.transactions.remove, { id });
+    const planned = await s.t.run((ctx) => ctx.db.system.query("_scheduled_functions").take(5));
+    const later = planned.filter((job) => job.name.includes("resumeRemoval"));
+    expect(later).toHaveLength(1);
+    expect(later[0].scheduledTime).toBeGreaterThanOrEqual(pressed + 60 * 60 * 1000);
+    await settle(s.t);
+    expect((await rows(s, id)).deal).toBe(false);
+  });
+
+  it("lets a task be changed while its deal is being deleted, and says there are more deals only when there are", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    const task = await s.a.mutation(api.tasksCrud.create, { title: "Call", linkedTransactionId: id });
+    for (let n = 0; n < 25; n++) await s.deal(`More ${n}`);
+    await s.t.run((ctx) => ctx.db.patch(id, { deletingAt: 1 }));
+    await s.a.mutation(api.tasksCrud.update, { id: task, title: "Call Dana", linkedTransactionId: id });
+    expect((await s.t.run((ctx) => ctx.db.get(task)))?.title).toBe("Call Dana");
+
+    const found = await s.a.query(api.transactions.forContact, { contactId: s.dana, today: TODAY });
+    expect([found.deals.length, found.more]).toEqual([25, false]);
+    await s.t.run(async (ctx) => {
+      for (let n = 0; n < 76; n++) {
+        await ctx.db.insert("transactions", { organizationId: s.orgA, contactId: s.dana, propertyAddress: `${n}`, type: "buyer", status: "active", createdAt: 1, ...(n < 1 ? { deletingAt: 1 } : {}) });
+      }
+    });
+    const pick = await s.a.query(api.transactions.pickList, {});
+    expect([pick.deals.length, pick.more]).toEqual([100, false]);
   });
 });
 
@@ -347,7 +437,6 @@ describe("the list of deals", () => {
     expect(await addresses({ status: "canceled" })).toEqual([]);
     expect(await addresses({ status: "active", dated: true, search: " LAT " })).toEqual(["Later"]);
     expect(await addresses({ status: "active", dated: true, search: "dana" })).toEqual(["Soon", "Later"]);
-    expect(await addresses({ status: "active", type: "seller" })).toEqual([]);
 
     const itemId = (await detail(s, soon)).checklist[0].id;
     await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: soon, itemId, dueDate: day("2026-12-09") });
@@ -362,7 +451,7 @@ describe("the list of deals", () => {
     expect(first.isDone).toBe(false);
     const second = await s.a.query(api.transactions.listPage, { today: TODAY, status: "active", dated: true, paginationOpts: { numItems: 50, cursor: first.continueCursor } });
     expect([...first.page, ...second.page].map((row) => row.propertyAddress)).toEqual([1, 2, 3, 4, 5].map((n) => `${n} A St`));
-    await expect(page(s, { status: "active" }, 51)).rejects.toThrow("Ask for fewer deals at a time");
+    for (const count of [51, 0, -1, 2.5]) await expect(page(s, { status: "active" }, count)).rejects.toThrow("Ask for 1 to 50 deals at a time");
     await expect(
       s.a.query(api.transactions.listPage, { today: "soon", status: "active", paginationOpts: { numItems: 5, cursor: null } }),
     ).rejects.toThrow("Pick a real date.");
@@ -415,7 +504,7 @@ describe("who can see and change a deal", () => {
     const itemId = (await detail(s, id)).checklist[0].id;
     const { b } = s;
 
-    expect(await b.query(api.transactions.get, { id, today: TODAY })).toBeNull();
+    expect(await b.query(api.transactions.get, { id })).toBeNull();
     expect(await b.query(api.transactions.list, {})).toEqual([]);
     expect((await b.query(api.transactions.listPage, { today: TODAY, status: "active", paginationOpts: { numItems: 5, cursor: null } })).page).toEqual([]);
     expect(await b.query(api.transactions.pickList, {})).toEqual({ deals: [], more: false });
@@ -447,7 +536,7 @@ describe("who can see and change a deal", () => {
       ctx.db.insert("users", { clerkUserId: "user_look", organizationId: s.orgA, name: "Lee", email: "lee@example.com", role: "assistant", createdAt: 1 }),
     );
     const look = s.t.withIdentity(makeIdentity("org_a", "user_look"));
-    expect((await look.query(api.transactions.get, { id, today: TODAY }))?.propertyAddress).toBe("1 A St");
+    expect((await look.query(api.transactions.get, { id }))?.propertyAddress).toBe("1 A St");
     await expect(look.mutation(api.transactions.remove, { id })).rejects.toThrow();
     await expect(look.mutation(api.transactions.update, { id, price: 1 })).rejects.toThrow();
     await expect(look.mutation(api.transactions.updateStatus, { id, status: "pending" })).rejects.toThrow();

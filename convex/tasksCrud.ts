@@ -2,9 +2,13 @@ import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { findDeal } from "./lib/dealRecords";
+import { TASKS_DONE_MAX, TASKS_OPEN_MAX } from "./lib/tasks";
 
-import type { MutationCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+
+/** Tasks of one contact or one deal read at most, newest first. */
+const LINKED_MAX = 500;
 
 async function validateLinks(ctx: MutationCtx, organizationId: Id<"organizations">, args: {
   linkedContactId?: Id<"contacts">;
@@ -101,7 +105,13 @@ export const update = mutation({
       throw new Error("Task not found");
     }
 
-    await validateLinks(ctx, org._id, args);
+    // A link sent again unchanged is no change: it was checked when it was made, and what it points at may have gone.
+    const changed = <T,>(next: T | undefined, now: T | undefined) => (next === now ? undefined : next);
+    await validateLinks(ctx, org._id, {
+      linkedContactId: changed(args.linkedContactId, task.linkedContactId),
+      linkedTransactionId: changed(args.linkedTransactionId, task.linkedTransactionId),
+      assignedTo: changed(args.assignedTo, task.assignedTo),
+    });
     const { id: _id, clearFields, ...updates } = args;
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
@@ -148,101 +158,158 @@ export const get = query({
   },
 });
 
+const taskStatus = v.union(
+  v.literal("pending"),
+  v.literal("in_progress"),
+  v.literal("completed"),
+);
+const filterArgs = {
+  status: v.optional(taskStatus),
+  priority: v.optional(
+    v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
+  ),
+  search: v.optional(v.string()),
+};
+type Filters = {
+  status?: Doc<"tasks">["status"];
+  priority?: "low" | "medium" | "high";
+  search?: string;
+};
+
 /**
- * List tasks with filters.
+ * At most `most` tasks of these statuses, those with a date first (soonest first, or latest first), then the newest
+ * without one, and whether there are more.
+ */
+async function readTasks(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+  { statuses, most, latest = false }: { statuses: Doc<"tasks">["status"][]; most: number; latest?: boolean },
+) {
+  const rows: Doc<"tasks">[] = [];
+  for (const dated of [true, false]) {
+    const left = most + 1 - rows.length;
+    if (left <= 0) break;
+    const found = await Promise.all(
+      statuses.map((status) =>
+        ctx.db
+          .query("tasks")
+          .withIndex("by_organizationId_and_status_and_dueDate", (q) => {
+            const own = q.eq("organizationId", organizationId).eq("status", status);
+            return dated ? own.gt("dueDate", undefined) : own.eq("dueDate", undefined);
+          })
+          .order(dated && !latest ? "asc" : "desc")
+          .take(left),
+      ),
+    );
+    const sign = latest ? -1 : 1;
+    const inOrder = found
+      .flat()
+      .sort((a, b) => (dated ? sign * ((a.dueDate ?? 0) - (b.dueDate ?? 0)) : b._creationTime - a._creationTime));
+    rows.push(...inOrder.slice(0, left));
+  }
+  return { tasks: rows.slice(0, most), more: rows.length > most };
+}
+
+/** The workspace's tasks up to the limits in lib/tasks.ts, of one status or of all. */
+async function workspaceTasks(ctx: QueryCtx, organizationId: Id<"organizations">, status?: Doc<"tasks">["status"]) {
+  const none = { tasks: [] as Doc<"tasks">[], more: false };
+  const open = status === "completed"
+    ? none
+    : await readTasks(ctx, organizationId, { statuses: status ? [status] : ["pending", "in_progress"], most: TASKS_OPEN_MAX });
+  const done = status === undefined || status === "completed"
+    ? await readTasks(ctx, organizationId, { statuses: ["completed"], most: TASKS_DONE_MAX, latest: true })
+    : none;
+  return { tasks: [...open.tasks, ...done.tasks], more: { open: open.more, done: done.more } };
+}
+
+/** The tasks that pass the filters, with the names they are shown with, in the order they are shown in. */
+async function shownTasks(ctx: QueryCtx, organizationId: Id<"organizations">, tasks: Doc<"tasks">[], filters: Filters) {
+  const term = filters.search?.toLowerCase();
+  const wanted = tasks.filter(
+    (t) =>
+      (!filters.status || t.status === filters.status) &&
+      (!filters.priority || t.priority === filters.priority) &&
+      (!term || t.title.toLowerCase().includes(term) || (t.description?.toLowerCase().includes(term) ?? false)),
+  );
+
+  // Enrich with contact/transaction names
+  const enriched = await Promise.all(
+    wanted.map(async (t) => {
+      let contactName: string | undefined;
+      let transactionAddress: string | undefined;
+      if (t.linkedContactId) {
+        const contact = await ctx.db.get(t.linkedContactId);
+        contactName = contact?.organizationId === organizationId ? contact.primaryName : undefined;
+      }
+      if (t.linkedTransactionId) {
+        transactionAddress = (await findDeal(ctx, organizationId, t.linkedTransactionId))?.propertyAddress;
+      }
+      return { ...t, contactName, transactionAddress };
+    }),
+  );
+
+  // Sort: overdue first, then by due date, then by priority
+  const priorityWeight = { high: 0, medium: 1, low: 2 };
+  return enriched.sort((a, b) => {
+    // Completed items last
+    if (a.status === "completed" && b.status !== "completed") return 1;
+    if (b.status === "completed" && a.status !== "completed") return -1;
+
+    // Then by due date
+    if (a.dueDate && b.dueDate) return a.dueDate - b.dueDate || a._creationTime - b._creationTime;
+    if (a.dueDate) return -1;
+    if (b.dueDate) return 1;
+
+    // Then by priority, and the first added first
+    return (
+      priorityWeight[a.priority ?? "medium"] - priorityWeight[b.priority ?? "medium"] ||
+      a._creationTime - b._creationTime
+    );
+  });
+}
+
+/**
+ * The Tasks screen: the workspace's tasks up to the limits in lib/tasks.ts, and whether some were left out, so the
+ * screen can say so.
+ */
+export const board = query({
+  args: filterArgs,
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const read = await workspaceTasks(ctx, org._id, args.status);
+    return { tasks: await shownTasks(ctx, org._id, read.tasks, args), more: read.more };
+  },
+});
+
+/**
+ * List tasks with filters: one contact's or one deal's (the newest 500), or the workspace's up to the limits in
+ * lib/tasks.ts.
  */
 export const list = query({
   args: {
-    status: v.optional(
-      v.union(
-        v.literal("pending"),
-        v.literal("in_progress"),
-        v.literal("completed"),
-      ),
-    ),
-    priority: v.optional(
-      v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
-    ),
+    ...filterArgs,
     linkedTransactionId: v.optional(v.id("transactions")),
-    linkedPropertyId: v.optional(v.id("properties")),
     linkedContactId: v.optional(v.id("contacts")),
-    search: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
+    const { linkedContactId, linkedTransactionId } = args;
 
-    let tasks = await ctx.db
-      .query("tasks")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .collect();
-
-    if (args.status) {
-      tasks = tasks.filter((t) => t.status === args.status);
+    if (linkedContactId || linkedTransactionId) {
+      const rows = ctx.db.query("tasks");
+      const linked = linkedContactId
+        ? rows.withIndex("by_organizationId_and_linkedContactId", (q) =>
+            q.eq("organizationId", org._id).eq("linkedContactId", linkedContactId),
+          )
+        : rows.withIndex("by_organizationId_and_linkedTransactionId", (q) =>
+            q.eq("organizationId", org._id).eq("linkedTransactionId", linkedTransactionId),
+          );
+      const found = await linked.order("desc").take(LINKED_MAX);
+      const own = found.filter((t) => !linkedTransactionId || t.linkedTransactionId === linkedTransactionId);
+      return await shownTasks(ctx, org._id, own, args);
     }
 
-    if (args.priority) {
-      tasks = tasks.filter((t) => t.priority === args.priority);
-    }
-
-    if (args.linkedTransactionId) {
-      tasks = tasks.filter(
-        (t) => t.linkedTransactionId === args.linkedTransactionId,
-      );
-    }
-
-    if (args.linkedContactId) {
-      tasks = tasks.filter((t) => t.linkedContactId === args.linkedContactId);
-    }
-
-    if (args.linkedPropertyId) {
-      tasks = tasks.filter((t) => t.linkedPropertyId === args.linkedPropertyId);
-    }
-
-    if (args.search) {
-      const term = args.search.toLowerCase();
-      tasks = tasks.filter(
-        (t) =>
-          t.title.toLowerCase().includes(term) ||
-          (t.description?.toLowerCase().includes(term) ?? false),
-      );
-    }
-
-    // Enrich with contact/transaction names
-    const enriched = await Promise.all(
-      tasks.map(async (t) => {
-        let contactName: string | undefined;
-        let transactionAddress: string | undefined;
-        if (t.linkedContactId) {
-          const contact = await ctx.db.get(t.linkedContactId);
-          contactName = contact?.organizationId === org._id ? contact.primaryName : undefined;
-        }
-        if (t.linkedTransactionId) {
-          transactionAddress = (await findDeal(ctx, org._id, t.linkedTransactionId))?.propertyAddress;
-        }
-        return { ...t, contactName, transactionAddress };
-      }),
-    );
-
-    // Sort: overdue first, then by due date, then by priority
-    const priorityWeight = { high: 0, medium: 1, low: 2 };
-    enriched.sort((a, b) => {
-      // Completed items last
-      if (a.status === "completed" && b.status !== "completed") return 1;
-      if (b.status === "completed" && a.status !== "completed") return -1;
-
-      // Then by due date
-      if (a.dueDate && b.dueDate) return a.dueDate - b.dueDate;
-      if (a.dueDate) return -1;
-      if (b.dueDate) return 1;
-
-      // Then by priority
-      return (
-        (priorityWeight[a.priority ?? "medium"] ?? 1) -
-        (priorityWeight[b.priority ?? "medium"] ?? 1)
-      );
-    });
-
-    return enriched;
+    return await shownTasks(ctx, org._id, (await workspaceTasks(ctx, org._id, args.status)).tasks, args);
   },
 });
 
@@ -254,22 +321,12 @@ export const listUpcoming = query({
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    const tasks = await ctx.db
-      .query("tasks")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .collect();
-
     const now = Date.now();
     const sevenDaysFromNow = now + 7 * 24 * 60 * 60 * 1000;
 
-    const upcoming = tasks.filter(
-      (t) =>
-        t.status !== "completed" && t.dueDate && t.dueDate <= sevenDaysFromNow,
-    );
-
-    // Overdue first, then by due date
-    upcoming.sort((a, b) => (a.dueDate ?? 0) - (b.dueDate ?? 0));
-
-    return upcoming;
+    // Unfinished tasks with a date come first in this read, soonest first: what is due is never past its limit
+    // unless the limit itself is all due.
+    const { tasks } = await readTasks(ctx, org._id, { statuses: ["pending", "in_progress"], most: TASKS_OPEN_MAX });
+    return tasks.filter((t) => t.dueDate && t.dueDate <= sevenDaysFromNow);
   },
 });

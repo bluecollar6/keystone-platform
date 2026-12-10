@@ -198,7 +198,7 @@ export const PROPERTY_STEPS: StepDefinition[] = [
   {
     key: "transaction_opened",
     stage: "under_contract",
-    label: "Open the transaction checklist",
+    label: "Open the deal checklist",
     hint: "Deadlines and documents from contract to closing.",
     auto: (p) => Boolean(p.transactionId),
     comingSoon: true,
