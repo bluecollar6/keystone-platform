@@ -200,9 +200,8 @@ export const storeRegistration = internalMutation({
           )
           .collect();
 
-        const hadItBefore = existing.some(
-          (e) => e.campaignId === matchingCampaign._id && e.status === "completed"
-        );
+        // Any record: finished, taken out, or past the end of a campaign made shorter since.
+        const hadItBefore = existing.some((e) => e.campaignId === matchingCampaign._id);
 
         if (!hadItBefore) {
           const now = Date.now();

@@ -175,7 +175,7 @@ describe("the email service never answers", () => {
     expect((await s.rows()).map((row) => row.status)).toEqual(["queued"]);
     expect(await s.counted()).toBe(0);
     expect(await s.person()).toMatchObject({ status: "active", currentStep: 0, retrying: { step: 0 } });
-    expect((await s.shown())[0]).toMatchObject({ retrying: true, problem: null });
+    expect((await s.shown())[0]).toMatchObject({ unsettled: true, problem: null });
 
     mail.now("ok");
     await s.pass(1);
@@ -210,7 +210,7 @@ describe("the email service never answers", () => {
     expect(await s.lastContacted()).toBeUndefined();
     expect(await s.alerts()).toEqual([UNCONFIRMED]);
     expect(await s.person()).toMatchObject({ status: "active", currentStep: 1, unconfirmedSteps: [0], nextActionAt: Date.parse("2026-12-11T13:00:00Z") });
-    expect((await s.shown())[0]).toMatchObject({ state: "in", emailNumber: 2, retrying: false, unconfirmed: [1] });
+    expect((await s.shown())[0]).toMatchObject({ state: "in", emailNumber: 2, unsettled: false, unconfirmed: [1] });
 
     // The next mornings, with the key long gone: email 1 is never handed over again, and email 2 goes on its day.
     mail.now("ok");
@@ -438,6 +438,85 @@ describe("a run that stopped, and two runs at once", () => {
       expect(await s.person()).toMatchObject({ currentStep: 0, failedSends: 1 });
       expect(await s.counted()).toBe(0);
     }
+  });
+
+  it.each(["its stand-in", "another run that took it over"] as const)("a page still alive while %s goes through the same people: nobody gets their next email the same morning", async (which) => {
+    const s = await campaign([0, 1, 1]);
+    const ids = [s.enrollmentId];
+    for (let at = 0; at < 4; at++) ids.push((await s.add(`P${at} Person`)).enrollmentId);
+    const mail = service("ok");
+    const before = Date.parse("2026-12-08T14:00:00Z");
+    let second = false;
+    mail.on.request = async () => {
+      if (second) return;
+      second = true;
+      if (which === "its stand-in") {
+        await s.t.action(internal.dripProcessorActions.processDueEnrollments, { cursor: null, before, page: 0, again: true });
+      } else {
+        await s.t.run(async (ctx) => {
+          const run = (await ctx.db.query("dripRuns").first())!;
+          await ctx.db.patch(run._id, { aliveAt: Date.now() - RUN_DEAD_MS });
+        });
+        await s.t.action(internal.dripProcessorActions.processDueEnrollments, {});
+      }
+    };
+    await s.runAt("2026-12-08T14:00:00Z");
+    expect(second).toBe(true);
+    expect(mail.subjects()).toEqual(Array(5).fill("Email 1"));
+    expect(new Set(mail.delivered.map((email) => email.to)).size).toBe(5);
+    expect(await s.counted()).toBe(5);
+    for (const id of ids) expect(await s.person(id)).toMatchObject({ currentStep: 1, nextActionAt: Date.parse("2026-12-09T13:00:00Z") });
+    // And the next morning each gets the second, once.
+    await s.runAt("2026-12-09T14:00:00Z");
+    expect(mail.subjects().slice(5)).toEqual(Array(5).fill("Email 2"));
+  });
+
+  it("only someone due in the run is started: not one already moved on, nor one out of the due list", async () => {
+    const s = await campaign();
+    vi.setSystemTime(new Date("2026-12-08T14:00:00Z"));
+    const start = () =>
+      s.t.mutation(internal.dripProcessor.startDripSend, {
+        enrollmentId: s.enrollmentId, step: 0, subject: "Email 1", body: "b", toEmail: "ana@example.test", runStartedAt: Date.now(),
+      });
+    for (const nextActionAt of [Date.now() + 1, undefined]) {
+      await s.t.run((ctx) => ctx.db.patch(s.enrollmentId, { nextActionAt }));
+      expect(await start()).toEqual({ is: "not_now" });
+    }
+    await s.t.run((ctx) => ctx.db.patch(s.enrollmentId, { nextActionAt: Date.now() }));
+    expect(await start()).toMatchObject({ is: "go" });
+  });
+
+  it("the first page dies before it has done anything: its stand-in takes the marker and sends the morning's emails", async () => {
+    const s = await campaign();
+    const mail = service("ok");
+    // What such a page leaves behind: its stand-in, and no marker.
+    vi.setSystemTime(new Date("2026-12-08T14:11:00Z"));
+    const standIn = { cursor: null, before: Date.parse("2026-12-08T14:00:00Z"), page: 0, again: true, silent: 0 };
+    await moving(s.t.action(internal.dripProcessorActions.processDueEnrollments, standIn));
+    expect(mail.subjects()).toEqual(["Email 1"]);
+    expect(await s.t.run((ctx) => ctx.db.query("dripRuns").collect())).toEqual([]);
+    // Any later page with no marker is of a run that is over, and does nothing.
+    await s.add("Late Person");
+    await moving(s.t.action(internal.dripProcessorActions.processDueEnrollments, { ...standIn, before: Date.now(), page: 1 }));
+    expect(mail.subjects()).toEqual(["Email 1"]);
+    // A run refused because another is going calls off the stand-in it had scheduled first.
+    await s.t.run((ctx) => ctx.db.insert("dripRuns", { startedAt: 1, aliveAt: Date.now() }));
+    await moving(s.t.action(internal.dripProcessorActions.processDueEnrollments, {}));
+    const jobs = await s.t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.filter((job) => job.name.includes("processDueEnrollments")).map((job) => job.state.kind)).not.toContain("pending");
+  });
+
+  it("a row whose email was started and never settled says so, through the retries and after a crash", async () => {
+    const s = await campaign();
+    service("ok");
+    vi.setSystemTime(new Date("2026-12-08T14:00:00Z"));
+    expect((await s.shown())[0].unsettled).toBe(false);
+    await s.t.mutation(internal.dripProcessor.startDripSend, {
+      enrollmentId: s.enrollmentId, step: 0, subject: "Email 1", body: "b", toEmail: "ana@example.test", runStartedAt: Date.now(),
+    });
+    expect((await s.shown())[0]).toMatchObject({ unsettled: true, emailNumber: 1 });
+    await s.runAt("2026-12-09T14:00:00Z");
+    expect((await s.shown())[0]).toMatchObject({ unsettled: false, emailNumber: 2, unconfirmed: [1] });
   });
 
   it("the run marker: kept while a run is alive, taken over when it died, so a crash never blocks the next morning", async () => {

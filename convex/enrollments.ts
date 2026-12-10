@@ -2,6 +2,7 @@ import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/s
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { sendMark } from "./dripProcessor";
 import {
   backInDueList,
   dueAt,
@@ -69,6 +70,12 @@ async function ourRecord(ctx: QueryCtx, org: Org, id: Id<"dripEnrollments">) {
  */
 async function insertRecord(ctx: MutationCtx, org: Org, campaign: Doc<"dripCampaigns">, contactId: Id<"contacts">) {
   const now = Date.now();
+  // Their record from before the campaign was made shorter, past its end, is closed as what it reads as: finished. So
+  // if the campaign is made longer again, they are never in it twice.
+  for await (const record of ctx.db.query("dripEnrollments").withIndex("by_contactId", (q) => q.eq("contactId", contactId))) {
+    if (record.campaignId !== campaign._id || (record.status !== "active" && record.status !== "paused")) continue;
+    await ctx.db.patch(record._id, { status: "completed", endedAs: "finished", nextActionAt: undefined, waitLeftMs: undefined, held: undefined });
+  }
   return await ctx.db.insert("dripEnrollments", {
     organizationId: org._id,
     campaignId: campaign._id,
@@ -183,6 +190,12 @@ function stateOf(record: Doc<"dripEnrollments">, campaign: Doc<"dripCampaigns">)
   return record.status === "active" ? "in" : "paused";
 }
 
+/** Whether the email this person is on was started and never settled: its history row still carries the send's mark. */
+async function unsettled(ctx: QueryCtx, record: Doc<"dripEnrollments">): Promise<boolean> {
+  const mark = sendMark(record._id, record.currentStep);
+  return (await ctx.db.query("communications").withIndex("by_externalId", (q) => q.eq("externalId", mark)).first()) !== null;
+}
+
 /**
  * A campaign's people for its page: the newest PEOPLE_SHOWN added, each with where they stand and, for those still
  * in it, anything that would stop their next email (the check the daily send makes, so a row never promises a morning
@@ -235,17 +248,17 @@ export const people = query({
         enrolledAt: record.enrolledAt,
         problem,
         triedAgain: why === "refused" || why === "busy" ? why : null,
-        retrying: running && record.retrying?.step === record.currentStep,
+        unsettled: running && (await unsettled(ctx, record)),
         // Only when nothing else would stop it: a hold is not why someone without an address waits.
         heldUntil: state === "in" && campaign.isActive && !problem ? heldUntil(run, record) : null,
         unconfirmed: (record.unconfirmedSteps ?? []).map((step) => step + 1).sort((one, two) => one - two),
       });
     }
     // Why people still running are waiting, counted over the rows shown (each needs its contact read). Not the paused
-    // (nothing is due to them) nor the unsubscribed (they are leaving, not waiting).
+    // (nothing is due to them) nor the unsubscribed (they are leaving, not waiting), nor one whose email was started.
     const waiting: Partial<Record<WaitingProblem, number>> = {};
-    for (const { state, problem } of rows) {
-      if (state !== "in" || !problem || problem === "unsubscribed" || WORKSPACE_PROBLEMS.has(problem)) continue;
+    for (const { state, problem, unsettled: started } of rows) {
+      if (state !== "in" || started || !problem || problem === "unsubscribed" || WORKSPACE_PROBLEMS.has(problem)) continue;
       waiting[problem] = (waiting[problem] ?? 0) + 1;
     }
     return { rows, counts, waiting, complete: records.length <= PEOPLE_COUNT_MAX, more: counted.length > PEOPLE_SHOWN };

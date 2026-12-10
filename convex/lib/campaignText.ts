@@ -147,8 +147,11 @@ export type PersonRow = {
   problem: WaitingProblem | null;
   /** Their email was tried at the last run and did not go; it is tried again at the next. */
   triedAgain: "refused" | "busy" | null;
-  /** Their email was handed over and never answered: the same one is being tried again today. */
-  retrying: boolean;
+  /**
+   * Their email was started and is not settled: it is going now, the service has not answered (the same one is tried
+   * again for some hours), or the run stopped in the middle. Nobody knows yet whether it went.
+   */
+  unsettled: boolean;
   /** Due this morning, but the send stopped because the email service did not answer: when it goes on (past: it has). */
   heldUntil: number | null;
   /** The emails (from 1) that could not be confirmed as sent. */
@@ -176,11 +179,12 @@ export const WAITING_WORDS: Record<WaitingProblem, string> = {
   template_missing: "the template of their next email was deleted",
   text_step: "their next step is a text message, which campaigns do not send",
   cannot_fill: "the template of their next email uses a field that cannot be filled in",
-  too_long: "their next email is too long to send; shorten its template",
+  // This and not_set_up are what the last send found, and may have been put right since.
+  too_long: "their next email was too long to send when last tried; it goes once its template is shorter",
   email_not_set_up: "the email service is not connected",
   link_not_set_up: "the unsubscribe link is not set up on the server",
   no_mailing_address: "your mailing address is not filled in",
-  not_set_up: "the email service does not accept emails from your account yet",
+  not_set_up: "the email service did not accept emails from your account when last tried",
 };
 
 /** The whole workspace's problems: the notice at the top of the screen says them, so the waiting line does not. */
@@ -194,19 +198,20 @@ export function emailsNamed(numbers: readonly number[]): string {
 
 /**
  * The agent's one notification a day per campaign about emails that could not be confirmed: the first names the
- * person and the email, and more that day only raise the count.
+ * person and the email, and more that day only raise the count. It gives no cause: the service may not have answered,
+ * or our own run may have stopped in the middle.
  */
 export function unconfirmedAlert(campaignName: string, count: number, only: { name: string; email: number }): string {
   return count === 1
-    ? `Could not be confirmed: email ${only.email} to ${only.name} ("${campaignName}"). The email service did not answer, so it may or may not have gone. It is not sent again, so nobody gets it twice.`
-    : `Could not be confirmed: ${count.toLocaleString("en-US")} emails ("${campaignName}"). The email service did not answer, so they may or may not have gone. They are not sent again, so nobody gets one twice. The campaign's list of people says whose.`;
+    ? `We could not confirm email ${only.email} to ${only.name} ("${campaignName}"). It may or may not have gone. It is not sent again, so nobody gets it twice.`
+    : `We could not confirm ${count.toLocaleString("en-US")} emails ("${campaignName}"). They may or may not have gone. They are not sent again, so nobody gets one twice. The campaign's list of people says whose.`;
 }
 
 /** The count in one of this campaign's unconfirmedAlert messages, or null when it is another message. */
 export function unconfirmedCount(campaignName: string, message: string): number | null {
-  if (!message.startsWith("Could not be confirmed: ") || !message.includes(` ("${campaignName}"). The email service did not answer`)) return null;
-  const many = /^Could not be confirmed: ([\d,]+) emails /.exec(message);
-  return many ? Number(many[1].replace(/,/g, "")) : 1;
+  const many = /^We could not confirm ([\d,]+) emails /.exec(message);
+  if (many) return message.includes(` ("${campaignName}"). They may or may not have gone.`) ? Number(many[1].replace(/,/g, "")) : null;
+  return message.startsWith("We could not confirm email ") && message.includes(` ("${campaignName}"). It may or may not have gone.`) ? 1 : null;
 }
 
 /** How long the daily send waits when the email service has stopped answering, before it goes on. */

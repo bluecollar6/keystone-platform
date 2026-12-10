@@ -82,10 +82,16 @@ export const pastTheEnd = (campaign: Doc<"dripCampaigns">, record: Doc<"dripEnro
 export const stillIn = (campaign: Doc<"dripCampaigns">, record: Doc<"dripEnrollments">) =>
   (record.status === "active" || record.status === "paused") && !pastTheEnd(campaign, record);
 
-/** Whether the contact is in the campaign now (running or paused): one indexed read of that contact's records. */
+/**
+ * Whether the contact is in the campaign now (running or paused, with an email left to get): one indexed read of that
+ * contact's records. Someone whose place is past the end of a campaign made shorter has had every email, as their row
+ * says, so they can be added again.
+ */
 export async function alreadyIn(ctx: QueryCtx, campaignId: Id<"dripCampaigns">, contactId: Id<"contacts">): Promise<boolean> {
+  const campaign = await ctx.db.get(campaignId);
+  if (!campaign) return false;
   for await (const record of ctx.db.query("dripEnrollments").withIndex("by_contactId", (q) => q.eq("contactId", contactId))) {
-    if (record.campaignId === campaignId && (record.status === "active" || record.status === "paused")) return true;
+    if (record.campaignId === campaignId && stillIn(campaign, record)) return true;
   }
   return false;
 }

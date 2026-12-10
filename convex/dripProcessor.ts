@@ -77,17 +77,20 @@ export const getDueEnrollments = internalQuery({
  * One run at a time. A run's first page takes the marker (refused while another run is alive) and each later page
  * shows the run is still alive; a page whose run was taken over, or has ended, is refused. A run that died (nothing
  * for RUN_DEAD_MS) is taken over by the next one started, so a crash never blocks the mornings after it.
+ * `opening`: the first page's stand-in, which takes the marker itself when its page died before it could.
  */
 export const claimRun = internalMutation({
-  args: { startedAt: v.number(), first: v.boolean() },
+  args: { startedAt: v.number(), first: v.boolean(), opening: v.optional(v.boolean()) },
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const now = Date.now();
     const going = await ctx.db.query("dripRuns").first();
     if (!args.first) {
-      if (going?.startedAt !== args.startedAt) return false;
-      await ctx.db.patch(going._id, { aliveAt: now });
-      return true;
+      if (going?.startedAt === args.startedAt) {
+        await ctx.db.patch(going._id, { aliveAt: now });
+        return true;
+      }
+      if (!args.opening) return false;
     }
     if (!going) {
       await ctx.db.insert("dripRuns", { startedAt: args.startedAt, aliveAt: now });
@@ -328,7 +331,8 @@ async function mayStillGo(ctx: MutationCtx, enrollment: Doc<"dripEnrollments">, 
  *   person has moved on. They are left exactly as they are.
  * - "unconfirmed": an earlier run stopped between the mark and the record. Nobody knows whether the email went, so
  *   it is recorded as that (never as sent), not sent again, and they move on.
- * - "not_now": the last gate says no. They wait.
+ * - "not_now": they are no longer due in this run, or the last gate says no. They wait. (Being due is asked here and
+ *   not in the gate: a retry's person is dated the next morning on purpose.)
  */
 export const startDripSend = internalMutation({
   args: {
@@ -345,6 +349,9 @@ export const startDripSend = internalMutation({
   ): Promise<{ is: "go"; rowId: Id<"communications"> } | { is: "in_hand" | "unconfirmed" | "not_now" }> => {
     const enrollment = await ctx.db.get(args.enrollmentId);
     if (!enrollment || enrollment.status !== "active" || enrollment.currentStep !== args.step) return { is: "in_hand" };
+    // Not due in this run any more: another page got to them since the due list was read (a stand-in whose page was
+    // alive after all, or a run taken over while it lived). Without this they would get their next email today too.
+    if (enrollment.nextActionAt === undefined || enrollment.nextActionAt > args.runStartedAt) return { is: "not_now" };
     const mark = sendMark(args.enrollmentId, args.step);
     const earlier = await ctx.db
       .query("communications")
@@ -436,8 +443,8 @@ const preparedEmail = v.object({
 /**
  * The service never answered, so the email may have gone. The mark stays (no run sends it), the person keeps their
  * place, and the same email is scheduled to be tried again with the same key (RETRY_AFTER_MS after the first try);
- * once those have had their time it is recorded as unconfirmed. The prepared email lives only in the scheduled
- * tries, so it goes with them and never piles up in our tables.
+ * once those have had their time it is recorded as unconfirmed. The prepared email is never in our own tables: it is
+ * kept in the scheduled tries' arguments, until Convex clears those, about 7 days after each has run.
  */
 export const holdForRetry = internalMutation({
   args: {

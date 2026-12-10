@@ -363,7 +363,7 @@ describe("a campaign's emails, from old data and with people part-way", () => {
 describe("a campaign's people", () => {
   const row = (fields: Record<string, unknown>) => ({
     _id: "e1", contactId: "k1", name: "Ana Ruiz", email: "ana@example.test", state: "in", emailNumber: 2,
-    nextActionAt: Date.UTC(2026, 11, 8, 13, 0), enrolledAt: 1, problem: null, triedAgain: null, retrying: false, heldUntil: null, unconfirmed: [],
+    nextActionAt: Date.UTC(2026, 11, 8, 13, 0), enrolledAt: 1, problem: null, triedAgain: null, unsettled: false, heldUntil: null, unconfirmed: [],
     ...fields,
   });
   // Friday 4 December 2026, after that morning's send. Only the date is fixed: the screen's own waits are real.
@@ -420,8 +420,8 @@ describe("a campaign's people", () => {
     expect(says({ problem: "template_missing" })).toBe("Waiting: the template of their next email was deleted");
     expect(says({ problem: "cannot_fill" })).toBe("Waiting: the template of their next email uses a field that cannot be filled in");
     expect(says({ problem: "text_step" })).toBe("Waiting: their next step is a text message, which campaigns do not send");
-    expect(says({ problem: "too_long" })).toBe("Waiting: their next email is too long to send; shorten its template");
-    expect(says({ problem: "not_set_up" })).toBe("Waiting: the email service does not accept emails from your account yet");
+    expect(says({ problem: "too_long" })).toBe("Waiting: their next email was too long to send when last tried; it goes once its template is shorter");
+    expect(says({ problem: "not_set_up" })).toBe("Waiting: the email service did not accept emails from your account when last tried");
     expect(says({ problem: "unsubscribed" })).toBe("Unsubscribed: they get no more of these emails");
     // Off: the workspace's problem is the notice's; the person's own still shows.
     expect(says({ problem: "email_not_set_up" }, false)).toBe("Waiting for email 2: the campaign is off");
@@ -429,7 +429,11 @@ describe("a campaign's people", () => {
     // Tried and not gone, being tried again, and never known.
     expect(says({ triedAgain: "refused" })).toBe("Email 2 did not go: the email service refused it. It is tried again the morning of Tue, Dec 8");
     expect(says({ state: "paused", triedAgain: "refused" })).toBe("Paused before email 2: the email service refused it");
-    expect(says({ emailNumber: 1, retrying: true })).toBe("The email service did not answer for email 1. It is tried again today");
+    const open = "Email 1 is not confirmed yet: it may or may not have gone. It is never sent twice";
+    expect(says({ emailNumber: 1, unsettled: true })).toBe(open);
+    expect(says({ emailNumber: 1, unsettled: true, problem: "no_email" })).toBe(open);
+    expect(says({ emailNumber: 1, unsettled: true }, false)).toBe(open);
+    expect(says({ emailNumber: 1, unsettled: true, state: "paused" })).toBe(`Paused. ${open}`);
     // Held back this morning; the moment it goes on has passed (it is now 18:00 UTC): tomorrow, as for anyone.
     const due = at("2026-12-04T13:00:00Z");
     const held = "Held: the email service did not answer this morning. It is tried again within the hour";

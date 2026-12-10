@@ -163,6 +163,12 @@ describe("an open house sign-in adds people through the same check", () => {
     await s.a.mutation(api.enrollments.cancel, { id: added._id });
     await signIn("Ana Ruiz", "ana@example.test");
     expect(await records(s.ana)).toEqual(["completed"]);
+    // Nor someone past the end of a campaign made shorter: they have had every email.
+    const past = await contact(s, "Past End");
+    const pastRecord = await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: past });
+    await s.t.run((ctx) => ctx.db.patch(pastRecord, { currentStep: 99 }));
+    await signIn("Past End", "past.end@example.test");
+    expect(await records(past)).toEqual(["active"]);
 
     const bounced = await contact(s, "Bounced Bill", { emailBounces: [{ address: "bounced.bill@example.test", at: 1, type: "permanent" }] });
     await signIn("Bounced Bill", "bounced.bill@example.test");
@@ -414,7 +420,7 @@ describe("H10b: a campaign's people", () => {
     await dueNow(s, id);
     await run(s);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(await row()).toMatchObject({ problem: null, emailNumber: 2, triedAgain: null, retrying: false, unconfirmed: [] });
+    expect(await row()).toMatchObject({ problem: null, emailNumber: 2, triedAgain: null, unsettled: false, unconfirmed: [] });
   });
 
   it("a no from the service shows on the row until it goes: not set up as waiting, refused as tried again", async () => {
@@ -481,6 +487,24 @@ describe("H10b: a campaign's people", () => {
     await s.a.mutation(api.campaigns.update, { id: s.campaignA, steps: steps.slice(0, 1) });
     expect(await states()).toEqual({ "Ana Ruiz": "finished", "Bea Out": "taken_out", "Cal Wait": "finished" });
     expect(await s.a.mutation(api.campaigns.remove, { id: s.campaignA })).toEqual({ done: true });
+  });
+
+  it("past the end of a campaign made shorter while off: they can be added again, and their old record is closed as finished", async () => {
+    const s = await setup();
+    const old = await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana });
+    await s.t.run((ctx) => ctx.db.patch(old, { currentStep: 1 }));
+    // Still an email left: in it already.
+    await expect(s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana })).rejects.toThrow("already in this campaign");
+    const steps = (await s.t.run((ctx) => ctx.db.get(s.campaignA)))!.steps;
+    await s.a.mutation(api.campaigns.update, { id: s.campaignA, steps: steps.slice(0, 1) });
+    const fresh = await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana });
+    expect(await s.get(old)).toMatchObject({ status: "completed", endedAs: "finished" });
+    expect(await s.get(fresh)).toMatchObject({ status: "active", currentStep: 0 });
+    // Made longer again, they are in it once.
+    await s.a.mutation(api.campaigns.update, { id: s.campaignA, steps });
+    const rows = (await s.a.query(api.enrollments.people, { campaignId: s.campaignA }))!.rows;
+    expect(rows.map((row) => row.state)).toEqual(["in", "finished"]);
+    await expect(s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana })).rejects.toThrow("already in this campaign");
   });
 
   it("several added at once, one deleted since they were ticked: named among those not added, the rest are added (Q2)", async () => {

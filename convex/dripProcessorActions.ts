@@ -5,6 +5,7 @@ import { verifiedEmail } from "./lib/verifiedDomains";
 import { v } from "convex/values";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { internal as _internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 // Cast to any until `npx convex dev` regenerates types for this new module
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
@@ -40,8 +41,8 @@ type Outcome = "sent" | "ended" | "waiting" | "too_long" | "failed" | "retrying"
  * done, the next page is scheduled as its own action with the same run start, so no action comes near the time limit
  * between an email being handed over and the person being moved on.
  *
- * Only one run goes at a time (claimRun). Before a page starts on its people, a stand-in is scheduled for when the
- * page would be dead: the same page once more (those it got through have left the due list), then the one after. A
+ * Only one run goes at a time (claimRun). Before a page does anything, a stand-in is scheduled for when the page
+ * would be dead: the same page once more (those it got through have left the due list), then the one after. A
  * page that finishes calls it off. So one dead page never silently ends the morning for everyone behind it.
  *
  * When SILENT_STOP people in a row get no answer from the email service, the page stops there and the run goes on an
@@ -64,20 +65,26 @@ export const processDueEnrollments = internalAction({
     const before = args.before ?? Date.now();
     const page = args.page ?? 0;
     const cursor = args.cursor ?? null;
-    const mine: boolean = await ctx.runMutation(internal.dripProcessor.claimRun, { startedAt: before, first: args.before === undefined });
+    const standInFor = (place: { cursor: string | null; page: number; again?: boolean }): Promise<string> =>
+      ctx.scheduler.runAfter(PAGE_DEAD_MS, internal.dripProcessorActions.processDueEnrollments, { ...place, before, silent: args.silent ?? 0 });
+    // Before anything else, so a page that dies at any point has one. (A page that is itself a stand-in is not done a
+    // third time: its stand-in is the page after it, known once the due list is read.)
+    let standIn: string | null = args.again ? null : await standInFor({ cursor, page, again: true });
+    const mine: boolean = await ctx.runMutation(internal.dripProcessor.claimRun, {
+      startedAt: before,
+      first: args.before === undefined,
+      opening: args.again === true && page === 0,
+    });
     if (!mine) {
       logger.warn(`Drip processor page ${page} did not run: another run is going, or this one is over`);
+      if (standIn) await ctx.scheduler.cancel(standIn as Id<"_scheduled_functions">);
       return null;
     }
+    if (args.again) logger.error(`Drip processor page ${page} is run again: it stopped before it was done`);
     const due: { page: Array<{ _id: string; campaignId: string }>; isDone: boolean; continueCursor: string } =
       await ctx.runQuery(internal.dripProcessor.getDueEnrollments, { cursor, before });
     const after = due.isDone ? null : { cursor: due.continueCursor, page: page + 1 };
-
-    const standInPage = args.again ? after : { cursor, page, again: true };
-    if (args.again) logger.error(`Drip processor page ${page} is run again: it stopped before it was done`);
-    const standIn: string | null = standInPage
-      ? await ctx.scheduler.runAfter(PAGE_DEAD_MS, internal.dripProcessorActions.processDueEnrollments, { ...standInPage, before, silent: args.silent ?? 0 })
-      : null;
+    if (args.again && after) standIn = await standInFor(after);
 
     const started = Date.now();
     let silent = args.silent ?? 0;

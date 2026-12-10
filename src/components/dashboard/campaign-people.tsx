@@ -59,7 +59,7 @@ export function sendMorning(due: number, now: number = Date.now()): string {
 
 /** What stops this person's emails now, when that is the thing to say (a campaign that is off stops everyone's). */
 const stoppedBy = (row: PersonRow, campaignOn: boolean): WaitingProblem | null =>
-  row.state === "in" && row.problem && (campaignOn || !WORKSPACE_PROBLEMS.has(row.problem)) ? row.problem : null;
+  row.state === "in" && !row.unsettled && row.problem && (campaignOn || !WORKSPACE_PROBLEMS.has(row.problem)) ? row.problem : null;
 
 /** Where a person stands, in words. */
 export function personWords(row: PersonRow, campaignOn: boolean): string {
@@ -71,12 +71,16 @@ export function personWords(row: PersonRow, campaignOn: boolean): string {
 
 function standsAt(row: PersonRow, campaignOn: boolean): string {
   const email = `email ${row.emailNumber}`;
+  // Started and not settled comes before anything else: no date, and no reason it waits, would be true of it.
+  if (row.unsettled && (row.state === "in" || row.state === "paused")) {
+    const open = `Email ${row.emailNumber} is not confirmed yet: it may or may not have gone. It is never sent twice`;
+    return row.state === "paused" ? `Paused. ${open}` : open;
+  }
   if (row.state === "in") {
     const problem = stoppedBy(row, campaignOn);
     if (problem === "unsubscribed") return "Unsubscribed: they get no more of these emails";
     if (problem) return `Waiting: ${WAITING_WORDS[problem]}`;
     if (!campaignOn) return `Waiting for ${email}: the campaign is off`;
-    if (row.retrying) return `The email service did not answer for ${email}. It is tried again today`;
     if (row.heldUntil !== null && row.heldUntil > Date.now()) {
       return "Held: the email service did not answer this morning. It is tried again within the hour";
     }
