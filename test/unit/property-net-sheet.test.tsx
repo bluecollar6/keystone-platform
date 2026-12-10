@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { PropertyWorkspace } from "@/components/dashboard/property-workspace";
 import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
 import { NetSheetSection } from "@/components/dashboard/property-net-sheet";
-import { netSheetPrintText } from "@/components/dashboard/property-net-sheet-pdf";
+import { netSheetPrintText, offerNetsPrintText } from "@/components/dashboard/property-net-sheet-pdf";
 import type * as PdfModule from "@/components/dashboard/property-net-sheet-pdf";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { stageProgress, stepsFor } from "../../convex/lib/propertyStages";
@@ -13,6 +13,7 @@ import {
   NET_SHEET_FROM_OFFER,
   NET_SHEET_MAX_LINES,
   NET_SHEET_NOT_ADVICE,
+  concessionsFromLeftOut,
   recordConcessionsFrom,
   recordPriceFrom,
   type NetSheetLine,
@@ -27,6 +28,7 @@ const state = vi.hoisted(() => ({
   role: "owner",
   calls: [] as { name: string; args: unknown }[],
   pdf: vi.fn(async (_input: unknown) => {}),
+  pdfNets: vi.fn(async (_input: unknown) => {}),
   // A message the next mutation throws, the way Convex wraps one.
   fail: null as string | null,
   // When set, a save is applied as the server would (serveSaves), and the saved copy comes back to the screen.
@@ -72,6 +74,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
 vi.mock("@/components/dashboard/property-net-sheet-pdf", async (importOriginal) => ({
   ...(await importOriginal<typeof PdfModule>()),
   downloadNetSheetPdf: state.pdf,
+  downloadOfferNetsPdf: state.pdfNets,
 }));
 // Only the real download test below reaches this: the page drawing itself is not what is tested.
 vi.mock("@react-pdf/renderer", () => {
@@ -105,7 +108,7 @@ function serveSaves() {
     const chosen = args.concessionsFrom;
     const concessionsFrom =
       chosen === undefined
-        ? (before as { concessionsFrom?: unknown } | null)?.concessionsFrom
+        ? concessionsFromLeftOut(before, args.lines)
         : recordConcessionsFrom(chosen, args.lines, before, chosen && chosen !== "unknown" ? offerOf(chosen.offerId) : null);
     state.sheet = {
       salePriceCents: args.salePriceCents,
@@ -1422,6 +1425,25 @@ describe("after the newcomer's second walk", () => {
     }
   });
 
+  it("S16: a stored record beside another figure is said nowhere: not on the PDF, not on the screen, kept or not", async () => {
+    state.offers = [garcias, mercers];
+    for (const concessionsFrom of [lineG, { ...lineG, kept: true }]) {
+      for (const line of [conc(650_000), conc(), { key: "c", label: "Seller concessions", credit: false, percentHundredths: 150 }]) {
+        state.sheet = { salePriceCents: 40_000_000, lines: [commission, line], priceFrom: null, concessionsFrom, updatedAt: 1 };
+        const view = render(sheetUi());
+        const sent = await printed();
+        expect(sent.source).toEqual({ title: "At the asking price", file: "asking price" });
+        expect(sent.fromOffer).toEqual(["Sale price is the asking price, $400,000.00."]);
+        expect(section().queryByText(/From The Garcias|kept by you/i)).not.toBeInTheDocument();
+        view.unmount();
+      }
+    }
+    // The line holds it again: said as before.
+    state.sheet = { salePriceCents: 40_000_000, lines: [conc(600_000)], priceFrom: null, concessionsFrom: lineG, updatedAt: 1 };
+    render(sheetUi());
+    expect((await printed()).source).toMatchObject({ also: "With seller concessions from The Garcias" });
+  });
+
   it("a kept sheet's own offer in the picker says the sheet keeps earlier figures; taking the new ones ends it", () => {
     state.offers = [{ ...garcias, priceCents: 42_000_000, updatedAt: on + 1 }, mercers];
     state.sheet = {
@@ -2366,3 +2388,109 @@ describe("after the second walk", () => {
   });
 });
 
+
+
+describe("F-3: what the seller nets from each offer, side by side", () => {
+  const at = new Date(2026, 11, 8, 15, 0).getTime();
+  const offer = (id: string, label: string, priceCents: number, extra: Record<string, unknown> = {}) => ({
+    _id: id,
+    label,
+    priceCents,
+    contingencies: { inspection: false, financing: false, appraisal: false, saleOfBuyersHome: false },
+    updatedAt: at,
+    ...extra,
+  });
+  const lines = [
+    { key: "a", label: "Commission", credit: false, percentHundredths: 600 },
+    { key: "b", label: "Title", credit: false, amountCents: 290_000 },
+    { key: "c", label: "Seller concessions", credit: false, amountCents: 450_000 },
+  ];
+  const sheet = { salePriceCents: 41_000_000, lines, priceFrom: null, concessionsFrom: null, updatedAt: 50 };
+  const block = () => within(screen.getByRole("region", { name: "What the seller nets from each offer" }));
+  const sameCosts =
+    "Every column uses the same costs from the saved net sheet, so different closing dates or terms that would change the costs are not reflected here.";
+
+  it("lays every standing offer's net side by side from the saved sheet, says the costs are the sheet's once, and has nothing to press but its PDF", () => {
+    state.sheet = sheet;
+    state.offers = [offer("g", "The Garcias", 40_000_000, { concessionsCents: 600_000 }), offer("m", "The Mercers", 41_500_000), offer("w", "The Wus", 45_000_000, { withdrawnAt: at })];
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    expect(block().getAllByText(sameCosts)).toHaveLength(1);
+    expect(block().getByText("Seller concessions here are each offer's own; the $4,500.00 on this sheet's Seller concessions line is not used.")).toBeInTheDocument();
+    expect(block().getByText("1 withdrawn offer is left out.")).toBeInTheDocument();
+    const table = block().getByRole("table", { name: "What the seller nets from each offer" });
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Figure",
+      "The Garciasas it stood on December 8, 2026",
+      "The Mercersas it stood on December 8, 2026",
+    ]);
+    const net = within(table).getByRole("row", { name: /Estimated net to the seller/ });
+    expect(within(net).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["$367,100.00", "$387,200.00"]);
+    expect(within(table).queryAllByRole("button")).toHaveLength(0);
+    expect(block().getAllByRole("button").map((button) => button.textContent)).toEqual(["Download PDF of the nets"]);
+    // Not ranked: the agent's order, nothing marked best.
+    expect(block().queryByText(/best|highest|recommend/i)).not.toBeInTheDocument();
+  });
+
+  it("past four offers the columns scroll sideways; four or fewer fill the width", () => {
+    state.sheet = sheet;
+    state.offers = ["1", "2", "3", "4"].map((id) => offer(id, `Offer ${id}`, 40_000_000));
+    const view = render(<NetSheetSection property={house} agent={agent} canEdit />);
+    expect(block().getByRole("table").getAttribute("style") ?? "").not.toContain("min-width");
+    expect(block().getByRole("table").closest("[data-slot=table-container]")).toHaveClass("overflow-x-auto");
+    view.unmount();
+    state.offers = ["1", "2", "3", "4", "5"].map((id) => offer(id, `Offer ${id}`, 40_000_000));
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    expect(block().getByRole("table").getAttribute("style")).toBe("min-width: 67rem;");
+  });
+
+  it("is not shown without a saved sheet or without a standing offer", () => {
+    state.sheet = null;
+    state.offers = [offer("g", "The Garcias", 40_000_000)];
+    const view = render(<NetSheetSection property={house} agent={agent} canEdit />);
+    expect(screen.queryByRole("region", { name: "What the seller nets from each offer" })).not.toBeInTheDocument();
+    view.unmount();
+    state.sheet = sheet;
+    state.offers = [offer("w", "The Wus", 45_000_000, { withdrawnAt: at })];
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    expect(screen.queryByRole("region", { name: "What the seller nets from each offer" })).not.toBeInTheDocument();
+  });
+
+  it("with figures not saved yet it still shows the saved sheet's nets, says so, and its PDF waits", () => {
+    state.sheet = sheet;
+    state.offers = [offer("m", "The Mercers", 41_500_000)];
+    render(<NetSheetSection property={house} agent={agent} canEdit />);
+    fireEvent.change(section().getAllByLabelText("Amount in dollars")[0], { target: { value: "9,999" } });
+    expect(block().getByText("Save first: these nets use the saved sheet.")).toBeInTheDocument();
+    expect(block().getByRole("button", { name: "Download PDF of the nets" })).toBeDisabled();
+    const net = within(block().getByRole("table")).getByRole("row", { name: /Estimated net to the seller/ });
+    expect(within(net).getByRole("cell").textContent).toBe("$387,200.00");
+  });
+
+  it("a viewer sees the same and can download it; the PDF says what the screen says", async () => {
+    state.role = "assistant";
+    state.sheet = sheet;
+    state.offers = [offer("g", "The Garcias", 40_000_000, { concessionsCents: 600_000 }), offer("m", "The Mercers", 41_500_000)];
+    render(<NetSheetSection property={house} agent={agent} sellerName="Pat Seller" canEdit={false} />);
+    fireEvent.click(block().getByRole("button", { name: "Download PDF of the nets" }));
+    await waitFor(() => expect(state.pdfNets).toHaveBeenCalled());
+    const input = state.pdfNets.mock.calls.at(-1)![0] as Parameters<typeof offerNetsPrintText>[0];
+    expect(input).toMatchObject({ address: "12 Palm Way, Cape Coral, FL 33904", sellerName: "Pat Seller", agent });
+    const printed = offerNetsPrintText(input);
+    expect(printed.notes[0]).toBe(sameCosts);
+    expect(printed.groups).toHaveLength(1);
+    expect(printed.groups[0].map((column) => column.cells[4])).toEqual(["$367,100.00", "$387,200.00"]);
+    expect(printed.notAdvice).toBe("An estimate from the figures your agent entered; not a closing statement.");
+  });
+
+  it("the PDF puts four offers a page, the notes said once", () => {
+    const column = (id: string) => ({ offerId: id, label: `Offer ${id}`, asOf: "as it stood on December 8, 2026", cells: ["", "", "", "", ""], note: null });
+    const printed = offerNetsPrintText({
+      address: "12 Palm Way",
+      preparedOn: new Date(2026, 11, 9, 10, 0, 5),
+      words: { notes: [sameCosts], columns: ["1", "2", "3", "4", "5", "6"].map(column) },
+    });
+    expect(printed.groups.map((group) => group.map((each) => each.offerId))).toEqual([["1", "2", "3", "4"], ["5", "6"]]);
+    expect(printed.heading).toBe("What the seller nets from each offer");
+    expect(printed.preparedOn).toBe("Prepared December 9, 2026, 10:00:05 AM");
+  });
+});

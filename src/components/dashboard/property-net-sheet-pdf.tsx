@@ -10,6 +10,7 @@ import {
   shortfallText,
   type NetSheetLine,
 } from "../../../convex/lib/netSheet";
+import { OFFER_NETS, type OfferNetWords } from "../../../convex/lib/offerNets";
 
 export type NetSheetPrint = {
   address: string;
@@ -177,5 +178,129 @@ export async function downloadNetSheetPdf(input: NetSheetPrint): Promise<void> {
   link.download = pdfFileName("net-sheet", input.street?.trim() || text.address, input.preparedOn, input.source?.file);
   link.click();
   // As the flyer does: the browser may still be reading the file just after the click.
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export type OfferNetsPrint = {
+  address: string;
+  sellerName?: string | null;
+  agent?: FlyerAgent | null;
+  preparedOn: Date;
+  /** The block's own words (lib/offerNets offerNetsWords), so the PDF says what the screen says. */
+  words: { notes: string[]; columns: OfferNetWords[] };
+};
+
+/** Offers per page of the nets PDF: four side by side fit a landscape page; more go on the next. */
+export const OFFER_NETS_PER_PAGE = 4;
+
+/** Everything the nets PDF says, in order, with the offers in groups of four (one group a page). */
+export function offerNetsPrintText({ address, sellerName, agent, preparedOn, words }: OfferNetsPrint) {
+  const groups: OfferNetWords[][] = [];
+  for (let at = 0; at < words.columns.length; at += OFFER_NETS_PER_PAGE) groups.push(words.columns.slice(at, at + OFFER_NETS_PER_PAGE));
+  return {
+    title: OFFER_NETS.pdfTitle,
+    heading: OFFER_NETS.title,
+    address,
+    preparedFor: sellerName?.trim() ? `Prepared for ${sellerName.trim()}` : null,
+    preparedOn: `Prepared ${preparedAt(preparedOn)}`,
+    notes: words.notes,
+    rows: [...OFFER_NETS.rows],
+    groups,
+    notAdvice: NET_SHEET_NOT_ADVICE_PRINT,
+    agentLines: agentLinesOf(agent),
+  };
+}
+
+/** Make the nets PDF in the browser and download it: a landscape page per four offers, the notes on the first. */
+export async function downloadOfferNetsPdf(input: OfferNetsPrint): Promise<void> {
+  const { Document, Page, Text, View, StyleSheet, pdf } = await import("@react-pdf/renderer");
+  const text = offerNetsPrintText(input);
+  const styles = StyleSheet.create({
+    page: { paddingTop: 48, paddingHorizontal: 48, paddingBottom: 130, fontFamily: "Helvetica", fontSize: 10, color: INK, backgroundColor: "#FFFFFF" },
+    eyebrow: { fontSize: 8, letterSpacing: 2, color: GOLD, marginBottom: 6 },
+    title: { fontFamily: "Times-Roman", fontSize: 24, color: FOREST },
+    rule: { width: 48, height: 1, backgroundColor: GOLD, marginTop: 10, marginBottom: 12 },
+    meta: { fontSize: 10, color: MUTED, marginBottom: 2 },
+    note: { fontSize: 9.5, color: INK, marginTop: 6 },
+    table: { marginTop: 18 },
+    row: { flexDirection: "row", paddingVertical: 6, borderBottomWidth: 0.5, borderBottomColor: SAND },
+    head: { flexDirection: "row", paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: FOREST },
+    rowLabel: { width: 170, paddingRight: 12, color: MUTED },
+    cell: { flexGrow: 1, flexBasis: 0, paddingRight: 8, textAlign: "right" },
+    headCell: { flexGrow: 1, flexBasis: 0, paddingRight: 8, textAlign: "right", color: FOREST },
+    asOf: { fontSize: 8, color: MUTED, marginTop: 2 },
+    netRow: { flexDirection: "row", paddingVertical: 8, borderTopWidth: 1, borderTopColor: FOREST },
+    netCell: { flexGrow: 1, flexBasis: 0, paddingRight: 8, textAlign: "right", fontFamily: "Times-Roman", fontSize: 13, color: FOREST },
+    columnNote: { flexGrow: 1, flexBasis: 0, paddingRight: 8, fontSize: 8, color: MUTED, textAlign: "right" },
+    notAdvice: { fontSize: 10, color: INK, marginBottom: 8 },
+    agent: { position: "absolute", left: 48, right: 48, bottom: 36, borderTopWidth: 0.5, borderTopColor: GOLD, paddingTop: 10 },
+    agentLine: { fontSize: 9, color: MUTED, marginBottom: 2 },
+  });
+  const last = text.rows.length - 1;
+  const NetsDocument = () => (
+    <Document title={`${text.title}, ${text.address}`}>
+      {text.groups.map((group, page) => (
+        <Page key={page} size="LETTER" orientation="landscape" style={styles.page}>
+          <Text style={styles.eyebrow}>ESTIMATE</Text>
+          <Text style={styles.title}>{text.heading}</Text>
+          <View style={styles.rule} />
+          <Text style={styles.meta}>{text.address}</Text>
+          {text.preparedFor ? <Text style={styles.meta}>{text.preparedFor}</Text> : null}
+          <Text style={styles.meta}>{text.preparedOn}</Text>
+          {/* Said once, on the first page: the same costs for every column, and what is not counted. */}
+          {page === 0
+            ? text.notes.map((note) => (
+                <Text key={note} style={styles.note}>
+                  {note}
+                </Text>
+              ))
+            : null}
+          <View style={styles.table}>
+            <View style={styles.head}>
+              <Text style={styles.rowLabel}> </Text>
+              {group.map((column) => (
+                <View key={column.offerId} style={styles.headCell}>
+                  <Text hyphenationCallback={(word) => [word]}>{column.label}</Text>
+                  <Text style={styles.asOf}>{column.asOf}</Text>
+                </View>
+              ))}
+            </View>
+            {text.rows.map((heading, row) => (
+              <View key={heading} style={row === last ? styles.netRow : styles.row} wrap={false}>
+                <Text style={styles.rowLabel}>{heading}</Text>
+                {group.map((column) => (
+                  <Text key={column.offerId} style={row === last ? styles.netCell : styles.cell}>
+                    {column.cells[row]}
+                  </Text>
+                ))}
+              </View>
+            ))}
+            {group.some((column) => column.note) ? (
+              <View style={styles.row} wrap={false}>
+                <Text style={styles.rowLabel}> </Text>
+                {group.map((column) => (
+                  <Text key={column.offerId} style={styles.columnNote}>
+                    {column.note ?? ""}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+          </View>
+          <View style={styles.agent} fixed>
+            <Text style={styles.notAdvice}>{text.notAdvice}</Text>
+            {text.agentLines.map((line, index) => (
+              <Text key={index} style={styles.agentLine}>{line}</Text>
+            ))}
+          </View>
+        </Page>
+      ))}
+    </Document>
+  );
+  const blob = await pdf(<NetsDocument />).toBlob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = pdfFileName(OFFER_NETS.pdfFileKind, text.address, input.preparedOn);
+  link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

@@ -2,7 +2,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { netSheetProblem, recordConcessionsFrom, recordPriceFrom } from "./lib/netSheet";
+import { concessionsFromLeftOut, netSheetProblem, recordConcessionsFrom, recordPriceFrom } from "./lib/netSheet";
 
 /**
  * The seller net sheet on a property: the agent's sale price and costs, saved as they typed them. Anyone in the
@@ -104,7 +104,7 @@ export const save = mutation({
      * screen took them (at the offer's updatedAt then); no take, the saved source kept; `keep`, the saved source's
      * figure kept by the agent after the offer changed it (the record is marked kept); null, typed or none;
      * "unknown", not known (a figure from an offer since removed and never saved, or a sheet that never knew).
-     * Left out: the sheet's record stays.
+     * Left out: the sheet's record stays while the line still holds its figure, and is cleared when it does not.
      */
     concessionsFrom: v.optional(
       v.union(
@@ -138,7 +138,7 @@ export const save = mutation({
       : undefined;
     const source =
       args.concessionsFrom === undefined
-        ? undefined
+        ? { concessionsFrom: concessionsFromLeftOut(existing, lines) as Doc<"sellerNetSheets">["concessionsFrom"] }
         : {
             concessionsFrom: recordConcessionsFrom(
               args.concessionsFrom,

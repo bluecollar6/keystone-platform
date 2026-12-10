@@ -2,6 +2,7 @@ import {
   CONCESSIONS_LABEL,
   concessionsLineAt,
   formatCents,
+  lineAmount,
   netSheetTotals,
   savedConcessionsFrom,
   sourceHolds,
@@ -115,4 +116,45 @@ export const OFFER_NETS = {
   leftOut: (count: number) => (count === 1 ? "1 withdrawn offer is left out." : `${count} withdrawn offers are left out.`),
   saveFirst: "Save first: these nets use the saved sheet.",
   asOf: (day: string) => `as it stood on ${day}`,
+  /** The rows, in order, the same on the screen and the PDF. */
+  rows: ["Offer price", "Seller concessions", "Other costs on the sheet", "Credits on the sheet", "Estimated net to the seller"],
+  noConcessions: "None listed",
+  blankNotCounted: (count: number) =>
+    count === 1
+      ? "1 line on the saved sheet has no amount yet and is not counted."
+      : `${count} lines on the saved sheet have no amount yet and are not counted.`,
+  pdfTitle: "Seller nets by offer",
+  pdfFileKind: "offer-nets",
 } as const;
+
+/** One column as it is said: the offer, the day its terms are from, the five figures, and a note under it. */
+export type OfferNetWords = { offerId: string; label: string; asOf: string; cells: string[]; note: string | null };
+
+/**
+ * Everything the block says, in order, for the screen and its PDF alike: the notes said once (the same costs, the
+ * sheet's own concessions figure when no column uses it, lines not counted, withdrawn offers left out), then a column
+ * per standing offer in the agent's order. `dayOf` writes a day as the screen does.
+ */
+export function offerNetsWords(nets: OfferNets, dayOf: (time: number) => string): { notes: string[]; columns: OfferNetWords[] } {
+  const blank = nets.columns[0]?.blank ?? 0;
+  const notes = [
+    OFFER_NETS.sameCosts,
+    ...(nets.sheetConcessionsCents !== undefined ? [OFFER_NETS.sheetConcessionsNotUsed(nets.sheetConcessionsCents)] : []),
+    ...(blank > 0 ? [OFFER_NETS.blankNotCounted(blank)] : []),
+    ...(nets.leftOut > 0 ? [OFFER_NETS.leftOut(nets.leftOut)] : []),
+  ];
+  const columns = nets.columns.map((column) => ({
+    offerId: column.offerId,
+    label: column.label,
+    asOf: OFFER_NETS.asOf(dayOf(column.termsAt)),
+    cells: [
+      formatCents(column.priceCents),
+      column.concessionsCents === 0 ? OFFER_NETS.noConcessions : lineAmount(column.concessionsCents, false),
+      lineAmount(column.costsCents, false),
+      lineAmount(column.creditsCents, true),
+      formatCents(column.netCents),
+    ],
+    note: column.escalationUpToCents !== undefined ? OFFER_NETS.escalation(column.escalationUpToCents) : null,
+  }));
+  return { notes, columns };
+}

@@ -8,6 +8,7 @@ import { FileText, Plus } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { OfferNetsBlock } from "./property-offer-nets";
 import type { FlyerAgent } from "@/lib/flyer-content";
 import {
   clearNetSheetDraft,
@@ -827,405 +828,409 @@ function NetSheetEditor({
   const describedBy = (id: string, help?: string) => [help, shownErrors[id] ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
 
   return (
-    <form onSubmit={submit} noValidate className="mt-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
-      {savedElsewhere ? (
-        <div role="status" className="mb-6 rounded-lg bg-warning-container px-4 py-3 text-sm text-warning">
-          <p>This net sheet was saved again somewhere else while you were changing it. Saving here replaces those figures with yours.</p>
-          <Button type="button" variant="link" className="mt-1 h-auto p-0 text-warning" onClick={() => fill(saved)}>
-            Show the saved figures instead
-          </Button>
-        </div>
-      ) : null}
-      <Label htmlFor="net-sheet-price">Sale price</Label>
-      <Input
-        id="net-sheet-price"
-        className="mt-1.5 max-w-xs tabular-nums"
-        inputMode="decimal"
-        value={priceText}
-        maxLength={20}
-        disabled={!canEdit}
-        aria-invalid={Boolean(shownErrors[PRICE]) || undefined}
-        aria-describedby={describedBy(PRICE, "net-sheet-price-help")}
-        onChange={(e) => typePrice(e.target.value)}
-        onBlur={() => touch(PRICE)}
-      />
-      <p id="net-sheet-price-help" className="mt-1.5 text-sm text-muted-foreground">
-        The price you are estimating for, like 425,000.
-      </p>
-      {error(PRICE)}
-      {canEdit && listPriceCents && sheet.salePriceCents !== listPriceCents ? (
-        <Button type="button" variant="link" className="h-auto p-0 decoration-gold/60" onClick={() => takeListPrice(listPriceCents)}>
-          Use the list price, {formatCents(listPriceCents)}
-        </Button>
-      ) : null}
-      {/* Where the price came from: said while the sale price is still that offer's. */}
-      <div role="status" className="text-sm">
-        {shownFrom ? fromLines(shownFrom.from, shownFrom.status) : null}
-        {atAsking && listPriceCents ? <p className="mt-3">{NET_SHEET_FROM_OFFER.askingPrice(listPriceCents)}</p> : null}
-        {/* The list price emptied an offer's concessions, or left a figure of unknown source: said while it still is so. */}
-        {emptied && !choice?.take && lineNow.kind === "empty" ? <p className="mt-3">{NET_SHEET_FROM_OFFER.listPriceEmptied(emptied)}</p> : null}
-        {check && !choice?.take && lineNow.kind === "unknown" ? <p className="mt-3">{NET_SHEET_FROM_OFFER.listPriceCheck(lineNow.cents)}</p> : null}
-        {/* "Check it" said about a figure whose source is not known: the agent can say it is right without retyping. */}
-        {canEdit && lineNow.kind === "unknown" && (shownFrom?.status.kind === "same" || (check && !choice?.take)) ? (
-          <Button type="button" variant="outline" size="sm" className="mt-2 min-h-11 sm:min-h-8" onClick={confirmFigure}>
-            {NET_SHEET_FROM_OFFER.figureIsRight}
-          </Button>
-        ) : null}
-        {/* A gone offer's concessions under a price that is not that offer's: said of the concessions only. */}
-        {heldSource && sourceGone && (!shownFrom || shownFrom.from.offerId !== heldSource.offerId) ? (
-          <p className="mt-3">
-            {sourceGone === "withdrawn"
-              ? NET_SHEET_FROM_OFFER.concessionsWithdrawn(labelNow(heldSource.offerId, heldSource.label), heldSource.cents, !canEdit)
-              : NET_SHEET_FROM_OFFER.concessionsRemoved(heldSource.label, heldSource.cents, !canEdit)}
-          </p>
-        ) : null}
-        {/* The line's offer changed its concessions: said, and the agent chooses. */}
-        {heldSource && concessionsChanged ? (
-          <div className="mt-3 rounded-lg bg-warning-container px-4 py-3 text-warning">
-            <p>{NET_SHEET_FROM_OFFER.concessionsChanged(concessionsChanged.label, concessionsChanged.concessionsCents, heldSource.cents)}</p>
-            {canEdit ? (
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => takeNewConcessions(concessionsChanged)}>
-                  {NET_SHEET_FROM_OFFER.takeNewConcessions(concessionsChanged.label)}
-                </Button>
-                <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => keepConcessions(heldSource)}>
-                  {NET_SHEET_FROM_OFFER.keepConcessions(heldSource.cents)}
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-      {canEdit && standing.length > 0 ? (
-        <div className="mt-5 max-w-md">
-          <Label htmlFor="net-sheet-offer">{NET_SHEET_FROM_OFFER.choose}</Label>
-          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
-            <NativeSelect
-              id="net-sheet-offer"
-              value={pickedOffer?._id ?? ""}
-              aria-describedby={notUsedYet || keepsEarlier ? "net-sheet-offer-note net-sheet-offer-help" : "net-sheet-offer-help"}
-              onChange={(e) => setPicked(e.target.value)}
-            >
-              {inUse ? null : <option value="">{NET_SHEET_FROM_OFFER.chooseOne}</option>}
-              {standing.map((offer) => (
-                <option key={offer._id} value={offer._id}>
-                  {NET_SHEET_FROM_OFFER.option(offer.label, offer.priceCents)}
-                </option>
-              ))}
-            </NativeSelect>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 sm:min-h-9"
-              disabled={!pickedOffer}
-              aria-describedby={pickedOffer ? undefined : "net-sheet-offer-first"}
-              onClick={() => pickedOffer && takeOffer(pickedOffer)}
-            >
-              {NET_SHEET_FROM_OFFER.use}
+    <>
+      <form onSubmit={submit} noValidate className="mt-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
+        {savedElsewhere ? (
+          <div role="status" className="mb-6 rounded-lg bg-warning-container px-4 py-3 text-sm text-warning">
+            <p>This net sheet was saved again somewhere else while you were changing it. Saving here replaces those figures with yours.</p>
+            <Button type="button" variant="link" className="mt-1 h-auto p-0 text-warning" onClick={() => fill(saved)}>
+              Show the saved figures instead
             </Button>
           </div>
-          <div aria-live="polite" className="text-sm">
-            {notUsedYet || keepsEarlier ? (
-              <p id="net-sheet-offer-note" className="mt-1.5">
-                {notUsedYet ? NET_SHEET_FROM_OFFER.notUsedYet : NET_SHEET_FROM_OFFER.keepsEarlier}
-              </p>
-            ) : !pickedOffer ? (
-              <p id="net-sheet-offer-first" className="mt-1.5 text-muted-foreground">
-                {NET_SHEET_FROM_OFFER.chooseOneFirst}
-              </p>
-            ) : null}
-          </div>
-          <p id="net-sheet-offer-help" className="mt-1.5 text-sm text-muted-foreground">
-            {NET_SHEET_FROM_OFFER.help}
-            {standing.length < offersNow.length ? ` ${NET_SHEET_FROM_OFFER.withdrawnLeftOut}` : ""}
-          </p>
-        </div>
-      ) : null}
-
-      <div className="mt-8 border-t pt-6">
-        <h3 className="font-display text-lg">Costs and credits</h3>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Use the figures from your title company and the seller. Nothing here is looked up or calculated from tax rates.
+        ) : null}
+        <Label htmlFor="net-sheet-price">Sale price</Label>
+        <Input
+          id="net-sheet-price"
+          className="mt-1.5 max-w-xs tabular-nums"
+          inputMode="decimal"
+          value={priceText}
+          maxLength={20}
+          disabled={!canEdit}
+          aria-invalid={Boolean(shownErrors[PRICE]) || undefined}
+          aria-describedby={describedBy(PRICE, "net-sheet-price-help")}
+          onChange={(e) => typePrice(e.target.value)}
+          onBlur={() => touch(PRICE)}
+        />
+        <p id="net-sheet-price-help" className="mt-1.5 text-sm text-muted-foreground">
+          The price you are estimating for, like 425,000.
         </p>
+        {error(PRICE)}
+        {canEdit && listPriceCents && sheet.salePriceCents !== listPriceCents ? (
+          <Button type="button" variant="link" className="h-auto p-0 decoration-gold/60" onClick={() => takeListPrice(listPriceCents)}>
+            Use the list price, {formatCents(listPriceCents)}
+          </Button>
+        ) : null}
+        {/* Where the price came from: said while the sale price is still that offer's. */}
+        <div role="status" className="text-sm">
+          {shownFrom ? fromLines(shownFrom.from, shownFrom.status) : null}
+          {atAsking && listPriceCents ? <p className="mt-3">{NET_SHEET_FROM_OFFER.askingPrice(listPriceCents)}</p> : null}
+          {/* The list price emptied an offer's concessions, or left a figure of unknown source: said while it still is so. */}
+          {emptied && !choice?.take && lineNow.kind === "empty" ? <p className="mt-3">{NET_SHEET_FROM_OFFER.listPriceEmptied(emptied)}</p> : null}
+          {check && !choice?.take && lineNow.kind === "unknown" ? <p className="mt-3">{NET_SHEET_FROM_OFFER.listPriceCheck(lineNow.cents)}</p> : null}
+          {/* "Check it" said about a figure whose source is not known: the agent can say it is right without retyping. */}
+          {canEdit && lineNow.kind === "unknown" && (shownFrom?.status.kind === "same" || (check && !choice?.take)) ? (
+            <Button type="button" variant="outline" size="sm" className="mt-2 min-h-11 sm:min-h-8" onClick={confirmFigure}>
+              {NET_SHEET_FROM_OFFER.figureIsRight}
+            </Button>
+          ) : null}
+          {/* A gone offer's concessions under a price that is not that offer's: said of the concessions only. */}
+          {heldSource && sourceGone && (!shownFrom || shownFrom.from.offerId !== heldSource.offerId) ? (
+            <p className="mt-3">
+              {sourceGone === "withdrawn"
+                ? NET_SHEET_FROM_OFFER.concessionsWithdrawn(labelNow(heldSource.offerId, heldSource.label), heldSource.cents, !canEdit)
+                : NET_SHEET_FROM_OFFER.concessionsRemoved(heldSource.label, heldSource.cents, !canEdit)}
+            </p>
+          ) : null}
+          {/* The line's offer changed its concessions: said, and the agent chooses. */}
+          {heldSource && concessionsChanged ? (
+            <div className="mt-3 rounded-lg bg-warning-container px-4 py-3 text-warning">
+              <p>{NET_SHEET_FROM_OFFER.concessionsChanged(concessionsChanged.label, concessionsChanged.concessionsCents, heldSource.cents)}</p>
+              {canEdit ? (
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                  <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => takeNewConcessions(concessionsChanged)}>
+                    {NET_SHEET_FROM_OFFER.takeNewConcessions(concessionsChanged.label)}
+                  </Button>
+                  <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => keepConcessions(heldSource)}>
+                    {NET_SHEET_FROM_OFFER.keepConcessions(heldSource.cents)}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        {canEdit && standing.length > 0 ? (
+          <div className="mt-5 max-w-md">
+            <Label htmlFor="net-sheet-offer">{NET_SHEET_FROM_OFFER.choose}</Label>
+            <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+              <NativeSelect
+                id="net-sheet-offer"
+                value={pickedOffer?._id ?? ""}
+                aria-describedby={notUsedYet || keepsEarlier ? "net-sheet-offer-note net-sheet-offer-help" : "net-sheet-offer-help"}
+                onChange={(e) => setPicked(e.target.value)}
+              >
+                {inUse ? null : <option value="">{NET_SHEET_FROM_OFFER.chooseOne}</option>}
+                {standing.map((offer) => (
+                  <option key={offer._id} value={offer._id}>
+                    {NET_SHEET_FROM_OFFER.option(offer.label, offer.priceCents)}
+                  </option>
+                ))}
+              </NativeSelect>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 sm:min-h-9"
+                disabled={!pickedOffer}
+                aria-describedby={pickedOffer ? undefined : "net-sheet-offer-first"}
+                onClick={() => pickedOffer && takeOffer(pickedOffer)}
+              >
+                {NET_SHEET_FROM_OFFER.use}
+              </Button>
+            </div>
+            <div aria-live="polite" className="text-sm">
+              {notUsedYet || keepsEarlier ? (
+                <p id="net-sheet-offer-note" className="mt-1.5">
+                  {notUsedYet ? NET_SHEET_FROM_OFFER.notUsedYet : NET_SHEET_FROM_OFFER.keepsEarlier}
+                </p>
+              ) : !pickedOffer ? (
+                <p id="net-sheet-offer-first" className="mt-1.5 text-muted-foreground">
+                  {NET_SHEET_FROM_OFFER.chooseOneFirst}
+                </p>
+              ) : null}
+            </div>
+            <p id="net-sheet-offer-help" className="mt-1.5 text-sm text-muted-foreground">
+              {NET_SHEET_FROM_OFFER.help}
+              {standing.length < offersNow.length ? ` ${NET_SHEET_FROM_OFFER.withdrawnLeftOut}` : ""}
+            </p>
+          </div>
+        ) : null}
 
-        {rows.length === 0 ? (
-          <p className="mt-5 text-sm text-muted-foreground">No costs or credits yet.</p>
-        ) : (
-          <ol className="mt-5 divide-y divide-border" aria-label="Costs and credits">
-            {rows.map((row, index) => {
-              const cents = totals.lines[index]?.cents ?? null;
-              const line = `line ${index + 1}`;
-              const hundredths = sheet.lines[index]?.percentHundredths;
-              const slip = hundredths !== undefined ? percentHint(row.value, hundredths, sheet.salePriceCents) : null;
-              const blank = !row.value.trim();
-              return (
-                <li key={row.key} className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-start sm:gap-4">
-                  <div className="min-w-0">
-                    <Label htmlFor={`${row.key}-label`}>Description</Label>
-                    <Input
-                      id={`${row.key}-label`}
-                      className="mt-1.5"
-                      value={row.label}
-                      maxLength={NET_SHEET_LABEL_MAX}
-                      disabled={!canEdit}
-                      aria-label={`Description, ${line}`}
-                      aria-invalid={Boolean(shownErrors[`${row.key}-label`]) || undefined}
-                      aria-describedby={describedBy(`${row.key}-label`)}
-                      onChange={(e) => change(row.key, { label: e.target.value })}
-                      onBlur={() => touch(`${row.key}-label`)}
-                    />
-                    {error(`${row.key}-label`)}
-                    <label className="mt-2.5 flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 shrink-0"
-                        checked={row.credit}
+        <div className="mt-8 border-t pt-6">
+          <h3 className="font-display text-lg">Costs and credits</h3>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Use the figures from your title company and the seller. Nothing here is looked up or calculated from tax rates.
+          </p>
+
+          {rows.length === 0 ? (
+            <p className="mt-5 text-sm text-muted-foreground">No costs or credits yet.</p>
+          ) : (
+            <ol className="mt-5 divide-y divide-border" aria-label="Costs and credits">
+              {rows.map((row, index) => {
+                const cents = totals.lines[index]?.cents ?? null;
+                const line = `line ${index + 1}`;
+                const hundredths = sheet.lines[index]?.percentHundredths;
+                const slip = hundredths !== undefined ? percentHint(row.value, hundredths, sheet.salePriceCents) : null;
+                const blank = !row.value.trim();
+                return (
+                  <li key={row.key} className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-start sm:gap-4">
+                    <div className="min-w-0">
+                      <Label htmlFor={`${row.key}-label`}>Description</Label>
+                      <Input
+                        id={`${row.key}-label`}
+                        className="mt-1.5"
+                        value={row.label}
+                        maxLength={NET_SHEET_LABEL_MAX}
                         disabled={!canEdit}
-                        aria-label={`Adds to what the seller receives, ${line}`}
-                        onChange={(e) => change(row.key, { credit: e.target.checked })}
+                        aria-label={`Description, ${line}`}
+                        aria-invalid={Boolean(shownErrors[`${row.key}-label`]) || undefined}
+                        aria-describedby={describedBy(`${row.key}-label`)}
+                        onChange={(e) => change(row.key, { label: e.target.value })}
+                        onBlur={() => touch(`${row.key}-label`)}
                       />
-                      Adds to what the seller receives
-                    </label>
-                  </div>
-                  <div className="min-w-0">
-                    <Label htmlFor={`${row.key}-value`}>{row.percent ? "Percent of the sale price" : "Amount in dollars"}</Label>
-                    <Input
-                      id={`${row.key}-value`}
-                      className="mt-1.5 tabular-nums"
-                      inputMode="decimal"
-                      value={row.value}
-                      maxLength={20}
-                      disabled={!canEdit}
-                      aria-label={`${row.percent ? "Percent of the sale price" : "Amount in dollars"}, ${line}`}
-                      aria-invalid={Boolean(shownErrors[`${row.key}-value`]) || undefined}
-                      aria-describedby={describedBy(`${row.key}-value`, `${row.key}-value-help${slip ? ` ${row.key}-value-slip` : ""}`)}
-                      onChange={(e) => change(row.key, { value: e.target.value })}
-                      onBlur={() => touch(`${row.key}-value`)}
-                    />
-                    <p id={`${row.key}-value-help`} className="mt-1.5 text-sm text-muted-foreground">
-                      {row.percent ? "Like 6 or 0.70" : "Like 1,250.50"}
-                    </p>
-                    {slip ? (
-                      <p id={`${row.key}-value-slip`} className="mt-1 text-sm text-muted-foreground">
-                        {slip}
-                      </p>
-                    ) : null}
-                    {error(`${row.key}-value`)}
-                    {/* Where this figure came from, while the Seller concessions line holds exactly an offer's. */}
-                    {lineNow.kind === "typed" && lineNow.keptFrom && index === concessionsAt ? (
-                      <p className="mt-1.5 text-sm text-muted-foreground">{NET_SHEET_FROM_OFFER.keptFromRow(lineNow.keptFrom.label, lineNow.keptFrom.cents)}</p>
-                    ) : null}
-                    {heldSource && index === concessionsAt ? (
-                      <p className="mt-1.5 text-sm text-muted-foreground">
-                        {NET_SHEET_FROM_OFFER.concessionsFrom(labelNow(heldSource.offerId, heldSource.label), heldSource.cents)}
-                      </p>
-                    ) : null}
-                    {noneListed && index === concessionsAt ? (
-                      <p className="mt-1.5 text-sm text-muted-foreground">{NET_SHEET_FROM_OFFER.noneListed}</p>
-                    ) : null}
-                    {/* A second line called Seller concessions: only the first is ever an offer's. */}
-                    {index !== concessionsAt && concessionsLineAt([row.label]) === 0 ? (
-                      <p className="mt-1.5 text-sm text-muted-foreground">
-                        {canEdit ? NET_SHEET_FROM_OFFER.secondConcessionsLine : NET_SHEET_FROM_OFFER.secondConcessionsLineViewer}
-                      </p>
-                    ) : null}
-                    {/* Joined pressable buttons, as the flyer's size pickers; 44 px tall to the finger on a phone. */}
-                    <div
-                      role="group"
-                      aria-label={`How ${row.label.trim() || line} is entered`}
-                      className="mt-2 inline-flex overflow-hidden rounded-md border border-input bg-paper"
-                    >
-                      {([false, true] as const).map((percent) => (
-                        <button
-                          key={String(percent)}
-                          type="button"
-                          aria-pressed={row.percent === percent}
-                          disabled={!canEdit}
-                          onClick={() => change(row.key, { percent })}
-                          className={`min-h-11 border-r border-input px-3 text-sm transition-colors last:border-r-0 disabled:opacity-60 sm:min-h-8 ${
-                            row.percent === percent ? "bg-primary text-primary-foreground" : "hover:bg-accent"
-                          }`}
-                        >
-                          {percent ? "% of price" : "Amount"}
-                        </button>
-                      ))}
-                    </div>
-                    {blank ? (
+                      {error(`${row.key}-label`)}
                       <label className="mt-2.5 flex items-center gap-2 text-sm">
                         <input
                           type="checkbox"
                           className="h-4 w-4 shrink-0"
-                          checked={row.unknown === true}
+                          checked={row.credit}
                           disabled={!canEdit}
-                          aria-label={`Show on the PDF as not yet known, ${line}`}
-                          onChange={(e) => change(row.key, { unknown: e.target.checked })}
+                          aria-label={`Adds to what the seller receives, ${line}`}
+                          onChange={(e) => change(row.key, { credit: e.target.checked })}
                         />
-                        Show on the PDF as not yet known
+                        Adds to what the seller receives
                       </label>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center justify-between gap-3 sm:block sm:pt-7 sm:text-right">
-                    <p className="text-sm tabular-nums">
-                      {cents !== null ? (
-                        lineAmount(cents, row.credit)
-                      ) : sheet.errors[`${row.key}-value`] ? (
-                        <span className="text-error">Cannot read this figure</span>
-                      ) : hundredths !== undefined ? (
-                        <span className="text-muted-foreground">Needs the sale price</span>
-                      ) : row.unknown ? (
-                        <span className="text-muted-foreground">not yet known</span>
-                      ) : noneListed && index === concessionsAt ? (
-                        <span className="text-muted-foreground">{NET_SHEET_FROM_OFFER.noneListedShort}</span>
-                      ) : (
-                        <span className="text-muted-foreground">not entered</span>
-                      )}
-                    </p>
-                    {canEdit ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="sm:mt-2"
-                        aria-label={`Remove ${row.label.trim() || line}`}
-                        onClick={() => setRows((current) => current.filter((other) => other.key !== row.key))}
+                    </div>
+                    <div className="min-w-0">
+                      <Label htmlFor={`${row.key}-value`}>{row.percent ? "Percent of the sale price" : "Amount in dollars"}</Label>
+                      <Input
+                        id={`${row.key}-value`}
+                        className="mt-1.5 tabular-nums"
+                        inputMode="decimal"
+                        value={row.value}
+                        maxLength={20}
+                        disabled={!canEdit}
+                        aria-label={`${row.percent ? "Percent of the sale price" : "Amount in dollars"}, ${line}`}
+                        aria-invalid={Boolean(shownErrors[`${row.key}-value`]) || undefined}
+                        aria-describedby={describedBy(`${row.key}-value`, `${row.key}-value-help${slip ? ` ${row.key}-value-slip` : ""}`)}
+                        onChange={(e) => change(row.key, { value: e.target.value })}
+                        onBlur={() => touch(`${row.key}-value`)}
+                      />
+                      <p id={`${row.key}-value-help`} className="mt-1.5 text-sm text-muted-foreground">
+                        {row.percent ? "Like 6 or 0.70" : "Like 1,250.50"}
+                      </p>
+                      {slip ? (
+                        <p id={`${row.key}-value-slip`} className="mt-1 text-sm text-muted-foreground">
+                          {slip}
+                        </p>
+                      ) : null}
+                      {error(`${row.key}-value`)}
+                      {/* Where this figure came from, while the Seller concessions line holds exactly an offer's. */}
+                      {lineNow.kind === "typed" && lineNow.keptFrom && index === concessionsAt ? (
+                        <p className="mt-1.5 text-sm text-muted-foreground">{NET_SHEET_FROM_OFFER.keptFromRow(lineNow.keptFrom.label, lineNow.keptFrom.cents)}</p>
+                      ) : null}
+                      {heldSource && index === concessionsAt ? (
+                        <p className="mt-1.5 text-sm text-muted-foreground">
+                          {NET_SHEET_FROM_OFFER.concessionsFrom(labelNow(heldSource.offerId, heldSource.label), heldSource.cents)}
+                        </p>
+                      ) : null}
+                      {noneListed && index === concessionsAt ? (
+                        <p className="mt-1.5 text-sm text-muted-foreground">{NET_SHEET_FROM_OFFER.noneListed}</p>
+                      ) : null}
+                      {/* A second line called Seller concessions: only the first is ever an offer's. */}
+                      {index !== concessionsAt && concessionsLineAt([row.label]) === 0 ? (
+                        <p className="mt-1.5 text-sm text-muted-foreground">
+                          {canEdit ? NET_SHEET_FROM_OFFER.secondConcessionsLine : NET_SHEET_FROM_OFFER.secondConcessionsLineViewer}
+                        </p>
+                      ) : null}
+                      {/* Joined pressable buttons, as the flyer's size pickers; 44 px tall to the finger on a phone. */}
+                      <div
+                        role="group"
+                        aria-label={`How ${row.label.trim() || line} is entered`}
+                        className="mt-2 inline-flex overflow-hidden rounded-md border border-input bg-paper"
                       >
-                        Remove
-                      </Button>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        )}
+                        {([false, true] as const).map((percent) => (
+                          <button
+                            key={String(percent)}
+                            type="button"
+                            aria-pressed={row.percent === percent}
+                            disabled={!canEdit}
+                            onClick={() => change(row.key, { percent })}
+                            className={`min-h-11 border-r border-input px-3 text-sm transition-colors last:border-r-0 disabled:opacity-60 sm:min-h-8 ${
+                              row.percent === percent ? "bg-primary text-primary-foreground" : "hover:bg-accent"
+                            }`}
+                          >
+                            {percent ? "% of price" : "Amount"}
+                          </button>
+                        ))}
+                      </div>
+                      {blank ? (
+                        <label className="mt-2.5 flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 shrink-0"
+                            checked={row.unknown === true}
+                            disabled={!canEdit}
+                            aria-label={`Show on the PDF as not yet known, ${line}`}
+                            onChange={(e) => change(row.key, { unknown: e.target.checked })}
+                          />
+                          Show on the PDF as not yet known
+                        </label>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center justify-between gap-3 sm:block sm:pt-7 sm:text-right">
+                      <p className="text-sm tabular-nums">
+                        {cents !== null ? (
+                          lineAmount(cents, row.credit)
+                        ) : sheet.errors[`${row.key}-value`] ? (
+                          <span className="text-error">Cannot read this figure</span>
+                        ) : hundredths !== undefined ? (
+                          <span className="text-muted-foreground">Needs the sale price</span>
+                        ) : row.unknown ? (
+                          <span className="text-muted-foreground">not yet known</span>
+                        ) : noneListed && index === concessionsAt ? (
+                          <span className="text-muted-foreground">{NET_SHEET_FROM_OFFER.noneListedShort}</span>
+                        ) : (
+                          <span className="text-muted-foreground">not entered</span>
+                        )}
+                      </p>
+                      {canEdit ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="sm:mt-2"
+                          aria-label={`Remove ${row.label.trim() || line}`}
+                          onClick={() => setRows((current) => current.filter((other) => other.key !== row.key))}
+                        >
+                          Remove
+                        </Button>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
 
-        {canEdit ? (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {onlyConcessions ? (
-              <Button type="button" variant="outline" onClick={addUsualLines}>
-                Start with the usual lines
+          {canEdit ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {onlyConcessions ? (
+                <Button type="button" variant="outline" onClick={addUsualLines}>
+                  Start with the usual lines
+                </Button>
+              ) : null}
+              <Button type="button" variant="outline" disabled={rows.length >= NET_SHEET_MAX_LINES} onClick={() => add([""])}>
+                <Plus className="h-4 w-4" strokeWidth={1.5} />
+                Add a line
               </Button>
-            ) : null}
-            <Button type="button" variant="outline" disabled={rows.length >= NET_SHEET_MAX_LINES} onClick={() => add([""])}>
-              <Plus className="h-4 w-4" strokeWidth={1.5} />
-              Add a line
-            </Button>
-          </div>
-        ) : null}
-        {rows.length >= NET_SHEET_MAX_LINES ? (
-          <p className="mt-2 text-sm text-muted-foreground">A net sheet holds up to {NET_SHEET_MAX_LINES} lines.</p>
-        ) : null}
-      </div>
+            </div>
+          ) : null}
+          {rows.length >= NET_SHEET_MAX_LINES ? (
+            <p className="mt-2 text-sm text-muted-foreground">A net sheet holds up to {NET_SHEET_MAX_LINES} lines.</p>
+          ) : null}
+        </div>
 
-      <div className="mt-8 border-t pt-6" aria-live="polite">
-        {sheet.errors[PRICE] ? (
-          <p className="text-sm text-muted-foreground">Fix the sale price to see the seller&apos;s net.</p>
-        ) : unreadable > 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {unreadable === 1
-              ? "Fix the figure that cannot be read to see the seller's net."
-              : "Fix the figures that cannot be read to see the seller's net."}
-          </p>
-        ) : totals.netCents === null ? (
-          <p className="text-sm text-muted-foreground">Enter the sale price to see the seller&apos;s net.</p>
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">Estimated net to the seller</p>
-            <p className="mt-1 font-display text-3xl tabular-nums">{formatCents(totals.netCents)}</p>
-            <p className="mt-1 text-sm tabular-nums text-muted-foreground">
-              Costs {formatCents(totals.costsCents)} · Credits {formatCents(totals.creditsCents)}
+        <div className="mt-8 border-t pt-6" aria-live="polite">
+          {sheet.errors[PRICE] ? (
+            <p className="text-sm text-muted-foreground">Fix the sale price to see the seller&apos;s net.</p>
+          ) : unreadable > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {unreadable === 1
+                ? "Fix the figure that cannot be read to see the seller's net."
+                : "Fix the figures that cannot be read to see the seller's net."}
             </p>
-            {totals.netCents < 0 ? (
-              <p className="mt-1 text-sm">{shortfallText(totals.netCents, totals.creditsCents)}</p>
-            ) : null}
-          </>
-        )}
-        {empty > 0 ? (
-          <p className="mt-1 text-sm text-muted-foreground">
-            {empty} {empty === 1 ? "line has" : "lines have"} no amount yet and {empty === 1 ? "is" : "are"} not counted.
-          </p>
-        ) : null}
-        {unreadable > 0 ? (
-          <p className="mt-1 text-sm text-muted-foreground">
-            {unreadable} {unreadable === 1 ? "line has a figure that cannot be read and is" : "lines have figures that cannot be read and are"} not counted.
-          </p>
-        ) : null}
-        <p className="mt-4 text-sm">{NET_SHEET_NOT_ADVICE}</p>
-      </div>
+          ) : totals.netCents === null ? (
+            <p className="text-sm text-muted-foreground">Enter the sale price to see the seller&apos;s net.</p>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">Estimated net to the seller</p>
+              <p className="mt-1 font-display text-3xl tabular-nums">{formatCents(totals.netCents)}</p>
+              <p className="mt-1 text-sm tabular-nums text-muted-foreground">
+                Costs {formatCents(totals.costsCents)} · Credits {formatCents(totals.creditsCents)}
+              </p>
+              {totals.netCents < 0 ? (
+                <p className="mt-1 text-sm">{shortfallText(totals.netCents, totals.creditsCents)}</p>
+              ) : null}
+            </>
+          )}
+          {empty > 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {empty} {empty === 1 ? "line has" : "lines have"} no amount yet and {empty === 1 ? "is" : "are"} not counted.
+            </p>
+          ) : null}
+          {unreadable > 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {unreadable} {unreadable === 1 ? "line has a figure that cannot be read and is" : "lines have figures that cannot be read and are"} not counted.
+            </p>
+          ) : null}
+          <p className="mt-4 text-sm">{NET_SHEET_NOT_ADVICE}</p>
+        </div>
 
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        {canEdit ? (
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          {canEdit ? (
+            <Button
+              type="submit"
+              disabled={saving || !changed || Boolean(mustChoose)}
+              aria-describedby={saveWhy ? "net-sheet-save-why" : mustChoose ? "net-sheet-must-choose" : undefined}
+            >
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          ) : null}
           <Button
-            type="submit"
-            disabled={saving || !changed || Boolean(mustChoose)}
-            aria-describedby={saveWhy ? "net-sheet-save-why" : mustChoose ? "net-sheet-must-choose" : undefined}
+            type="button"
+            variant="outline"
+            disabled={printing || !saved?.salePriceCents || changed || offerLock || Boolean(concessionsLock) || checking}
+            onClick={() => void download()}
           >
-            {saving ? "Saving…" : "Save"}
+            <FileText className="h-4 w-4" strokeWidth={1.5} />
+            {printing ? "Making the PDF…" : "Download PDF"}
           </Button>
+        </div>
+        {canEdit && changed ? <p className="mt-2 text-sm">{unsavedWords}</p> : null}
+        {canEdit && mustChoose ? (
+          <p id="net-sheet-must-choose" className="mt-2 text-sm text-muted-foreground">
+            {/* Withdrawn meanwhile: there is nothing above to choose, so the way out is said here (S12). */}
+            {mustChoose.offer.withdrawnAt === undefined
+              ? NET_SHEET_FROM_OFFER.chooseBeforeSave(mustChoose.offer.label)
+              : mustChoose.what === "figures"
+                ? NET_SHEET_FROM_OFFER.withdrawnBeforeSave(mustChoose.offer.label)
+                : NET_SHEET_FROM_OFFER.concessionsWithdrawnBeforeSave(mustChoose.offer.label)}
+          </p>
         ) : null}
-        <Button
-          type="button"
-          variant="outline"
-          disabled={printing || !saved?.salePriceCents || changed || offerLock || Boolean(concessionsLock) || checking}
-          onClick={() => void download()}
-        >
-          <FileText className="h-4 w-4" strokeWidth={1.5} />
-          {printing ? "Making the PDF…" : "Download PDF"}
-        </Button>
-      </div>
-      {canEdit && changed ? <p className="mt-2 text-sm">{unsavedWords}</p> : null}
-      {canEdit && mustChoose ? (
-        <p id="net-sheet-must-choose" className="mt-2 text-sm text-muted-foreground">
-          {/* Withdrawn meanwhile: there is nothing above to choose, so the way out is said here (S12). */}
-          {mustChoose.offer.withdrawnAt === undefined
-            ? NET_SHEET_FROM_OFFER.chooseBeforeSave(mustChoose.offer.label)
-            : mustChoose.what === "figures"
-              ? NET_SHEET_FROM_OFFER.withdrawnBeforeSave(mustChoose.offer.label)
-              : NET_SHEET_FROM_OFFER.concessionsWithdrawnBeforeSave(mustChoose.offer.label)}
-        </p>
-      ) : null}
-      {saveWhy ? (
-        <p id="net-sheet-save-why" className="mt-2 text-sm text-muted-foreground">
-          {NET_SHEET_FROM_OFFER.nothingToSave}
-        </p>
-      ) : null}
-      {canEdit && rows.length > 0 && !priceText.trim() ? (
-        <p className="mt-2 text-sm">The sale price is empty: the PDF cannot be made without it.</p>
-      ) : null}
-      {saved?.salePriceCents && !changed && (printsUnknown > 0 || leftOff > 0 || noneListed) ? (
-        <p className="mt-2 text-sm text-muted-foreground">
-          {[
-            printsUnknown > 0 ? `${printsUnknown} ${printsUnknown === 1 ? "line prints" : "lines print"} as not yet known.` : "",
-            leftOff > 0 ? `${leftOff} ${leftOff === 1 ? "line with no amount is" : "lines with no amount are"} left off the PDF.` : "",
-            noneListed ? NET_SHEET_FROM_OFFER.noneListedPdf : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        </p>
-      ) : null}
-      {!saved?.salePriceCents ? (
-        <p className="mt-2 text-sm text-muted-foreground">
-          {!canEdit
-            ? "There is no sale price on this net sheet yet."
-            : sheet.salePriceCents !== null
-              ? "Save to make the PDF."
-              : "Add the sale price and save to make the PDF."}
-        </p>
-      ) : changed ? (
-        <p className="mt-2 text-sm text-muted-foreground">Save first: the PDF shows the saved sheet.</p>
-      ) : checking ? (
-        <p className="mt-2 text-sm text-muted-foreground">{NET_SHEET_FROM_OFFER.checkingOffers}</p>
-      ) : offerLock && savedFrom ? (
-        <p className="mt-2 text-sm text-muted-foreground">
-          {canEdit ? NET_SHEET_FROM_OFFER.lock(labelNow(savedFrom.offerId, savedFrom.label)) : NET_SHEET_FROM_OFFER.lockViewer(labelNow(savedFrom.offerId, savedFrom.label))}
-        </p>
-      ) : concessionsLock ? (
-        <p className="mt-2 text-sm text-muted-foreground">
-          {canEdit
-            ? NET_SHEET_FROM_OFFER.concessionsLock(labelNow(concessionsLock.offerId, concessionsLock.label))
-            : NET_SHEET_FROM_OFFER.concessionsLockViewer(labelNow(concessionsLock.offerId, concessionsLock.label))}
-        </p>
-      ) : null}
-    </form>
+        {saveWhy ? (
+          <p id="net-sheet-save-why" className="mt-2 text-sm text-muted-foreground">
+            {NET_SHEET_FROM_OFFER.nothingToSave}
+          </p>
+        ) : null}
+        {canEdit && rows.length > 0 && !priceText.trim() ? (
+          <p className="mt-2 text-sm">The sale price is empty: the PDF cannot be made without it.</p>
+        ) : null}
+        {saved?.salePriceCents && !changed && (printsUnknown > 0 || leftOff > 0 || noneListed) ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {[
+              printsUnknown > 0 ? `${printsUnknown} ${printsUnknown === 1 ? "line prints" : "lines print"} as not yet known.` : "",
+              leftOff > 0 ? `${leftOff} ${leftOff === 1 ? "line with no amount is" : "lines with no amount are"} left off the PDF.` : "",
+              noneListed ? NET_SHEET_FROM_OFFER.noneListedPdf : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          </p>
+        ) : null}
+        {!saved?.salePriceCents ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {!canEdit
+              ? "There is no sale price on this net sheet yet."
+              : sheet.salePriceCents !== null
+                ? "Save to make the PDF."
+                : "Add the sale price and save to make the PDF."}
+          </p>
+        ) : changed ? (
+          <p className="mt-2 text-sm text-muted-foreground">Save first: the PDF shows the saved sheet.</p>
+        ) : checking ? (
+          <p className="mt-2 text-sm text-muted-foreground">{NET_SHEET_FROM_OFFER.checkingOffers}</p>
+        ) : offerLock && savedFrom ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {canEdit ? NET_SHEET_FROM_OFFER.lock(labelNow(savedFrom.offerId, savedFrom.label)) : NET_SHEET_FROM_OFFER.lockViewer(labelNow(savedFrom.offerId, savedFrom.label))}
+          </p>
+        ) : concessionsLock ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {canEdit
+              ? NET_SHEET_FROM_OFFER.concessionsLock(labelNow(concessionsLock.offerId, concessionsLock.label))
+              : NET_SHEET_FROM_OFFER.concessionsLockViewer(labelNow(concessionsLock.offerId, concessionsLock.label))}
+          </p>
+        ) : null}
+      </form>
+      {/* F-3: every standing offer's net side by side, from the saved sheet; read-only. */}
+      <OfferNetsBlock saved={saved} offers={offerList} changed={changed} address={address} sellerName={sellerName} agent={agent} />
+    </>
   );
 }

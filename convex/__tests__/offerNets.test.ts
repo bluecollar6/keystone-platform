@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OFFER_NETS, offerNets, type OfferNetsSheet } from "../lib/offerNets";
+import { OFFER_NETS, offerNets, offerNetsWords, type OfferNetsSheet } from "../lib/offerNets";
 import type { NetSheetLine, OfferNow } from "../lib/netSheet";
 
 // Every standing offer's net, side by side, from the saved sheet's costs: read-only, nothing ranked.
@@ -99,5 +99,54 @@ describe("offer nets", () => {
       .map((entry) => (typeof entry === "function" ? (entry as (value: number) => string)(1) : entry))
       .join(" ");
     expect(words).not.toMatch(/best|highest|recommend|winner|strongest|top/i);
+  });
+});
+
+describe("what the block and its PDF say (offerNetsWords)", () => {
+  const day = (time: number) => `day ${time}`;
+
+  it("says the same costs once, then each column's five figures and its note, in the agent's order", () => {
+    const lines = [
+      line("a", "Commission", { percentHundredths: 600 }),
+      line("b", "Title", { amountCents: 290_000 }),
+      line("h", "HOA credit", { credit: true, amountCents: 50_000 }),
+      line("x", "Survey"),
+      line("c", "Seller concessions", { amountCents: 450_000 }),
+    ];
+    const nets = offerNets(sheet(lines, { concessionsFrom: null }), [
+      offer("A", 40_000_000, { concessionsCents: 600_000 }),
+      offer("B", 41_500_000, { escalationUpToCents: 43_000_000, updatedAt: 2_000 }),
+      offer("W", 50_000_000, { withdrawnAt: 5 }),
+    ]);
+    const words = offerNetsWords(nets, day);
+    expect(words.notes).toEqual([
+      OFFER_NETS.sameCosts,
+      "Seller concessions here are each offer's own; the $4,500.00 on this sheet's Seller concessions line is not used.",
+      "1 line on the saved sheet has no amount yet and is not counted.",
+      "1 withdrawn offer is left out.",
+    ]);
+    expect(words.columns).toEqual([
+      {
+        offerId: "A",
+        label: "Offer A",
+        asOf: "as it stood on day 1000",
+        cells: ["$400,000.00", "-$6,000.00", "-$26,900.00", "+$500.00", "$367,600.00"],
+        note: null,
+      },
+      {
+        offerId: "B",
+        label: "Offer B",
+        asOf: "as it stood on day 2000",
+        cells: ["$415,000.00", "None listed", "-$27,800.00", "+$500.00", "$387,700.00"],
+        note: "This offer can escalate up to $430,000.00; this net is at its offer price.",
+      },
+    ]);
+    expect(OFFER_NETS.rows).toEqual(["Offer price", "Seller concessions", "Other costs on the sheet", "Credits on the sheet", "Estimated net to the seller"]);
+  });
+
+  it("says nothing extra when there is nothing to say", () => {
+    const words = offerNetsWords(offerNets(sheet([line("b", "Title", { amountCents: 100_000 })]), [offer("1", 40_000_000)]), day);
+    expect(words.notes).toEqual([OFFER_NETS.sameCosts]);
+    expect(OFFER_NETS.blankNotCounted(2)).toBe("2 lines on the saved sheet have no amount yet and are not counted.");
   });
 });

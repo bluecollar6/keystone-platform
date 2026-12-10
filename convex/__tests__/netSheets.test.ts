@@ -440,6 +440,35 @@ describe("seller net sheet: from an offer", () => {
     expect(await save({ offerId, take: { termsAt: nowAt } })).toBeNull();
   });
 
+  it("S16: a save that leaves the record out keeps it while the line holds its figure, and clears it when the line does not; typed stays typed", async () => {
+    const { owner, house, offerId, offerAt } = await withOffer();
+    const read = async () => (await owner.query(api.netSheets.get, { propertyId: house }))!;
+    const save = async (cents: number | undefined, record: Record<string, unknown>) => {
+      const before = await owner.query(api.netSheets.get, { propertyId: house });
+      await owner.mutation(api.netSheets.save, {
+        propertyId: house, salePriceCents: 40_000_000, priceFrom: null, basedOn: before?.updatedAt ?? null,
+        lines: [line("c", { label: "Seller concessions", ...(cents !== undefined ? { amountCents: cents } : {}) })], ...record,
+      } as never);
+      return await read();
+    };
+    const taken = { concessionsFrom: { offerId, take: { termsAt: offerAt } } };
+    const record = { offerId, label: "Offer 2", cents: 600_000, termsAt: offerAt };
+    for (const other of [650_000, undefined]) {
+      expect((await save(600_000, taken)).concessionsFrom).toEqual(record);
+      expect((await save(600_000, {})).concessionsFrom).toEqual(record);
+      // Another figure, or none: not known, so it is never called The offer's, nor "typed".
+      expect(await save(other, {})).not.toHaveProperty("concessionsFrom");
+      // And the old figure typed back by such a save does not bring the record back.
+      expect(await save(600_000, {})).not.toHaveProperty("concessionsFrom");
+    }
+    // Kept ones the same.
+    await save(600_000, taken);
+    expect((await save(600_000, { concessionsFrom: { offerId, keep: true } })).concessionsFrom).toMatchObject({ kept: true });
+    expect(await save(650_000, {})).not.toHaveProperty("concessionsFrom");
+    expect((await save(650_000, { concessionsFrom: null })).concessionsFrom).toBeNull();
+    expect((await save(700_000, {})).concessionsFrom).toBeNull();
+  });
+
   it("S9: keeping figures after the offer changed again meanwhile is refused; the figures the agent saw are the ones kept", async () => {
     const { owner, t, offerId, offerAt, terms, saveAs } = await withOffer();
     await saveAs(41_500_000, { offerId, take: { termsAt: offerAt } });

@@ -299,22 +299,38 @@ export function lineSignature(lines: NetSheetLine[]): string {
 }
 
 /**
- * Where a saved sheet's concessions figure came from: its record (an offer; or null, typed or none, which stays
- * typed). A sheet saved before the record was kept (absent) credits the offer its price came from, while its line
- * holds exactly that offer's figure (what the sheet already said of it); otherwise nothing is known (undefined).
+ * Where a saved sheet's concessions figure came from: its record (null, typed or none, which stays typed; or an
+ * offer, only while the line still holds exactly that figure: a record beside another figure says nothing of it, S16).
+ * A sheet with no such record credits the offer its price came from, while its line holds exactly that offer's figure
+ * (what the sheet already said of it); otherwise nothing is known (undefined). The screen, the PDF and the nets all
+ * ask this, never the stored record.
  */
 export function savedConcessionsFrom(sheet: {
   priceFrom?: PriceFrom | null;
   concessionsFrom?: ConcessionsFrom | null;
   lines: NetSheetLine[];
 }): ConcessionsFrom | null | undefined {
-  if (sheet.concessionsFrom !== undefined) return sheet.concessionsFrom;
+  if (sheet.concessionsFrom === null) return null;
+  const line = concessionsLine(sheet.lines);
+  if (sourceHolds(sheet.concessionsFrom, line)) return sheet.concessionsFrom;
   const from = sheet.priceFrom;
   if (from && from.concessionsCents !== undefined) {
     const inferred = { offerId: from.offerId, label: from.label, cents: from.concessionsCents, termsAt: from.termsAt };
-    if (sourceHolds(inferred, concessionsLine(sheet.lines))) return inferred;
+    if (sourceHolds(inferred, line)) return inferred;
   }
-  return sheet.concessionsFrom;
+  return undefined;
+}
+
+/**
+ * The record after a save that says nothing of it (a screen from before it was kept, or a direct call): it stays while
+ * the saved line still holds its figure, and is cleared (not known, never "typed") when it does not.
+ */
+export function concessionsFromLeftOut(
+  existing: { concessionsFrom?: ConcessionsFrom | null } | null,
+  lines: NetSheetLine[],
+): ConcessionsFrom | null | undefined {
+  const record = existing?.concessionsFrom;
+  return record && !sourceHolds(record, concessionsLine(lines)) ? undefined : record;
 }
 
 /** What a saved sheet tells the screen about its line. */
