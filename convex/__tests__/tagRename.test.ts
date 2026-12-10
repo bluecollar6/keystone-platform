@@ -115,7 +115,7 @@ describe("E-f1: what a rename can be", () => {
   });
 });
 
-describe("E-f1b: newsletters not sent yet and campaigns follow a rename or removal", () => {
+describe("E-f1b: newsletters that can still go to somebody and campaigns follow a rename or removal", () => {
   type Status = "draft" | "scheduled" | "sending" | "sent" | "failed";
   const withNewsletters = async () => {
     const all = await setup();
@@ -130,17 +130,25 @@ describe("E-f1b: newsletters not sent yet and campaigns follow a rename or remov
     return { ...all, newsletter, campaign, aimed, starts };
   };
 
-  it("drafts and scheduled ones go to the new name, once; sending, sent and failed ones and another workspace's stay", async () => {
-    const { owner, orgB, newsletter, aimed } = await withNewsletters();
+  it("drafts, scheduled, sending and stopped ones go to the new name, once; one that is over or failed and another workspace's stay", async () => {
+    const { t, owner, orgB, newsletter, aimed } = await withNewsletters();
+    const sending = await newsletter(["Lead"], "sending");
+    const stopped = await newsletter(["Lead", "Seller"], "sent");
+    await t.run((ctx) => ctx.db.patch(stopped, { stoppedEarly: true, stopReason: "stopped" }));
     const draft = await newsletter(["Seller", "Lead"], "draft");
     const both = await newsletter(["Lead", "Leads"], "scheduled");
     const apart = await newsletter(["Seller"], "scheduled");
-    const kept = [await newsletter(["Lead"], "sending"), await newsletter(["Lead"], "sent"), await newsletter(["Lead"], "failed"), await newsletter(["Lead"], "draft", orgB)];
+    const kept = [await newsletter(["Lead"], "sent"), await newsletter(["Lead"], "failed"), await newsletter(["Lead"], "draft", orgB)];
     await owner.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" });
     expect([...((await aimed(draft)) ?? [])].sort()).toEqual(["Leads", "Seller"]);
     expect(await aimed(both)).toEqual(["Leads"]);
     expect(await aimed(apart)).toEqual(["Seller"]);
     for (const id of kept) expect(await aimed(id)).toEqual(["Lead"]);
+    expect(await aimed(sending)).toEqual(["Leads"]);
+    expect(await aimed(stopped)).toEqual(["Leads", "Seller"]);
+    // Removed with nothing in its place: one under way keeps it, to say who it went to.
+    await owner.mutation(api.tags.remove, { tagName: "Leads" });
+    expect([await aimed(sending), await aimed(stopped), await aimed(both)]).toEqual([["Leads"], ["Leads", "Seller"], []]);
   });
 
   it("a newsletter whose only tag is removed goes to nobody, never to everyone; moved onto another tag it goes there", async () => {
@@ -163,7 +171,7 @@ describe("E-f1b: newsletters not sent yet and campaigns follow a rename or remov
       await t.run(async (ctx) => {
         for (let i = 0; i < 230; i++) {
           await ctx.db.insert("newsletters", {
-            organizationId: orgA, name: `N ${i}`, subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Lead"], status: i % 2 ? "draft" : "scheduled", createdAt: i,
+            organizationId: orgA, name: `N ${i}`, subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Lead"], status: (["scheduled", "sending", "draft"] as const)[i % 3], createdAt: i,
           });
         }
       });

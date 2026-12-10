@@ -153,13 +153,14 @@ describe("the list", () => {
     state.list = [
       row("all", { stats: stats(60) }),
       row("some", { stats: stats(20), stoppedEarly: true, stopReason: "busy" }),
+      row("fewer", { stats: stats(20) }),
       row("none", { stats: stats(0), unconfirmed: 20, stoppedEarly: true, stopReason: "stopped" }),
       row("doubt", { stats: stats(0), unconfirmed: 60 }),
     ];
     render(<NewslettersPage />);
     const badge = (name: string, word: string) => within(screen.getByRole("link", { name }).closest("li")!).getByText(word);
     expect(badge("all", "Sent").className).toContain("success");
-    for (const [name, word] of [["some", "Sent to some"], ["none", "Not confirmed"], ["doubt", "Not confirmed"]]) {
+    for (const [name, word] of [["some", "Sent to some"], ["fewer", "Sent to some"], ["none", "Not confirmed"], ["doubt", "Not confirmed"]]) {
       expect(badge(name, word).className).not.toContain("success");
     }
   });
@@ -231,6 +232,27 @@ describe("writing one", () => {
       { name: "newsletters:create", args: { name: "March", subject: "", body: "", recipientFilter: "tags", recipientTags: ["Buyer"] } },
     ]);
     expect(state.push).toHaveBeenCalledWith("/dashboard/newsletters/n9");
+  });
+
+  it("a second press after the draft is made, while its page still loads, makes no second draft; after a refused save it tries again", async () => {
+    state.results["newsletters:create"] = "n9";
+    state.failures["newsletters:create"] = "The name is taken.";
+    render(<NewNewsletterPage />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "March" } });
+    await press("Save and go on");
+    expect(screen.getByRole("alert")).toHaveTextContent("The name is taken.");
+    expect(state.push).not.toHaveBeenCalled();
+    state.failures = {};
+    const button = screen.getByRole("button", { name: "Save and go on" });
+    await press("Save and go on");
+    expect(called("newsletters:create")).toHaveLength(2);
+    expect(state.push).toHaveBeenCalledTimes(1);
+    // The server has answered; the new page is not here yet.
+    expect(button).toBeDisabled();
+    await act(async () => void fireEvent.click(button));
+    await act(async () => void fireEvent.submit(button.closest("form")!));
+    expect(called("newsletters:create")).toHaveLength(2);
+    expect(state.push).toHaveBeenCalledTimes(1);
   });
 
   it("has no grey example text in any box", () => {

@@ -91,13 +91,15 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
   const changed = !same(form, loaded);
   // Set at once, where `busy` waits for the next drawing: two quick presses do one thing.
   const working = useRef(false);
-  const once = async (work: () => Promise<void>) => {
+  // Work that ends with "leaving" never lets go: this page stays on the screen until the next one has loaded.
+  const once = async (work: () => Promise<"leaving" | void>) => {
     if (working.current) return;
     working.current = true;
+    let end: "leaving" | void = undefined;
     try {
-      await work();
+      end = await work();
     } finally {
-      working.current = false;
+      if (end !== "leaving") working.current = false;
     }
   };
 
@@ -182,7 +184,7 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
     return newsletterVersion({ ...newsletter, ...words, ...choice });
   }
 
-  async function submit() {
+  async function submit(): Promise<"leaving" | void> {
     setError("");
     if (FIELDS.some((field) => saveProblems[field])) {
       setTried("save");
@@ -198,12 +200,12 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
         setLoaded(form);
         toast.success("Draft saved. Next: send it now, or pick a time.");
         router.push(`${NEWSLETTERS}/${id}`);
+        return "leaving";
       }
     } catch (cause) {
       setError(serverMessage(cause, "The newsletter could not be saved. Try again."));
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   }
 
   // Why it cannot be sent at all now; what is missing from the form is said in the form when Send is pressed.
@@ -267,12 +269,13 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
     }
   }
 
-  async function removeIt(id: Id<"newsletters">) {
+  async function removeIt(id: Id<"newsletters">): Promise<"leaving" | void> {
     setBusy("deleting");
     try {
       await remove({ id });
       toast.success("Newsletter deleted");
       router.push(NEWSLETTERS);
+      return "leaving";
     } catch (cause) {
       setBusy(null);
       setAsking(null);

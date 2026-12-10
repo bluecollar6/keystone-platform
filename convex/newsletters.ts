@@ -551,10 +551,13 @@ async function endSend(ctx: MutationCtx, newsletter: Doc<"newsletters">, reason?
   const gone = (newsletter.stats?.sent ?? 0) + (newsletter.unconfirmed ?? 0);
   // Everyone was gone through and the service refused every one of them.
   const why: EndReason | undefined = reason ?? (gone === 0 && refused > 0 ? "refused" : undefined);
+  // Fewer may have been left to send to than were counted when Send was pressed (they asked to stop, or their tag was
+  // removed): the count stays, so the end says so. More can only be when the count stopped at the most it reads.
+  const counted = Math.max(newsletter.recipientCount ?? 0, gone + refused);
   const over = { sendAfter: undefined, lastPageAt: undefined };
   let ended: Partial<Doc<"newsletters">>;
   if (gone > 0) {
-    ended = { status: "sent", sentAt: Date.now(), ...(why ? { stoppedEarly: true, stopReason: stopReasonOf(why) } : { recipientCount: gone + refused }) };
+    ended = { status: "sent", sentAt: Date.now(), ...(why ? { stoppedEarly: true, stopReason: stopReasonOf(why) } : { recipientCount: counted }) };
   } else if (!why) {
     ended = { status: "failed", failedReason: "no_recipients" };
   } else {
@@ -564,9 +567,9 @@ async function endSend(ctx: MutationCtx, newsletter: Doc<"newsletters">, reason?
       : { status: "failed", failedReason: "not_sent", ...(stopped === "not_ready" ? {} : { stopReason: stopped }) };
   }
   await ctx.db.patch(newsletter._id, { ...over, ...ended });
-  // Nobody may be watching. Not for a stop by hand (those in hand are still being settled), nor when everyone was gone
-  // through, some certainly got it and nobody is in doubt.
-  if (why === "stopped" || (!why && (newsletter.stats?.sent ?? 0) > 0 && !newsletter.unconfirmed)) return;
+  // Nobody may be watching. Not for a stop by hand (those in hand are still being settled), nor when everyone counted
+  // was gone through, some certainly got it and nobody is in doubt.
+  if (why === "stopped" || (!why && (newsletter.stats?.sent ?? 0) > 0 && !newsletter.unconfirmed && gone + refused >= counted)) return;
   await ctx.db.insert("alerts", {
     organizationId: newsletter.organizationId,
     type: "system",

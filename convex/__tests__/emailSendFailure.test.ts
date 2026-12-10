@@ -597,14 +597,22 @@ describe("newsletters that are refused", () => {
     expect(new Set(idempotencyKeys(fetch)).size).toBe(7);
   });
 
-  it("records how many it was actually sent to, not the count taken when it was scheduled", async () => {
+  it("fewer left to send to than were counted when it was scheduled: the count stays and the agent is told; more, and it is how many got it", async () => {
     const { t, newsletterId, send, newsletter } = await setup(3);
-    await t.run((ctx) => ctx.db.patch(newsletterId, { recipientCount: 99 }));
+    await t.run((ctx) => ctx.db.patch(newsletterId, { recipientCount: 5 }));
     stubResend(accepted);
 
     await send();
 
-    expect(await newsletter()).toMatchObject({ status: "sent", recipientCount: 3, stats: { sent: 3 } });
+    expect(await newsletter()).toMatchObject({ status: "sent", recipientCount: 5, stats: { sent: 3 } });
+    const told = () => t.run(async (ctx) => (await ctx.db.query("alerts").collect()).map((alert) => alert.message));
+    expect(await told()).toEqual([expect.stringContaining("did not go to everyone. 3 of 5 were sent. The rest were not sent.")]);
+
+    const other = await setup(3);
+    await other.t.run((ctx) => ctx.db.patch(other.newsletterId, { recipientCount: 2 }));
+    await other.send();
+    expect(await other.newsletter()).toMatchObject({ status: "sent", recipientCount: 3, stats: { sent: 3 } });
+    expect(await other.t.run((ctx) => ctx.db.query("alerts").collect())).toEqual([]);
   });
 
   it("is marked failed, not sent, when every email is refused, and the agent is told", async () => {

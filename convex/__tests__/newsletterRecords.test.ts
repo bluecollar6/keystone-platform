@@ -4,6 +4,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { countsAsContact } from "../lib/lastContacted";
 import { PAGE_PEOPLE } from "../newsletters";
+import { sendingLine, sentWord } from "../lib/newsletterText";
 import { REPLIES_TO, createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
 // The product's own web address is set up, so its unsubscribe links are real (lib/marketingReady).
@@ -332,6 +333,70 @@ describe("what stops everyone stops the send, and it can carry on", () => {
     expect(await newsletter()).toMatchObject({ status: "sent", stats: { sent: PAGE_PEOPLE + 5 }, unconfirmed: 0, recipientCount: PAGE_PEOPLE + 5 });
   });
 
+  describe("its tag changes while it is under way", () => {
+    const PEOPLE = PAGE_PEOPLE * 2 + 5;
+    /** Aimed at Buyers, whom everyone is; its first page has gone. */
+    const underWay = async () => {
+      const all = await setup(PEOPLE);
+      const stub = stubResend();
+      await all.t.run(async (ctx) => {
+        for (const id of all.contacts) await ctx.db.patch(id, { tags: ["Buyers"] });
+        await ctx.db.patch(all.newsletterId, { recipientFilter: "tags", recipientTags: ["Buyers"], sendStartedAt: Date.now() });
+      });
+      const page = await all.t.mutation(internal.newsletters.claimPage, { newsletterId: all.newsletterId });
+      if (page.is !== "page") throw new Error("nobody was taken");
+      await all.t.mutation(internal.newsletters.settle, { newsletterId: all.newsletterId, results: page.people.map(({ rowId }) => ({ rowId, is: "sent" as const })) });
+      const reached = async () => new Set((await rows(all.t)).map((row) => row.contactId)).size;
+      return { ...all, ...stub, reached };
+    };
+
+    it("renamed while it is sending: it goes on to the rest, once each", { timeout: HEAVY_TEST_MS }, async () => {
+      const { t, send, sent, newsletter, reached, asA } = await underWay();
+      await asA.mutation(api.tags.rename, { oldName: "Buyers", newName: "Clients" });
+      await send();
+      expect(sent).toHaveLength(PEOPLE - PAGE_PEOPLE);
+      expect([await reached(), (await rows(t)).length]).toEqual([PEOPLE, PEOPLE]);
+      expect(await newsletter()).toMatchObject({ status: "sent", recipientTags: ["Clients"], recipientCount: PEOPLE, stats: { sent: PEOPLE } });
+      expect(await alerts(t)).toEqual([]);
+    });
+
+    it("removed while it is sending: it reaches nobody else, says how many were not sent, and tells the agent", { timeout: HEAVY_TEST_MS }, async () => {
+      const { t, send, sent, newsletter, asA } = await underWay();
+      await asA.mutation(api.tags.remove, { tagName: "Buyers" });
+      await send();
+      expect(sent).toEqual([]);
+      const line = `${PAGE_PEOPLE} of ${PEOPLE} were sent. The rest were not sent. They could not get it any more: they may have asked to stop, been deleted or lost the tag.`;
+      const ended = (await newsletter())!;
+      expect(ended).toMatchObject({ status: "sent", recipientTags: ["Buyers"], recipientCount: PEOPLE, stats: { sent: PAGE_PEOPLE } });
+      expect([sendingLine(ended), sentWord(ended)]).toEqual([line, "Sent to some"]);
+      expect(await alerts(t)).toEqual([`Your newsletter "March" did not go to everyone. ${line}`]);
+    });
+
+    it("removed with its people moved to another tag: it goes on to them", { timeout: HEAVY_TEST_MS }, async () => {
+      const { send, newsletter, reached, asA } = await underWay();
+      await asA.mutation(api.tags.remove, { tagName: "Buyers", reassignTo: "Clients" });
+      await send();
+      expect(await reached()).toBe(PEOPLE);
+      expect(await newsletter()).toMatchObject({ recipientTags: ["Clients"], stats: { sent: PEOPLE } });
+    });
+
+    it("stopped, renamed, then carried on: only the rest get it", { timeout: HEAVY_TEST_MS }, async () => {
+      const { t, newsletterId, sent, newsletter, reached, asA } = await underWay();
+      await asA.mutation(api.newsletters.stop, { id: newsletterId });
+      await asA.mutation(api.tags.rename, { oldName: "Buyers", newName: "Clients" });
+      // Carrying on starts the sender itself: a second one beside it would find the first one's page still in hand.
+      await quickly(async () => {
+        await asA.mutation(api.newsletters.carryOn, { id: newsletterId });
+        await vi.waitFor(async () => expect((await newsletter())?.status).toBe("sent"), { timeout: 10_000 });
+      });
+      expect(sent).toHaveLength(PEOPLE - PAGE_PEOPLE);
+      expect([await reached(), (await rows(t)).length]).toEqual([PEOPLE, PEOPLE]);
+      expect(await newsletter()).toMatchObject({ status: "sent", recipientTags: ["Clients"], stats: { sent: PEOPLE } });
+      expect((await newsletter())?.stoppedEarly).toBeUndefined();
+      expect(await alerts(t)).toEqual([]);
+    });
+  });
+
   it("one mailbox gets one copy, whatever its capitals and however far apart, also after carrying on; another newsletter still reaches it", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, orgA, contacts, newsletterId, send, newsletter, asA } = await setup(PAGE_PEOPLE + 5);
     const { sent, state } = stubResend((to) => (to === "p3@example.com" ? "refuse" : "ok"));
@@ -342,6 +407,7 @@ describe("what stops everyone stops the send, and it can carry on", () => {
     });
     const people = PAGE_PEOPLE + 5 - 3;
     expect(await asA.query(api.newsletters.getSendCount, { id: newsletterId })).toEqual({ count: people, more: false, sharing: 3 });
+    await t.run((ctx) => ctx.db.patch(newsletterId, { recipientCount: people })); // as Send counts it
     await send();
     const toFirst = () => sent.filter((email) => email.to.trim().toLowerCase() === "p0@example.com");
     expect(toFirst().map((email) => email.to)).toEqual(["p0@example.com"]);

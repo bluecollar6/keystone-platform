@@ -207,7 +207,7 @@ describe("E-f1: Settings → Tags renames for real, one name at a time", () => {
     { name: "Buyer", count: 37 },
     { name: "Lead", count: 5 },
   ];
-  const newsletters = "Newsletters waiting to go to Lead will go to everyone tagged Buyer.";
+  const newsletters = "Newsletters waiting to go to Lead, and any being sent now, will go to everyone tagged Buyer.";
   const choose = (name: string) => {
     const picker = screen.getByRole("combobox");
     fireEvent.mouseDown(picker);
@@ -237,7 +237,7 @@ describe("E-f1: Settings → Tags renames for real, one name at a time", () => {
 
   it.each([
     { on: [], alone: "", moved: "" },
-    { on: ["newsletters"], alone: "A newsletter waiting to go only to Lead will go to nobody.", moved: newsletters },
+    { on: ["newsletters"], alone: "A newsletter waiting to go only to Lead will go to nobody, and one being sent now stops there.", moved: newsletters },
   ])("before Delete, says who a waiting newsletter will go to: $on", ({ on, alone, moved }) => {
     state.on = on;
     state.tags = twoTags;

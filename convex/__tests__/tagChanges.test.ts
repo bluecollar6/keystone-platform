@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
-import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestConvex, createTestOrg, makeIdentity, signInOnline } from "./helpers.test";
 import { TAG_CHANGE_BUSY, TAG_CHANGE_FIRST_ROWS, TAG_CHANGE_MAX_RESUMES, TAG_CHANGE_STUCK_MS, stoppedTagChangeMessage } from "../tags";
 
 /** These tests seed hundreds or thousands of rows: on a loaded machine they can take longer than the 5 s default. */
@@ -59,19 +59,22 @@ describe("tag rename and removal", () => {
     expect(await changes(t)).toHaveLength(0);
   });
 
-  it("E-f1b: while it runs a waiting newsletter goes to both names; at the end only the new one, a draft made meanwhile too", { timeout: HEAVY_TEST_MS }, async () => {
+  it("E-f1b: while it runs a newsletter waiting or being sent goes to both names; at the end only the new one, a draft made meanwhile too", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, org, asA, settle } = await workspace(1300, () => ["Lead"]);
-    const newsletter = () =>
+    const newsletter = (status: "scheduled" | "sending" = "scheduled") =>
       t.run((ctx) =>
-        ctx.db.insert("newsletters", { organizationId: org, name: "N", subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Lead"], status: "scheduled", createdAt: 1 }),
+        ctx.db.insert("newsletters", { organizationId: org, name: "N", subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Lead"], status, createdAt: 1 }),
       );
     const aimed = async (id: Awaited<ReturnType<typeof newsletter>>) => (await t.run((ctx) => ctx.db.get(id)))?.recipientTags;
     const before = await newsletter();
+    const sending = await newsletter("sending");
     expect(await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" })).toMatchObject({ done: false });
     expect(await aimed(before)).toEqual(["Lead", "Prospect"]);
+    expect(await aimed(sending)).toEqual(["Lead", "Prospect"]);
     const meanwhile = await newsletter();
     await settle();
     expect(await aimed(before)).toEqual(["Prospect"]);
+    expect(await aimed(sending)).toEqual(["Prospect"]);
     expect(await aimed(meanwhile)).toEqual(["Prospect"]);
   });
 
@@ -232,14 +235,13 @@ describe("tags written while a change is still going through the contacts come o
     await settle();
   });
 
-  it("an open-house sign-in during a rename of its tag: new and returning visitors get the new name", { timeout: HEAVY_TEST_MS }, async () => {
+  it("an open-house sign-in during a rename of its tag: a new visitor gets the new name, and someone known is not tagged", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, org, asA, settle } = await workspace(1300, (i) => (i % 2 ? ["Open House"] : undefined));
     const returning = await asA.mutation(api.contacts.create, { primaryName: "Back Again", primaryEmail: "back@example.com" });
     await asA.mutation(api.tags.rename, { oldName: "Open House", newName: "Open House Guests" });
-    const visit = { organizationId: org, phone: "239-555-0101" };
-    await t.mutation(internal.openHouse.storeRegistration, { ...visit, name: "Back Again", email: "back@example.com" });
-    await t.mutation(internal.openHouse.storeRegistration, { ...visit, name: "First Visit", email: "first@example.com", phone: "239-555-0102" });
-    expect((await t.run((ctx) => ctx.db.get(returning)))?.tags).toEqual(["Open House Guests"]);
+    await signInOnline(t, org, { name: "Back Again", email: "back@example.com", phone: "239-555-0101" });
+    await signInOnline(t, org, { name: "First Visit", email: "first@example.com", phone: "239-555-0102" });
+    expect((await t.run((ctx) => ctx.db.get(returning)))?.tags).toBeUndefined();
     const all = await t.run((ctx) => ctx.db.query("contacts").collect());
     expect(all.find((c) => c.primaryEmail === "first@example.com")?.tags).toEqual(["Open House Guests"]);
     await settle();

@@ -135,8 +135,8 @@ export function joinTags(tags: readonly string[]): string {
 }
 
 /**
- * The tag every open house sign-in gives a new visitor (openHouse.storeRegistration, openHouseVisits.addFromPaper),
- * whatever the workspace renamed it to: the one place it is spelled, so the tags page can say it comes back.
+ * The tag a new visitor gets from an open house, typed in from paper or signed in online
+ * (openHouseVisits.addVisitorContact), whatever the workspace renamed it to: the one place it is spelled, so the tags page can say it comes back.
  */
 export const OPEN_HOUSE_TAG = "Open House";
 
@@ -162,9 +162,9 @@ export const TAG_RENAME = {
   /** Under the rename and remove of OPEN_HOUSE_TAG only: a new visitor from the sign-in sheet gets it again. */
   openHouseReturns: `Open house sign-ins tag new visitors ${OPEN_HOUSE_TAG}, so the tag comes back with the next new visitor.`,
   /** Before Save or Delete, while Newsletters is on: the two groups become one, so more people may get it. */
-  newslettersJoin: (from: string, to: string) => `Newsletters waiting to go to ${from} will go to everyone tagged ${to}.`,
+  newslettersJoin: (from: string, to: string) => `Newsletters waiting to go to ${from}, and any being sent now, will go to everyone tagged ${to}.`,
   /** The same, for a tag removed with nothing in its place. */
-  newslettersNobody: (from: string) => `A newsletter waiting to go only to ${from} will go to nobody.`,
+  newslettersNobody: (from: string) => `A newsletter waiting to go only to ${from} will go to nobody, and one being sent now stops there.`,
   /** With `openHouseReturns`, while Campaigns is on: its campaign keeps its tag (lib/tagChanges startingTagAfter). */
   openHouseCampaign: "A campaign that starts with those sign-ins still does.",
   /** A suggested tag no contact had: it is renamed in the suggestions, and nobody changes. */

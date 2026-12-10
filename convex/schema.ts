@@ -1328,7 +1328,8 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_and_status", ["organizationId", "status"]) // the ones not sent yet, for a tag rename
     .index("by_status", ["status"])
-    .index("by_status_and_scheduledAt", ["status", "scheduledAt"]), // the ones due now
+    .index("by_status_and_scheduledAt", ["status", "scheduledAt"]) // the ones due now
+    .index("by_organizationId_and_status_and_stoppedEarly", ["organizationId", "status", "stoppedEarly"]), // the ones that can carry on
 
   // ─── Feature Flags ─────────────────────────────────────────────────
   featureFlags: defineTable({

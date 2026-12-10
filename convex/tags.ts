@@ -122,16 +122,33 @@ async function applyPage(
   return { updated, isDone: page.isDone, cursor: page.continueCursor };
 }
 
-/** Newsletters not sent yet that one call re-aims, and the most characters of them it reads: the first call has read
+/** Newsletters that one call re-aims, and the most characters of them it reads: the first call has read
  * up to 8 MB of contacts already, and Convex stops one at 16 MB. */
 const AIM_ROWS = 100;
 const AIM_CHARACTERS = 1_500_000;
-type NewsletterPlace = { status: "scheduled" | "draft"; after: number };
+/** The ones that can still go to somebody, in the order they are re-aimed: first those that go by themselves. A
+ * scheduled one may start meanwhile, and one being sent may stop: each is looked for again where it would be then. */
+const AIMED = ["scheduled", "sending", "stopped", "draft"] as const;
+type NewsletterPlace = { status: (typeof AIMED)[number]; after: number };
+
+/** The workspace's newsletters of one kind, from `after` on. "stopped": ended part-way, so it can carry on. */
+const newslettersOf = (ctx: MutationCtx, organizationId: Id<"organizations">, { status, after }: NewsletterPlace) =>
+  status === "stopped"
+    ? ctx.db
+        .query("newsletters")
+        .withIndex("by_organizationId_and_status_and_stoppedEarly", (q) =>
+          q.eq("organizationId", organizationId).eq("status", "sent").eq("stoppedEarly", true).gt("_creationTime", after),
+        )
+    : ctx.db
+        .query("newsletters")
+        .withIndex("by_organizationId_and_status", (q) => q.eq("organizationId", organizationId).eq("status", status).gt("_creationTime", after));
 
 /**
- * Re-aim the workspace's newsletters that have not gone out (drafts and scheduled; one sending, sent or failed keeps
- * what it was sent to) at the tag's new name. Scheduled ones first: they go by themselves. Returns where to carry on
- * from when there are more than one call takes, or null when all are done. Running a batch twice changes nothing.
+ * Re-aim the workspace's newsletters that can still go to somebody (AIMED; one that is over or failed keeps what it was
+ * sent to) at the tag's new name. One already under way sends nobody twice: whoever has a record of it is left out. A
+ * tag removed with nothing in its place stays on one under way, to say who it went to: nobody has it any more, so it
+ * reaches nobody else and its end says so (newsletters.endSend). Returns where to carry on from when there are more
+ * than one call takes, or null when all are done. Running a batch twice changes nothing.
  */
 async function aimNewsletters(
   ctx: MutationCtx,
@@ -142,11 +159,11 @@ async function aimNewsletters(
 ): Promise<NewsletterPlace | null> {
   let rows = 0;
   let characters = 0;
-  for (const status of start.status === "scheduled" ? (["scheduled", "draft"] as const) : (["draft"] as const)) {
+  for (const status of AIMED.slice(AIMED.indexOf(start.status))) {
+    const underWay = status === "sending" || status === "stopped";
+    if (underWay && to === undefined) continue;
     let after = status === start.status ? start.after : 0;
-    for await (const newsletter of ctx.db
-      .query("newsletters")
-      .withIndex("by_organizationId_and_status", (q) => q.eq("organizationId", organizationId).eq("status", status).gt("_creationTime", after))) {
+    for await (const newsletter of newslettersOf(ctx, organizationId, { status, after })) {
       const tags = aimedTags(newsletter.recipientTags, { kind, from, to }, finished);
       if (tags) await ctx.db.patch(newsletter._id, { recipientTags: tags });
       after = newsletter._creationTime;
@@ -163,7 +180,7 @@ const newslettersCursor = ({ status, after }: NewsletterPlace) => `${NEWSLETTERS
 function newslettersPlace(cursor: string): NewsletterPlace | null {
   if (!cursor.startsWith(NEWSLETTERS_FROM)) return null;
   const [status, after] = cursor.slice(NEWSLETTERS_FROM.length).split(":");
-  return { status: status === "draft" ? "draft" : "scheduled", after: Number(after) };
+  return { status: AIMED.find((one) => one === status) ?? "scheduled", after: Number(after) };
 }
 
 /**
@@ -171,7 +188,7 @@ function newslettersPlace(cursor: string): NewsletterPlace | null {
  * finished with them (continueTagChange then aims every one at the new name).
  */
 export const aimAtBothNames = internalMutation({
-  args: { changeId: v.id("tagChanges"), status: v.union(v.literal("scheduled"), v.literal("draft")), after: v.number() },
+  args: { changeId: v.id("tagChanges"), status: v.union(...AIMED.map((one) => v.literal(one))), after: v.number() },
   returns: v.null(),
   handler: async (ctx, { changeId, status, after }) => {
     const change = await ctx.db.get(changeId);
@@ -227,8 +244,8 @@ async function startTagChange(ctx: MutationCtx, org: Doc<"organizations">, chang
 }
 
 /**
- * Rename a tag across all contacts in the organization, and in the newsletters not sent yet and the campaigns that
- * use it.
+ * Rename a tag across all contacts in the organization, and in the newsletters that can still go to somebody and the
+ * campaigns that use it.
  */
 export const rename = mutation({
   args: {
@@ -248,8 +265,8 @@ export const rename = mutation({
 });
 
 /**
- * Delete a tag from all contacts, optionally reassigning to another tag; newsletters not sent yet and campaigns that
- * use it follow.
+ * Delete a tag from all contacts, optionally reassigning to another tag; newsletters that can still go to
+ * somebody and campaigns that use it follow.
  */
 export const remove = mutation({
   args: {
@@ -286,7 +303,7 @@ export const changeInProgress = query({
 
 /**
  * The next page of a tag change, scheduled with the one before it in the same
- * transaction: the contacts, then the newsletters not sent yet. The row is
+ * transaction: the contacts, then the newsletters. The row is
  * deleted when the last of both is done.
  */
 export const continueTagChange = internalMutation({
