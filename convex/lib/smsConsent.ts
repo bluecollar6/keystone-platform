@@ -1,7 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { SMS_CONSENT_VERSION, normalizeUsPhone, smsConsentDisclosure } from "../../src/lib/sms-consent";
-import { contactPhoneKey } from "./contactMatchKeys";
 
 type ConsentSource = Doc<"consentRecords">["source"];
 
@@ -181,6 +180,7 @@ export async function stoppedNumbers(
 /**
  * Record that a person ticked the texting box on a public form.
  * Stores the exact words they were shown, then marks the contact as textable.
+ * Only for the contact that form just made: both forms leave someone already in the contacts as they are.
  *
  * Never for a contact or a number that asked for no texts (the rule on stops, above): the tick is kept, saying it did
  * not count, and the contact is stopped since the day of the stop. The visitor is told nothing of it.
@@ -226,20 +226,12 @@ export async function recordSmsConsent(
       : { smsConsent: "granted" as const, smsConsentAt: now };
 
   // Consent covers the number the person typed. Only mark the contact as
-  // textable when that is the number on file (or there was none on file):
-  // the agent's saved number may be a different phone the person never agreed on.
+  // textable when that is the number on file: the agent's saved number may be
+  // a different phone the person never agreed on.
   const onFile = [contact.primaryPhone, contact.spousePhone]
     .filter((phone): phone is string => !!phone)
     .map(normalizeUsPhone);
-  if (onFile.length === 0) {
-    await ctx.db.patch(args.contactId, {
-      primaryPhone: args.phone,
-      phoneKey: contactPhoneKey(args.phone),
-      ...answer,
-    });
-  } else if (onFile.includes(given)) {
-    await ctx.db.patch(args.contactId, answer);
-  }
+  if (onFile.includes(given)) await ctx.db.patch(args.contactId, answer);
 }
 
 /**
@@ -295,7 +287,7 @@ export function smsBlockReason(
     return "Marketing is stopped for this contact, so texts are off too.";
   }
   if (contact.smsConsent !== "granted") {
-    return "This contact has not agreed to receive texts yet. They can agree by ticking the texting box on your contact form or open house sign-in.";
+    return "This contact has not agreed to receive texts yet. For now only someone new to your contacts can agree, by ticking the texting box on your contact form or open house sign-in.";
   }
   if (org.twilio10dlcStatus !== "approved") {
     return "Texting is not available yet.";

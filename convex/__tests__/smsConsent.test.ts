@@ -6,8 +6,9 @@ import {
   createTestOrg,
   createTestContact,
   makeIdentity,
+  signInOnline,
 } from "./helpers.test";
-import { TICKED_AFTER_STOP, TICKED_STOPPED_NUMBER } from "../lib/smsConsent";
+import { TICKED_AFTER_STOP, TICKED_STOPPED_NUMBER, recordSmsConsent } from "../lib/smsConsent";
 import { smsConsentDisclosure, isStopMessage } from "../../src/lib/sms-consent";
 
 async function twoOrgs() {
@@ -28,6 +29,9 @@ const contactByEmail = (t: T, email: string) =>
   t.run(async (ctx) => (await ctx.db.query("contacts").collect()).find((c) => c.primaryEmail === email) ?? null);
 const recordsFor = (t: T, contactId: Id<"contacts">) =>
   t.run((ctx) => ctx.db.query("consentRecords").withIndex("by_contactId", (q) => q.eq("contactId", contactId)).collect());
+/** A tick recorded for a contact, as a form does for someone new. */
+const agree = (t: T, organizationId: Id<"organizations">, contactId: Id<"contacts">, phone: string) =>
+  t.run(async (ctx) => recordSmsConsent(ctx, { org: (await ctx.db.get(organizationId))!, contactId, phone, source: "contact_form" }));
 
 describe("texting consent from public forms", () => {
   it("records consent with the exact words shown when the box is ticked", async () => {
@@ -71,47 +75,45 @@ describe("texting consent from public forms", () => {
     }
   });
 
-  it("does not mark an existing contact textable when the number given is not the one on file", async () => {
-    const { t, orgA } = await twoOrgs();
-    const contactId = await createTestContact(t, orgA, { primaryEmail: "sam@example.test", primaryPhone: "239-555-0111" });
-    await t.mutation(internal.portalData.storeContactForm, {
-      organizationId: orgA, name: "Sam", email: "sam@example.test", phone: "239-555-0999", smsConsent: true,
-    });
-    const contact = await t.run((ctx) => ctx.db.get(contactId));
-    expect(contact?.smsConsent).toBeUndefined();
-    expect(contact?.primaryPhone).toBe("239-555-0111");
-    // The record is still kept, tied to the number the person typed.
-    const records = await recordsFor(t, contactId);
-    expect(records).toHaveLength(1);
-    expect(records[0].phone).toBe("239-555-0999");
+  it("the contact form under a known contact's email: the message on their Timeline, saying what was typed, and nothing about them changed", async () => {
+    const { t, orgA, asA } = await twoOrgs();
+    const contactId = await createTestContact(t, orgA, { primaryEmail: "sam@example.test", primaryPhone: "+1 (239) 555-0111" });
+    const before = await t.run((ctx) => ctx.db.get(contactId));
+    const send = (fields: { phone?: string; message?: string; smsConsent?: boolean }) =>
+      t.mutation(internal.portalData.storeContactForm, { organizationId: orgA, name: "Not Sam", email: "Sam@example.test", ...fields });
+    const TICKED = "The texting box was ticked on the form. This does not count as this contact agreeing to texts.";
+    await send({ message: "Is it still for sale?", phone: " 239-555-0999 ", smsConsent: true });
+    await send({ phone: "239.555.0111", smsConsent: true });
+    await send({ message: "Thanks", phone: "239-555-0111" });
+    const rows = await t.run((ctx) => ctx.db.query("communications").collect());
+    expect(rows.map((row) => row.body)).toEqual([
+      `[Website inquiry]: Is it still for sale?\n\nPhone typed on the form: 239-555-0999. It is not on this contact and was not added.\n\n${TICKED}`,
+      // Their own number is nothing to point out; and no message still leaves the rest.
+      `[Website inquiry]: ${TICKED}`,
+      "[Website inquiry]: Thanks",
+    ]);
+    expect(rows.every((row) => row.contactId === contactId && row.direction === "inbound")).toBe(true);
+    expect(await t.run((ctx) => ctx.db.query("contacts").collect())).toEqual([before]);
+    expect(await recordsFor(t, contactId)).toEqual([]);
+    expect((await asA.query(api.consent.forContact, { contactId }))?.blockedReason).toBe(
+      "This contact has not agreed to receive texts yet. For now only someone new to your contacts can agree, by ticking the texting box on your contact form or open house sign-in.",
+    );
   });
 
-  it("marks an existing contact textable when the number matches, and fills it in when none was on file", async () => {
+  it("a tick counts only for the number on the contact, and adds no number", async () => {
     const { t, orgA } = await twoOrgs();
-    const matching = await createTestContact(t, orgA, { primaryEmail: "match@example.test", primaryPhone: "+1 (239) 555-0120" });
+    const other = await createTestContact(t, orgA, { primaryEmail: "other@example.test", primaryPhone: "239-555-0111" });
     const empty = await createTestContact(t, orgA, { primaryEmail: "empty@example.test" });
-    await t.mutation(internal.portalData.storeContactForm, {
-      organizationId: orgA, name: "Match", email: "match@example.test", phone: "239.555.0120", smsConsent: true,
-    });
-    await t.mutation(internal.portalData.storeContactForm, {
-      organizationId: orgA, name: "Empty", email: "empty@example.test", phone: "239-555-0121", smsConsent: true,
-    });
-    expect((await t.run((ctx) => ctx.db.get(matching)))?.smsConsent).toBe("granted");
-    const filled = await t.run((ctx) => ctx.db.get(empty));
-    expect(filled?.smsConsent).toBe("granted");
-    expect(filled?.primaryPhone).toBe("239-555-0121");
+    for (const id of [other, empty]) await agree(t, orgA, id, "239-555-0999");
+    const rows = await t.run((ctx) => Promise.all([other, empty].map((id) => ctx.db.get(id))));
+    expect(rows.map((row) => [row?.smsConsent, row?.primaryPhone])).toEqual([[undefined, "239-555-0111"], [undefined, undefined]]);
+    expect((await recordsFor(t, other))[0].phone).toBe("239-555-0999");
   });
 
   it("records consent from the open house sign-in, separately from email marketing consent", async () => {
     const { t, orgA } = await twoOrgs();
-    await t.mutation(internal.openHouse.storeRegistration, {
-      organizationId: orgA, name: "Olive Guest", email: "olive@example.test", phone: "239-555-0130",
-      marketingConsent: true,
-    });
-    await t.mutation(internal.openHouse.storeRegistration, {
-      organizationId: orgA, name: "Ted Guest", email: "ted@example.test", phone: "239-555-0131",
-      smsConsent: true,
-    });
+    await signInOnline(t, orgA, { name: "Olive Guest", email: "olive@example.test", phone: "239-555-0130", emailTick: true });
+    await signInOnline(t, orgA, { name: "Ted Guest", email: "ted@example.test", phone: "239-555-0131", smsTick: true });
     const olive = await contactByEmail(t, "olive@example.test");
     const ted = await contactByEmail(t, "ted@example.test");
     expect(olive?.smsConsent).toBeUndefined();
@@ -127,34 +129,46 @@ describe("a public form never undoes a stop", () => {
     contact_form: (t: T, organizationId: Id<"organizations">, email: string, phone: string) =>
       t.mutation(internal.portalData.storeContactForm, { organizationId, name: "Pat", email, phone, smsConsent: true }),
     open_house: (t: T, organizationId: Id<"organizations">, email: string, phone: string) =>
-      t.mutation(internal.openHouse.storeRegistration, { organizationId, name: "Pat", email, phone, smsConsent: true }),
+      signInOnline(t, organizationId, { name: "Pat", email, phone, smsTick: true }),
   };
-  for (const source of ["contact_form", "open_house"] as const) {
-    it(`${source}: someone who stopped texts stays stopped, since the same day, and the tick is kept saying so`, async () => {
-      const { t, orgA, asA } = await twoOrgs();
-      await t.run((ctx) => ctx.db.patch(orgA, { twilio10dlcStatus: "approved" }));
-      const same =await createTestContact(t, orgA, { primaryEmail: "same@example.test", primaryPhone: "239-555-0180" });
-      const none = await createTestContact(t, orgA, { primaryEmail: "none@example.test" });
-      const other = await createTestContact(t, orgA, { primaryEmail: "other@example.test", primaryPhone: "239-555-0181" });
-      for (const contactId of [same, none, other]) await asA.mutation(api.consent.stopTexting, { contactId });
-      const since = async (id: Id<"contacts">) => (await t.run((ctx) => ctx.db.get(id)))?.smsConsentAt;
-      const before = [await since(same), await since(none), await since(other)];
-      await forms[source](t, orgA, "same@example.test", "(239) 555-0180");
-      await forms[source](t, orgA, "none@example.test", "239-555-0182");
-      await forms[source](t, orgA, "other@example.test", "239-555-0183");
-      const notes = [TICKED_STOPPED_NUMBER, TICKED_AFTER_STOP, TICKED_AFTER_STOP];
-      for (const [at, id] of [same, none, other].entries()) {
-        const seen = await asA.query(api.consent.forContact, { contactId: id });
-        expect(seen).toMatchObject({ status: "revoked", since: before[at], blockedReason: "This contact asked not to be texted." });
-        expect(seen?.records.map((record) => record.action)).toEqual(["granted", "revoked"]);
-        expect(seen?.records[0]).toMatchObject({ source, detail: notes[at] });
-      }
-      // A phone where there was none is still saved, as it always was; one on file is never replaced.
-      const phones = await t.run(async (ctx) => [(await ctx.db.get(none))?.primaryPhone, (await ctx.db.get(other))?.primaryPhone]);
-      expect(phones).toEqual(["239-555-0182", "239-555-0181"]);
-      await expect(asA.action(api.smsActions.sendSMS, { contactId: same, to: "239-555-0180", body: "Hello" })).rejects.toThrow("asked not to be texted");
-    });
 
+  it.each(["contact_form", "open_house"] as const)("%s: a tick by someone already in the contacts is never recorded and changes nothing, stopped or not", async (source) => {
+    const { t, orgA, asA } = await twoOrgs();
+    const stopped = await createTestContact(t, orgA, { primaryName: "Pat", primaryEmail: "stopped@example.test", primaryPhone: "239-555-0180" });
+    const fine = await createTestContact(t, orgA, { primaryName: "Pat", primaryEmail: "fine@example.test", primaryPhone: "239-555-0181" });
+    const noPhone = await createTestContact(t, orgA, { primaryName: "Pat", primaryEmail: "none@example.test" });
+    await asA.mutation(api.consent.stopTexting, { contactId: stopped });
+    const all = () => t.run((ctx) => Promise.all([stopped, fine, noPhone].map((id) => ctx.db.get(id))));
+    const before = await all();
+    await forms[source](t, orgA, "stopped@example.test", "239-555-0180");
+    await forms[source](t, orgA, "fine@example.test", "239-555-0181");
+    await forms[source](t, orgA, "none@example.test", "239-555-0182");
+    expect(await all()).toEqual(before);
+    expect((await recordsFor(t, stopped)).map((record) => record.action)).toEqual(["revoked"]);
+    for (const id of [fine, noPhone]) expect(await recordsFor(t, id)).toEqual([]);
+  });
+
+  it("were a tick ever recorded for someone who stopped, they stay stopped, since the same day, and it says it did not count", async () => {
+    const { t, orgA, asA } = await twoOrgs();
+    await t.run((ctx) => ctx.db.patch(orgA, { twilio10dlcStatus: "approved" }));
+    const same = await createTestContact(t, orgA, { primaryEmail: "same@example.test", primaryPhone: "239-555-0180" });
+    const other = await createTestContact(t, orgA, { primaryEmail: "other@example.test", primaryPhone: "239-555-0181" });
+    for (const contactId of [same, other]) await asA.mutation(api.consent.stopTexting, { contactId });
+    const since = async (id: Id<"contacts">) => (await t.run((ctx) => ctx.db.get(id)))?.smsConsentAt;
+    const before = [await since(same), await since(other)];
+    await agree(t, orgA, same, "(239) 555-0180");
+    await agree(t, orgA, other, "239-555-0183");
+    const notes = [TICKED_STOPPED_NUMBER, TICKED_AFTER_STOP];
+    for (const [at, id] of [same, other].entries()) {
+      const seen = await asA.query(api.consent.forContact, { contactId: id });
+      expect(seen).toMatchObject({ status: "revoked", since: before[at], blockedReason: "This contact asked not to be texted." });
+      expect(seen?.records.map((record) => record.action)).toEqual(["granted", "revoked"]);
+      expect(seen?.records[0]).toMatchObject({ detail: notes[at] });
+    }
+    await expect(asA.action(api.smsActions.sendSMS, { contactId: same, to: "239-555-0180", body: "Hello" })).rejects.toThrow("asked not to be texted");
+  });
+
+  for (const source of ["contact_form", "open_house"] as const) {
     it(`${source}: STOP, then a tick for that number under a new email: the contact is made as ever, and never marked as agreed`, async () => {
       const { t, orgA, orgB, asA } = await twoOrgs();
       await t.run(async (ctx) => {
@@ -188,33 +202,28 @@ describe("a public form never undoes a stop", () => {
       expect((await contactByEmail(t, "theirs@example.test"))?.smsConsent).toBe("granted");
     });
 
-    it(`${source}: a tick, then STOP, then a tick under another email: both contacts end stopped`, async () => {
+    it(`${source}: for someone new who never stopped, the tick counts and the record has no note`, async () => {
       const { t, orgA } = await twoOrgs();
-      await t.run((ctx) => ctx.db.patch(orgA, { twilioPhoneNumber: "+12395550001" }));
-      await forms[source](t, orgA, "first@example.test", "239-555-0176");
-      expect((await contactByEmail(t, "first@example.test"))?.smsConsent).toBe("granted");
-      await t.mutation(internal.sms.handleInboundSMS, { from: "+12395550176", to: "+12395550001", body: "STOP", twilioSid: "SM1" });
-      await forms[source](t, orgA, "second@example.test", "239-555-0176");
-      await forms[source](t, orgA, "first@example.test", "239-555-0176");
-      for (const email of ["first@example.test", "second@example.test"]) expect((await contactByEmail(t, email))?.smsConsent).toBe("revoked");
-    });
-
-    it(`${source}: for someone who never stopped, nothing is different and the record has no note`, async () => {
-      const { t, orgA } = await twoOrgs();
-      const known = await createTestContact(t, orgA, { primaryEmail: "known@example.test", primaryPhone: "239-555-0190" });
-      await forms[source](t, orgA, "known@example.test", "239-555-0190");
       await forms[source](t, orgA, "new@example.test", "239-555-0191");
-      for (const email of ["known@example.test", "new@example.test"]) {
-        const contact = await contactByEmail(t, email);
-        expect(contact?.smsConsent).toBe("granted");
-        const records = await recordsFor(t, contact!._id);
-        expect(records).toHaveLength(1);
-        expect(records[0].detail).toBeUndefined();
-        expect(records[0].createdAt).toBe(contact?.smsConsentAt);
-      }
-      expect((await contactByEmail(t, "known@example.test"))?._id).toBe(known);
+      const contact = await contactByEmail(t, "new@example.test");
+      expect(contact?.smsConsent).toBe("granted");
+      const records = await recordsFor(t, contact!._id);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({ source, createdAt: contact?.smsConsentAt });
+      expect(records[0].detail).toBeUndefined();
     });
   }
+
+  it("contact_form: a tick, then STOP, then a tick under another email: both contacts end stopped", async () => {
+    const { t, orgA } = await twoOrgs();
+    await t.run((ctx) => ctx.db.patch(orgA, { twilioPhoneNumber: "+12395550001" }));
+    await forms.contact_form(t, orgA, "first@example.test", "239-555-0176");
+    expect((await contactByEmail(t, "first@example.test"))?.smsConsent).toBe("granted");
+    await t.mutation(internal.sms.handleInboundSMS, { from: "+12395550176", to: "+12395550001", body: "STOP", twilioSid: "SM1" });
+    await forms.contact_form(t, orgA, "second@example.test", "239-555-0176");
+    await forms.contact_form(t, orgA, "first@example.test", "239-555-0176");
+    for (const email of ["first@example.test", "second@example.test"]) expect((await contactByEmail(t, email))?.smsConsent).toBe("revoked");
+  });
 });
 
 describe("a stop belongs to the number", () => {
@@ -318,9 +327,7 @@ describe("texting consent: what the agent sees and can do", () => {
     expect(before).toMatchObject({ status: "none", records: [] });
     expect(before?.blockedReason).toContain("has not agreed");
 
-    await t.mutation(internal.portalData.storeContactForm, {
-      organizationId: orgA, name: "None", email: "none@example.test", phone: "239-555-0140", smsConsent: true,
-    });
+    await agree(t, orgA, none, "239-555-0140");
     const after = await asA.query(api.consent.forContact, { contactId: none });
     expect(after?.status).toBe("granted");
     expect(after?.records).toHaveLength(1);
@@ -334,9 +341,7 @@ describe("texting consent: what the agent sees and can do", () => {
   it("never shows or changes another organization's consent", async () => {
     const { t, orgA, asB } = await twoOrgs();
     const contactId = await createTestContact(t, orgA, { primaryEmail: "a-only@example.test", primaryPhone: "239-555-0150" });
-    await t.mutation(internal.portalData.storeContactForm, {
-      organizationId: orgA, name: "A Only", email: "a-only@example.test", phone: "239-555-0150", smsConsent: true,
-    });
+    await agree(t, orgA, contactId, "239-555-0150");
     expect(await asB.query(api.consent.forContact, { contactId })).toBeNull();
     await expect(asB.mutation(api.consent.stopTexting, { contactId })).rejects.toThrow("Contact not found");
     expect((await t.run((ctx) => ctx.db.get(contactId)))?.smsConsent).toBe("granted");
@@ -345,9 +350,7 @@ describe("texting consent: what the agent sees and can do", () => {
   it("lets the agent stop texts for a contact, and keeps a record of it", async () => {
     const { t, orgA, asA } = await twoOrgs();
     const contactId = await createTestContact(t, orgA, { primaryEmail: "stop@example.test", primaryPhone: "239-555-0160" });
-    await t.mutation(internal.portalData.storeContactForm, {
-      organizationId: orgA, name: "Stop", email: "stop@example.test", phone: "239-555-0160", smsConsent: true,
-    });
+    await agree(t, orgA, contactId, "239-555-0160");
     await asA.mutation(api.consent.stopTexting, { contactId, reason: "Asked by phone" });
     const result = await asA.query(api.consent.forContact, { contactId });
     expect(result?.status).toBe("revoked");
@@ -372,9 +375,7 @@ describe("sending a text", () => {
 
     await expect(send()).rejects.toThrow("has not agreed to receive texts");
 
-    await t.mutation(internal.portalData.storeContactForm, {
-      organizationId: orgA, name: "Send", email: "send@example.test", phone: "239-555-0170", smsConsent: true,
-    });
+    await agree(t, orgA, contactId, "239-555-0170");
     await expect(send()).rejects.toThrow("Texting is not available yet.");
 
     await t.run((ctx) => ctx.db.patch(orgA, { twilio10dlcStatus: "approved" }));
@@ -402,11 +403,8 @@ describe("STOP replies", () => {
     // The same person is a contact of both agents and agreed to texts from both.
     const inA = await createTestContact(t, orgA, { primaryEmail: "both@example.test", primaryPhone: "(239) 555-0180" });
     const inB = await createTestContact(t, orgB, { primaryEmail: "both@example.test", primaryPhone: "239-555-0180" });
-    for (const organizationId of [orgA, orgB]) {
-      await t.mutation(internal.portalData.storeContactForm, {
-        organizationId, name: "Both", email: "both@example.test", phone: "239-555-0180", smsConsent: true,
-      });
-    }
+    await agree(t, orgA, inA, "239-555-0180");
+    await agree(t, orgB, inB, "239-555-0180");
 
     await t.mutation(internal.sms.handleInboundSMS, {
       from: "+12395550180", to: "+12395550001", body: "Stop", twilioSid: "SM1",
@@ -426,9 +424,7 @@ describe("STOP replies", () => {
     const { t, orgA } = await twoOrgs();
     await t.run((ctx) => ctx.db.patch(orgA, { twilioPhoneNumber: "+12395550001" }));
     const contactId = await createTestContact(t, orgA, { primaryEmail: "keep@example.test", primaryPhone: "239-555-0190" });
-    await t.mutation(internal.portalData.storeContactForm, {
-      organizationId: orgA, name: "Keep", email: "keep@example.test", phone: "239-555-0190", smsConsent: true,
-    });
+    await agree(t, orgA, contactId, "239-555-0190");
 
     await t.mutation(internal.sms.handleInboundSMS, { from: "+12395550190", to: "+19995550000", body: "STOP", twilioSid: "SM2" });
     await t.mutation(internal.sms.handleInboundSMS, { from: "+12395550190", to: "+12395550001", body: "Yes, Saturday works", twilioSid: "SM3" });

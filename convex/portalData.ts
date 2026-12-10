@@ -2,7 +2,8 @@ import { internal } from "./_generated/api";
 import { findPublicContactByEmail, validatePublicContact, verifyPublicChallenge, limitPublicSubmission } from "./lib/publicForms";
 import { query, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc } from "./_generated/dataModel";
+import { normalizeUsPhone } from "../src/lib/sms-consent";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { contactNameFields } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
@@ -95,24 +96,15 @@ export const storeContactForm = internalMutation({
       throw new Error("Organization not found");
     }
 
-    // The texting box only counts when it was ticked and a phone number was given.
-    const grantConsent = async (contactId: Id<"contacts">) => {
-      if (args.smsConsent !== true || !args.phone?.trim()) return;
-      await recordSmsConsent(ctx, {
-        org, contactId, phone: args.phone.trim(), source: "contact_form",
-        pageUrl: args.pageUrl, userAgent: args.userAgent,
-      });
-    };
-
-    // Check for existing contact with this email
+    // Someone already in the contacts is never changed from here, as at an open house (openHouseSignIn.store): anyone
+    // can type a client's email. The message goes on their Timeline, with what was typed for the agent to judge.
     const existing = await findPublicContactByEmail(ctx, args.organizationId, args.email);
-
     if (existing) {
       await ctx.db.insert("communications", {
         organizationId: args.organizationId, contactId: existing._id,
-        channel: "note", direction: "inbound", body: `[Website inquiry]: ${args.message ?? ""}`, createdAt: Date.now(),
+        channel: "note", direction: "inbound", body: `[Website inquiry]: ${[args.message, ...typedByKnown(existing, args)].filter(Boolean).join("\n\n")}`,
+        createdAt: Date.now(),
       });
-      await grantConsent(existing._id);
       return existing._id;
     }
 
@@ -132,7 +124,21 @@ export const storeContactForm = internalMutation({
     });
     // An address that already asked to stop stays stopped on the new contact.
     await carryEmailStop(ctx, contactId, null);
-    await grantConsent(contactId);
+    // The texting box only counts when it was ticked and a phone number was given.
+    const phone = args.phone?.trim();
+    if (args.smsConsent === true && phone) {
+      await recordSmsConsent(ctx, { org, contactId, phone, source: "contact_form", pageUrl: args.pageUrl, userAgent: args.userAgent });
+    }
     return contactId;
   },
 });
+
+/** What a form sent under a known contact's email typed besides the message: told to the agent, saved nowhere else. */
+function typedByKnown(contact: Doc<"contacts">, typed: { phone?: string; smsConsent?: boolean }): string[] {
+  const phone = typed.phone?.replace(/\s+/g, " ").trim();
+  const onFile = [contact.primaryPhone, contact.spousePhone].some((one) => one && phone && normalizeUsPhone(one) === normalizeUsPhone(phone));
+  return [
+    ...(phone && !onFile ? [`Phone typed on the form: ${phone}. It is not on this contact and was not added.`] : []),
+    ...(typed.smsConsent === true ? ["The texting box was ticked on the form. This does not count as this contact agreeing to texts."] : []),
+  ];
+}
