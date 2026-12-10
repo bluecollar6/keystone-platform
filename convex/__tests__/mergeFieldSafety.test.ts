@@ -176,6 +176,23 @@ describe("drips", () => {
     expect(await asA.query(api.templates.previewAgent, {})).toMatchObject({ ...samRecord, agentPhone: "555-0200" });
   });
 
+  it("an owner with no team record: the email carries the workspace's name and nothing of a teammate's", async () => {
+    const { t, orgA, fieldy } = await setup();
+    await t.run(async (ctx) => {
+      for (const one of await ctx.db.query("users").collect()) await ctx.db.delete(one._id);
+      await ctx.db.insert("users", {
+        organizationId: orgA, clerkUserId: "user_mate", role: "agent", name: "Mate", email: "mate@example.test", phone: "555-0300", createdAt: 1,
+      });
+    });
+    const { sent } = stubResend();
+    await drip(t, orgA, fieldy, { subject: "From {{agentName}}", body: "<p>{{agentName}} [{{agentPhone}}] [{{agentEmail}}]</p>" });
+    await run(t);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subject).toBe("From Test Org");
+    expect(emailBody(sent[0].html)).toBe("<p>Test Org [] []</p>");
+    expect(JSON.stringify(sent[0])).not.toMatch(/Mate|mate@|555-0300/);
+  });
+
   it("escapes a name in the email body and never reads it as a field", async () => {
     const { t, orgA, linky, fieldy } = await setup();
     await drip(t, orgA, linky, { subject: "Welcome {{firstName}}", body: "<p>Hi {{firstName}}</p>" });

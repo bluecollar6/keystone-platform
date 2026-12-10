@@ -156,24 +156,17 @@ export const get = query({
   },
 });
 
-/** The most of a workspace's team read to find its owner. */
-const TEAM_READ = 500;
-
 /**
  * Who a campaign's emails are signed by: the workspace's owner, named as in the email window on a contact's page and in
  * newsletters (communications.agentDetails: Personalize first, then their team record). The daily send and the template
- * preview both use this one. Null while nobody is on the team yet.
+ * preview both use this one. Never a teammate in the owner's place: what the owner has not filled in stays out, and
+ * the workspace's name stands for theirs (mergeFields).
  */
 export async function campaignAgent(
   ctx: QueryCtx,
   org: Doc<"organizations">,
-): Promise<{ clerkUserId: string; name?: string; phone?: string; email?: string } | null> {
-  const team = await ctx.db
-    .query("users")
-    .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-    .take(TEAM_READ);
-  const agent = team.find((one) => one.role === "owner") ?? team[0];
-  return agent ? { clerkUserId: agent.clerkUserId, ...(await agentDetails(ctx, org, agent.clerkUserId)) } : null;
+): Promise<{ clerkUserId: string; name?: string; phone?: string; email?: string }> {
+  return { clerkUserId: org.ownerId, ...(await agentDetails(ctx, org, org.ownerId)) };
 }
 
 /**
@@ -203,7 +196,7 @@ export const previewAgent = query({
     const fields = mergeFields({ primaryName: "" }, agent, org);
     const phone = fields["{{agentPhone}}"];
     const email = fields["{{agentEmail}}"];
-    const saved = agent && email ? (await styleOf(ctx, org._id, agent.clerkUserId))?.email?.trim() : undefined;
+    const saved = email ? (await styleOf(ctx, org._id, agent.clerkUserId))?.email?.trim() : undefined;
     return {
       agentName: fields["{{agentName}}"],
       agentPhone: edits ? phone : "",
@@ -211,7 +204,7 @@ export const previewAgent = query({
       companyName: fields["{{companyName}}"],
       withheld: { phone: !edits && phone !== "", email: !edits && email !== "" },
       signInEmail: edits && email !== "" && saved !== email,
-      own: agent?.clerkUserId === identity.subject,
+      own: agent.clerkUserId === identity.subject,
     };
   },
 });

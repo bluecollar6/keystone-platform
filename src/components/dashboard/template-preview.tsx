@@ -23,13 +23,14 @@ export function TemplatePreview({ subject, body, live = false }: { subject: stri
   const agent = useAuthedQuery(api.templates.previewAgent, {}) as PreviewAgent | undefined;
   const words = `${subject} ${body}`;
   const blank = agent ? blankDetails(words, agent) : [];
-  const withheld = Boolean(agent?.withheld?.phone || agent?.withheld?.email);
+  // Only what there is: a phone or an email nobody has filled in is not "filled in when the email is sent".
+  const withheld = [agent?.withheld?.phone ? "phone" : "", agent?.withheld?.email ? "email" : ""].filter(Boolean);
   return (
     <div>
       <p id="template-preview-hint" className="text-xs text-muted-foreground">
         The contact, John Smith, is an example.{" "}
-        {withheld
-          ? "The agent's name and company are the real ones these emails carry. Their phone and email are filled in when the email is sent; only people who can edit see them here."
+        {withheld.length > 0
+          ? `The agent's name and company are the real ones these emails carry. Their ${withheld.join(" and ")} ${withheld.length > 1 ? "are" : "is"} filled in when the email is sent; only people who can edit see ${withheld.length > 1 ? "them" : "it"} here.`
           : "The agent's name, phone, email and company are the real ones your emails carry."}
         {live ? " Updates as you type." : ""}
       </p>

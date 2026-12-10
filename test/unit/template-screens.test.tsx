@@ -319,8 +319,17 @@ describe("edit template", () => {
     view.unmount();
     // One nobody has filled in is blank for them too, and said.
     state.agent = { agentPhone: "", agentEmail: "", withheld: { phone: false, email: true } };
-    await renderEdit();
+    const one = await renderEdit();
     expect(screen.getByText(/^Your emails have no phone number to fill in/)).toBeInTheDocument();
+    const said = (what: string) =>
+      expect(screen.getByLabelText("Email preview")).toHaveAccessibleDescription(
+        `The contact, John Smith, is an example. The agent's name and company are the real ones these emails carry. Their ${what} is filled in when the email is sent; only people who can edit see it here.`,
+      );
+    said("email");
+    one.unmount();
+    state.agent = { agentPhone: "", agentEmail: "", withheld: { phone: true, email: false } };
+    await renderEdit();
+    said("phone");
   });
 
   it("flags the field that cannot be filled, and previews with a sample contact", async () => {

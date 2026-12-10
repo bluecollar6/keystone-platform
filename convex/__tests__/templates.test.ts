@@ -172,12 +172,31 @@ describe("H2: email templates", () => {
     const sam = { agentName: "Sam Agent", agentPhone: "", agentEmail: "sam@example.test", companyName: "Test Org", ...given };
     expect(await owner.query(api.templates.previewAgent, {})).toEqual(sam);
     expect(await stranger.query(api.templates.previewAgent, {})).toEqual({
-      agentName: "Test Org", agentPhone: "", agentEmail: "", companyName: "Test Org", ...given, signInEmail: false, own: false,
+      agentName: "Test Org", agentPhone: "", agentEmail: "", companyName: "Test Org", ...given, signInEmail: false, own: true,
     });
     // Whoever looks, the email goes out signed by the owner. A teammate who can edit sees what goes out, and whose it is.
     const helperRow = (await t.run((ctx) => ctx.db.query("users").collect())).find((one) => one.clerkUserId === "user_helper")!;
     await t.run((ctx) => ctx.db.patch(helperRow._id, { role: "agent" }));
     expect(await helper.query(api.templates.previewAgent, {})).toEqual({ ...sam, own: false });
+  });
+
+  it("never signs with a teammate: an owner with no team record leaves the workspace's name and blanks, and one behind a big team is still found", async () => {
+    const { t, orgA, owner, helper } = await setup();
+    // A teammate with everything filled in, wrongly marked as an owner too.
+    await t.run((ctx) =>
+      ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_mate", role: "owner", name: "Mate", email: "mate@example.test", phone: "555-0300", createdAt: 1 }),
+    );
+    expect(await owner.query(api.templates.previewAgent, {})).toEqual({
+      agentName: "Test Org", agentPhone: "", agentEmail: "", companyName: "Test Org", withheld: { phone: false, email: false }, signInEmail: false, own: true,
+    });
+    expect((await helper.query(api.templates.previewAgent, {})).agentName).toBe("Test Org");
+    await t.run(async (ctx) => {
+      for (let at = 0; at < 501; at++) {
+        await ctx.db.insert("users", { organizationId: orgA, clerkUserId: `user_${at}`, role: "agent", name: `Agent ${at}`, email: `a${at}@example.test`, createdAt: 1 });
+      }
+      await ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_test_default", role: "owner", name: "Sam Agent", email: "sam@example.test", createdAt: 2 });
+    });
+    expect(await owner.query(api.templates.previewAgent, {})).toMatchObject({ agentName: "Sam Agent", agentEmail: "sam@example.test" });
   });
 
   it("someone who may only look never receives the owner's email or phone, anywhere in the answer; only that there is one", async () => {
