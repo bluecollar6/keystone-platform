@@ -165,8 +165,9 @@ describe("tags written while a change is still going through the contacts come o
     expect((await t.run((ctx) => ctx.db.get(added)))?.tags).toEqual(["Prospect"]);
     await settle();
     const list = await asA.query(api.tags.list, {});
-    // "Lead" is one of the tags always listed; no contact has it.
-    expect(list.tags.find((tag) => tag.name === "Lead")).toEqual({ name: "Lead", count: 0 });
+    // "Lead" was one of the suggested tags: the rename renamed it there too (E-f1), so it is not listed at all.
+    expect(list.tags.find((tag) => tag.name === "Lead")).toBeUndefined();
+    expect(list.tags.find((tag) => tag.name === "Prospect")?.count).toBeGreaterThan(0);
   });
 
   it("remove: a tag given after the call returned is not kept on some contacts and stripped from others", { timeout: HEAVY_TEST_MS }, async () => {

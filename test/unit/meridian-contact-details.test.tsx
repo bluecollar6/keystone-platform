@@ -62,6 +62,8 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "organizations:getCurrent") return { ownerId: "owner" };
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "emailOptOut:forContact") return { unsubscribed: false, since: null, records: [] };
+    // No open house visits (A14): the block stays out of these tests.
+    if (name === "openHouseVisits:forContact") return { visits: [], more: false };
     if (name === "consent:forContact")
       return {
         status: "none",

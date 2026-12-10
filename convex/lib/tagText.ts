@@ -133,3 +133,93 @@ export function tagsToStore(given: readonly string[], stored: readonly string[] 
 export function joinTags(tags: readonly string[]): string {
   return tags.length <= 1 ? (tags[0] ?? "") : `${tags.slice(0, -1).join(", ")} and ${tags[tags.length - 1]}`;
 }
+
+/**
+ * The tag every open house sign-in gives a new visitor (openHouse.storeRegistration, openHouseVisits.addFromPaper),
+ * whatever the workspace renamed it to: the one place it is spelled, so the tags page can say it comes back.
+ */
+export const OPEN_HOUSE_TAG = "Open House";
+
+/** Said on Settings → Tags when a rename cannot be made, and by the server as its backstop (E-f1). */
+export const TAG_RENAME = {
+  noName: "Type a name for the tag.",
+  comma: "A tag name cannot have a comma: commas separate tags. Type one name.",
+  /**
+   * Under the box before Save, when the new name is a tag the workspace already has. `complete`: the counts are of
+   * every contact (past 4,000 contacts they are not, and are said as "at least").
+   */
+  joins: (name: string, from: string, count: number, complete = true) =>
+    count === 0
+      ? complete
+        ? `${name} is already a tag. No contact has ${from} yet, so ${from} simply goes.`
+        : `${name} is already a tag. Saving moves any contacts tagged ${from} to it.`
+      : `${name} is already a tag. Saving moves ${
+          !complete ? `at least ${count} ${count === 1 ? "contact" : "contacts"}` : count === 1 ? "the 1 contact" : `the ${count} contacts`
+        } tagged ${from} to it.`,
+  renamed: (name: string) => `Renamed to ${name}`,
+  /** After a rename onto a tag the workspace already had: the contacts joined it. */
+  moved: (name: string) => `Moved to ${name}`,
+  /** Under the rename and remove of OPEN_HOUSE_TAG only: a new visitor from the sign-in sheet gets it again. */
+  openHouseReturns: `Open house sign-ins tag new visitors ${OPEN_HOUSE_TAG}, so the tag comes back with the next new visitor.`,
+  /**
+   * One line on the page, naming only the screens the agent can see; null when neither is on. True until E-f1b, which
+   * updates both and takes this line out.
+   */
+  elsewhere: (on: { newsletters: boolean; campaigns: boolean }) => {
+    const named = [on.newsletters ? "newsletters" : "", on.campaigns ? "campaigns" : ""].filter(Boolean).join(" or ");
+    return named ? `Renaming or removing a tag does not change ${named} that use the old name.` : null;
+  },
+  /** A suggested tag no contact had: it is renamed in the suggestions, and nobody changes. */
+  noContactYet: (name: string) => `Renamed to ${name}. No contact had this tag yet.`,
+  tooManySuggested: `A workspace can keep at most ${TAGS_PER_CONTACT} suggested tags.`,
+} as const;
+
+/** Why a typed name cannot be a tag's new name (or a removed tag's replacement), or null. One name, never a list. */
+export function tagNameProblem(typed: string): string | null {
+  if (typed.includes(",")) return TAG_RENAME.comma;
+  const name = singleSpaced(typed);
+  if (!name) return TAG_RENAME.noName;
+  if (name.length > TAG_MAX_CHARACTERS) return TAG_LIMITS.tooLong;
+  return null;
+}
+
+/**
+ * The name a rename gives `from`, as the tags page works it out from what is typed and the workspace's tags
+ * (tags.list): the typed name single-spaced; when it matches another tag, capitals and spacing aside, that tag's
+ * spelling, so the two merge rather than sit side by side (the typed spelling when it is itself in use). The tag
+ * being renamed never counts as a match, so "buyer" can be renamed "Buyer". `joins` names the tag it merges into.
+ */
+export function renameTarget(
+  typed: string,
+  from: string,
+  list: readonly { name: string; count: number }[],
+): { problem: string } | { problem: null; name: string; joins: boolean } {
+  const problem = tagNameProblem(typed);
+  if (problem) return { problem };
+  // Left as it was: nothing to do, even where another spelling of it is in use.
+  if (singleSpaced(typed) === from) return { problem: null, name: from, joins: false };
+  const [name] = inKnownSpelling([singleSpaced(typed)], knownSpellings(list.filter((tag) => tag.name !== from)));
+  return { problem: null, name, joins: name !== from && list.some((tag) => tag.name !== from && singleSpaced(tag.name) === name) };
+}
+
+/** The workspace's suggested tags most a workspace can keep: as many as a contact can have. */
+export const SUGGESTED_TAGS_MAX = TAGS_PER_CONTACT;
+
+/**
+ * The suggested tags after a rename or removal, or null when it does not touch them. A rename replaces the name
+ * where it stands (once, should the new name be there already); a removal takes it out. An empty list is kept as
+ * empty: the agent removed them all. Never more than SUGGESTED_TAGS_MAX, or any longer than a tag may be.
+ */
+export function suggestedTagsAfter(
+  suggested: readonly string[],
+  change: { kind: "rename" | "remove"; from: string; to?: string },
+): string[] | null {
+  if (!suggested.includes(change.from)) return null;
+  const next =
+    change.kind === "rename" && change.to !== undefined
+      ? [...new Set(suggested.map((tag) => (tag === change.from ? (change.to as string) : tag)))]
+      : suggested.filter((tag) => tag !== change.from);
+  if (next.length > SUGGESTED_TAGS_MAX) throw new Error(TAG_RENAME.tooManySuggested);
+  if (next.some((tag) => tag.length > TAG_MAX_CHARACTERS)) throw new Error(TAG_LIMITS.tooLong);
+  return next;
+}

@@ -5,6 +5,7 @@ import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { contactNameFields, contactNameKey } from "./lib/contactPaging";
 import { contactMatchKeys, contactPhoneKey } from "./lib/contactMatchKeys";
 import { tagsAsChanged } from "./lib/tagChanges";
+import { OPEN_HOUSE_TAG } from "./lib/tagText";
 import { carryEmailStop } from "./lib/emailOptOut";
 import {
   OPEN_HOUSE_HELD_STEP,
@@ -200,6 +201,57 @@ export const list = query({
   },
 });
 
+/** The most of a contact's open house visits shown on their page; one more is read, to know there are more. */
+export const CONTACT_VISITS_SHOWN = 20;
+
+/**
+ * The open houses this contact came to, newest first, for the contact's main page (A14): the house and the day.
+ * Read by the contact's own index, at most CONTACT_VISITS_SHOWN + 1. Nothing for a removed contact. A visit taken
+ * off a house's list, or on a house that was deleted (its visits go with it), is not here; an archived house's are.
+ */
+export const forContact = query({
+  args: { contactId: v.id("contacts") },
+  returns: v.object({
+    visits: v.array(
+      v.object({
+        _id: v.id("openHouseVisits"),
+        propertyId: v.id("properties"),
+        address: v.string(),
+        archived: v.boolean(),
+        visitedOn: v.string(),
+        /** "Saturday, December 12, 2026" */
+        day: v.string(),
+      }),
+    ),
+    more: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.contactId);
+    if (!contact || contact.organizationId !== org._id || contact.deletedAt) return { visits: [], more: false };
+    const read = await ctx.db
+      .query("openHouseVisits")
+      .withIndex("by_contactId_and_visitedOn", (q) => q.eq("contactId", contact._id))
+      .order("desc")
+      .take(CONTACT_VISITS_SHOWN + 1);
+    const visits = [];
+    for (const visit of read.slice(0, CONTACT_VISITS_SHOWN)) {
+      if (visit.organizationId !== org._id) continue;
+      const property = await ctx.db.get(visit.propertyId);
+      if (!property || property.organizationId !== org._id) continue;
+      visits.push({
+        _id: visit._id,
+        propertyId: property._id,
+        address: property.address,
+        archived: property.archivedAt !== undefined,
+        visitedOn: visit.visitedOn,
+        day: visitDateLabel(visit.visitedOn),
+      });
+    }
+    return { visits, more: read.length > CONTACT_VISITS_SHOWN };
+  },
+});
+
 /** Whether anyone is on the property's list: for the stage card's link, which shows anywhere once there are visits. */
 export const hasVisits = query({
   args: { propertyId: v.id("properties") },
@@ -361,7 +413,7 @@ export const addFromPaper = mutation({
         primaryEmail: clean.email,
         primaryPhone: clean.phone,
         source: "openHouse",
-        tags: await tagsAsChanged(ctx, org._id, ["Open House"], [], false),
+        tags: await tagsAsChanged(ctx, org._id, [OPEN_HOUSE_TAG], [], false),
         createdAt: now,
       });
       // An address that already asked to stop marketing emails stays stopped (also at an address shared with

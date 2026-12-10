@@ -216,6 +216,10 @@ export default defineSchema({
 
     // Integration status
     emailDnsRecords: v.optional(v.array(v.object({ type: v.string(), name: v.string(), value: v.string() }))),
+    // The tags Settings → Tags lists even when no contact has them, as renamed or removed there (tags.ts). Unset:
+    // the standard ones (PREDEFINED_TAGS). An empty list is real: the agent removed them all. At most 50, each at
+    // most 60 characters (lib/tagText suggestedTagsAfter).
+    suggestedTags: v.optional(v.array(v.string())),
     resendDomainId: v.optional(v.string()),
     resendDomainVerified: v.optional(v.boolean()),
     emailVerificationSource: v.optional(v.literal("resend")),
@@ -784,6 +788,8 @@ export default defineSchema({
       })
     ),
     isActive: v.boolean(),
+    // Set while its people's records are deleted in batches: hidden everywhere until it is gone (or the delete stops).
+    deletingAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_organizationId", ["organizationId"]),
 
@@ -800,6 +806,8 @@ export default defineSchema({
     ),
     currentStep: v.number(),
     nextActionAt: v.optional(v.number()),
+    // While the campaign is off (nextActionAt is then unset): how much of the wait for their next email was left.
+    waitLeftMs: v.optional(v.number()),
     // Times in a row the current step's email was refused; cleared when a step goes out.
     failedSends: v.optional(v.number()),
     enrolledAt: v.number(),
@@ -1397,6 +1405,36 @@ export default defineSchema({
         showUnknown: v.optional(v.boolean()),
       }),
     ),
+    // The offer the sale price (and the seller concessions line) were taken from, as the screen took them: termsAt
+    // is the offer's updatedAt then. kept: the offer's price and concessions when the agent chose to keep these
+    // figures after it changed (lib/netSheet priceFromStatus). Gone once the price is typed by hand. Never a row of
+    // nets across offers.
+    priceFrom: v.optional(
+      v.object({
+        offerId: v.id("propertyOffers"),
+        label: v.string(),
+        priceCents: v.number(),
+        concessionsCents: v.optional(v.number()),
+        termsAt: v.number(),
+        kept: v.optional(v.object({ priceCents: v.number(), concessionsCents: v.optional(v.number()), at: v.number() })),
+      }),
+    ),
+    // Where the Seller concessions line's figure came from, apart from the price's: an offer's concessions as
+    // taken (termsAt is the offer's updatedAt then), kept only while the line holds exactly that amount. null: known
+    // to be typed or none. Unset: a sheet saved before this was kept, so nothing is claimed either way. kept: the
+    // agent kept this figure after the offer changed its concessions; the figure is theirs, said as "kept by you from".
+    concessionsFrom: v.optional(
+      v.union(
+        v.object({
+          offerId: v.id("propertyOffers"),
+          label: v.string(),
+          cents: v.number(),
+          termsAt: v.number(),
+          kept: v.optional(v.literal(true)),
+        }),
+        v.null(),
+      ),
+    ),
     updatedAt: v.number(),
     updatedBy: v.string(),
   }).index("by_propertyId", ["propertyId"]),
@@ -1462,7 +1500,10 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
     updatedBy: v.string(),
-  }).index("by_propertyId_and_date_and_time", ["propertyId", "date", "time"]),
+  })
+    .index("by_propertyId_and_date_and_time", ["propertyId", "date", "time"])
+    // The showings still to get back to, across the workspace, oldest first: Today's list (today.followUps).
+    .index("by_organizationId_and_followUp_and_date_and_time", ["organizationId", "followUp", "date", "time"]),
 
   // ─── Open house visitors on a property ─────────────────────────────
   // Typed in by the agent from the paper sign-in sheet (convex/openHouseVisits.ts), up to 500 per property. The
@@ -1479,7 +1520,23 @@ export default defineSchema({
     sheetPhone: v.optional(v.string()),
     enteredBy: v.string(),
     createdAt: v.number(),
-  }).index("by_propertyId_and_visitedOn", ["propertyId", "visitedOn"]),
+  })
+    .index("by_propertyId_and_visitedOn", ["propertyId", "visitedOn"])
+    // A contact's own visits, newest first, for the contact's page (openHouseVisits.forContact).
+    .index("by_contactId_and_visitedOn", ["contactId", "visitedOn"])
+    // The workspace's recent open houses, for Today's follow-ups (today.followUps).
+    .index("by_organizationId_and_visitedOn", ["organizationId", "visitedOn"]),
+
+  // ─── Open houses the agent has followed up on ──────────────────────
+  // One row per house and open house day the agent marked done on Today (today.ts); Undo deletes it. Only who came
+  // that day is followed up on; nothing is sent.
+  openHouseFollowUps: defineTable({
+    organizationId: v.id("organizations"),
+    propertyId: v.id("properties"),
+    visitedOn: v.string(), // the open house date, "YYYY-MM-DD"
+    doneAt: v.number(),
+    doneBy: v.string(),
+  }).index("by_organizationId_and_propertyId_and_visitedOn", ["organizationId", "propertyId", "visitedOn"]),
 
   // ─── Price changes on a property ──────────────────────────────────
   // Kept for the record (convex/propertyPrices.ts), up to 100 per property, never edited or deleted on their own: a

@@ -6,6 +6,7 @@ import { useMutation } from "convex/react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { featureOn } from "@/lib/feature-readiness";
 import { api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { OPEN_HOUSE_TAG, TAG_RENAME, renameTarget, tagNameProblem } from "../../../../../../convex/lib/tagText";
 
 export default function TagManagerPage() {
   const canEdit = useCanEdit();
@@ -59,16 +61,27 @@ export default function TagManagerPage() {
   const [deletingTag, setDeletingTag] = useState<string | null>(null);
   const [reassignTo, setReassignTo] = useState("none");
 
+  // The name the rename gives, worked out as the person types: why it cannot be one, or the tag it joins.
+  const target = editingTag !== null && tags ? renameTarget(newName, editingTag, tags) : null;
+
   const handleRename = async (oldName: string) => {
-    if (!newName.trim() || newName === oldName) {
+    if (!target || target.problem !== null) return;
+    if (target.name === oldName) {
       setEditingTag(null);
       return;
     }
     setSaving(true);
     setError("");
     try {
-      const result = await renameMutation({ oldName, newName: newName.trim() });
-      finished(result, `Renamed to ${newName.trim()}`);
+      const result = await renameMutation({ oldName, newName: target.name });
+      finished(
+        result,
+        target.joins
+          ? TAG_RENAME.moved(target.name)
+          : result && result.done && result.updated === 0
+            ? TAG_RENAME.noContactYet(target.name)
+            : TAG_RENAME.renamed(target.name),
+      );
       setEditingTag(null);
       setNewName("");
     } catch {
@@ -112,6 +125,9 @@ export default function TagManagerPage() {
     );
   }
 
+  // Only the screens this agent can see are named.
+  const elsewhere = TAG_RENAME.elsewhere({ newsletters: featureOn("newsletters"), campaigns: featureOn("campaigns") });
+
   return (
     <div className="max-w-3xl">
       <h1 className="text-xl">Tags</h1>
@@ -123,6 +139,7 @@ export default function TagManagerPage() {
           Go to contacts
         </Link>
       </p>
+      {elsewhere ? <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{elsewhere}</p> : null}
 
       {error && (
         <p role="alert" className="mt-5 rounded-lg bg-error-container px-4 py-3 text-sm text-error">
@@ -146,108 +163,141 @@ export default function TagManagerPage() {
         </p>
       )}
       <fieldset disabled={!canEdit || saving || Boolean(running)} className="mt-8 min-w-0 divide-y divide-border overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07] empty:hidden">
-        {tags.map((tag: { name: string; count: number }) => (
-          <div
-            key={tag.name}
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-3.5 sm:px-6"
-          >
-            <div className="flex min-w-0 items-center gap-3">
-              <TagBadge name={tag.name} />
-              <span className="text-sm tabular-nums text-muted-foreground">
-                {`${counted ? "" : "At least "}${tag.count} ${tag.count === 1 ? "contact" : "contacts"}`}
-              </span>
-            </div>
+        {tags.map((tag: { name: string; count: number }, index) => {
+          // Ids by row: a tag's name can hold spaces, which an id cannot, and aria-describedby would split.
+          const boxId = `rename-box-${index}`;
+          const saidId = `rename-said-${index}`;
+          const returnsId = `open-house-returns-${index}`;
+          const joins = target?.problem === null && target.joins;
+          const said = target?.problem ?? (joins ? TAG_RENAME.joins(target.name, tag.name, tag.count, counted) : null);
+          const opensAgain = tag.name === OPEN_HOUSE_TAG;
+          return (
+            <div
+              key={tag.name}
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-3.5 sm:px-6"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <TagBadge name={tag.name} />
+                <span className="text-sm tabular-nums text-muted-foreground">
+                  {`${counted ? "" : "At least "}${tag.count} ${tag.count === 1 ? "contact" : "contacts"}`}
+                </span>
+              </div>
 
-            <div className="ml-auto flex min-w-0 gap-1">
-              {editingTag === tag.name ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* A visible name, not grey words in the box: those were read as a saved value. */}
-                  <Label htmlFor={`rename-${tag.name}`}>New tag name</Label>
-                  <Input
-                    type="text"
-                    id={`rename-${tag.name}`}
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    className="h-9 w-44"
-                    autoFocus
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleRename(tag.name);
-                      if (e.key === "Escape") setEditingTag(null);
-                    }}
-                  />
-                  <Button size="sm" onClick={() => handleRename(tag.name)}>
-                    Save
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setEditingTag(null)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              ) : deletingTag === tag.name ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm text-muted-foreground">
-                    Move these contacts to another tag?
-                  </span>
-                  <Select
-                    value={reassignTo}
-                    onValueChange={(v) => v !== null && setReassignTo(v)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue>{reassignTo === "none" ? "Just remove it" : reassignTo}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Just remove it</SelectItem>
-                      {tags
-                        .filter((t: { name: string }) => t.name !== tag.name)
-                        .map((t: { name: string }) => (
-                          <SelectItem key={t.name} value={t.name}>
-                            {t.name}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    onClick={() => handleDelete(tag.name)}
-                  >
-                    Delete
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setDeletingTag(null)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setEditingTag(tag.name);
-                      setNewName(tag.name);
-                    }}
-                  >
-                    Rename
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => { setReassignTo("none"); setDeletingTag(tag.name); }}
-                  >
-                    Delete
-                  </Button>
-                </>
-              )}
+              <div className="ml-auto flex min-w-0 gap-1">
+                {editingTag === tag.name ? (
+                  <div className="flex max-w-md flex-wrap items-center gap-2">
+                    {/* A visible name, not grey words in the box: those were read as a saved value. */}
+                    <Label htmlFor={boxId}>New tag name</Label>
+                    <Input
+                      type="text"
+                      id={boxId}
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      className="h-9 w-44"
+                      autoFocus
+                      aria-describedby={[said ? saidId : "", opensAgain ? returnsId : ""].filter(Boolean).join(" ") || undefined}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleRename(tag.name);
+                        if (e.key === "Escape") setEditingTag(null);
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      disabled={Boolean(target?.problem)}
+                      aria-describedby={target?.problem ? saidId : undefined}
+                      onClick={() => handleRename(tag.name)}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setEditingTag(null)}
+                    >
+                      Cancel
+                    </Button>
+                    {/* Under the box, before Save: why it cannot be the name, or the tag it joins. */}
+                    {said ? (
+                      <p id={saidId} className={`basis-full text-sm ${target?.problem ? "text-destructive" : "text-muted-foreground"}`}>
+                        {said}
+                      </p>
+                    ) : null}
+                    {opensAgain ? (
+                      <p id={returnsId} className="basis-full text-sm text-muted-foreground">
+                        {TAG_RENAME.openHouseReturns}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : deletingTag === tag.name ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm text-muted-foreground">
+                      Move these contacts to another tag?
+                    </span>
+                    <Select
+                      value={reassignTo}
+                      onValueChange={(v) => v !== null && setReassignTo(v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue>{reassignTo === "none" ? "Just remove it" : reassignTo}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Just remove it</SelectItem>
+                        {/* Only names a tag may have: an old comma tag or one over 60 characters is not offered. */}
+                        {tags
+                          .filter((t: { name: string }) => t.name !== tag.name && tagNameProblem(t.name) === null)
+                          .map((t: { name: string }) => (
+                            <SelectItem key={t.name} value={t.name}>
+                              {t.name}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      aria-describedby={opensAgain ? returnsId : undefined}
+                      onClick={() => handleDelete(tag.name)}
+                    >
+                      Delete
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setDeletingTag(null)}
+                    >
+                      Cancel
+                    </Button>
+                    {opensAgain ? (
+                      <p id={returnsId} className="basis-full text-sm text-muted-foreground">
+                        {TAG_RENAME.openHouseReturns}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditingTag(tag.name);
+                        setNewName(tag.name);
+                      }}
+                    >
+                      Rename
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => { setReassignTo("none"); setDeletingTag(tag.name); }}
+                    >
+                      Delete
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </fieldset>
     </div>
   );

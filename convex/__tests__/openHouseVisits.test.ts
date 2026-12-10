@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
+import { CONTACT_VISITS_SHOWN } from "../openHouseVisits";
 import type { Id } from "../_generated/dataModel";
 import { writeAddress } from "../lib/emailOptOut";
 import { contactNameFields } from "../lib/contactPaging";
@@ -706,5 +707,78 @@ describe("open house visitors: \"First open house held\" ticks itself, once", ()
     expect(agentToday("2026-12-11", now)).toBe("2026-12-13");
     expect(agentToday("soon", now)).toBe("2026-12-13");
     expect(agentToday(undefined, Date.parse("2026-12-14T03:00:00Z"))).toBe("2026-12-13");
+  });
+});
+
+describe("A14: a contact's open house visits, for their page", () => {
+  async function twoVisits() {
+    const base = await setup();
+    const { t, orgA, owner, house } = base;
+    const second = await t.run((ctx) =>
+      ctx.db.insert("properties", {
+        organizationId: orgA, address: "48 Heron Lane", stage: "live", stageChangedAt: 1, photoCount: 0, photosReadCount: 0, createdAt: 1,
+      } as never),
+    ) as Id<"properties">;
+    const first = await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor("Ana Ruiz", "ana@example.com") });
+    if (first.outcome === "ask") throw new Error("not asked");
+    const again = await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: second, ...visitor("Ana Ruiz", "ana@example.com", "", "2026-12-13") });
+    if (again.outcome === "ask") throw new Error("not asked");
+    expect(again.contactId).toBe(first.contactId);
+    return { ...base, second, contactId: first.contactId };
+  }
+
+  it("lists each house and day, newest first, for anyone in the workspace (a viewer too)", async () => {
+    const { owner, helper, contactId, house, second } = await twoVisits();
+    const found = await owner.query(api.openHouseVisits.forContact, { contactId });
+    expect(found.more).toBe(false);
+    expect(found.visits.map(({ propertyId, address, archived, visitedOn, day }) => ({ propertyId, address, archived, visitedOn, day }))).toEqual([
+      { propertyId: second, address: "48 Heron Lane", archived: false, visitedOn: "2026-12-13", day: "Sunday, December 13, 2026" },
+      { propertyId: house, address: "7 Egret Court", archived: false, visitedOn: "2026-12-12", day: "Saturday, December 12, 2026" },
+    ]);
+    expect(await helper.query(api.openHouseVisits.forContact, { contactId })).toEqual(found);
+  });
+
+  it("never shows another workspace's contact or visits", async () => {
+    const { stranger, owner, contactId, t, orgB, other } = await twoVisits();
+    expect(await stranger.query(api.openHouseVisits.forContact, { contactId })).toEqual({ visits: [], more: false });
+    // Their own contact's visit is theirs to see, and ours is not shown to them, nor theirs to us.
+    const theirs = await named(t, orgB, { primaryName: "Bo Lee" });
+    await t.run((ctx) =>
+      ctx.db.insert("openHouseVisits", { organizationId: orgB, propertyId: other, contactId: theirs, visitedOn: "2026-12-12", sheetName: "Bo Lee", enteredBy: "user_b", createdAt: 1 }),
+    );
+    expect((await stranger.query(api.openHouseVisits.forContact, { contactId: theirs })).visits.map((visit) => visit.address)).toEqual(["9 Bay St"]);
+    expect(await owner.query(api.openHouseVisits.forContact, { contactId: theirs })).toEqual({ visits: [], more: false });
+  });
+
+  it("a visit taken off the list goes; an archived house's stays and says so; a deleted house's visits go with it", async () => {
+    const { owner, t, contactId, house } = await twoVisits();
+    const [onSecond] = (await owner.query(api.openHouseVisits.forContact, { contactId })).visits;
+    await owner.mutation(api.openHouseVisits.remove, { id: onSecond._id as Id<"openHouseVisits"> });
+    expect((await owner.query(api.openHouseVisits.forContact, { contactId })).visits.map((visit) => visit.propertyId)).toEqual([house]);
+    await t.run((ctx) => ctx.db.patch(house, { archivedAt: 5 }));
+    expect((await owner.query(api.openHouseVisits.forContact, { contactId })).visits[0].archived).toBe(true);
+    expect(await owner.mutation(api.propertyRemove.remove, { id: house })).toEqual({ ok: true });
+    expect((await owner.query(api.openHouseVisits.forContact, { contactId })).visits).toEqual([]);
+  });
+
+  it("nothing for a removed contact", async () => {
+    const { owner, contactId } = await twoVisits();
+    await owner.mutation(api.contacts.remove, { id: contactId });
+    expect(await owner.query(api.openHouseVisits.forContact, { contactId })).toEqual({ visits: [], more: false });
+  });
+
+  it(`reads at most ${CONTACT_VISITS_SHOWN} + 1 and says when there are more`, async () => {
+    const { owner, t, orgA, house, contactId } = await twoVisits();
+    await t.run(async (ctx) => {
+      for (let day = 1; day <= CONTACT_VISITS_SHOWN; day++) {
+        await ctx.db.insert("openHouseVisits", {
+          organizationId: orgA, propertyId: house, contactId, visitedOn: `2026-11-${String(day).padStart(2, "0")}`, sheetName: "Ana Ruiz", enteredBy: "x", createdAt: day,
+        });
+      }
+    });
+    const found = await owner.query(api.openHouseVisits.forContact, { contactId });
+    expect(found.visits).toHaveLength(CONTACT_VISITS_SHOWN);
+    expect(found.more).toBe(true);
+    expect(found.visits[0].visitedOn).toBe("2026-12-13");
   });
 });

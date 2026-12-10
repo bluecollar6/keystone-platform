@@ -649,6 +649,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
           )}
         </section>
         <ContactProperties contactId={contactId} />
+        <ContactOpenHouseVisits contactId={contactId} />
         <section className="mt-8 border-t pt-7">
           <h3 className={`${LABEL} mb-3`}>Recent notes</h3>
           {noteOpen && (
@@ -926,6 +927,51 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
         />
       )}
     </div>
+  );
+}
+
+/** The newest open house visits shown before the button that shows the rest. */
+const VISITS_AT_FIRST = 3;
+
+/**
+ * The open houses this person came to (typed in from the paper sign-in sheet), newest first, each a link to that
+ * house's open house tool (A14). Shown only when there is one.
+ */
+function ContactOpenHouseVisits({ contactId }: { contactId: Id<"contacts"> }) {
+  const found = useAuthedQuery(api.openHouseVisits.forContact, { contactId }) as
+    | { visits: { _id: string; propertyId: Id<"properties">; address: string; archived: boolean; day: string }[]; more: boolean }
+    | undefined;
+  const [all, setAll] = useState(false);
+  if (!found || found.visits.length === 0) return null;
+  const shown = all ? found.visits : found.visits.slice(0, VISITS_AT_FIRST);
+  const hidden = found.visits.length - shown.length;
+  return (
+    <section className="mt-8 border-t pt-7" aria-labelledby={`open-house-visits-${contactId}`}>
+      <h3 id={`open-house-visits-${contactId}`} className={`${LABEL} mb-3`}>
+        Open houses
+      </h3>
+      <ul className="space-y-2 text-sm leading-6">
+        {shown.map((visit) => (
+          <li key={visit._id}>
+            Came to an open house:{" "}
+            <Link href={`/dashboard/properties/${visit.propertyId}?show=openHouse`} className="font-medium text-primary underline-offset-4 hover:underline">
+              {visit.address}
+            </Link>
+            , {visit.day}
+            {visit.archived ? <span className="text-muted-foreground"> (archived house)</span> : null}
+          </li>
+        ))}
+      </ul>
+      {hidden > 0 ? (
+        <Button type="button" variant="ghost" size="sm" className="mt-2 px-0" onClick={() => setAll(true)}>
+          {/* Past the newest 20 there are others not read here, so it is not "the other" visits then. */}
+          {found.more ? `Show ${hidden} more` : `Show ${hidden === 1 ? "the other visit" : `the other ${hidden} visits`}`}
+        </Button>
+      ) : null}
+      {all && found.more ? (
+        <p className="mt-2 text-xs text-muted-foreground">These are the newest {found.visits.length}; older visits are on each house&apos;s list.</p>
+      ) : null}
+    </section>
   );
 }
 

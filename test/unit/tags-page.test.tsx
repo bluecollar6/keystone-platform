@@ -8,9 +8,16 @@ const state = vi.hoisted(() => ({
   // A rename or removal still going through the contacts, and what the rename or remove call answers.
   tagChange: null as null | { kind: "rename" | "remove"; from: string; to?: string },
   mutate: vi.fn(),
+  tags: [{ name: "Buyer", count: 37 }] as { name: string; count: number }[],
+  role: "owner",
+  // False past 4,000 contacts: the counts are of the first 4,000 by name only.
+  complete: true,
+  // The screens switched on (lib/feature-readiness).
+  on: [] as string[],
 }));
 
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "owner" } }) }));
+vi.mock("@/lib/feature-readiness", () => ({ featureOn: (key: string) => state.on.includes(key) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("convex/react", () => ({
   useMutation: () => state.mutate,
@@ -19,9 +26,9 @@ vi.mock("convex/react", () => ({
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref);
-    if (name === "organizations:getCurrent") return { _id: "org", ownerId: "owner" };
-    if (name === "users:getCurrent") return { role: "owner" };
-    if (name === "tags:list") return { tags: [{ name: "Buyer", count: 37 }], complete: true };
+    if (name === "organizations:getCurrent") return { _id: "org", ownerId: state.role === "owner" ? "owner" : "someone else" };
+    if (name === "users:getCurrent") return { role: state.role };
+    if (name === "tags:list") return { tags: state.tags, complete: state.complete };
     if (name === "tags:changeInProgress") return state.tagChange;
     return undefined;
   },
@@ -32,6 +39,10 @@ afterEach(() => {
   vi.clearAllMocks();
   state.tagChange = null;
   state.mutate = vi.fn();
+  state.tags = [{ name: "Buyer", count: 37 }];
+  state.role = "owner";
+  state.complete = true;
+  state.on = [];
 });
 
 const busyRename = "Renaming on all your contacts. This can take a minute when you have many.";
@@ -95,5 +106,159 @@ describe("Settings → Tags while a change goes through many contacts", () => {
     rerender(<TagManagerPage />);
     expect(toast.success).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith("Renamed to Warm");
+  });
+});
+
+describe("E-f1: Settings → Tags renames for real, one name at a time", () => {
+  const open = (tag = "Buyer") => {
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[state.tags.findIndex((each) => each.name === tag)]);
+    return screen.getByLabelText("New tag name");
+  };
+
+  it('"A, B" is refused under the box with the reason, Save is greyed, and nothing is sent', () => {
+    render(<TagManagerPage />);
+    const box = open();
+    fireEvent.change(box, { target: { value: "Buyer, Seller" } });
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription("A tag name cannot have a comma: commas separate tags. Type one name.");
+    expect(box).toHaveAccessibleDescription("A tag name cannot have a comma: commas separate tags. Type one name.");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(state.mutate).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: "x".repeat(61) } });
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAccessibleDescription("A tag can be at most 60 characters.");
+    fireEvent.change(box, { target: { value: "  " } });
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAccessibleDescription("Type a name for the tag.");
+    fireEvent.change(box, { target: { value: "Buyers" } });
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(screen.queryByText(/comma|at most 60|Type a name/)).not.toBeInTheDocument();
+  });
+
+  it("onto another tag it says, before Save, that they merge, and sends that tag's spelling", async () => {
+    state.tags = [
+      { name: "BUYER", count: 2 },
+      { name: "Buyer", count: 37 },
+    ];
+    state.mutate = vi.fn().mockResolvedValue({ updated: 2, done: true });
+    render(<TagManagerPage />);
+    const box = open("BUYER");
+    fireEvent.change(box, { target: { value: "buyer" } });
+    expect(box).toHaveAccessibleDescription("Buyer is already a tag. Saving moves the 2 contacts tagged BUYER to it.");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(state.mutate).toHaveBeenCalledWith({ oldName: "BUYER", newName: "Buyer" });
+    // They joined a tag that was there: moved, not renamed.
+    expect(toast.success).toHaveBeenCalledWith("Moved to Buyer");
+  });
+
+  it("a merge nobody has the tag for, and a merge on counts that stop at 4,000 contacts, are said truly", () => {
+    state.tags = [
+      { name: "Buyer", count: 37 },
+      { name: "Lead", count: 0 },
+      { name: "Warm", count: 5 },
+    ];
+    const { unmount } = render(<TagManagerPage />);
+    fireEvent.change(open("Lead"), { target: { value: "Buyer" } });
+    expect(screen.getByText("Buyer is already a tag. No contact has Lead yet, so Lead simply goes.")).toBeInTheDocument();
+    unmount();
+    state.complete = false;
+    render(<TagManagerPage />);
+    fireEvent.change(open("Warm"), { target: { value: "Buyer" } });
+    expect(screen.getByText("Buyer is already a tag. Saving moves at least 5 contacts tagged Warm to it.")).toBeInTheDocument();
+  });
+
+  it("a tag with a space in its name: the box, its label and what is said under it are tied together", () => {
+    state.tags = [{ name: "Past Client", count: 3 }];
+    render(<TagManagerPage />);
+    const box = open("Past Client");
+    expect(box.id).not.toMatch(/\s/);
+    fireEvent.change(box, { target: { value: "Past, Client" } });
+    const comma = "A tag name cannot have a comma: commas separate tags. Type one name.";
+    expect(box).toHaveAccessibleDescription(comma);
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAccessibleDescription(comma);
+  });
+
+  it("Open House only: both its rename and its remove say that open house sign-ins bring it back", () => {
+    const back = "Open house sign-ins tag new visitors Open House, so the tag comes back with the next new visitor.";
+    state.tags = [
+      { name: "Buyer", count: 37 },
+      { name: "Open House", count: 2 },
+      { name: "open house", count: 1 },
+    ];
+    render(<TagManagerPage />);
+    expect(open("Open House")).toHaveAccessibleDescription(back);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]);
+    expect(screen.getByText(back)).toBeInTheDocument();
+    // The confirming Delete button carries it too (the other rows' Delete buttons do not).
+    const described = screen.getAllByRole("button", { name: "Delete" }).filter((button) => button.getAttribute("aria-describedby"));
+    expect(described).toHaveLength(1);
+    expect(described[0]).toHaveAccessibleDescription(back);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    for (const other of ["Buyer", "open house"]) {
+      open(other);
+      expect(screen.queryByText(back)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    }
+  });
+
+  it.each([
+    { on: [], line: null },
+    { on: ["newsletters"], line: "Renaming or removing a tag does not change newsletters that use the old name." },
+    { on: ["campaigns"], line: "Renaming or removing a tag does not change campaigns that use the old name." },
+    { on: ["newsletters", "campaigns"], line: "Renaming or removing a tag does not change newsletters or campaigns that use the old name." },
+  ])("says what keeps the old name, naming only the screens that are on: $on", ({ on, line }) => {
+    state.on = on;
+    render(<TagManagerPage />);
+    expect(screen.queryAllByText(/does not change/).map((each) => each.textContent)).toEqual(line ? [line] : []);
+  });
+
+  it("removing a tag never offers to move people to a name a tag cannot have", () => {
+    state.tags = [
+      { name: "Buyer", count: 37 },
+      { name: "Golf, Tennis", count: 2 },
+      { name: "Seller", count: 1 },
+      { name: "x".repeat(61), count: 1 },
+    ];
+    render(<TagManagerPage />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[0]);
+    const picker = screen.getByRole("combobox");
+    fireEvent.mouseDown(picker);
+    fireEvent.click(picker);
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Just remove it", "Seller"]);
+  });
+
+  it("only capitals changed: the new spelling is sent as typed, not put back to the old one", async () => {
+    state.tags = [{ name: "buyer", count: 4 }];
+    state.mutate = vi.fn().mockResolvedValue({ updated: 4, done: true });
+    render(<TagManagerPage />);
+    const box = open("buyer");
+    fireEvent.change(box, { target: { value: " Buyer " } });
+    expect(screen.queryByText(/already a tag/)).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(state.mutate).toHaveBeenCalledWith({ oldName: "buyer", newName: "Buyer" });
+    expect(toast.success).toHaveBeenCalledWith("Renamed to Buyer");
+  });
+
+  it("a suggested tag no contact has: renamed, and said that no contact had it", async () => {
+    state.tags = [{ name: "Investor", count: 0 }];
+    state.mutate = vi.fn().mockResolvedValue({ updated: 0, done: true });
+    render(<TagManagerPage />);
+    fireEvent.change(open("Investor"), { target: { value: "Investors" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(toast.success).toHaveBeenCalledWith("Renamed to Investors. No contact had this tag yet.");
+  });
+
+  it("a viewer cannot rename or remove", () => {
+    state.role = "assistant";
+    render(<TagManagerPage />);
+    expect(screen.getByText("Read-only access")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
   });
 });

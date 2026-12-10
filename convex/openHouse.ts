@@ -6,6 +6,7 @@ import { recordSmsConsent } from "./lib/smsConsent";
 import { contactNameFields } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
 import { tagsAsChanged } from "./lib/tagChanges";
+import { OPEN_HOUSE_TAG } from "./lib/tagText";
 import { carryEmailStop } from "./lib/emailOptOut";
 
 /**
@@ -94,7 +95,7 @@ export const storeRegistration = internalMutation({
     }
     let contact = await findPublicContactByEmail(ctx, args.organizationId, email);
 
-    const openHouseTag = "Open House";
+    const openHouseTag = OPEN_HOUSE_TAG;
     const _source = args.propertyAddress
       ? `Open House: ${sanitize(args.propertyAddress)}`
       : "Open House";

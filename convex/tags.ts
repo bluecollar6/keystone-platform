@@ -7,14 +7,16 @@ import { logger } from "./lib/logger";
 import { changedTags, type TagChange } from "./lib/tagChanges";
 import { contactsInOrder } from "./contacts";
 import { TAG_COUNT_CAP } from "./lib/contactPaging";
+import { OPEN_HOUSE_TAG, suggestedTagsAfter, tagNameProblem } from "./lib/tagText";
 
 /**
- * Pre-defined tags seeded for new organizations.
+ * The standard suggested tags: a workspace that has never renamed or removed one lists these (organizations
+ * suggestedTags unset).
  */
 export const PREDEFINED_TAGS = [
   "SOI",
   "Lead",
-  "Open House",
+  OPEN_HOUSE_TAG,
   "Buyer",
   "Seller",
   "Investor",
@@ -50,8 +52,8 @@ export const list = query({
       }
     }
 
-    // Ensure predefined tags are always present
-    for (const tag of PREDEFINED_TAGS) {
+    // The suggested tags are listed even when no contact has them: the workspace's own, as renamed or removed.
+    for (const tag of org.suggestedTags ?? PREDEFINED_TAGS) {
       if (!tagCounts.has(tag)) {
         tagCounts.set(tag, 0);
       }
@@ -132,6 +134,9 @@ async function startTagChange(ctx: MutationCtx, org: Doc<"organizations">, chang
     .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
     .first();
   if (running) throw new Error(TAG_CHANGE_BUSY);
+  // The suggested tags change with it, so a tag no contact has is really renamed or removed.
+  const suggested = suggestedTagsAfter(org.suggestedTags ?? PREDEFINED_TAGS, change);
+  if (suggested) await ctx.db.patch(org._id, { suggestedTags: suggested });
   const first = await applyPage(ctx, org._id, change, null, { rows: TAG_CHANGE_FIRST_ROWS, bytes: TAG_CHANGE_FIRST_BYTES });
   if (first.isDone) return { updated: first.updated, done: true };
   const now = Date.now();
@@ -158,8 +163,12 @@ export const rename = mutation({
   returns: v.object({ updated: v.number(), done: v.boolean() }),
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    if (args.oldName === args.newName) return { updated: 0, done: true };
-    return await startTagChange(ctx, org, { kind: "rename", from: args.oldName, to: args.newName });
+    // One name, as typed text is stored: never a comma tag, never over the length (the page says why first).
+    const problem = tagNameProblem(args.newName);
+    if (problem) throw new Error(problem);
+    const newName = args.newName.trim().replace(/\s+/g, " ");
+    if (args.oldName === newName) return { updated: 0, done: true };
+    return await startTagChange(ctx, org, { kind: "rename", from: args.oldName, to: newName });
   },
 });
 
@@ -174,7 +183,11 @@ export const remove = mutation({
   returns: v.object({ updated: v.number(), done: v.boolean() }),
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    return await startTagChange(ctx, org, { kind: "remove", from: args.tagName, to: args.reassignTo });
+    const problem = args.reassignTo === undefined ? null : tagNameProblem(args.reassignTo);
+    if (problem) throw new Error(problem);
+    // Single-spaced like a new name, so moving people never starts a second spelling of the tag.
+    const to = args.reassignTo?.trim().replace(/\s+/g, " ");
+    return await startTagChange(ctx, org, { kind: "remove", from: args.tagName, to });
   },
 });
 
