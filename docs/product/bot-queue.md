@@ -238,3 +238,5 @@ Before these switches go on: contactTabs/contactCompose (links to Deals/Showings
 For Colin still: a read-only member sees the task form from Today (one-line fix, asked); stage names (item 1); sign-in sheet columns (35); weekly email says "on RealPlatform".
 Pretend accounts to remove at the end: every buildbot.pat.* account, including the one walk 10 may have made.
 
+H3 Notifications review result (arrived as work stopped): safe to save with the switch OFF; before `alerts` is switched on: MUST: the bell asks for the unread count on every dashboard page, and on the sign-up page (no workspace yet) that throws and breaks sign-up: unreadCount must return zero when there is no workspace, with a test. SHOULD: close the Undo message the moment the delete is sent (it can outlive the delete); badge colour `bg-gold-bright text-forest` for contrast. Nits: "already removed elsewhere" treated as done; a hidden row still counts for six seconds; "Yesterday" means 24-47 hours; seed data order; each row's buttons need distinct names.
+
