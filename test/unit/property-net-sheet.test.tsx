@@ -1156,6 +1156,33 @@ describe("using an offer's figures", () => {
       expect(recordConcessionsFrom({ offerId: "g", take: { termsAt: offeredOn } }, lines, keptSheet, garcias)).not.toHaveProperty("kept");
     });
 
+    it("S15: taken and kept in one sitting (nothing saved names the offer): said as typed from the keep on, and the same after Save", async () => {
+      serveSaves();
+      state.offers = [garcias, mercers];
+      const view = render(sheetUi());
+      use("g");
+      fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "405,000" } });
+      state.offers = [{ ...garcias, concessionsCents: 400_000, updatedAt: offeredOn + 60_000 }, mercers];
+      view.rerender(sheetUi());
+      fireEvent.click(button("Keep $6,000.00 on this sheet"));
+      // Nothing the server could check says The Garcias ever listed $6,000.00: no "kept by you from".
+      expect(section().queryByText(/kept by you/i)).not.toBeInTheDocument();
+      expect(amounts()).toEqual(["6,000"]);
+      expect(await saveAndComeBack(view)).toMatchObject({ salePriceCents: 40_500_000, priceFrom: null, concessionsFrom: null });
+      expect(section().queryByText(/kept by you/i)).not.toBeInTheDocument();
+      // Once a saved sheet records the offer's figure, keeping it is said as kept (S13), and stays so after Save.
+      cleanup();
+      state.offers = [garcias, mercers];
+      state.sheet = { salePriceCents: 40_500_000, lines: conc(600_000), priceFrom: null, concessionsFrom: fromG, updatedAt: 500 };
+      const second = render(sheetUi());
+      state.offers = [{ ...garcias, concessionsCents: 400_000, updatedAt: offeredOn + 60_000 }, mercers];
+      second.rerender(sheetUi());
+      fireEvent.click(button("Keep $6,000.00 on this sheet"));
+      expect(section().getByText("Kept by you from The Garcias: $6,000.00")).toBeInTheDocument();
+      expect(await saveAndComeBack(second)).toMatchObject({ concessionsFrom: { offerId: "g", keep: true } });
+      expect(section().getByText("Kept by you from The Garcias: $6,000.00")).toBeInTheDocument();
+    });
+
     it("S14: price set to the list price and typed back to the offer's: after a reload it is still not the offer's, and still unsaved", () => {
       state.offers = [garcias, mercers];
       state.sheet = { salePriceCents: 41_500_000, lines: conc(), priceFrom: priceM, concessionsFrom: null, updatedAt: 50 };

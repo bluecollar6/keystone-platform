@@ -506,14 +506,22 @@ function NetSheetEditor({
       known: true,
     });
   }
-  /** This sheet's figure kept after its offer changed it: the agent's from now on, said as "kept by you from X". */
-  const keepConcessions = (source: ConcessionsFrom) =>
+  /**
+   * This sheet's figure kept after its offer changed it: the agent's from now on. Said as "kept by you from X" only
+   * when the saved sheet already records that offer's figure, which is all the server can verify (it keeps no
+   * history of an offer's figures); a figure taken and kept in one sitting is said as typed from that moment, so the
+   * words never change at Save (S15).
+   */
+  const keepConcessions = (source: ConcessionsFrom) => {
+    const saved = savedMemory.source;
+    const provable = saved !== null && saved.offerId === source.offerId && saved.cents === source.cents;
     setMemory({
       source: null,
       baseline: lineSignature(sheet.lines),
       known: true,
-      keptFrom: { offerId: source.offerId, label: labelNow(source.offerId, source.label), cents: source.cents },
+      ...(provable ? { keptFrom: { offerId: source.offerId, label: labelNow(source.offerId, source.label), cents: source.cents } } : {}),
     });
+  };
   /** A figure whose source is not known, confirmed by the agent without retyping it (S10). */
   const confirmFigure = () => setMemory({ ...memory, known: true });
 
