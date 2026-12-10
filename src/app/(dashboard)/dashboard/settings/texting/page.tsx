@@ -8,7 +8,7 @@ export default function TextingSettingsPage() {
       <h1 className="text-xl">Texting</h1>
       <p className="mb-8 mt-2 text-sm leading-6 text-muted-foreground">
         Phone carriers only deliver business texts from senders they have approved.
-        Answer these once and we handle the rest.
+        Fill in the details they will ask for now, so they are ready.
       </p>
       <TextingSetup />
     </div>

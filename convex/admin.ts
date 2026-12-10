@@ -1,6 +1,7 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { SUBSCRIPTION_TIERS } from "../src/lib/constants";
+import { workspaceRow } from "./lib/workspaceRow";
 
 /**
  * Platform-level admin queries.
@@ -136,7 +137,7 @@ export const orgList = internalQuery({
     // Sort newest first
     orgs.sort((a, b) => b.createdAt - a.createdAt);
 
-    return orgs;
+    return orgs.map(workspaceRow);
   },
 });
 
@@ -187,7 +188,7 @@ export const orgDetail = internalQuery({
       .first();
 
     return {
-      ...org,
+      ...workspaceRow(org),
       contactCount,
       userCount: users.length,
       users,

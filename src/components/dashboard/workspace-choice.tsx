@@ -1,0 +1,85 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useOrganizationList } from "@clerk/nextjs";
+import { Button } from "@/components/ui/button";
+
+const LISTS = { userMemberships: { infinite: true, pageSize: 50 }, userInvitations: { infinite: true, pageSize: 50 } } as const;
+
+/**
+ * Shown to someone signed in with no workspace open, before they are ever offered a new one: the workspace they
+ * belong to opens by itself, one they are invited to can be joined, and with several they pick. `onNew` runs when
+ * there is nothing to open or join, or they would rather start their own; `onOpening` just before one is opened.
+ */
+export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpening: () => void }) {
+  const { isLoaded, setActive, userMemberships, userInvitations } = useOrganizationList(LISTS);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const started = useRef(false);
+
+  const failed = Boolean(isLoaded && (userMemberships.isError || userInvitations.isError));
+  const ready = Boolean(isLoaded && !failed && !userMemberships.isLoading && !userInvitations.isLoading);
+  const mine = ready ? (userMemberships.data ?? []) : [];
+  const invited = ready ? (userInvitations.data ?? []) : [];
+  const nothing = ready && mine.length === 0 && invited.length === 0;
+  const only = ready && mine.length === 1 && invited.length === 0 ? mine[0].organization.id : null;
+
+  async function go(id: string, accept?: () => Promise<unknown>) {
+    onOpening();
+    try {
+      await accept?.();
+      await setActive?.({ organization: id });
+    } catch {
+      setProblem("The workspace could not be opened. Please try again.");
+      setBusy(false);
+    }
+  }
+  function open(id: string, accept?: () => Promise<unknown>) {
+    setBusy(true);
+    setProblem("");
+    void go(id, accept);
+  }
+  // Decided once, when the lists arrive: nothing to choose between is not a question.
+  useEffect(() => {
+    if (started.current || !(nothing || only)) return;
+    started.current = true;
+    if (nothing) onNew();
+    else if (only) void Promise.resolve(only).then((id) => go(id));
+  });
+
+  if (failed) {
+    return (
+      <div className="mx-auto max-w-lg space-y-4 p-6">
+        <p role="alert">We could not check whether you already have a workspace, or have been invited to one.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => void Promise.all([userMemberships.revalidate?.(), userInvitations.revalidate?.()])}>Try again</Button>
+          <Button variant="outline" onClick={onNew}>Start a new workspace</Button>
+        </div>
+      </div>
+    );
+  }
+  if (!ready || nothing || (only && !problem)) return <p role="status" className="p-6">Loading your workspace…</p>;
+  return (
+    <div className="mx-auto max-w-lg space-y-5 p-6">
+      <h1 className="text-2xl">{invited.length > 0 ? "You have been invited" : "Choose a workspace"}</h1>
+      <ul className="space-y-3">
+        {invited.map((one) => (
+          <li key={one.id}>
+            <Button className="h-auto min-h-10 w-full whitespace-normal py-2" disabled={busy} onClick={() => open(one.publicOrganizationData.id, () => one.accept())}>
+              Join {one.publicOrganizationData.name}
+            </Button>
+          </li>
+        ))}
+        {mine.map((one) => (
+          <li key={one.id}>
+            <Button variant="outline" className="h-auto min-h-10 w-full whitespace-normal py-2" disabled={busy} onClick={() => open(one.organization.id)}>
+              Open {one.organization.name}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
+      <Button variant="ghost" disabled={busy} onClick={onNew}>Start a new workspace instead</Button>
+    </div>
+  );
+}

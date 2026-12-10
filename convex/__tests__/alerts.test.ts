@@ -68,9 +68,9 @@ describe("H3: notifications", () => {
     const [id] = await add(many(1, false));
     expect(await helper.query(api.alerts.list, {})).toHaveLength(1);
     expect(await helper.query(api.alerts.unreadCount, {})).toEqual({ count: 1, more: false });
-    await expect(helper.mutation(api.alerts.markAsRead, { id })).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.alerts.markAllAsRead, {})).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.alerts.dismiss, { id })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.alerts.markAsRead, { id })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.alerts.markAllAsRead, {})).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.alerts.dismiss, { id })).rejects.toThrow("but not change it");
     expect(await stranger.query(api.alerts.list, {})).toEqual([]);
     expect(await stranger.query(api.alerts.unreadCount, {})).toEqual({ count: 0, more: false });
     await expect(stranger.mutation(api.alerts.markAsRead, { id })).rejects.toThrow("Alert not found");

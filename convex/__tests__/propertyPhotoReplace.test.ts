@@ -213,8 +213,8 @@ describe("replacing all of a property's photos", () => {
     const asHelper = t.withIdentity(makeIdentity("org_a", "user_helper"));
     await expect(asHelper.mutation(api.propertyPhotoReplace.replaceAll, {
       propertyId, oldPhotoIds, storageIds: [fresh], smallStorageIds: [null],
-    })).rejects.toThrow("Forbidden");
-    await expect(asHelper.mutation(api.propertyPhotoReplace.generateUploadUrl, { propertyId })).rejects.toThrow("Forbidden");
+    })).rejects.toThrow("but not change it");
+    await expect(asHelper.mutation(api.propertyPhotoReplace.generateUploadUrl, { propertyId })).rejects.toThrow("but not change it");
 
     expect((await photosOf(t, propertyId)).map((row) => row._id)).toEqual(oldPhotoIds);
     expect(await exists(t, fresh)).toBe(true);

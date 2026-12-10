@@ -659,7 +659,7 @@ describe("seller net sheet: saving and reading", () => {
     await owner.mutation(api.netSheets.save, { propertyId: house, salePriceCents: 42_500_000, lines: [], basedOn: null });
     expect(await helper.query(api.netSheets.get, { propertyId: house })).toMatchObject({ salePriceCents: 42_500_000 });
     await expect(helper.mutation(api.netSheets.save, { propertyId: house, salePriceCents: 1, lines: [], basedOn: null })).rejects.toThrow(
-      "insufficient",
+      "but not change it",
     );
     await expect(t.query(api.netSheets.get, { propertyId: house })).rejects.toThrow("Not authenticated");
   });

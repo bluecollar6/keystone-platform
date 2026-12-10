@@ -69,7 +69,7 @@ export const updateMailingAddress = mutation({
   args: { physicalAddress: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx, "admin");
+    const { org } = await getWritableOrg(ctx, "admin", "Only the owner or an admin can change the mailing address.");
     // Lines typed in the box become one line joined with ", " (as it is printed in the footer).
     const address = args.physicalAddress
       .split(/\r?\n/)

@@ -29,8 +29,12 @@ const reply = (json: unknown) => ({
 
 async function setup() {
   const t = createTestConvex();
-  await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  const orgA = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
   await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+  // A colleague who can edit: the paid reads are refused to anyone who cannot.
+  await t.run((ctx) =>
+    ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_a2", role: "agent", name: "Colleague", email: "a2@example.test", createdAt: 1 }),
+  );
   return {
     t,
     asA: t.withIdentity(makeIdentity("org_a")),

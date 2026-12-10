@@ -2,6 +2,7 @@ import { query, mutation } from "./_generated/server";
 
 import { v } from "convex/values";
 import { SUBSCRIPTION_TIERS } from "../src/lib/constants";
+import { workspaceRow } from "./lib/workspaceRow";
 
 /**
  * Verify that the caller is a platform admin.
@@ -109,7 +110,7 @@ export const orgList = query({
       );
     }
     orgs.sort((a, b) => b.createdAt - a.createdAt);
-    return orgs;
+    return orgs.map(workspaceRow);
   },
 });
 
@@ -147,7 +148,7 @@ export const orgDetail = query({
       .first();
 
     return {
-      ...org,
+      ...workspaceRow(org),
       contactCount,
       userCount: users.length,
       users,

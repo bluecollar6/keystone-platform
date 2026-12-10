@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useAuth } from "@clerk/nextjs";
@@ -10,9 +10,13 @@ import { forgetOfferDrafts } from "@/lib/offer-drafts";
 import { forgetShowingDrafts } from "@/lib/showing-drafts";
 import { forgetOpenHouseDrafts } from "@/lib/open-house-drafts";
 import { forgetPersonalizeDrafts } from "@/lib/personalize-drafts";
+import { forgetCampaignDrafts } from "@/lib/campaign-drafts";
+import { WorkspaceChoice } from "@/components/dashboard/workspace-choice";
 import { api } from "../../../convex/_generated/api";
 
 const ONBOARDING_PATH = "/dashboard/onboarding";
+/** How long a workspace just opened is waited for before onboarding is offered to set it up. */
+const SETTLE_MS = 10_000;
 
 /**
  * Gate the dashboard tree on a fully-bootstrapped tenant. Holds
@@ -27,8 +31,8 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isAuthenticated, isLoading } = useConvexAuth();
   // Signing out, on any dashboard page, forgets the Contacts list's remembered searches and any unsaved net sheet
-  // figures, offer terms, showing details or Personalize changes kept in this tab.
-  const { isSignedIn } = useAuth();
+  // figures, offer terms, showing details, Personalize changes or campaign not made yet kept in this tab.
+  const { isSignedIn, userId, orgId } = useAuth();
   useEffect(() => {
     if (isSignedIn === false) {
       forgetContactLists();
@@ -37,6 +41,7 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
       forgetShowingDrafts();
       forgetOpenHouseDrafts();
       forgetPersonalizeDrafts();
+      forgetCampaignDrafts();
     }
   }, [isSignedIn]);
   const org = useQuery(
@@ -47,14 +52,41 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
   const onboardingActive = pathname === ONBOARDING_PATH;
   const orgResolved = org !== undefined;
   const needsOnboarding = isAuthenticated && orgResolved && org === null;
+  // No workspace open: one they belong to or are invited to comes before making a new one. Settled once per person,
+  // so making a new one in onboarding is not interrupted.
+  const [startsNew, setStartsNew] = useState<string | null>(null);
+  const choosing = needsOnboarding && Boolean(userId) && !orgId && startsNew !== userId;
+  // Onboarding sets up the owner's own workspace: someone who joined another's goes straight in.
+  const notTheirs = onboardingActive && Boolean(org?.ownerId && userId && org.ownerId !== userId);
+
+  // Just opened one: the server still answers "no workspace" until it has the new sign-in, which takes a moment.
+  // Waited for, but not for ever, since a workspace it has never heard of is set up by onboarding.
+  const [opening, setOpening] = useState(false);
+  const settling = needsOnboarding && !choosing && opening;
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => setOpening(false), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [settling]);
 
   useEffect(() => {
-    if (needsOnboarding && !onboardingActive) {
+    if (needsOnboarding && !choosing && !settling && !onboardingActive) {
       router.replace(ONBOARDING_PATH);
+    } else if (notTheirs) {
+      router.replace("/dashboard");
     }
-  }, [needsOnboarding, onboardingActive, router]);
+  }, [needsOnboarding, choosing, settling, onboardingActive, notTheirs, router]);
 
+  if (choosing && !isLoading) {
+    const startNew = () => {
+      setOpening(false);
+      setStartsNew(userId ?? null);
+    };
+    return <WorkspaceChoice key={userId} onNew={startNew} onOpening={() => setOpening(true)} />;
+  }
   const blocked =
+    notTheirs ||
+    settling ||
     isLoading ||
     (isAuthenticated && !orgResolved && !onboardingActive) ||
     (needsOnboarding && !onboardingActive);

@@ -4,7 +4,7 @@ import { components } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { getAuthenticatedOrg, getOrgUser } from "./auth";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { descriptionLength, fontStyle, photoGroup, postLayout, teamPerson, writingStyle } from "./schema";
 import { usualPhotoOrder } from "./lib/photoOrder";
 import {
@@ -463,7 +463,8 @@ export const startLook = internalMutation({
   args: {},
   returns: v.union(refusal, v.object({ ok: v.literal(true) })),
   handler: async (ctx) => {
-    const { org, identity } = await getAuthenticatedOrg(ctx);
+    // It costs money, so someone who can only look may not, though the style itself is their own to change.
+    const { org, identity } = await getWritableOrg(ctx);
     const allowed = await lookLimits.limit(ctx, "learnLook", { key: `${org._id}:${identity.subject}` });
     if (!allowed.ok) {
       return {
@@ -480,7 +481,7 @@ export const startFlyerCopy = internalMutation({
   args: {},
   returns: v.union(refusal, v.object({ ok: v.literal(true) })),
   handler: async (ctx) => {
-    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx); // It costs money: see startLook.
     const allowed = await lookLimits.limit(ctx, "learnLook", { key: `${org._id}:${identity.subject}:flyer` });
     if (!allowed.ok) {
       return {

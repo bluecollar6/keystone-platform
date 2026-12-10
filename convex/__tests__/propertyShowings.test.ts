@@ -179,12 +179,12 @@ describe("showings: saving and reading", () => {
     const id = await owner.mutation(api.propertyShowings.add, { propertyId: house, terms: showing("2026-12-02", "10:30") });
     expect(await helper.query(api.propertyShowings.list, { propertyId: house })).toHaveLength(1);
     await expect(helper.mutation(api.propertyShowings.add, { propertyId: house, terms: showing("2026-12-02", "10:30") })).rejects.toThrow(
-      "insufficient",
+      "but not change it",
     );
     await expect(helper.mutation(api.propertyShowings.update, { id, terms: showing("2026-12-02", "10:30"), basedOn: 0 })).rejects.toThrow(
-      "insufficient",
+      "but not change it",
     );
-    await expect(helper.mutation(api.propertyShowings.remove, { id })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyShowings.remove, { id })).rejects.toThrow("but not change it");
   });
 
   it("refuses an unreal date or time, a date after tomorrow, long text, and the 301st showing", async () => {
@@ -236,7 +236,7 @@ describe("showings: saving and reading", () => {
     await expect(owner.mutation(api.propertyShowings.setOffSellerUpdate, { id, off: false, basedOn: off.updatedAt })).rejects.toThrow(
       "This showing was just saved somewhere else.",
     );
-    await expect(helper.mutation(api.propertyShowings.setOffSellerUpdate, { id, off: false, basedOn: edited.updatedAt })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyShowings.setOffSellerUpdate, { id, off: false, basedOn: edited.updatedAt })).rejects.toThrow("but not change it");
     await expect(stranger.mutation(api.propertyShowings.setOffSellerUpdate, { id, off: false, basedOn: edited.updatedAt })).rejects.toThrow(
       "Showing not found",
     );

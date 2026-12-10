@@ -226,7 +226,7 @@ describe("the mailing address box", () => {
   it("tells a member who is not an admin who can change it", async () => {
     const { toast } = await import("sonner");
     state.settings = { physicalAddress: null };
-    state.fail = "[CONVEX M(websiteSettings:updateMailingAddress)] Server Error Uncaught Error: Forbidden: insufficient organization permissions";
+    state.fail = "[CONVEX M(websiteSettings:updateMailingAddress)] Server Error Uncaught Error: Only the owner or an admin can change the mailing address.";
     render(<MailingAddressSettings />);
     fireEvent.change(screen.getByLabelText("Mailing address"), { target: { value: "1 Main St" } });
     fireEvent.click(screen.getByRole("button", { name: "Save mailing address" }));

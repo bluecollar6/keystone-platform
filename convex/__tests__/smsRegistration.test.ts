@@ -1,6 +1,8 @@
-import { describe, it, expect } from "vitest";
-import { api } from "../_generated/api";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { api, internal } from "../_generated/api";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+
+afterEach(() => vi.unstubAllEnvs());
 
 const complete = {
   businessType: "sole_proprietor" as const,
@@ -9,7 +11,7 @@ const complete = {
   city: "Cape Coral",
   state: "fl",
   zip: "33904",
-  website: "https://a.realplatform.com",
+  website: "https://palmrealty.example",
   contactFirstName: "Jennifer",
   contactLastName: "Ruiz",
   contactEmail: "Jennifer@Example.test",
@@ -38,7 +40,7 @@ describe("texting signup", () => {
     expect(start.fields).toMatchObject({
       businessType: "sole_proprietor",
       state: "FL",
-      website: "https://a.realplatform.com",
+      website: "",
       contactFirstName: "Test",
       contactLastName: "User",
       contactEmail: "test@example.com",
@@ -46,6 +48,34 @@ describe("texting signup", () => {
     expect(start.filedForYou.useCase).toContain("Palm Realty");
     expect(start.filedForYou.howPeopleAgree).toContain("Reply STOP to opt out");
     expect(start.filedForYou.sampleMessages).toHaveLength(2);
+    // The stand-in address is nobody's website.
+    expect(start.ownWebsite).toBeNull();
+    expect(JSON.stringify(start)).not.toContain("realplatform.com");
+  });
+
+  it("fills in the workspace's own web address only once it is proved to be theirs", async () => {
+    const { t, orgA, asA } = await setup();
+    await t.run((ctx) => ctx.db.patch(orgA, { customDomain: "palmrealty.test", customDomainVerified: true }));
+    expect((await asA.query(api.smsRegistration.get, {})).fields?.website).toBe("");
+    await t.run((ctx) => ctx.db.patch(orgA, { domainVerificationSource: "cloudflare" }));
+    const start = await asA.query(api.smsRegistration.get, {});
+    expect(start).toMatchObject({ ownWebsite: "https://palmrealty.test", fields: { website: "https://palmrealty.test" } });
+    expect(start.filedForYou.howPeopleAgree).toContain("sign-in at https://palmrealty.test. The box reads");
+    // Emptied by the agent: it stays empty.
+    await asA.mutation(api.smsRegistration.saveDraft, { ...complete, website: undefined });
+    expect((await asA.query(api.smsRegistration.get, {})).fields?.website).toBe("");
+  });
+
+  it("a stand-in address saved by an earlier version reads as empty, and cannot be given as a website", async () => {
+    const { t, orgA, asA } = await setup();
+    await asA.mutation(api.smsRegistration.saveDraft, complete);
+    await t.run(async (ctx) => {
+      const org = await ctx.db.get(orgA);
+      await ctx.db.patch(orgA, { smsRegistration: { ...org!.smsRegistration!, website: "https://a.realplatform.com" } });
+    });
+    expect((await asA.query(api.smsRegistration.get, {})).fields?.website).toBe("");
+    await expect(asA.mutation(api.smsRegistration.submit, { ...complete, website: "https://A.RealPlatform.com/contact" })).rejects.toThrow("This address does not work yet");
+    await asA.mutation(api.smsRegistration.submit, { ...complete, website: "https://notrealplatform.com" });
   });
 
   it("saves a half-finished draft without checking it", async () => {
@@ -69,20 +99,33 @@ describe("texting signup", () => {
     expect(org?.twilio10dlcStatus).toBeUndefined();
   });
 
-  it("marks a complete application as waiting, tidies the answers, and locks it", async () => {
+  it("complete details are tidied and saved, never marked as sent, and can still be changed", async () => {
     const { t, orgA, asA } = await setup();
     await asA.mutation(api.smsRegistration.submit, complete);
     const org = await t.run((ctx) => ctx.db.get(orgA));
-    expect(org?.twilio10dlcStatus).toBe("pending");
-    expect(org?.smsRegistration).toMatchObject({
-      status: "submitted",
-      state: "FL",
-      contactEmail: "jennifer@example.test",
-    });
+    expect(org?.twilio10dlcStatus).toBeUndefined();
+    expect(org?.smsRegistration).toMatchObject({ status: "draft", state: "FL", contactEmail: "jennifer@example.test" });
+    expect(org?.smsRegistration).not.toHaveProperty("submittedAt");
     expect(org?.smsRegistration?.ein).toBeUndefined();
-    expect((await asA.query(api.smsRegistration.get, {})).stage).toBe("waiting");
-    await expect(asA.mutation(api.smsRegistration.saveDraft, complete)).rejects.toThrow("waiting for approval");
-    await expect(asA.mutation(api.smsRegistration.submit, complete)).rejects.toThrow("waiting for approval");
+    expect((await asA.query(api.smsRegistration.get, {})).stage).toBe("draft");
+    await asA.mutation(api.smsRegistration.submit, { ...complete, city: "Naples" });
+    await asA.mutation(api.smsRegistration.saveDraft, { ...complete, city: "Estero" });
+    expect((await asA.query(api.smsRegistration.get, {})).fields?.city).toBe("Estero");
+  });
+
+  it("details an earlier version marked as sent were not: they read as saved and can be changed, even with Twilio keys set", async () => {
+    vi.stubEnv("TWILIO_ACCOUNT_SID", "AC_test");
+    vi.stubEnv("TWILIO_AUTH_TOKEN", "test");
+    const { t, orgA, asA } = await setup();
+    await asA.mutation(api.smsRegistration.submit, complete);
+    await t.run(async (ctx) => {
+      const org = await ctx.db.get(orgA);
+      await ctx.db.patch(orgA, { twilio10dlcStatus: "pending", smsRegistration: { ...org!.smsRegistration!, status: "submitted", submittedAt: 1 } });
+    });
+    expect((await asA.query(api.smsRegistration.get, {})).stage).toBe("draft");
+    await asA.mutation(api.smsRegistration.saveDraft, { ...complete, city: "Naples" });
+    const org = await t.run((ctx) => ctx.db.get(orgA));
+    expect([org?.twilio10dlcStatus, org?.smsRegistration?.status, org?.smsRegistration?.city]).toEqual([undefined, "draft", "Naples"]);
   });
 
   it("keeps a business tax ID as digits only", async () => {
@@ -93,7 +136,7 @@ describe("texting signup", () => {
     expect((await t.run((ctx) => ctx.db.get(orgA)))?.smsRegistration?.ein).toBe("123456789");
   });
 
-  it("lets a rejected application be corrected and sent again", async () => {
+  it("lets refused details be corrected and saved", async () => {
     const { t, orgA, asA } = await setup();
     await asA.mutation(api.smsRegistration.submit, complete);
     await t.run(async (ctx) => {
@@ -107,9 +150,9 @@ describe("texting signup", () => {
     expect(rejected).toMatchObject({ stage: "rejected", rejectionReason: "Name does not match tax records" });
 
     await asA.mutation(api.smsRegistration.saveDraft, { ...complete, legalName: "Jennifer A Ruiz" });
-    expect((await asA.query(api.smsRegistration.get, {})).stage).toBe("draft");
-    await asA.mutation(api.smsRegistration.submit, { ...complete, legalName: "Jennifer A Ruiz" });
-    expect((await asA.query(api.smsRegistration.get, {})).stage).toBe("waiting");
+    expect(await asA.query(api.smsRegistration.get, {})).toMatchObject({
+      stage: "draft", rejectionReason: null, fields: { legalName: "Jennifer A Ruiz" },
+    });
   });
 
   it("is refused once texting is approved", async () => {
@@ -125,8 +168,7 @@ describe("texting signup", () => {
     await asA.mutation(api.smsRegistration.submit, complete);
     const other = await asB.query(api.smsRegistration.get, {});
     expect(other.stage).toBe("not_started");
-    expect(other.fields.legalName).toBe("");
-    expect(other.fields.website).toBe("https://b.realplatform.com");
+    expect(other.fields).toMatchObject({ legalName: "", website: "" });
     expect((await t.run((ctx) => ctx.db.get(orgB)))?.smsRegistration).toBeUndefined();
   });
 
@@ -140,8 +182,101 @@ describe("texting signup", () => {
     );
     const asAgent = t.withIdentity(makeIdentity("org_a", "user_agent"));
     expect((await asAgent.query(api.smsRegistration.get, {})).canEdit).toBe(false);
-    await expect(asAgent.mutation(api.smsRegistration.saveDraft, complete)).rejects.toThrow("Forbidden");
-    await expect(asAgent.mutation(api.smsRegistration.submit, complete)).rejects.toThrow("Forbidden");
+    await expect(asAgent.mutation(api.smsRegistration.saveDraft, complete)).rejects.toThrow("Only the workspace's owner or an admin");
+    await expect(asAgent.mutation(api.smsRegistration.submit, complete)).rejects.toThrow("Only the workspace's owner or an admin");
     await expect(t.query(api.smsRegistration.get, {})).rejects.toThrow("Not authenticated");
+  });
+});
+
+describe("who is sent the answers", () => {
+  // Words no other row holds, so finding one anywhere in an answer means it leaked.
+  const secrets = {
+    ...complete, businessType: "business" as const, legalName: "Zanzibar Holdings LLC", ein: "987654321",
+    street: "77 Quokka Lane", city: "Umbertown", contactFirstName: "Xanthe", contactLastName: "Vimble",
+    contactEmail: "xanthe@private.test", contactPhone: "239-555-0188",
+  };
+  const PRIVATE = ["Zanzibar", "987654321", "Quokka", "Umbertown", "Xanthe", "Vimble", "private.test", "555-0188", "smsRegistration"];
+  const leaked = (answer: unknown) => PRIVATE.filter((word) => JSON.stringify(answer ?? null).includes(word));
+
+  async function withAnswers(role: "owner" | "admin" | "agent" | "assistant") {
+    const s = await setup();
+    await s.asA.mutation(api.smsRegistration.submit, secrets);
+    await s.t.run(async (ctx) => {
+      const org = await ctx.db.get(s.orgA);
+      // A refusal can quote the answers.
+      await ctx.db.patch(s.orgA, {
+        twilio10dlcStatus: "rejected",
+        smsRegistration: { ...org!.smsRegistration!, rejectionReason: "Zanzibar Holdings LLC does not match 987654321" },
+      });
+      if (role !== "owner") {
+        await ctx.db.insert("users", {
+          clerkUserId: "user_them", organizationId: s.orgA, role, email: "them@example.test", name: "Sam Other", createdAt: Date.now(),
+        });
+      }
+    });
+    return { ...s, them: role === "owner" ? s.asA : s.t.withIdentity(makeIdentity("org_a", "user_them")) };
+  }
+
+  it.each(["agent", "assistant"] as const)("a colleague who is %s gets none of them, only where things stand", async (role) => {
+    const { them } = await withAnswers(role);
+    const answer = await them.query(api.smsRegistration.get, {});
+    expect(answer).toMatchObject({ stage: "rejected", canEdit: false, fields: null, knownAddress: null, rejectionReason: null });
+    expect(leaked(answer)).toEqual([]);
+  });
+
+  it.each(["owner", "admin"] as const)("the %s gets them", async (role) => {
+    const { them } = await withAnswers(role);
+    const answer = await them.query(api.smsRegistration.get, {});
+    expect(answer.fields).toMatchObject({ legalName: "Zanzibar Holdings LLC", ein: "987654321", street: "77 Quokka Lane" });
+    expect(answer.rejectionReason).toContain("does not match");
+  });
+
+  it.each(["owner", "admin", "agent", "assistant"] as const)("the workspace's own queries never carry them (%s)", async (role) => {
+    const { them, orgA } = await withAnswers(role);
+    const [current, soft] = [await them.query(api.organizations.getCurrent, {}), await them.query(api.organizations.getCurrentOrNull, {})];
+    // The rest of the row still comes.
+    expect(current).toMatchObject({ _id: orgA, name: "Palm Realty" });
+    expect(soft).toMatchObject({ _id: orgA, name: "Palm Realty" });
+    expect([leaked(current), leaked(soft)]).toEqual([[], []]);
+  });
+
+  it.each([["owner", true], ["admin", true], ["agent", false], ["assistant", false], ["nobody yet", false]] as const)(
+    "the workspace's Stripe and Twilio account ids go to the owner and admins only (%s)",
+    async (role, sent) => {
+      const s = await withAnswers(role === "nobody yet" ? "owner" : role);
+      // Signed in to the workspace before our own row for them exists.
+      const them = role === "nobody yet" ? s.t.withIdentity(makeIdentity("org_a", "user_new")) : s.them;
+      const ids = { stripeCustomerId: "cus_1", stripeSubscriptionId: "sub_1", twilioSubAccountSid: "AC_1", twilioPhoneSid: "PN_1" };
+      await s.t.run((ctx) => ctx.db.patch(s.orgA, { ...ids, twilioPhoneNumber: "+12395550001" }));
+      for (const row of [await them.query(api.organizations.getCurrent, {}), await them.query(api.organizations.getCurrentOrNull, {})]) {
+        expect(row).toMatchObject({ name: "Palm Realty", twilioPhoneNumber: "+12395550001" });
+        for (const [key, value] of Object.entries(ids)) expect([key, row?.[key as keyof typeof ids]]).toEqual([key, sent ? value : undefined]);
+      }
+    },
+  );
+
+  it("the platform admin's lists and details do not carry them either", async () => {
+    const { t, orgA } = await withAnswers("owner");
+    const platform = t.withIdentity({ subject: "staff", platformAdmin: true } as never);
+    const answers = [
+      await platform.query(api.adminApi.orgList, {}),
+      await platform.query(api.adminApi.orgDetail, { orgId: orgA }),
+      await t.query(internal.admin.orgList, {}),
+      await t.query(internal.admin.orgDetail, { orgId: orgA }),
+    ];
+    for (const answer of answers) {
+      expect(JSON.stringify(answer)).toContain("Palm Realty");
+      expect(leaked(answer)).toEqual([]);
+    }
+  });
+});
+
+describe("numbers on the platform's Twilio account", () => {
+  it("nothing that opens an account or finds or buys a number can be called from a browser", async () => {
+    const actions = (await import("../smsActions")) as unknown as Record<string, { isPublic?: boolean; isInternal?: boolean }>;
+    for (const name of ["provisionSubAccount", "searchNumbers", "purchaseNumber"]) {
+      expect([name, actions[name].isInternal, actions[name].isPublic]).toEqual([name, true, undefined]);
+    }
+    expect(actions.sendSMS.isPublic).toBe(true);
   });
 });

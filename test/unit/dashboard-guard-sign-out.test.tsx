@@ -87,6 +87,16 @@ it("signing out also forgets the open house visitor half typed in this tab", () 
   expect(window.sessionStorage.getItem("realplatform.openHouseDraft.v1:owner:p1")).toBeNull();
 });
 
+it("signing out also forgets the campaign not made yet kept in this tab", () => {
+  window.sessionStorage.setItem("realplatform.campaignDraft.v1:owner", "{}");
+  auth.isSignedIn = true;
+  const { rerender } = render(<DashboardGuard><p>Tasks</p></DashboardGuard>);
+  expect(window.sessionStorage.getItem("realplatform.campaignDraft.v1:owner")).toBe("{}");
+  auth.isSignedIn = false;
+  rerender(<DashboardGuard><p>Tasks</p></DashboardGuard>);
+  expect(window.sessionStorage.getItem("realplatform.campaignDraft.v1:owner")).toBeNull();
+});
+
 it("E-g: signing out also forgets Personalize's unsaved changes kept in this tab, for anyone", () => {
   window.sessionStorage.setItem("realplatform.personalizeDraft.v1:owner", "{}");
   window.sessionStorage.setItem("realplatform.personalizeDraft.v1:someone", "{}");

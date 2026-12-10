@@ -57,7 +57,7 @@ const SETTINGS_SECTIONS = [
   },
   {
     title: "Texting",
-    description: "Get approved by the phone carriers so you can text your contacts.",
+    description: "Not available yet. Fill in the details the phone carriers will ask for, so they are ready.",
     href: "/dashboard/settings/texting",
     icon: MessageSquare,
   },

@@ -1,4 +1,5 @@
 import { verifiedWebsite, verifiedEmail } from "./lib/verifiedDomains";
+import { workspaceRowFor } from "./lib/workspaceRow";
 import { v } from "convex/values";
 import {
   query,
@@ -27,8 +28,9 @@ import { onboardingStepValidator } from "./lib/onboarding";
 export const getCurrent = query({
   args: {},
   handler: async (ctx) => {
-    const { org } = await getAuthenticatedOrg(ctx);
-    return { ...org, customDomainVerified: verifiedWebsite(org), resendDomainVerified: verifiedEmail(org) };
+    const found = await getAuthenticatedOrg(ctx);
+    const { org } = found;
+    return { ...(await workspaceRowFor(ctx, found)), customDomainVerified: verifiedWebsite(org), resendDomainVerified: verifiedEmail(org) };
   },
 });
 
@@ -63,7 +65,10 @@ export const updateOnboardingProgress = mutation({
  */
 export const getCurrentOrNull = query({
   args: {},
-  handler: async (ctx) => (await tryGetAuthenticatedOrg(ctx))?.org ?? null,
+  handler: async (ctx) => {
+    const found = await tryGetAuthenticatedOrg(ctx);
+    return found ? await workspaceRowFor(ctx, found) : null;
+  },
 });
 
 async function pickFreeSubdomain(
@@ -152,7 +157,7 @@ export const bootstrapFromIdentity = mutation({
     if (!existing) {
       // Bootstrap is only called by the user who just created the Clerk
       // org, so the role is always "owner". Invitees join via the
-      // membership webhook, which honors the Clerk role via mapClerkRole.
+      // membership webhook, which works their role out (lib/team roleFor).
       await ctx.db.insert("users", {
         clerkUserId,
         organizationId: orgId,

@@ -14,13 +14,13 @@ it("enforces assistant read-only access and prevents agents changing workspace s
   });
   const reader = t.withIdentity(makeIdentity("roles", "reader"));
   expect(await reader.query(api.contacts.list, {})).toEqual([]);
-  await expect(reader.mutation(api.contacts.create, { primaryName: "Forbidden" })).rejects.toThrow("Forbidden");
-  await expect(reader.mutation(api.contactImport.importBatch, { contacts: [{ primaryName: "Forbidden" }], duplicateAction: "skip" })).rejects.toThrow("Forbidden");
-  await expect(reader.action(api.communicationActions.sendEmail, { contactId: await t.run((ctx) => ctx.db.insert("contacts", { organizationId: org, primaryName: "Existing", createdAt: Date.now() })), to: "a@example.test", subject: "Test", body: "Test" })).rejects.toThrow("Forbidden");
+  await expect(reader.mutation(api.contacts.create, { primaryName: "Forbidden" })).rejects.toThrow("but not change it");
+  await expect(reader.mutation(api.contactImport.importBatch, { contacts: [{ primaryName: "Forbidden" }], duplicateAction: "skip" })).rejects.toThrow("but not change it");
+  await expect(reader.action(api.communicationActions.sendEmail, { contactId: await t.run((ctx) => ctx.db.insert("contacts", { organizationId: org, primaryName: "Existing", createdAt: Date.now() })), to: "a@example.test", subject: "Test", body: "Test", repliesTo: "r@example.test", key: "written-1" })).rejects.toThrow("but not change it");
   const agent = t.withIdentity(makeIdentity("roles", "writer"));
   await agent.mutation(api.contacts.create, { primaryName: "Allowed" });
-  await expect(agent.mutation(api.websiteSettings.updateBranding, { agentBio: "Forbidden" })).rejects.toThrow("Forbidden");
-  await expect(t.withIdentity(makeIdentity("roles", "unknown")).mutation(api.contacts.create, { primaryName: "Forbidden" })).rejects.toThrow("Forbidden");
+  await expect(agent.mutation(api.websiteSettings.updateBranding, { agentBio: "Forbidden" })).rejects.toThrow("Only the workspace's owner or an admin");
+  await expect(t.withIdentity(makeIdentity("roles", "unknown")).mutation(api.contacts.create, { primaryName: "Forbidden" })).rejects.toThrow("still being set up");
 });
 
 it("does not let an invited member bootstrap an owner role", async () => {

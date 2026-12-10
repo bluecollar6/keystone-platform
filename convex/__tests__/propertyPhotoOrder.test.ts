@@ -225,8 +225,8 @@ describe("putting a property's photos in walkthrough order", () => {
       organizationId: orgA, clerkUserId: "user_helper", role: "assistant", name: "Helper", email: "h@example.test", createdAt: 1,
     }));
     const asHelper = t.withIdentity(makeIdentity("org_a", "user_helper"));
-    await expect(asHelper.mutation(api.propertyPhotoOrder.putInWalkthroughOrder, { propertyId, keepCover: false })).rejects.toThrow("Forbidden");
-    await expect(asHelper.mutation(api.propertyPhotoOrder.putBack, { propertyId, orderedIds: before })).rejects.toThrow("Forbidden");
+    await expect(asHelper.mutation(api.propertyPhotoOrder.putInWalkthroughOrder, { propertyId, keepCover: false })).rejects.toThrow("but not change it");
+    await expect(asHelper.mutation(api.propertyPhotoOrder.putBack, { propertyId, orderedIds: before })).rejects.toThrow("but not change it");
     expect(await order(t, propertyId)).toEqual(before);
   });
 });

@@ -1,6 +1,7 @@
 import { type QueryCtx, type MutationCtx } from "./_generated/server";
 import type { Id, Doc } from "./_generated/dataModel";
 import { hasMinRole } from "./lib/permissions";
+import { refusal } from "./lib/team";
 import type { UserIdentity } from "convex/server";
 
 /**
@@ -125,12 +126,15 @@ export async function getAuthenticatedPortalClient(
   return { identity, contact, org };
 }
 
-/** Tenant mutations and external side effects require an explicit server-side role. */
-export async function getWritableOrg(ctx: QueryCtx | MutationCtx, minimum: Doc<"users">["role"] = "agent") {
+/**
+ * Tenant mutations and external side effects require an explicit server-side role. `words` replaces the sentence
+ * someone without it is shown (lib/team refusal), where a page has a better one.
+ */
+export async function getWritableOrg(ctx: QueryCtx | MutationCtx, minimum: Doc<"users">["role"] = "agent", words?: string) {
   const result = await getAuthenticatedOrg(ctx);
   const { identity, org } = result;
   const member = await getOrgUser(ctx, org._id, identity.subject);
   const role = org.ownerId === identity.subject ? "owner" : member?.role;
-  if (!role || !hasMinRole(role, minimum)) throw new Error("Forbidden: insufficient organization permissions");
+  if (!role || !hasMinRole(role, minimum)) throw new Error(words ?? refusal(role, minimum));
   return { ...result, role };
 }

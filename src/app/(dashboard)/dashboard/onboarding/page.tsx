@@ -53,7 +53,7 @@ const FULL_STEPS = [
   {
     key: "sms",
     title: "Texting",
-    description: "Get approved to text contacts",
+    description: "Details for texting, when it opens",
   },
   {
     key: "import",
@@ -457,13 +457,13 @@ function SmsSetupStep() {
         <h2 className="text-2xl">Texting</h2>
         <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-muted-foreground">
           Phone carriers only deliver business texts from senders they have
-          approved. Answer these once and we handle the rest. You can skip this
-          and do it later in Settings.
+          approved. Texting is not available yet: answer these now and they are
+          ready for when it is. You can skip this and do it later in Settings.
         </p>
       </div>
 
       <div className="mx-auto max-w-xl">
-        <TextingSetup />
+        <TextingSetup signup />
       </div>
     </div>
   );

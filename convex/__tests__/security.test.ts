@@ -50,6 +50,6 @@ it("blocks cross-organization outbound messages before calling providers", async
   const b = await createTestOrg(t, { clerkOrgId: "b", subdomain: "b" });
   const contactId = await createTestContact(t, b);
   const user = t.withIdentity(makeIdentity("a"));
-  await expect(user.action(api.communicationActions.sendEmail, { contactId, to: "a@example.test", subject: "Hello", body: "Test" })).rejects.toThrow("Contact not found");
+  await expect(user.action(api.communicationActions.sendEmail, { contactId, to: "a@example.test", subject: "Hello", body: "Test", repliesTo: "r@example.test", key: "written-1" })).rejects.toThrow("Contact not found");
   await expect(user.action(api.smsActions.sendSMS, { contactId, to: "+15551234567", body: "Test" })).rejects.toThrow("Contact not found");
 });

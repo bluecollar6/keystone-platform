@@ -76,6 +76,15 @@ http.route({
         });
         break;
 
+      case "user.updated":
+        await ctx.runMutation(internal.clerkWebhooks.handleUserUpdated, {
+          clerkUserId: event.data.id,
+          email: event.data.email_addresses?.find((one: { id: string }) => one.id === event.data.primary_email_address_id)?.email_address,
+          name: `${event.data.first_name ?? ""} ${event.data.last_name ?? ""}`.trim() || undefined,
+          imageUrl: event.data.image_url,
+        });
+        break;
+
       case "organizationMembership.updated":
       case "organizationMembership.created":
         await ctx.runMutation(
@@ -85,7 +94,8 @@ http.route({
             clerkOrgId: event.data.organization.id,
             clerkUserId: event.data.public_user_data.user_id,
             role: event.data.role,
-            email: event.data.public_user_data.email_addresses?.[0]?.email_address,
+            // What they sign in with: their email, unless the sign-in service is set up for phones or usernames.
+            email: event.data.public_user_data.identifier?.includes("@") ? event.data.public_user_data.identifier : undefined,
             name: `${event.data.public_user_data.first_name ?? ""} ${event.data.public_user_data.last_name ?? ""}`.trim() || undefined,
             imageUrl: event.data.public_user_data.image_url,
           }

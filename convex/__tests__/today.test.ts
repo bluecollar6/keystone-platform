@@ -184,8 +184,8 @@ describe("A13: Today's To get back to", () => {
     const id = await showing(orgA, heron, "2026-12-18");
     await visits(orgA, heron, "2026-12-12", 1);
     expect(await rows(helper)).toHaveLength(2);
-    await expect(helper.mutation(api.propertyShowings.setFollowUp, { id, followUp: false, basedOn: 100 })).rejects.toThrow(/Forbidden/);
-    await expect(helper.mutation(api.today.openHouseFollowedUp, { propertyId: heron, visitedOn: "2026-12-12" })).rejects.toThrow(/Forbidden/);
+    await expect(helper.mutation(api.propertyShowings.setFollowUp, { id, followUp: false, basedOn: 100 })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.today.openHouseFollowedUp, { propertyId: heron, visitedOn: "2026-12-12" })).rejects.toThrow("but not change it");
     expect(await stranger.mutation(api.propertyShowings.setFollowUp, { id, followUp: false, basedOn: 100 })).toEqual({ ok: false });
     await expect(stranger.mutation(api.today.openHouseFollowedUp, { propertyId: heron, visitedOn: "2026-12-12" })).rejects.toThrow(/Property not found/);
     expect(await rows(helper)).toHaveLength(2);
@@ -193,7 +193,7 @@ describe("A13: Today's To get back to", () => {
     const mark = await owner.mutation(api.today.openHouseFollowedUp, { propertyId: heron, visitedOn: "2026-12-12" });
     if (!mark.ok) throw new Error("marked");
     const back = { propertyId: heron, visitedOn: "2026-12-12", doneAt: mark.doneAt, before: null };
-    await expect(helper.mutation(api.today.openHouseFollowUpUndo, back)).rejects.toThrow(/Forbidden/);
+    await expect(helper.mutation(api.today.openHouseFollowUpUndo, back)).rejects.toThrow("but not change it");
     await stranger.mutation(api.today.openHouseFollowUpUndo, back);
     expect((await rows(helper)).map((row) => row.kind)).toEqual(["showing"]);
   });

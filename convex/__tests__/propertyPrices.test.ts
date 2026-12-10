@@ -339,7 +339,7 @@ describe("price change: on a property", () => {
     await expect(owner.mutation(api.propertyPrices.change, { propertyId: house, newCents: D(475_000), basedOn: 499000 })).rejects.toThrow(
       "The price was changed somewhere else to $489,000 while you were typing. Look at it, then try again.",
     );
-    await expect(helper.mutation(api.propertyPrices.change, { propertyId: house, newCents: D(475_000), basedOn: 489000 })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyPrices.change, { propertyId: house, newCents: D(475_000), basedOn: 489000 })).rejects.toThrow("but not change it");
     await expect(stranger.mutation(api.propertyPrices.change, { propertyId: house, newCents: D(475_000), basedOn: 489000 })).rejects.toThrow(
       "Property not found",
     );
@@ -362,7 +362,7 @@ describe("price change: on a property", () => {
     await owner.mutation(api.propertyPrices.change, { propertyId: house, newCents: D(475_000), basedOn: 489000 });
     await t.run((ctx) => ctx.db.patch(house, { listPrice: 469000 }));
     expect((await owner.query(api.propertyPrices.history, { propertyId: house })).untracked).toBe(true);
-    await expect(helper.mutation(api.propertyPrices.addToHistory, { propertyId: house, basedOn: 469000 })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyPrices.addToHistory, { propertyId: house, basedOn: 469000 })).rejects.toThrow("but not change it");
     await expect(owner.mutation(api.propertyPrices.addToHistory, { propertyId: house, basedOn: 475000 })).rejects.toThrow(
       "The price was changed somewhere else to $469,000",
     );
@@ -593,7 +593,7 @@ describe("price change: on a property", () => {
         "That is not on the list for this property.",
       );
     }
-    await expect(helper.mutation(api.propertyPrices.setDone, { changeId: first._id, item: "mls", done: false })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyPrices.setDone, { changeId: first._id, item: "mls", done: false })).rejects.toThrow("but not change it");
     await expect(stranger.mutation(api.propertyPrices.setDone, { changeId: first._id, item: "mls", done: false })).rejects.toThrow("Price change not found");
     await owner.mutation(api.propertyPrices.change, { propertyId: house, newCents: D(469_000), basedOn: 475000 });
     await expect(owner.mutation(api.propertyPrices.setDone, { changeId: first._id, item: "mls", done: true })).rejects.toThrow(

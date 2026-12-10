@@ -1,6 +1,9 @@
 import { type MutationCtx, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
+import { getOrgUser } from "./auth";
 import { logger } from "./lib/logger";
+import { ownerGoneAlert, roleFor, teamEmail } from "./lib/team";
 
 // Retain the latest event even after deletion. For equal timestamps prefer less access.
 async function acceptMembershipEvent(ctx: MutationCtx, args: { clerkOrgId: string; clerkUserId: string; timestamp: number }, accessRank: number) {
@@ -40,12 +43,12 @@ export const handleOrganizationCreated = internalMutation({
     // Guard: max 3 orgs per Clerk user to prevent trial abuse
     const existingOrgs = await ctx.db
       .query("organizations")
-      .filter((q) => q.eq(q.field("ownerId"), args.createdBy))
-      .collect();
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", args.createdBy))
+      .take(3);
 
     if (existingOrgs.length >= 3) {
       logger.error(
-        `User ${args.createdBy} already owns ${existingOrgs.length} orgs, rejecting org creation`
+        `User ${args.createdBy} already owns 3 orgs, rejecting org creation`
       );
       return null;
     }
@@ -104,8 +107,39 @@ export const handleUserCreated = internalMutation({
 });
 
 /**
- * Handle organizationMembership.created webhook from Clerk.
- * Links a user to an organization in Convex.
+ * Handle user.updated webhook from Clerk: the new sign-in email is kept, in every workspace they are in. Their name
+ * and photo only fill what is empty: a name typed here (sign-up) is what goes on their emails, and stays.
+ */
+export const handleUserUpdated = internalMutation({
+  args: {
+    clerkUserId: v.string(),
+    email: v.optional(v.string()),
+    name: v.optional(v.string()),
+    imageUrl: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const rows = await ctx.db.query("users").withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", args.clerkUserId)).take(50);
+    for (const row of rows) await ctx.db.patch(row._id, detailsFrom(args, row));
+    return null;
+  },
+});
+
+/** What the sign-in service says about a person, over what is kept: see handleUserUpdated. */
+function detailsFrom(said: { email?: string; name?: string; imageUrl?: string }, row: Doc<"users">) {
+  return {
+    email: said.email || row.email,
+    name: row.name || said.name || "",
+    agentPhoto: row.agentPhoto ?? said.imageUrl,
+  };
+}
+
+/**
+ * Handle organizationMembership.created and .updated webhooks from Clerk.
+ * Links a user to an organization in Convex, with the role worked out from
+ * Clerk's (admin or member) and what an admin chose for them when inviting
+ * them (lib/team roleFor). Someone whose address has no invitation here can
+ * only look until an admin chooses.
  */
 export const handleMembershipCreated = internalMutation({
   args: {
@@ -133,31 +167,29 @@ export const handleMembershipCreated = internalMutation({
       throw new Error("Membership organization is not ready");
     }
 
-    const role = mapClerkRole(args.role, org.ownerId === args.clerkUserId);
+    const existing = await getOrgUser(ctx, org._id, args.clerkUserId);
+    const email = teamEmail(args.email ?? existing?.email ?? "");
+    const invite = email
+      ? await ctx.db
+          .query("teamInvites")
+          .withIndex("by_organizationId_and_email", (q) => q.eq("organizationId", org._id).eq("email", email))
+          .unique()
+      : null;
+    const viewOnly = existing?.viewOnly ?? (invite && invite.access !== "admin" ? invite.access === "look" : undefined);
+    const role = roleFor(args.role, org.ownerId === args.clerkUserId, viewOnly, existing?.role);
     if (!await acceptMembershipEvent(ctx, args, { assistant: 1, agent: 2, admin: 3, owner: 4 }[role])) return null;
-    // Check if user already exists in this org
-    const existing = await ctx.db
-      .query("users")
-      .withIndex("by_clerkUserId", (q) =>
-        q.eq("clerkUserId", args.clerkUserId)
-      )
-      .collect();
-
-    const existingInOrg = existing.find((u) => u.organizationId === org._id);
-    if (existingInOrg) {
-      await ctx.db.patch(existingInOrg._id, { role });
-      logger.info(
-        `User ${args.clerkUserId} already linked to org, skipping`
-      );
-      return existingInOrg._id;
+    // Used: they have joined.
+    if (invite) await ctx.db.delete(invite._id);
+    if (existing) {
+      await ctx.db.patch(existing._id, { role, viewOnly, ...detailsFrom(args, existing) });
+      return existing._id;
     }
-
-
 
     const userId = await ctx.db.insert("users", {
       clerkUserId: args.clerkUserId,
       organizationId: org._id,
       role,
+      viewOnly,
       email: args.email ?? "",
       name: args.name ?? "",
       agentPhoto: args.imageUrl,
@@ -170,7 +202,9 @@ export const handleMembershipCreated = internalMutation({
 
 /**
  * Handle organizationMembership.deleted webhook from Clerk.
- * Removes a user's access to an organization.
+ * Removes a user's access to an organization. The owner's row stays (the
+ * workspace is still theirs, and its emails still carry their name), and the
+ * workspace is told.
  */
 export const handleMembershipDeleted = internalMutation({
   args: {
@@ -181,30 +215,13 @@ export const handleMembershipDeleted = internalMutation({
   handler: async (ctx, args) => {
     const org = await ctx.db.query("organizations").withIndex("by_clerkOrgId", (q) => q.eq("clerkOrgId", args.clerkOrgId)).unique();
     if (!await acceptMembershipEvent(ctx, args, 0) || !org) return;
-    const users = await ctx.db.query("users").withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", args.clerkUserId)).collect();
-    for (const user of users) if (user.organizationId === org._id) await ctx.db.delete(user._id);
-
+    const user = await getOrgUser(ctx, org._id, args.clerkUserId);
+    if (org.ownerId === args.clerkUserId) {
+      await ctx.db.insert("alerts", {
+        organizationId: org._id, type: "system", message: ownerGoneAlert(user?.name ?? ""), isRead: false, createdAt: Date.now(),
+      });
+      return;
+    }
+    if (user) await ctx.db.delete(user._id);
   },
 });
-
-/**
- * Map Clerk's role string to our internal role system.
- */
-function mapClerkRole(
-  clerkRole: string,
-  isOwner: boolean
-): "owner" | "admin" | "agent" | "assistant" {
-  if (isOwner) return "owner";
-
-  switch (clerkRole) {
-    case "org:admin":
-      return "admin";
-    case "org:assistant":
-      return "assistant";
-    case "org:agent":
-    case "org:member":
-      return "agent";
-    default:
-      return "assistant";
-  }
-}
