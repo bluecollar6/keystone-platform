@@ -190,6 +190,24 @@ describe("weekly report, Friday digest and Today numbers, in a small workspace",
     expect(stats.upcomingDeadlines.map((d) => d.propertyAddress)).toEqual(["Soon", "Later"]);
   });
 
+  it("lists a deal closing the same Monday the report goes out, and not one that closed the day before or is being deleted", async () => {
+    const t = createTestConvex();
+    const org = await createTestOrg(t, { clerkOrgId: "org_a" });
+    const [contactId] = await addContacts(t, org, [{ name: "Buyer", createdAt: 1 }]);
+    const monday = Date.UTC(2026, 11, 14);
+    await t.run(async (ctx) => {
+      const add = (propertyAddress: string, closingDate: number, deletingAt?: number) =>
+        ctx.db.insert("transactions", { organizationId: org, contactId, propertyAddress, status: "pending", type: "buyer", closingDate, createdAt: 1, ...(deletingAt ? { deletingAt } : {}) });
+      await add("Sunday", monday - DAY);
+      await add("Today", monday);
+      await add("Tomorrow", monday + DAY);
+      await add("Being deleted", monday + DAY, 1);
+    });
+    // The report runs at 08:00 UTC, hours after the midnight the closing date is kept as.
+    const listed = await t.query(internal.weeklyReport.upcomingDeadlines, { organizationId: org, now: monday + 8 * 60 * 60 * 1000 });
+    expect(listed.map((d) => d.propertyAddress)).toEqual(["Today", "Tomorrow"]);
+  });
+
   it("finds the workspaces that get a report a page at a time", { timeout: HEAVY_TEST_MS }, async () => {
     const t = createTestConvex();
     const expected: Id<"organizations">[] = [];

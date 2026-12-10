@@ -1,0 +1,143 @@
+import { utcDay } from "./openHouseVisits";
+
+/**
+ * The rules of a deal that the server and the screens share (no Convex imports): what may be typed, what its words
+ * are, and when a checklist item is late. Dates on a deal are calendar days, stored as midnight UTC of that day.
+ * Nothing here works out a date or says what a contract or the law requires: the agent enters every date.
+ */
+
+export type DealType = "buyer" | "seller" | "dual";
+export type DealStatus = "active" | "pending" | "closed" | "canceled";
+
+export const DEAL_TYPE_WORDS: Record<DealType, string> = { buyer: "Buyer", seller: "Seller", dual: "Both sides" };
+export const DEAL_STATUS_WORDS: Record<DealStatus, string> = {
+  active: "Active",
+  pending: "Pending",
+  closed: "Closed",
+  canceled: "Canceled",
+};
+
+export const DEAL_LIMITS = { address: 300, notes: 10_000, item: 300, documentName: 200, link: 2000 } as const;
+/** The most checklist items and document links one deal holds. */
+export const CHECKLIST_MAX = 200;
+export const DOCUMENTS_MAX = 200;
+/** The highest price that can be typed, in dollars (the same as a property's asking price). */
+export const DEAL_PRICE_MAX = 999_999_999;
+/** The furthest the open dates can be moved at once, in days. */
+export const SHIFT_DAYS_MAX = 730;
+/** The most deals one page of the list reads. */
+export const DEAL_PAGE_ROWS = 50;
+
+export const DEAL_MESSAGES = {
+  notFound: "Deal not found. It may have been deleted.",
+  contactGone: "That person is no longer in your contacts. Choose someone else.",
+  addressMissing: "Enter the property address.",
+  addressLong: `Keep the address to ${DEAL_LIMITS.address} characters.`,
+  notesLong: `Keep the notes to ${DEAL_LIMITS.notes.toLocaleString("en-US")} characters.`,
+  price: "Enter a price above $0 and below $1 billion, or leave it empty.",
+  date: "Pick a real date.",
+  itemMissing: "Enter what needs doing.",
+  itemLong: `Keep a checklist item to ${DEAL_LIMITS.item} characters.`,
+  checklistFull: `A deal's checklist holds ${CHECKLIST_MAX} items at most. Delete one you do not need first.`,
+  documentNameMissing: "Enter a name for the document.",
+  documentNameLong: `Keep the name to ${DEAL_LIMITS.documentName} characters.`,
+  documentsFull: `A deal holds ${DOCUMENTS_MAX} document links at most. Delete one you do not need first.`,
+  link: "Paste the document's web address. It starts with https://",
+  shift: `Enter a whole number of days, up to ${SHIFT_DAYS_MAX} either way.`,
+  closeFromPending: "Move this deal to Pending before you close it.",
+} as const;
+
+/** Trimmed text that has to be there and fit; throws the plain refusal. */
+function required(text: string, max: number, missing: string, long: string): string {
+  const clean = text.trim();
+  if (!clean) throw new Error(missing);
+  if (clean.length > max) throw new Error(long);
+  return clean;
+}
+
+export const cleanAddress = (text: string) =>
+  required(text, DEAL_LIMITS.address, DEAL_MESSAGES.addressMissing, DEAL_MESSAGES.addressLong);
+export const cleanItemTitle = (text: string) =>
+  required(text, DEAL_LIMITS.item, DEAL_MESSAGES.itemMissing, DEAL_MESSAGES.itemLong);
+export const cleanDocumentName = (text: string) =>
+  required(text, DEAL_LIMITS.documentName, DEAL_MESSAGES.documentNameMissing, DEAL_MESSAGES.documentNameLong);
+
+/** The notes as typed, or undefined when there is nothing in them. */
+export function cleanNotes(text: string): string | undefined {
+  if (text.length > DEAL_LIMITS.notes) throw new Error(DEAL_MESSAGES.notesLong);
+  return text.trim() ? text : undefined;
+}
+
+/** A price in dollars, kept to the cent. */
+export function cleanPrice(price: number): number {
+  const clean = Math.round(price * 100) / 100;
+  if (!Number.isFinite(clean) || clean <= 0 || clean > DEAL_PRICE_MAX) throw new Error(DEAL_MESSAGES.price);
+  return clean;
+}
+
+/** A date as the calendar day it falls on, between 2000 and 2100: midnight UTC. */
+export function cleanDay(at: number): number {
+  const year = Number.isFinite(at) && Math.abs(at) < 8.64e15 ? new Date(at).getUTCFullYear() : 0;
+  if (year < 2000 || year > 2100) throw new Error(DEAL_MESSAGES.date);
+  return Date.parse(utcDay(at));
+}
+
+/**
+ * A web address that is safe to open as a link, or null. Only http and https: a link can never run anything. An
+ * address typed without its start ("drive.google.com/x") gets https://.
+ */
+export function dealLink(text: string): string | null {
+  const typed = text.trim();
+  if (!typed || typed.length > DEAL_LIMITS.link || /\s/.test(typed)) return null;
+  const address = /^[a-z][a-z0-9+.-]*:/i.test(typed) ? typed : `https://${typed}`;
+  try {
+    const url = new URL(address);
+    const real = (url.protocol === "https:" || url.protocol === "http:") && url.hostname.includes(".");
+    return real ? address : null;
+  } catch {
+    return null;
+  }
+}
+
+export function cleanLink(text: string): string {
+  const link = dealLink(text);
+  if (!link) throw new Error(DEAL_MESSAGES.link);
+  return link;
+}
+
+/** Closed and canceled deals are finished: nothing on them is late. */
+export const isOpenDeal = (status: DealStatus) => status === "active" || status === "pending";
+
+/** Late only once its whole day is over where the agent is: `today` is their own date, "YYYY-MM-DD". */
+export function isLate(item: { completed: boolean; dueDate?: number }, today: string): boolean {
+  return !item.completed && item.dueDate !== undefined && utcDay(item.dueDate) < today;
+}
+
+export type DealProgress = { done: number; total: number; late: number; nextDue?: number };
+
+/** How far along a deal is, worked out from its items each time it is read, so nothing goes out of date by itself. */
+export function dealProgress(
+  status: DealStatus,
+  items: { completed: boolean; dueDate?: number }[],
+  today: string,
+): DealProgress {
+  const open = isOpenDeal(status);
+  const due = open ? items.flatMap((item) => (!item.completed && item.dueDate !== undefined ? [item.dueDate] : [])) : [];
+  return {
+    done: items.filter((item) => item.completed).length,
+    total: items.length,
+    late: open ? items.filter((item) => isLate(item, today)).length : 0,
+    ...(due.length > 0 ? { nextDue: Math.min(...due) } : {}),
+  };
+}
+
+/** Why a deal cannot go from one status to another, or null when it can. A closed or canceled deal can be reopened. */
+export function statusProblem(from: DealStatus, to: DealStatus): string | null {
+  return to === "closed" && from !== "pending" && from !== "closed" ? DEAL_MESSAGES.closeFromPending : null;
+}
+
+/** The line a change of status leaves in the deal's timeline. */
+export function statusChangeLine(from: DealStatus, to: DealStatus): string {
+  const reopened = !isOpenDeal(from) && isOpenDeal(to);
+  return reopened ? `Reopened: changed from ${from} to ${to}` : `Status changed from ${from} to ${to}`;
+}

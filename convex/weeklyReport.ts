@@ -1,6 +1,9 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
+import { isDealGone } from "./lib/dealRecords";
+import { isOpenDeal } from "./lib/deals";
 import { wentThrough } from "./lib/lastContacted";
+import { utcDay } from "./lib/openHouseVisits";
 import {
   REPORT_COUNT_CAP,
   REPORT_PAGE_BYTES,
@@ -111,20 +114,24 @@ export const qrScans = internalQuery({
   },
 });
 
-/** Active or pending transactions closing in the next 14 days, soonest first, at most 5. */
+/**
+ * Active or pending deals closing today or in the next 14 days, soonest first, at most 5. A closing date is kept as
+ * midnight UTC of its day, so the search starts at the beginning of today: a deal closing this same Monday is listed.
+ */
 export const upcomingDeadlines = internalQuery({
   args: { organizationId: v.id("organizations"), now: v.number() },
   returns: v.array(v.object({ propertyAddress: v.string(), closingDate: v.number() })),
   handler: async (ctx, args) => {
     const twoWeeksOut = args.now + 14 * 24 * 60 * 60 * 1000;
+    const startOfToday = Date.parse(utcDay(args.now));
     const closing = await ctx.db
       .query("transactions")
       .withIndex("by_organizationId_and_closingDate", (q) =>
-        q.eq("organizationId", args.organizationId).gte("closingDate", args.now).lte("closingDate", twoWeeksOut),
+        q.eq("organizationId", args.organizationId).gte("closingDate", startOfToday).lte("closingDate", twoWeeksOut),
       )
       .take(DEADLINES_READ);
     return closing
-      .filter((t) => t.status === "active" || t.status === "pending")
+      .filter((t) => isOpenDeal(t.status) && !isDealGone(t))
       .slice(0, 5)
       .map((t) => ({ propertyAddress: t.propertyAddress, closingDate: t.closingDate ?? args.now }));
   },

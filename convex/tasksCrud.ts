@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { findDeal } from "./lib/dealRecords";
 
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
@@ -11,10 +12,14 @@ async function validateLinks(ctx: MutationCtx, organizationId: Id<"organizations
   linkedPropertyId?: Id<"properties">;
   assignedTo?: Id<"users">;
 }) {
-  for (const id of [args.linkedContactId, args.linkedTransactionId, args.linkedPropertyId, args.assignedTo]) {
+  for (const id of [args.linkedContactId, args.linkedPropertyId, args.assignedTo]) {
     if (!id) continue;
     const linked = await ctx.db.get(id);
     if (!linked || linked.organizationId !== organizationId) throw new Error("Linked record not found");
+  }
+  // A deal being deleted reads as gone everywhere, so no task is given to it.
+  if (args.linkedTransactionId && !(await findDeal(ctx, organizationId, args.linkedTransactionId))) {
+    throw new Error("The deal linked to this task was not found. Choose another deal, or none.");
   }
 }
 
@@ -212,8 +217,7 @@ export const list = query({
           contactName = contact?.organizationId === org._id ? contact.primaryName : undefined;
         }
         if (t.linkedTransactionId) {
-          const txn = await ctx.db.get(t.linkedTransactionId);
-          transactionAddress = txn?.organizationId === org._id ? txn.propertyAddress : undefined;
+          transactionAddress = (await findDeal(ctx, org._id, t.linkedTransactionId))?.propertyAddress;
         }
         return { ...t, contactName, transactionAddress };
       }),

@@ -1,8 +1,10 @@
 import { query, mutation } from "./_generated/server";
-import type { MutationCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { findDeal, ownedDeal } from "./lib/dealRecords";
+import { cleanDocumentName, cleanLink, dealLink, DEAL_MESSAGES, DOCUMENTS_MAX } from "./lib/deals";
 import { alreadyAttached } from "./personalize";
 
 /**
@@ -18,6 +20,44 @@ async function looseUpload(ctx: MutationCtx, storageId: string): Promise<Id<"_st
   return id;
 }
 
+/** The workspace's own document, on a deal that is still there. */
+async function ownedDocument(ctx: MutationCtx, organizationId: Id<"organizations">, id: Id<"transactionDocuments">) {
+  const doc = await ctx.db.get(id);
+  if (!doc || doc.organizationId !== organizationId || !(await findDeal(ctx, organizationId, doc.transactionId))) {
+    throw new Error("Document not found");
+  }
+  return doc;
+}
+
+/**
+ * Delete a document and its uploaded file, unless something else still uses the file. A video is never deleted here:
+ * a property's phone reel cannot be looked up (see alreadyAttached), and deal documents are not videos.
+ */
+export async function deleteDocument(ctx: MutationCtx, doc: Doc<"transactionDocuments">): Promise<void> {
+  await ctx.db.delete(doc._id);
+  const fileId = doc.storageId === undefined ? null : ctx.db.system.normalizeId("_storage", doc.storageId);
+  if (!fileId) return;
+  const file = await ctx.db.system.get("_storage", fileId);
+  if (file && !/^video\//.test(file.contentType ?? "") && !(await alreadyAttached(ctx, fileId))) {
+    await ctx.storage.delete(fileId);
+  }
+}
+
+/**
+ * The document with the address it opens at. An uploaded one opens from its own stored file, never from an address
+ * the browser sent with it; one that is only a link keeps the link the agent typed. A link recorded before links were
+ * checked, and not safe to open, comes back empty.
+ */
+export async function withOpenLink(ctx: QueryCtx, doc: Doc<"transactionDocuments">): Promise<Doc<"transactionDocuments">> {
+  const fileId = doc.storageId === undefined ? null : ctx.db.system.normalizeId("_storage", doc.storageId);
+  const stored = fileId ? await ctx.storage.getUrl(fileId) : null;
+  return {
+    ...doc,
+    url: stored ?? dealLink(doc.url) ?? "",
+    externalSignUrl: (doc.externalSignUrl && dealLink(doc.externalSignUrl)) || undefined,
+  };
+}
+
 const categoryValidator = v.union(
   v.literal("contract"),
   v.literal("disclosure"),
@@ -30,7 +70,7 @@ const categoryValidator = v.union(
 );
 
 /**
- * Create a document record linked to a transaction.
+ * Create a document record linked to a deal.
  */
 export const create = mutation({
   args: {
@@ -43,29 +83,30 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
+    const deal = await ownedDeal(ctx, org._id, args.transactionId);
 
-    // Verify transaction belongs to this org
-    const txn = await ctx.db.get(args.transactionId);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
-    }
+    const held = await ctx.db
+      .query("transactionDocuments")
+      .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+      .take(DOCUMENTS_MAX);
+    if (held.length >= DOCUMENTS_MAX) throw new Error(DEAL_MESSAGES.documentsFull);
     const storageId = args.storageId === undefined ? undefined : await looseUpload(ctx, args.storageId);
 
     return await ctx.db.insert("transactionDocuments", {
       organizationId: org._id,
-      transactionId: args.transactionId,
-      name: args.name,
-      url: args.url,
+      transactionId: deal._id,
+      name: cleanDocumentName(args.name),
+      url: cleanLink(args.url),
       storageId,
       category: args.category,
-      externalSignUrl: args.externalSignUrl,
+      externalSignUrl: args.externalSignUrl?.trim() ? cleanLink(args.externalSignUrl) : undefined,
       uploadedAt: Date.now(),
     });
   },
 });
 
 /**
- * Update a document record.
+ * Update a document record. An empty externalSignUrl takes that link away.
  */
 export const update = mutation({
   args: {
@@ -76,75 +117,43 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const doc = await ctx.db.get(args.id);
-    if (!doc || doc.organizationId !== org._id) {
-      throw new Error("Document not found");
-    }
-
-    const { id: _id, ...updates } = args;
-    const patch: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(updates)) {
-      if (value !== undefined) patch[key] = value;
-    }
-
-    await ctx.db.patch(args.id, patch);
+    const doc = await ownedDocument(ctx, org._id, args.id);
+    await ctx.db.patch(doc._id, {
+      ...(args.name === undefined ? {} : { name: cleanDocumentName(args.name) }),
+      ...(args.category === undefined ? {} : { category: args.category }),
+      ...(args.externalSignUrl === undefined
+        ? {}
+        : { externalSignUrl: args.externalSignUrl.trim() ? cleanLink(args.externalSignUrl) : undefined }),
+    });
   },
 });
 
 /**
- * Delete a document.
+ * Delete a document, with its uploaded file.
  */
 export const remove = mutation({
   args: { id: v.id("transactionDocuments") },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const doc = await ctx.db.get(args.id);
-    if (!doc || doc.organizationId !== org._id) {
-      throw new Error("Document not found");
-    }
-    await ctx.db.delete(args.id);
-    // Its uploaded file goes too, unless something else still uses it. A video is never deleted here:
-    // a property's phone reel cannot be looked up (see alreadyAttached), and deal documents are not videos.
-    const fileId = doc.storageId === undefined ? null : ctx.db.system.normalizeId("_storage", doc.storageId);
-    if (fileId) {
-      const file = await ctx.db.system.get("_storage", fileId);
-      if (file && !/^video\//.test(file.contentType ?? "") && !(await alreadyAttached(ctx, fileId))) {
-        await ctx.storage.delete(fileId);
-      }
-    }
+    await deleteDocument(ctx, await ownedDocument(ctx, org._id, args.id));
   },
 });
 
 /**
- * List documents for a transaction.
+ * List documents for a deal, newest first.
  */
 export const listByTransaction = query({
   args: { transactionId: v.id("transactions") },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-
-    const txn = await ctx.db.get(args.transactionId);
-    if (!txn || txn.organizationId !== org._id) {
-      return [];
-    }
+    if (!(await findDeal(ctx, org._id, args.transactionId))) return [];
 
     const docs = await ctx.db
       .query("transactionDocuments")
-      .withIndex("by_transactionId", (q) =>
-        q.eq("transactionId", args.transactionId)
-      )
-      .collect();
-
-    // An uploaded document opens from its own stored file, never from an address the browser sent with it.
-    // A document that is only a link keeps the link the agent typed.
-    const withUrls = await Promise.all(
-      docs.map(async (doc) => {
-        const fileId = doc.storageId === undefined ? null : ctx.db.system.normalizeId("_storage", doc.storageId);
-        const stored = fileId ? await ctx.storage.getUrl(fileId) : null;
-        return stored ? { ...doc, url: stored } : doc;
-      }),
-    );
-    return withUrls.sort((a, b) => b.uploadedAt - a.uploadedAt);
+      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.transactionId))
+      .take(DOCUMENTS_MAX);
+    const opened = await Promise.all(docs.map((doc) => withOpenLink(ctx, doc)));
+    return opened.sort((a, b) => b.uploadedAt - a.uploadedAt);
   },
 });
 

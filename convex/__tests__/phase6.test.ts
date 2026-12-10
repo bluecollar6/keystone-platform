@@ -140,7 +140,7 @@ describe("transactions:updateStatus", () => {
     expect(txn!.status).toBe("canceled");
   });
 
-  it("rejects going backward: pending -> active", async () => {
+  it("allows going back: pending -> active", async () => {
     const t = createTestConvex();
     const { txnId, asOrg } = await createActiveTxn(t, "org_us3", "status-3");
 
@@ -149,35 +149,34 @@ describe("transactions:updateStatus", () => {
       status: "pending",
     });
 
-    await expect(
-      asOrg.mutation(api.transactions.updateStatus, {
-        id: txnId,
-        status: "active",
-      })
-    ).rejects.toThrow("Cannot transition from pending to active");
+    await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "active" });
+    expect((await asOrg.query(api.transactions.get, { id: txnId }))!.status).toBe("active");
   });
 
-  it("rejects transitions from closed", async () => {
+  it("reopens a closed deal, and keeps it in the timeline", async () => {
     const t = createTestConvex();
     const { txnId, asOrg } = await createActiveTxn(t, "org_us4", "status-4");
 
     await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "pending" });
     await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "closed" });
 
-    await expect(
-      asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "active" })
-    ).rejects.toThrow("Cannot transition from closed to active");
+    await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "pending" });
+    const txn = await asOrg.query(api.transactions.get, { id: txnId });
+    expect(txn!.status).toBe("pending");
+    expect(txn!.timeline.at(-1)!.details).toBe("Reopened: changed from closed to pending");
   });
 
-  it("rejects transitions from canceled", async () => {
+  it("reopens a canceled deal, and will not close one that is not pending", async () => {
     const t = createTestConvex();
     const { txnId, asOrg } = await createActiveTxn(t, "org_us5", "status-5");
 
     await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "canceled" });
 
-    await expect(
-      asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "pending" })
-    ).rejects.toThrow("Cannot transition from canceled to pending");
+    const close = () => asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "closed" });
+    await expect(close()).rejects.toThrow("Move this deal to Pending before you close it.");
+    await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "active" });
+    await expect(close()).rejects.toThrow("Move this deal to Pending before you close it.");
+    expect((await asOrg.query(api.transactions.get, { id: txnId }))!.status).toBe("active");
   });
 
   it("records status changes in the timeline", async () => {
@@ -330,7 +329,7 @@ describe("documents:create and listByTransaction", () => {
         url: "https://evil.com/file.pdf",
         category: "other",
       })
-    ).rejects.toThrow("Transaction not found");
+    ).rejects.toThrow("Deal not found");
   });
 });
 
@@ -529,7 +528,7 @@ describe("phase6:multi-tenant isolation", () => {
         id: txnB,
         status: "pending",
       })
-    ).rejects.toThrow("Transaction not found");
+    ).rejects.toThrow("Deal not found");
   });
 
   it("Org A cannot see Org B's documents", async () => {

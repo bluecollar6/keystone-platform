@@ -1,7 +1,47 @@
-import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { v } from "convex/values";
-import { type Id } from "./_generated/dataModel";
+import { query, mutation, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
+import { v, type Infer } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { deleteDocument, withOpenLink } from "./documents";
+import { findDeal, isDealGone, ownedDeal } from "./lib/dealRecords";
+import {
+  CHECKLIST_MAX,
+  cleanAddress,
+  cleanDay,
+  cleanItemTitle,
+  cleanNotes,
+  cleanPrice,
+  DEAL_MESSAGES,
+  DEAL_PAGE_ROWS,
+  dealProgress,
+  isOpenDeal,
+  SHIFT_DAYS_MAX,
+  statusChangeLine,
+  statusProblem,
+} from "./lib/deals";
+import { isRealDate } from "./lib/openHouseVisits";
+
+// A deal is a "transaction" in the code and the database, and a "deal" everywhere a person reads it.
+
+/** Checklist items read on one deal (more than it can hold, for one made before the limit). */
+const CHECKLIST_READ = 300;
+/** The newest timeline lines shown on a deal. */
+const TIMELINE_SHOWN = 200;
+/** The most of each kind one step of a delete takes. Each document can also mean a stored file and its checks. */
+const REMOVE_DOCUMENTS = 25;
+const REMOVE_ROWS = 200;
+/** The old whole list, until the new screens replace it. */
+const LIST_MAX = 500;
+/** Open deals offered by the task picker, from each of Active and Pending. */
+const PICK_MAX = 100;
+/** A contact's deals shown on their page, and the documents shown under each. */
+const CONTACT_DEALS = 25;
+const CONTACT_DOCUMENTS = 20;
+
+const dealType = v.union(v.literal("buyer"), v.literal("seller"), v.literal("dual"));
+const dealStatus = v.union(v.literal("active"), v.literal("pending"), v.literal("closed"), v.literal("canceled"));
 
 // ─── Checklist Templates ─────────────────────────────────────────────────────
 
@@ -60,25 +100,74 @@ function getTemplateItems(template: "buyer" | "seller" | "dual") {
   )].map((item, idx) => ({ ...item, order: idx }));
 }
 
-async function computeProgress(
-  ctx: QueryCtx | MutationCtx,
-  transactionId: Id<"transactions">
-): Promise<{ progressPercent: number; overdueCount: number }> {
+// ─── Shared steps ─────────────────────────────────────────────────────────────
+
+type Item = Doc<"transactionChecklistItems">;
+
+/** A deal's checklist, in order. */
+async function checklistOf(ctx: QueryCtx | MutationCtx, id: Id<"transactions">): Promise<Item[]> {
   const items = await ctx.db
     .query("transactionChecklistItems")
-    .withIndex("by_transactionId", (q) => q.eq("transactionId", transactionId))
-    .collect();
+    .withIndex("by_transactionId", (q) => q.eq("transactionId", id))
+    .take(CHECKLIST_READ);
+  return items.sort((a, b) => a.order - b.order);
+}
 
-  if (!items || items.length === 0) {
-    return { progressPercent: 0, overdueCount: 0 };
+/** The workspace's own deal with its checklist and the one item named. */
+async function ownedItem(ctx: MutationCtx, organizationId: Id<"organizations">, id: Id<"transactions">, itemId: string) {
+  const deal = await ownedDeal(ctx, organizationId, id);
+  const items = await checklistOf(ctx, deal._id);
+  const item = items.find((i) => i.itemId === itemId);
+  if (!item) throw new Error("Checklist item not found");
+  return { deal, items, item };
+}
+
+/** Give the items the order they are listed in. */
+async function renumber(ctx: MutationCtx, items: Item[]) {
+  for (const [order, item] of items.entries()) {
+    if (item.order !== order) await ctx.db.patch(item._id, { order });
   }
-  const completed = items.filter((i) => i.completed).length;
-  const progressPercent = Math.round((completed / items.length) * 100);
-  const now = Date.now();
-  const overdueCount = items.filter(
-    (i) => !i.completed && i.dueDate && i.dueDate < now
-  ).length;
-  return { progressPercent, overdueCount };
+}
+
+const percentDone = (items: { completed: boolean }[]) =>
+  items.length === 0 ? 0 : Math.round((items.filter((i) => i.completed).length / items.length) * 100);
+
+async function saveProgress(ctx: MutationCtx, id: Id<"transactions">) {
+  await ctx.db.patch(id, { progressPercent: percentDone(await checklistOf(ctx, id)) });
+}
+
+async function addToTimeline(ctx: MutationCtx, deal: Doc<"transactions">, action: string, details: string) {
+  await ctx.db.insert("transactionTimelineEvents", {
+    organizationId: deal.organizationId,
+    transactionId: deal._id,
+    action,
+    timestamp: Date.now(),
+    details,
+  });
+}
+
+/** A contact a deal can be given to: in this workspace, and not deleted. */
+async function requireContact(ctx: MutationCtx, organizationId: Id<"organizations">, id: Id<"contacts">) {
+  const contact = await ctx.db.get(id);
+  if (!contact || contact.organizationId !== organizationId) throw new Error("Contact not found");
+  if (contact.deletedAt !== undefined) throw new Error(DEAL_MESSAGES.contactGone);
+}
+
+/** Who a deal is with. Someone deleted from the contacts keeps their name here, and no page or details to open. */
+async function clientOf(ctx: QueryCtx, deal: Doc<"transactions">) {
+  const contact = await ctx.db.get(deal.contactId);
+  const own = contact?.organizationId === deal.organizationId ? contact : null;
+  const gone = !own || own.deletedAt !== undefined;
+  return {
+    contactName: own?.primaryName ?? "Unknown",
+    contactGone: gone,
+    contactEmail: gone ? undefined : own.primaryEmail,
+    contactPhone: gone ? undefined : own.primaryPhone,
+  };
+}
+
+function requireToday(today: string) {
+  if (!isRealDate(today)) throw new Error(DEAL_MESSAGES.date);
 }
 
 // ─── Mutations ────────────────────────────────────────────────────────────────
@@ -89,75 +178,45 @@ export const create = mutation({
     propertyAddress: v.string(),
     price: v.optional(v.number()),
     closingDate: v.optional(v.number()),
-    type: v.union(
-      v.literal("buyer"),
-      v.literal("seller"),
-      v.literal("dual")
-    ),
-    checklistTemplate: v.optional(
-      v.union(v.literal("buyer"), v.literal("seller"), v.literal("dual"))
-    ),
+    type: dealType,
+    checklistTemplate: v.optional(dealType),
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-
-    // Verify contact belongs to this org
-    const contact = await ctx.db.get(args.contactId);
-    if (!contact || contact.organizationId !== org._id) {
-      throw new Error("Contact not found");
-    }
+    await requireContact(ctx, org._id, args.contactId);
 
     const template = args.checklistTemplate ?? args.type;
-    const templateItems = getTemplateItems(template);
-
-    // Insert transaction without checklist/timeline arrays
     const id = await ctx.db.insert("transactions", {
       organizationId: org._id,
       contactId: args.contactId,
-      propertyAddress: args.propertyAddress,
-      price: args.price,
-      closingDate: args.closingDate,
+      propertyAddress: cleanAddress(args.propertyAddress),
+      price: args.price === undefined ? undefined : cleanPrice(args.price),
+      closingDate: args.closingDate === undefined ? undefined : cleanDay(args.closingDate),
       type: args.type,
       status: "active",
       checklistTemplate: template,
-      notes: args.notes,
+      notes: args.notes === undefined ? undefined : cleanNotes(args.notes),
       progressPercent: 0,
-      overdueCount: 0,
       createdAt: Date.now(),
     });
 
-    // Insert checklist items into child table
-    for (const item of templateItems) {
+    for (const item of getTemplateItems(template)) {
       await ctx.db.insert("transactionChecklistItems", {
         organizationId: org._id,
         transactionId: id,
         itemId: generateId(),
         title: item.title,
-        dueDate: undefined,
         completed: false,
-        completedAt: undefined,
         order: item.order,
       });
     }
-
-    // Insert initial timeline event
-    await ctx.db.insert("transactionTimelineEvents", {
-      organizationId: org._id,
-      transactionId: id,
-      action: "created",
-      timestamp: Date.now(),
-      details: `Transaction created as ${args.type}`,
-    });
-
-    // Compute initial progress (all items incomplete, so 0/0 handled)
-    const { progressPercent, overdueCount } = await computeProgress(ctx, id);
-    await ctx.db.patch(id, { progressPercent, overdueCount });
-
+    await addToTimeline(ctx, await ownedDeal(ctx, org._id, id), "created", "Deal created");
     return id;
   },
 });
 
+/** Change a deal's details. `clearFields` empties a box: leaving a value out means "no change". */
 export const update = mutation({
   args: {
     id: v.id("transactions"),
@@ -165,103 +224,121 @@ export const update = mutation({
     price: v.optional(v.number()),
     closingDate: v.optional(v.number()),
     contactId: v.optional(v.id("contacts")),
+    // Changing it leaves the checklist as it is: the agent may have edited it.
+    type: v.optional(dealType),
     notes: v.optional(v.string()),
+    clearFields: v.optional(v.array(v.union(v.literal("price"), v.literal("closingDate"), v.literal("notes")))),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const txn = await ctx.db.get(args.id);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
-    }
+    const deal = await ownedDeal(ctx, org._id, args.id);
+    // The same person again is always fine, even once they are deleted from the contacts.
+    if (args.contactId && args.contactId !== deal.contactId) await requireContact(ctx, org._id, args.contactId);
 
-    if (args.contactId) {
-      const contact = await ctx.db.get(args.contactId);
-      if (!contact || contact.organizationId !== org._id) {
-        throw new Error("Contact not found");
-      }
+    const patch: Partial<Doc<"transactions">> = {};
+    if (args.propertyAddress !== undefined) patch.propertyAddress = cleanAddress(args.propertyAddress);
+    if (args.price !== undefined) patch.price = cleanPrice(args.price);
+    if (args.closingDate !== undefined) patch.closingDate = cleanDay(args.closingDate);
+    if (args.contactId !== undefined) patch.contactId = args.contactId;
+    if (args.type !== undefined) patch.type = args.type;
+    if (args.notes !== undefined) patch.notes = cleanNotes(args.notes);
+    for (const field of args.clearFields ?? []) {
+      if (args[field] !== undefined) throw new Error("Cannot set and clear the same field");
+      patch[field] = undefined;
     }
-
-    const { id: _id, ...updates } = args;
-    const patch: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(updates)) {
-      if (value !== undefined) patch[key] = value;
-    }
-
-    await ctx.db.patch(args.id, patch);
+    await ctx.db.patch(deal._id, patch);
   },
 });
 
+/** Move a deal between statuses. A closed or canceled deal can be reopened; every move is kept in its timeline. */
 export const updateStatus = mutation({
-  args: {
-    id: v.id("transactions"),
-    status: v.union(
-      v.literal("active"),
-      v.literal("pending"),
-      v.literal("closed"),
-      v.literal("canceled")
-    ),
-  },
+  args: { id: v.id("transactions"), status: dealStatus },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const txn = await ctx.db.get(args.id);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
-    }
-
-    // Validate status transitions
-    const validTransitions: Record<string, string[]> = {
-      active: ["pending", "canceled"],
-      pending: ["closed", "canceled"],
-      closed: [],
-      canceled: [],
-    };
-    if (!validTransitions[txn.status]?.includes(args.status)) {
-      throw new Error(
-        `Cannot transition from ${txn.status} to ${args.status}`
-      );
-    }
-
-    await ctx.db.patch(args.id, { status: args.status });
-
-    // Insert timeline event into child table
-    await ctx.db.insert("transactionTimelineEvents", {
-      organizationId: org._id,
-      transactionId: args.id,
-      action: "status_change",
-      timestamp: Date.now(),
-      details: `Status changed from ${txn.status} to ${args.status}`,
-    });
+    const deal = await ownedDeal(ctx, org._id, args.id);
+    // Already there: a second press changes nothing and leaves no second line.
+    if (deal.status === args.status) return;
+    const problem = statusProblem(deal.status, args.status);
+    if (problem) throw new Error(problem);
+    await ctx.db.patch(deal._id, { status: args.status });
+    await addToTimeline(ctx, deal, "status_change", statusChangeLine(deal.status, args.status));
   },
 });
 
+/**
+ * One step of a delete: up to a batch of each thing that belongs to the deal, and the deal itself once nothing is
+ * left. True when it is gone. Deleted from the front each time, so no cursor is needed. Its tasks stay, and a
+ * property stays, no longer pointing at it.
+ */
+async function removeStep(ctx: MutationCtx, deal: Doc<"transactions">): Promise<boolean> {
+  const documents = await ctx.db
+    .query("transactionDocuments")
+    .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+    .take(REMOVE_DOCUMENTS);
+  for (const doc of documents) await deleteDocument(ctx, doc);
+
+  const items = await ctx.db
+    .query("transactionChecklistItems")
+    .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+    .take(REMOVE_ROWS);
+  for (const item of items) await ctx.db.delete(item._id);
+
+  const events = await ctx.db
+    .query("transactionTimelineEvents")
+    .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+    .take(REMOVE_ROWS);
+  for (const event of events) await ctx.db.delete(event._id);
+
+  const tasks = await ctx.db
+    .query("tasks")
+    .withIndex("by_organizationId_and_linkedTransactionId", (q) =>
+      q.eq("organizationId", deal.organizationId).eq("linkedTransactionId", deal._id),
+    )
+    .take(REMOVE_ROWS);
+  for (const task of tasks) await ctx.db.patch(task._id, { linkedTransactionId: undefined });
+
+  const properties = await ctx.db
+    .query("properties")
+    .withIndex("by_organizationId_and_transactionId", (q) =>
+      q.eq("organizationId", deal.organizationId).eq("transactionId", deal._id),
+    )
+    .take(REMOVE_ROWS);
+  for (const property of properties) await ctx.db.patch(property._id, { transactionId: undefined });
+
+  const more =
+    documents.length === REMOVE_DOCUMENTS || [items, events, tasks, properties].some((rows) => rows.length === REMOVE_ROWS);
+  if (!more) await ctx.db.delete(deal._id);
+  return !more;
+}
+
+/**
+ * Delete a deal for good, with its checklist, timeline, documents and their uploaded files. From the first step it
+ * reads as gone everywhere (deletingAt), and a large one is finished in batches, so it is never seen half deleted.
+ */
 export const remove = mutation({
   args: { id: v.id("transactions") },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<{ done: boolean }> => {
     const { org } = await getWritableOrg(ctx);
-    const txn = await ctx.db.get(args.id);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
-    }
+    const deal = await ownedDeal(ctx, org._id, args.id);
+    await ctx.db.patch(deal._id, { deletingAt: Date.now() });
+    const done = await removeStep(ctx, deal);
+    if (!done) await ctx.scheduler.runAfter(0, internal.transactions.removeInBatches, { id: deal._id });
+    return { done };
+  },
+});
 
-    // Delete child checklist items
-    const checklistItems = await ctx.db
-      .query("transactionChecklistItems")
-      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.id))
-      .collect();
-    for (const item of checklistItems) {
-      await ctx.db.delete(item._id);
+/** The next batch of a large deal's delete (see remove). */
+export const removeInBatches = internalMutation({
+  args: { id: v.id("transactions") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const deal = await ctx.db.get(args.id);
+    // Only ever a deal already marked as being deleted.
+    if (!deal || !isDealGone(deal)) return null;
+    if (!(await removeStep(ctx, deal))) {
+      await ctx.scheduler.runAfter(0, internal.transactions.removeInBatches, args);
     }
-
-    // Delete child timeline events
-    const timelineEvents = await ctx.db
-      .query("transactionTimelineEvents")
-      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.id))
-      .collect();
-    for (const event of timelineEvents) {
-      await ctx.db.delete(event._id);
-    }
-
-    await ctx.db.delete(args.id);
+    return null;
   },
 });
 
@@ -274,43 +351,11 @@ export const toggleChecklistItem = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const txn = await ctx.db.get(args.transactionId);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
-    }
-
-    // Find the row in the child table by transactionId + itemId
-    const items = await ctx.db
-      .query("transactionChecklistItems")
-      .withIndex("by_transactionId", (q) =>
-        q.eq("transactionId", args.transactionId)
-      )
-      .collect();
-
-    const row = items.find((i) => i.itemId === args.itemId);
-    if (!row) throw new Error("Checklist item not found");
-
-    const nowCompleted = !row.completed;
-    await ctx.db.patch(row._id, {
-      completed: nowCompleted,
-      completedAt: nowCompleted ? Date.now() : undefined,
-    });
-
-    // Insert timeline event
-    await ctx.db.insert("transactionTimelineEvents", {
-      organizationId: org._id,
-      transactionId: args.transactionId,
-      action: nowCompleted ? "item_completed" : "item_uncompleted",
-      timestamp: Date.now(),
-      details: row.title,
-    });
-
-    // Update progress on the transaction
-    const { progressPercent, overdueCount } = await computeProgress(
-      ctx,
-      args.transactionId
-    );
-    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
+    const { deal, item } = await ownedItem(ctx, org._id, args.transactionId, args.itemId);
+    const completed = !item.completed;
+    await ctx.db.patch(item._id, { completed, completedAt: completed ? Date.now() : undefined });
+    await addToTimeline(ctx, deal, completed ? "item_completed" : "item_uncompleted", item.title);
+    await saveProgress(ctx, deal._id);
   },
 });
 
@@ -323,66 +368,26 @@ export const addChecklistItem = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const txn = await ctx.db.get(args.transactionId);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
+    const deal = await ownedDeal(ctx, org._id, args.transactionId);
+    const items = await checklistOf(ctx, deal._id);
+    if (items.length >= CHECKLIST_MAX) throw new Error(DEAL_MESSAGES.checklistFull);
+
+    const after = args.afterItemId === undefined ? -1 : items.findIndex((i) => i.itemId === args.afterItemId);
+    const at = after >= 0 ? after + 1 : items.length;
+    for (const [index, item] of items.entries()) {
+      const order = index < at ? index : index + 1;
+      if (item.order !== order) await ctx.db.patch(item._id, { order });
     }
-
-    // Fetch existing items sorted by order
-    const existingItems = await ctx.db
-      .query("transactionChecklistItems")
-      .withIndex("by_transactionId", (q) =>
-        q.eq("transactionId", args.transactionId)
-      )
-      .collect();
-    existingItems.sort((a, b) => a.order - b.order);
-
-    let insertOrder = existingItems.length;
-    if (args.afterItemId) {
-      const afterIdx = existingItems.findIndex(
-        (i) => i.itemId === args.afterItemId
-      );
-      if (afterIdx >= 0) insertOrder = afterIdx + 1;
-    }
-
-    // Shift orders of items that come after the insertion point
-    for (const item of existingItems) {
-      if (item.order >= insertOrder) {
-        await ctx.db.patch(item._id, { order: item.order + 1 });
-      }
-    }
-
-    // Insert the new item
     await ctx.db.insert("transactionChecklistItems", {
       organizationId: org._id,
-      transactionId: args.transactionId,
+      transactionId: deal._id,
       itemId: generateId(),
-      title: args.title,
-      dueDate: args.dueDate,
+      title: cleanItemTitle(args.title),
+      dueDate: args.dueDate === undefined ? undefined : cleanDay(args.dueDate),
       completed: false,
-      completedAt: undefined,
-      order: insertOrder,
+      order: at,
     });
-
-    // Reindex all items to ensure clean sequential order
-    const allItems = await ctx.db
-      .query("transactionChecklistItems")
-      .withIndex("by_transactionId", (q) =>
-        q.eq("transactionId", args.transactionId)
-      )
-      .collect();
-    allItems.sort((a, b) => a.order - b.order);
-    for (let idx = 0; idx < allItems.length; idx++) {
-      if (allItems[idx].order !== idx) {
-        await ctx.db.patch(allItems[idx]._id, { order: idx });
-      }
-    }
-
-    const { progressPercent, overdueCount } = await computeProgress(
-      ctx,
-      args.transactionId
-    );
-    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
+    await saveProgress(ctx, deal._id);
   },
 });
 
@@ -393,78 +398,35 @@ export const removeChecklistItem = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const txn = await ctx.db.get(args.transactionId);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
-    }
-
-    const items = await ctx.db
-      .query("transactionChecklistItems")
-      .withIndex("by_transactionId", (q) =>
-        q.eq("transactionId", args.transactionId)
-      )
-      .collect();
-
-    const row = items.find((i) => i.itemId === args.itemId);
-    if (!row) throw new Error("Checklist item not found");
-
-    await ctx.db.delete(row._id);
-
-    // Reindex remaining items
-    const remaining = items
-      .filter((i) => i.itemId !== args.itemId)
-      .sort((a, b) => a.order - b.order);
-    for (let idx = 0; idx < remaining.length; idx++) {
-      if (remaining[idx].order !== idx) {
-        await ctx.db.patch(remaining[idx]._id, { order: idx });
-      }
-    }
-
-    const { progressPercent, overdueCount } = await computeProgress(
-      ctx,
-      args.transactionId
-    );
-    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
+    const { deal, items, item } = await ownedItem(ctx, org._id, args.transactionId, args.itemId);
+    await ctx.db.delete(item._id);
+    await renumber(ctx, items.filter((i) => i._id !== item._id));
+    await saveProgress(ctx, deal._id);
   },
 });
 
+/** Change an item's words or date. `clearDueDate` takes its date away: leaving the date out means "no change". */
 export const updateChecklistItem = mutation({
   args: {
     transactionId: v.id("transactions"),
     itemId: v.string(),
     title: v.optional(v.string()),
     dueDate: v.optional(v.number()),
+    clearDueDate: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const txn = await ctx.db.get(args.transactionId);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
-    }
-
-    const items = await ctx.db
-      .query("transactionChecklistItems")
-      .withIndex("by_transactionId", (q) =>
-        q.eq("transactionId", args.transactionId)
-      )
-      .collect();
-
-    const row = items.find((i) => i.itemId === args.itemId);
-    if (!row) throw new Error("Checklist item not found");
-
-    const patch: Record<string, unknown> = {};
-    if (args.title !== undefined) patch.title = args.title;
-    if (args.dueDate !== undefined) patch.dueDate = args.dueDate;
-    await ctx.db.patch(row._id, patch);
-
-    const { progressPercent, overdueCount } = await computeProgress(
-      ctx,
-      args.transactionId
-    );
-    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
+    const { item } = await ownedItem(ctx, org._id, args.transactionId, args.itemId);
+    if (args.clearDueDate && args.dueDate !== undefined) throw new Error("Cannot set and clear the same field");
+    await ctx.db.patch(item._id, {
+      ...(args.title === undefined ? {} : { title: cleanItemTitle(args.title) }),
+      ...(args.dueDate === undefined ? {} : { dueDate: cleanDay(args.dueDate) }),
+      ...(args.clearDueDate ? { dueDate: undefined } : {}),
+    });
   },
 });
 
+/** Put the items in the order given. One left out (added on another screen meanwhile) goes after them. */
 export const reorderChecklist = mutation({
   args: {
     transactionId: v.id("transactions"),
@@ -472,35 +434,15 @@ export const reorderChecklist = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const txn = await ctx.db.get(args.transactionId);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
-    }
-
-    const items = await ctx.db
-      .query("transactionChecklistItems")
-      .withIndex("by_transactionId", (q) =>
-        q.eq("transactionId", args.transactionId)
-      )
-      .collect();
-
-    const rowMap = new Map(items.map((i) => [i.itemId, i]));
-
-    for (let idx = 0; idx < args.itemIds.length; idx++) {
-      const row = rowMap.get(args.itemIds[idx]);
-      if (row && row.order !== idx) {
-        await ctx.db.patch(row._id, { order: idx });
-      }
-    }
-
-    const { progressPercent, overdueCount } = await computeProgress(
-      ctx,
-      args.transactionId
-    );
-    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
+    const deal = await ownedDeal(ctx, org._id, args.transactionId);
+    const items = await checklistOf(ctx, deal._id);
+    const asked = new Map(args.itemIds.map((itemId, index) => [itemId, index]));
+    const place = (item: Item) => asked.get(item.itemId) ?? args.itemIds.length;
+    await renumber(ctx, [...items].sort((a, b) => place(a) - place(b)));
   },
 });
 
+/** Move every date still open on the checklist by the same number of days, as the agent asked. */
 export const shiftDeadlines = mutation({
   args: {
     transactionId: v.id("transactions"),
@@ -508,160 +450,239 @@ export const shiftDeadlines = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const txn = await ctx.db.get(args.transactionId);
-    if (!txn || txn.organizationId !== org._id) {
-      throw new Error("Transaction not found");
+    const deal = await ownedDeal(ctx, org._id, args.transactionId);
+    const days = args.shiftDays;
+    if (!Number.isInteger(days) || days === 0 || Math.abs(days) > SHIFT_DAYS_MAX) throw new Error(DEAL_MESSAGES.shift);
+
+    for (const item of await checklistOf(ctx, deal._id)) {
+      if (item.completed || item.dueDate === undefined) continue;
+      await ctx.db.patch(item._id, { dueDate: cleanDay(item.dueDate + days * 24 * 60 * 60 * 1000) });
     }
-
-    const shiftMs = args.shiftDays * 24 * 60 * 60 * 1000;
-
-    const items = await ctx.db
-      .query("transactionChecklistItems")
-      .withIndex("by_transactionId", (q) =>
-        q.eq("transactionId", args.transactionId)
-      )
-      .collect();
-
-    for (const item of items) {
-      if (!item.completed && item.dueDate) {
-        await ctx.db.patch(item._id, { dueDate: item.dueDate + shiftMs });
-      }
-    }
-
-    const { progressPercent, overdueCount } = await computeProgress(
-      ctx,
-      args.transactionId
-    );
-    await ctx.db.patch(args.transactionId, { progressPercent, overdueCount });
-
-    // Insert timeline event
-    await ctx.db.insert("transactionTimelineEvents", {
-      organizationId: org._id,
-      transactionId: args.transactionId,
-      action: "deadlines_shifted",
-      timestamp: Date.now(),
-      details: `Deadlines shifted by ${args.shiftDays} days`,
-    });
+    const count = Math.abs(days);
+    await addToTimeline(ctx, deal, "deadlines_shifted", `Open dates moved ${count} day${count === 1 ? "" : "s"} ${days > 0 ? "later" : "earlier"}`);
   },
 });
 
 // ─── Queries ──────────────────────────────────────────────────────────────────
 
+const dealRow = v.object({
+  _id: v.id("transactions"),
+  propertyAddress: v.string(),
+  price: v.optional(v.number()),
+  closingDate: v.optional(v.number()),
+  type: dealType,
+  status: dealStatus,
+  contactId: v.id("contacts"),
+  contactName: v.string(),
+  contactGone: v.boolean(),
+  done: v.number(),
+  total: v.number(),
+  late: v.number(),
+  nextDue: v.optional(v.number()),
+});
+
+async function toRow(ctx: QueryCtx, deal: Doc<"transactions">, today: string): Promise<Infer<typeof dealRow>> {
+  const { contactName, contactGone } = await clientOf(ctx, deal);
+  return {
+    _id: deal._id,
+    propertyAddress: deal.propertyAddress,
+    price: deal.price,
+    closingDate: deal.closingDate,
+    type: deal.type,
+    status: deal.status,
+    contactId: deal.contactId,
+    contactName,
+    contactGone,
+    ...dealProgress(deal.status, await checklistOf(ctx, deal._id), today),
+  };
+}
+
+/**
+ * One page of the deals of one status: open ones soonest closing first, finished ones latest closing first. `dated`
+ * asks only for those with a closing date (true) or without one (false), because a deal with no date would otherwise
+ * come first. A page can come back short: it is filtered after it is read. `today` is the agent's own date.
+ */
+export const listPage = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    status: dealStatus,
+    dated: v.optional(v.boolean()),
+    type: v.optional(dealType),
+    search: v.optional(v.string()),
+    today: v.string(),
+  },
+  returns: paginationResultValidator(dealRow),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    if (args.paginationOpts.numItems > DEAL_PAGE_ROWS) throw new Error("Ask for fewer deals at a time");
+    requireToday(args.today);
+
+    const result = await ctx.db
+      .query("transactions")
+      .withIndex("by_organizationId_and_status_and_closingDate", (q) => {
+        const inStatus = q.eq("organizationId", org._id).eq("status", args.status);
+        if (args.dated === undefined) return inStatus;
+        return args.dated ? inStatus.gt("closingDate", undefined) : inStatus.eq("closingDate", undefined);
+      })
+      .order(isOpenDeal(args.status) ? "asc" : "desc")
+      .paginate(args.paginationOpts);
+
+    const wanted = result.page.filter((deal) => !isDealGone(deal) && (!args.type || deal.type === args.type));
+    const rows = await Promise.all(wanted.map((deal) => toRow(ctx, deal, args.today)));
+    const term = args.search?.trim().toLowerCase();
+    const page = term
+      ? rows.filter((row) => row.propertyAddress.toLowerCase().includes(term) || row.contactName.toLowerCase().includes(term))
+      : rows;
+    return { ...result, page };
+  },
+});
+
+/** A contact's deals, newest first, each with its documents, for the contact's page. */
+export const forContact = query({
+  args: { contactId: v.id("contacts"), today: v.string() },
+  returns: v.object({
+    deals: v.array(
+      v.object({
+        ...dealRow.fields,
+        documents: v.array(v.object({ _id: v.id("transactionDocuments"), name: v.string(), url: v.string() })),
+        moreDocuments: v.boolean(),
+      }),
+    ),
+    more: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    requireToday(args.today);
+    const contact = await ctx.db.get(args.contactId);
+    if (!contact || contact.organizationId !== org._id || contact.deletedAt !== undefined) return { deals: [], more: false };
+
+    const found = await ctx.db
+      .query("transactions")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+      .order("desc")
+      .take(CONTACT_DEALS + 1);
+    const own = found.slice(0, CONTACT_DEALS).filter((deal) => deal.organizationId === org._id && !isDealGone(deal));
+    const deals = await Promise.all(
+      own.map(async (deal) => {
+        const documents = await ctx.db
+          .query("transactionDocuments")
+          .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+          .order("desc")
+          .take(CONTACT_DOCUMENTS + 1);
+        const opened = await Promise.all(documents.slice(0, CONTACT_DOCUMENTS).map((doc) => withOpenLink(ctx, doc)));
+        return {
+          ...(await toRow(ctx, deal, args.today)),
+          documents: opened.map(({ _id, name, url }) => ({ _id, name, url })),
+          moreDocuments: documents.length > CONTACT_DOCUMENTS,
+        };
+      }),
+    );
+    return { deals, more: found.length > CONTACT_DEALS };
+  },
+});
+
+/** The open deals a task can be linked to, by address: at most 100 active and 100 pending, the newest. */
+export const pickList = query({
+  args: {},
+  returns: v.object({
+    deals: v.array(v.object({ _id: v.id("transactions"), propertyAddress: v.string() })),
+    more: v.boolean(),
+  }),
+  handler: async (ctx) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const newest = (status: "active" | "pending") =>
+      ctx.db
+        .query("transactions")
+        .withIndex("by_organizationId_status", (q) => q.eq("organizationId", org._id).eq("status", status))
+        .order("desc")
+        .take(PICK_MAX + 1);
+    const both = await Promise.all([newest("active"), newest("pending")]);
+    return {
+      deals: both
+        .flatMap((found) => found.slice(0, PICK_MAX))
+        .filter((deal) => !isDealGone(deal))
+        .map((deal) => ({ _id: deal._id, propertyAddress: deal.propertyAddress }))
+        .sort((a, b) => a.propertyAddress.localeCompare(b.propertyAddress)),
+      more: both.some((found) => found.length > PICK_MAX),
+    };
+  },
+});
+
+/**
+ * The whole list as the old screens ask for it, at most 500 of the newest. It goes when they do: listPage, pickList
+ * and forContact take its place. It says nothing about late items, which it has no date to judge by.
+ */
 export const list = query({
   args: {
-    status: v.optional(
-      v.union(
-        v.literal("active"),
-        v.literal("pending"),
-        v.literal("closed"),
-        v.literal("canceled")
-      )
-    ),
-    type: v.optional(
-      v.union(v.literal("buyer"), v.literal("seller"), v.literal("dual"))
-    ),
+    status: v.optional(dealStatus),
+    type: v.optional(dealType),
     search: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-
-    let transactions;
-    if (args.status) {
-      const status = args.status;
-      transactions = await ctx.db
-        .query("transactions")
-        .withIndex("by_organizationId_status", (q) =>
-          q.eq("organizationId", org._id).eq("status", status)
-        )
-        .collect();
-    } else {
-      transactions = await ctx.db
-        .query("transactions")
-        .withIndex("by_organizationId", (q) =>
-          q.eq("organizationId", org._id)
-        )
-        .collect();
-    }
-
-    if (args.type) {
-      transactions = transactions.filter((t) => t.type === args.type);
-    }
-
-    if (args.search) {
-      const term = args.search.toLowerCase();
-      transactions = transactions.filter((t) =>
-        t.propertyAddress.toLowerCase().includes(term)
-      );
-    }
-
-    // Enrich with contact names
+    const status = args.status;
+    const newest = status
+      ? ctx.db
+          .query("transactions")
+          .withIndex("by_organizationId_status", (q) => q.eq("organizationId", org._id).eq("status", status))
+      : ctx.db.query("transactions").withIndex("by_organizationId", (q) => q.eq("organizationId", org._id));
+    const term = args.search?.toLowerCase();
+    const deals = (await newest.order("desc").take(LIST_MAX)).filter(
+      (deal) =>
+        !isDealGone(deal) &&
+        (!args.type || deal.type === args.type) &&
+        (!term || deal.propertyAddress.toLowerCase().includes(term)),
+    );
     const enriched = await Promise.all(
-      transactions.map(async (t) => {
-        const contact = await ctx.db.get(t.contactId);
-        return {
-          ...t,
-          contactName: contact?.primaryName ?? "Unknown",
-        };
-      })
+      deals.map(async (deal) => ({ ...deal, overdueCount: undefined, contactName: (await clientOf(ctx, deal)).contactName })),
     );
 
     // Sort by closing date (soonest first), then by createdAt
-    enriched.sort((a, b) => {
+    return enriched.sort((a, b) => {
       if (a.closingDate && b.closingDate) return a.closingDate - b.closingDate;
       if (a.closingDate) return -1;
       if (b.closingDate) return 1;
       return b.createdAt - a.createdAt;
     });
-
-    return enriched;
   },
 });
 
+/** One deal with its checklist and the newest lines of its timeline. Without `today`, nothing is called late. */
 export const get = query({
-  args: { id: v.id("transactions") },
+  args: { id: v.id("transactions"), today: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    const txn = await ctx.db.get(args.id);
-    if (!txn || txn.organizationId !== org._id) {
-      return null;
-    }
+    if (args.today !== undefined) requireToday(args.today);
+    const deal = await findDeal(ctx, org._id, args.id);
+    if (!deal) return null;
 
-    const contact = await ctx.db.get(txn.contactId);
-
-    // Fetch checklist items from child table
-    const checklistRows = await ctx.db
-      .query("transactionChecklistItems")
-      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.id))
-      .collect();
-    checklistRows.sort((a, b) => a.order - b.order);
-    const checklist = checklistRows.map((row) => ({
-      id: row.itemId,
-      title: row.title,
-      dueDate: row.dueDate,
-      completed: row.completed,
-      completedAt: row.completedAt,
-      order: row.order,
-    }));
-
-    // Fetch timeline events from child table
-    const timelineRows = await ctx.db
+    const items = await checklistOf(ctx, deal._id);
+    const progress = dealProgress(deal.status, items, args.today ?? "");
+    const newest = await ctx.db
       .query("transactionTimelineEvents")
-      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.id))
-      .collect();
-    timelineRows.sort((a, b) => a.timestamp - b.timestamp);
-    const timeline = timelineRows.map((row) => ({
-      action: row.action,
-      timestamp: row.timestamp,
-      details: row.details,
-    }));
+      .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+      .order("desc")
+      .take(TIMELINE_SHOWN + 1);
 
     return {
-      ...txn,
-      contactName: contact?.primaryName ?? "Unknown",
-      contactEmail: contact?.primaryEmail,
-      contactPhone: contact?.primaryPhone,
-      checklist,
-      timeline,
+      ...deal,
+      ...(await clientOf(ctx, deal)),
+      ...progress,
+      progressPercent: percentDone(items),
+      overdueCount: progress.late,
+      checklist: items.map((row) => ({
+        id: row.itemId,
+        title: row.title,
+        dueDate: row.dueDate,
+        completed: row.completed,
+        completedAt: row.completedAt,
+        order: row.order,
+      })),
+      timeline: newest
+        .slice(0, TIMELINE_SHOWN)
+        .reverse()
+        .map(({ action, timestamp, details }) => ({ action, timestamp, details })),
+      timelineMore: newest.length > TIMELINE_SHOWN,
     };
   },
 });

@@ -337,6 +337,11 @@ export default defineSchema({
     tags: v.optional(v.array(v.string())),
     notes: v.optional(v.string()),
     unsubscribed: v.optional(v.boolean()),
+    // They agreed to marketing emails (newsletters, follow-up emails): when, and for which address (trimmed,
+    // lower-cased). It counts only while that is still their main email, and never lifts a stop. Each agreement's
+    // record is in emailConsentRecords (lib/emailConsent).
+    emailAgreedAt: v.optional(v.number()),
+    emailAgreedAddress: v.optional(v.string()),
     // When an agent last sent "Ask them to confirm" after the person unsubscribed with the link (once per 30 days).
     emailConfirmAskedAt: v.optional(v.number()),
     // Addresses the email service reported as a hard (permanent) bounce, one entry per address (lib/emailBounce).
@@ -472,6 +477,26 @@ export default defineSchema({
     // link or a complaint came from; "" when the contact had no email. Unset only on rows from before it was kept
     // (emailOptOut:backfillAddressDecisions fills it).
     address: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_contactId", ["contactId"]),
+
+  // ─── Marketing email agreements ───────────────────────────────────
+  // A person agreeing to marketing emails: one row per agreement, never edited (lib/emailConsent). Kept per
+  // contact and address and never carried to another contact at the same address (a stop is carried; an
+  // agreement is not). Withdrawing is a stop (emailOptOutRecords).
+  emailConsentRecords: defineTable({
+    organizationId: v.id("organizations"),
+    contactId: v.id("contacts"),
+    address: v.string(), // trimmed, lower-cased: the address they agreed for
+    // "open_house_form": they ticked the box on the open house online sign-in page. "agent": an agent recorded
+    // that the person told them.
+    source: v.union(v.literal("open_house_form"), v.literal("agent")),
+    clerkUserId: v.optional(v.string()), // the agent who recorded it
+    byName: v.optional(v.string()), // their name at the time, so it survives them leaving the team
+    note: v.optional(v.string()), // the agent's own words on how they were told
+    wording: v.optional(v.string()), // the exact words beside the box the person ticked
+    pageUrl: v.optional(v.string()), // reported by the visitor's browser
+    userAgent: v.optional(v.string()), // reported by the visitor's browser
     createdAt: v.number(),
   }).index("by_contactId", ["contactId"]),
 
@@ -722,12 +747,16 @@ export default defineSchema({
     ),
     notes: v.optional(v.string()),
     progressPercent: v.optional(v.number()),
+    // No longer written: late items are worked out when a deal is read (lib/deals dealProgress).
     overdueCount: v.optional(v.number()),
+    // Set while what belongs to it is deleted in batches: hidden everywhere until it is gone.
+    deletingAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_contactId", ["contactId"])
     .index("by_organizationId_status", ["organizationId", "status"])
+    .index("by_organizationId_and_status_and_closingDate", ["organizationId", "status", "closingDate"]) // the list, soonest closing first
     .index("by_organizationId_and_closingDate", ["organizationId", "closingDate"]), // closings coming up, for the weekly report
 
   // ─── Transaction Checklist Items ──────────────────────────────────
@@ -940,7 +969,9 @@ export default defineSchema({
       v.literal("completed")
     ),
     createdAt: v.number(),
-  }).index("by_organizationId", ["organizationId"]),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_and_linkedTransactionId", ["organizationId", "linkedTransactionId"]), // a deal's tasks
 
   // ─── Properties (the agent's own listings) ────────────────────────
   // The spine of the product: one row per property the agent is working,
@@ -1065,7 +1096,8 @@ export default defineSchema({
     .index("by_organizationId_and_stage", ["organizationId", "stage"])
     // So an uploaded file can be recognised as a property's film or poster (personalize: never adopted or deleted as a logo).
     .index("by_video_filmStorageId", ["video.filmStorageId"])
-    .index("by_video_posterStorageId", ["video.posterStorageId"]),
+    .index("by_video_posterStorageId", ["video.posterStorageId"])
+    .index("by_organizationId_and_transactionId", ["organizationId", "transactionId"]), // the property a deal belongs to
 
   // One social post: a property, an occasion and a platform. Every occasion
   // keeps its own posts, and each platform's post is changed on its own.
@@ -1239,6 +1271,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_and_status", ["organizationId", "status"]) // the ones not sent yet, for a tag rename
     .index("by_status", ["status"]),
 
   // ─── Feature Flags ─────────────────────────────────────────────────
@@ -1519,8 +1552,8 @@ export default defineSchema({
     withdrawnAt: v.optional(v.number()),
     onSellerPage: v.optional(v.boolean()),
     // The last time it was withdrawn and then put back in: a private note on the agent's screen, never on the
-    // seller's page. Not a term.
-    backIn: v.optional(v.object({ withdrawnAt: v.number(), backAt: v.number() })),
+    // seller's page. Not a term. onSellerPage: its tick while withdrawn, put back if this was a slip.
+    backIn: v.optional(v.object({ withdrawnAt: v.number(), backAt: v.number(), onSellerPage: v.optional(v.boolean()) })),
     createdAt: v.number(),
     updatedAt: v.number(),
     updatedBy: v.string(),

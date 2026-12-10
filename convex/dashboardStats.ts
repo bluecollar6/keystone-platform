@@ -2,6 +2,7 @@ import { query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { getAuthenticatedOrg } from "./auth";
+import { isDealGone } from "./lib/dealRecords";
 import { REPORT_COUNT_CAP, countNewContacts, topScoredContacts } from "./lib/reportCounts";
 
 /** Future showings looked through for the next 5 (canceled and completed ones are skipped). */
@@ -70,20 +71,20 @@ export const get = query({
     );
 
     // ─── Active Transactions Count ───────────────────────────────────────
-    const activeTransactions = await ctx.db
+    const activeTransactions = (await ctx.db
       .query("transactions")
       .withIndex("by_organizationId_status", (q) =>
         q.eq("organizationId", org._id).eq("status", "active")
       )
-      .collect();
+      .collect()).filter((deal) => !isDealGone(deal));
 
     // ─── Pending Transactions Value ───────────────────────────────────────
-    const pendingTransactions = await ctx.db
+    const pendingTransactions = (await ctx.db
       .query("transactions")
       .withIndex("by_organizationId_status", (q) =>
         q.eq("organizationId", org._id).eq("status", "pending")
       )
-      .collect();
+      .collect()).filter((deal) => !isDealGone(deal));
 
     const pendingTransactionValue = pendingTransactions.reduce(
       (sum, t) => sum + (t.price ?? 0),
