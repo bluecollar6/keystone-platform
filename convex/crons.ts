@@ -1,12 +1,14 @@
 import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
+import { SEND_HOUR_UTC } from "./lib/campaignText";
 
 const crons = cronJobs();
 
-// Process drip campaign enrollments daily at 9am UTC
+// Process drip campaign enrollments once a day at 14:00 UTC: 9am Eastern in winter, 10am in summer, so emails
+// never reach clients in the small hours (the campaign screens say "in the morning (Eastern time)").
 crons.daily(
   "process-drip-enrollments",
-  { hourUTC: 9, minuteUTC: 0 },
+  { hourUTC: SEND_HOUR_UTC, minuteUTC: 0 },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (internal as any).dripProcessorActions.processDueEnrollments
 );

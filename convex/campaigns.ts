@@ -1,10 +1,30 @@
-import { query, mutation, type MutationCtx } from "./_generated/server";
+import { internalMutation, query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { backInDueList, isGone, outOfDueList, stillIn } from "./lib/campaignEligibility";
+import {
+  CAMPAIGN_CHANGED_WHILE_SAVING,
+  CAMPAIGNS_MAX,
+  REMOVE_RECORDS_MAX,
+  campaignNameProblem,
+  campaignVersion,
+  stepsProblem,
+} from "./lib/campaignText";
+import { marketingProblem } from "./lib/marketingReady";
 
 export const STEP_TEMPLATE_NOT_HERE =
   "A step uses a template that is not in this workspace (it may have been deleted). Choose another template for that step.";
+
+export { REMOVE_RECORDS_MAX };
+
+const stepValidator = v.object({
+  delayDays: v.number(),
+  templateId: v.id("emailTemplates"),
+  channel: v.union(v.literal("email"), v.literal("sms")),
+});
+type Step = Doc<"dripCampaigns">["steps"][number];
 
 /**
  * Every step's template must exist and be this workspace's: a step pointing at another workspace's template would
@@ -22,19 +42,45 @@ async function refuseTemplatesNotHere(
   }
 }
 
+/** The name and emails, refused in plain words when wrong (a field not given is left as it is). */
+function refuseProblems(fields: { name?: string; steps?: ReadonlyArray<Step> }) {
+  const problem =
+    (fields.name !== undefined ? campaignNameProblem(fields.name) : null) ??
+    (fields.steps !== undefined ? stepsProblem(fields.steps) : null);
+  if (problem) throw new Error(problem);
+}
+
+async function ownedCampaign(ctx: MutationCtx, organizationId: Id<"organizations">, id: Id<"dripCampaigns">) {
+  const campaign = await ctx.db.get(id);
+  if (!campaign || campaign.organizationId !== organizationId || isGone(campaign)) throw new Error("Campaign not found");
+  return campaign;
+}
+
 /**
- * List all drip campaigns for the org.
+ * The workspace's campaigns, newest first, up to `most`, leaving out any being deleted. Stops as soon as it has
+ * enough, so it reads only those and the few being deleted among them.
+ */
+async function keptCampaigns(ctx: QueryCtx, organizationId: Id<"organizations">, most: number) {
+  const kept: Doc<"dripCampaigns">[] = [];
+  for await (const campaign of ctx.db
+    .query("dripCampaigns")
+    .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))
+    .order("desc")) {
+    if (!isGone(campaign)) kept.push(campaign);
+    if (kept.length >= most) break;
+  }
+  return kept;
+}
+
+/**
+ * The workspace's campaigns, newest first: at most CAMPAIGNS_MAX (the most a workspace keeps), and one more when old
+ * data has more, so the list can say only the newest are shown instead of hiding the rest silently.
  */
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    return await ctx.db
-      .query("dripCampaigns")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
-      .collect();
+    return await keptCampaigns(ctx, org._id, CAMPAIGNS_MAX + 1);
   },
 });
 
@@ -46,33 +92,44 @@ export const get = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     const campaign = await ctx.db.get(args.id);
-    if (!campaign || campaign.organizationId !== org._id) return null;
+    if (!campaign || campaign.organizationId !== org._id || isGone(campaign)) return null;
     return campaign;
   },
 });
 
 /**
- * Create a new drip campaign.
+ * What stops this workspace's campaign emails going out now (the same check every send makes), or null when nothing
+ * does: the campaign screens say it at the top, so no agent learns it from silence.
+ */
+export const sendingProblem = query({
+  args: {},
+  handler: async (ctx) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    return marketingProblem(org);
+  },
+});
+
+/**
+ * Create a new drip campaign. It starts off: nothing is sent until it is turned on.
  */
 export const create = mutation({
   args: {
     name: v.string(),
     triggerTag: v.optional(v.string()),
-    steps: v.array(
-      v.object({
-        delayDays: v.number(),
-        templateId: v.id("emailTemplates"),
-        channel: v.union(v.literal("email"), v.literal("sms")),
-      })
-    ),
+    steps: v.array(stepValidator),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
+    refuseProblems({ name: args.name, steps: args.steps });
     await refuseTemplatesNotHere(ctx, org._id, args.steps);
+    const kept = await keptCampaigns(ctx, org._id, CAMPAIGNS_MAX);
+    if (kept.length >= CAMPAIGNS_MAX) {
+      throw new Error(`You have ${CAMPAIGNS_MAX} campaigns, the most there can be. Delete one you no longer use first.`);
+    }
 
     return await ctx.db.insert("dripCampaigns", {
       organizationId: org._id,
-      name: args.name,
+      name: args.name.trim(),
       triggerTag: args.triggerTag,
       steps: args.steps,
       isActive: false,
@@ -82,54 +139,159 @@ export const create = mutation({
 });
 
 /**
- * Update a drip campaign.
+ * Update a drip campaign's name or emails. People already in it keep their place by number: a step they have not
+ * reached yet is sent as it is now; if the campaign now ends before their place, they are finished.
  */
 export const update = mutation({
   args: {
     id: v.id("dripCampaigns"),
     name: v.optional(v.string()),
     triggerTag: v.optional(v.string()),
-    steps: v.optional(
-      v.array(
-        v.object({
-          delayDays: v.number(),
-          templateId: v.id("emailTemplates"),
-          channel: v.union(v.literal("email"), v.literal("sms")),
-        })
-      )
-    ),
+    steps: v.optional(v.array(stepValidator)),
+    /** campaignVersion of the saved campaign the change was made on: refused if it has been saved since. */
+    basedOn: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const campaign = await ctx.db.get(args.id);
-    if (!campaign || campaign.organizationId !== org._id) {
-      throw new Error("Campaign not found");
+    const campaign = await ownedCampaign(ctx, org._id, args.id);
+    if (args.basedOn !== undefined && args.basedOn !== campaignVersion(campaign)) {
+      throw new Error(CAMPAIGN_CHANGED_WHILE_SAVING);
     }
+    refuseProblems({ name: args.name, steps: args.steps });
     if (args.steps) await refuseTemplatesNotHere(ctx, org._id, args.steps);
 
-    const { id: _id, ...updates } = args;
-    const patch: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(updates)) {
-      if (value !== undefined) patch[key] = value;
-    }
-
+    const patch: Partial<Doc<"dripCampaigns">> = {};
+    if (args.name !== undefined) patch.name = args.name.trim();
+    if (args.triggerTag !== undefined) patch.triggerTag = args.triggerTag;
+    if (args.steps !== undefined) patch.steps = args.steps;
     await ctx.db.patch(args.id, patch);
   },
 });
 
 /**
- * Toggle campaign active/inactive.
+ * Turn a campaign on or off (`on` given), or the other way round (older callers). Off: nobody is emailed and people
+ * in it wait where they are, out of the daily send's due list, each keeping the wait they had left. On: they carry on
+ * with that wait, counted from now; someone added while it was off waits their email's full time from now. Turning on
+ * checks the campaign as a save would, so old data that is wrong is caught here.
+ * The people are updated in scheduled batches (setPeopleDue).
  */
 export const toggleActive = mutation({
-  args: { id: v.id("dripCampaigns") },
+  args: { id: v.id("dripCampaigns"), on: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const campaign = await ctx.db.get(args.id);
-    if (!campaign || campaign.organizationId !== org._id) {
-      throw new Error("Campaign not found");
+    const campaign = await ownedCampaign(ctx, org._id, args.id);
+    const isActive = args.on ?? !campaign.isActive;
+    if (isActive && !campaign.isActive) {
+      refuseProblems({ name: campaign.name, steps: campaign.steps });
+      await refuseTemplatesNotHere(ctx, org._id, campaign.steps);
     }
+    if (isActive !== campaign.isActive) {
+      await ctx.db.patch(args.id, { isActive });
+      await ctx.scheduler.runAfter(0, internal.campaigns.setPeopleDue, { campaignId: args.id, cursor: null, from: Date.now() });
+    }
+    return { isActive };
+  },
+});
 
-    await ctx.db.patch(args.id, { isActive: !campaign.isActive });
-    return { isActive: !campaign.isActive };
+/** The most of a campaign's records one batch goes through. */
+export const PEOPLE_BATCH = 200;
+
+/**
+ * One batch of a campaign's people, set to match whether it is on now (read again in each batch, so a quick
+ * off-then-on settles on the last): off, the running people leave the due list, each keeping the wait they had left at
+ * `from`; on, those out of it go back with that wait counted from `from`. Schedules the next batch until done.
+ */
+export const setPeopleDue = internalMutation({
+  args: { campaignId: v.id("dripCampaigns"), cursor: v.union(v.string(), v.null()), from: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const campaign = await ctx.db.get(args.campaignId);
+    if (!campaign) return null;
+    const batch = await ctx.db
+      .query("dripEnrollments")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", args.campaignId))
+      .paginate({ numItems: PEOPLE_BATCH, cursor: args.cursor });
+    for (const record of batch.page) {
+      if (record.status !== "active") continue;
+      if (!campaign.isActive && record.nextActionAt !== undefined) {
+        await ctx.db.patch(record._id, outOfDueList(record, args.from));
+      } else if (campaign.isActive && record.nextActionAt === undefined) {
+        await ctx.db.patch(record._id, backInDueList(campaign, record, args.from));
+      }
+    }
+    if (!batch.isDone) {
+      await ctx.scheduler.runAfter(0, internal.campaigns.setPeopleDue, { ...args, cursor: batch.continueCursor });
+    }
+    return null;
+  },
+});
+
+const stillInWords = (people: number, more: boolean) =>
+  `${more ? "At least " : ""}${people === 1 ? "1 person is" : `${people} people are`} still in this campaign. Take them out first, then delete it.`;
+
+/**
+ * Delete a campaign nobody is in any more (running or paused, with an email left to get: the same people its page
+ * says are in it), with the records of the people who finished it. Up to
+ * REMOVE_RECORDS_MAX records it is done at once ({ done: true }); past that the records are deleted in scheduled
+ * batches and the campaign last ({ done: false }), and meanwhile it reads as gone everywhere (deletingAt): off the
+ * list, and not to be opened, changed, turned on or added to. A batch that finds someone still in it (newer than the
+ * records checked here) stops and puts the campaign back, turned off, and the agent is told.
+ */
+export const remove = mutation({
+  args: { id: v.id("dripCampaigns") },
+  handler: async (ctx, args): Promise<{ done: boolean }> => {
+    const { org } = await getWritableOrg(ctx);
+    const campaign = await ownedCampaign(ctx, org._id, args.id);
+    const records = await ctx.db
+      .query("dripEnrollments")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", args.id))
+      .take(REMOVE_RECORDS_MAX + 1);
+    const people = records.filter((record) => stillIn(campaign, record)).length;
+    if (people > 0) throw new Error(stillInWords(people, records.length > REMOVE_RECORDS_MAX));
+    if (records.length > REMOVE_RECORDS_MAX) {
+      await ctx.db.patch(args.id, { isActive: false, deletingAt: Date.now() });
+      await ctx.scheduler.runAfter(0, internal.campaigns.removeInBatches, { campaignId: args.id });
+      return { done: false };
+    }
+    for (const record of records) await ctx.db.delete(record._id);
+    await ctx.db.delete(args.id);
+    return { done: true };
+  },
+});
+
+/** One batch of a large campaign's delete (see remove). */
+export const removeInBatches = internalMutation({
+  args: { campaignId: v.id("dripCampaigns") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const campaign = await ctx.db.get(args.campaignId);
+    // Only ever a campaign still marked as being deleted.
+    if (!campaign || !isGone(campaign)) return null;
+    // Deleted from the front each time, so no cursor is needed.
+    const batch = await ctx.db
+      .query("dripEnrollments")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", args.campaignId))
+      .take(PEOPLE_BATCH);
+    if (batch.some((record) => stillIn(campaign, record))) {
+      const at = Date.now();
+      await ctx.db.patch(args.campaignId, { deletingAt: undefined });
+      // It was turned off by the delete: the people still in it keep the wait they had left.
+      await ctx.scheduler.runAfter(0, internal.campaigns.setPeopleDue, { campaignId: args.campaignId, cursor: null, from: at });
+      await ctx.db.insert("alerts", {
+        organizationId: campaign.organizationId,
+        type: "system",
+        message: `"${campaign.name}" was not deleted: people are still in it. It is back in your campaigns, turned off; records of people who had finished it are already cleared. Take out the people still in it, then delete it again.`,
+        isRead: false,
+        createdAt: at,
+      });
+      return null;
+    }
+    for (const record of batch) await ctx.db.delete(record._id);
+    if (batch.length < PEOPLE_BATCH) {
+      await ctx.db.delete(args.campaignId);
+      return null;
+    }
+    await ctx.scheduler.runAfter(0, internal.campaigns.removeInBatches, args);
+    return null;
   },
 });

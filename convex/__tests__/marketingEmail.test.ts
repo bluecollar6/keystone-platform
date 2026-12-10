@@ -264,6 +264,8 @@ describe("with no email service set up nothing is counted, advanced or said to b
     expect(await t.run((ctx) => ctx.db.query("communications").collect())).toEqual([]);
     expect((await t.run((ctx) => ctx.db.query("alerts").collect())).map((alert) => alert.message)).toEqual([DRIP_EMAIL_SERVICE_ALERT]);
     const { sent } = stubResend();
+    // The next day's run (a person who waits is moved to the next run).
+    await t.run((ctx) => ctx.db.patch(enrollment, { nextActionAt: Date.now() - 1000 }));
     await runDrips(t);
     expect(sent).toHaveLength(1);
     expect(await t.run((ctx) => ctx.db.get(enrollment))).toMatchObject({ status: "completed" });
@@ -643,22 +645,26 @@ describe("nothing is sent without the link secret or the mailing address", () =>
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await runDrips(t);
     expect(fetch).not.toHaveBeenCalled();
-    expect(await t.run((ctx) => ctx.db.get(enrollment))).toEqual(before);
+    // Waiting: same step and state; only its due time moves to the next run.
+    expect(await t.run((ctx) => ctx.db.get(enrollment))).toEqual({ ...before, nextActionAt: expect.any(Number) });
     expect(await t.run((ctx) => ctx.db.query("alerts").collect())).toEqual([]);
     expect(error.mock.calls.flat().join(" ")).toContain("the unsubscribe link is not set up");
   });
 
   it("a drip waits without the mailing address, and the agent is told once a day", async () => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-08T14:00:00Z")); // the daily send's time
     stubMarketingEnv();
     const { t, orgA, dana } = await setup({ physicalAddress: null });
     const enrollment = await drip(t, orgA, dana);
     const before = await t.run((ctx) => ctx.db.get(enrollment));
     const { fetch } = stubResend();
     await runDrips(t);
+    await t.run((ctx) => ctx.db.patch(enrollment, { nextActionAt: Date.now() - 1000 }));
     await runDrips(t);
     expect(fetch).not.toHaveBeenCalled();
-    expect(await t.run((ctx) => ctx.db.get(enrollment))).toEqual(before);
+    // Waiting: same step and state; only its due time moves to the next run.
+    expect(await t.run((ctx) => ctx.db.get(enrollment))).toEqual({ ...before, nextActionAt: expect.any(Number) });
     const alerts = await t.run((ctx) => ctx.db.query("alerts").collect());
     expect(alerts).toEqual([expect.objectContaining({ organizationId: orgA, type: "system", message: MAILING_ADDRESS_ALERT })]);
     expect(MAILING_ADDRESS_ALERT).toContain("Settings → Mailing address for your emails");

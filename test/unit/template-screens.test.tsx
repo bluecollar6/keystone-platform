@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   template: undefined as unknown,
   list: undefined as unknown,
   full: false,
+  more: false,
   complete: true,
   role: "owner" as string,
   failure: null as Error | null,
@@ -42,7 +43,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     const name = getFunctionName(ref);
     if (name === "organizations:getCurrent") return { ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
-    if (name === "templates:list") return state.list === undefined ? undefined : { templates: state.list, full: state.full, usedInComplete: state.complete };
+    if (name === "templates:list") return state.list === undefined ? undefined : { templates: state.list, full: state.full, more: state.more, usedInComplete: state.complete };
     return state.template;
   },
 }));
@@ -66,6 +67,7 @@ afterEach(() => {
   state.template = undefined;
   state.list = undefined;
   state.full = false;
+  state.more = false;
   state.complete = true;
   state.role = "owner";
 });
@@ -323,7 +325,25 @@ describe("the templates list", () => {
     render(<TemplatesPage />);
     const cards = within(screen.getByRole("list", { name: "Templates" })).getAllByRole("listitem");
     expect(within(cards[0]).getByText("Not used in your first 500 campaigns; it may be used in a later one")).toBeInTheDocument();
-    expect(within(cards[1]).getByText("Used in: Buyer drip, Seller drip, Sphere, Past clients and possibly more")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("Used in: Buyer drip, Seller drip and at least 2 more")).toBeInTheDocument();
+  });
+
+  it("with a few names and more campaigns than were looked at: the names, and possibly more", () => {
+    state.list = [{ _id: "t3", name: "Few", subject: "Hi", usedIn: ["Buyer drip", "Sphere"] }];
+    state.complete = false;
+    render(<TemplatesPage />);
+    expect(screen.getByText("Used in: Buyer drip and Sphere, and possibly more")).toBeInTheDocument();
+  });
+
+  it("past the most there can be (older data): says only the newest are shown, and the full line gives no wrong number", () => {
+    state.list = rows;
+    state.full = true;
+    state.more = true;
+    render(<TemplatesPage />);
+    expect(screen.getByText("Only your newest 100 templates are shown here. Delete ones you no longer use to see the older ones.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New template" })).toHaveAccessibleDescription(
+      "You have more templates than there can be now. Delete ones you no longer use to add another.",
+    );
   });
 
   it("someone who may not edit can open each template but not add or delete", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
@@ -13,16 +13,7 @@ import { RichTextEditor } from "@/components/shared/rich-text-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { useLeaveWarning } from "@/hooks/use-leave-warning";
 import { MergeFieldHints, mergeFieldHintIds } from "@/components/dashboard/merge-field-hints";
 import { safeHtml } from "@/lib/safe-html";
 import { serverMessage } from "@/lib/server-message";
@@ -32,6 +23,8 @@ type Copy = { name: string; subject: string; body: string };
 export type SavedTemplate = Copy & { _id: Id<"emailTemplates"> };
 
 const LIST = "/dashboard/templates";
+/** The box around the email editor, to tell whether the caret is in it. */
+const BODY_BOX = "template-body-box";
 const EMPTY: Copy = { name: "", subject: "", body: "" };
 const copyOf = (template: SavedTemplate | null | undefined): Copy =>
   template ? { name: template.name, subject: template.subject, body: template.body } : EMPTY;
@@ -57,10 +50,13 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
   // The rich editor reads its text only when it is made, so it is made afresh (a new key) whenever the form is
   // replaced from the server; otherwise it would keep showing, and then save, the old email.
   const [editorKey, setEditorKey] = useState(0);
+  // When the caret was in the old editor, the new one takes it, so typing goes on in the box and not nowhere.
+  const [focusEditor, setFocusEditor] = useState(false);
   const takeServer = (copy: Copy) => {
     setLoaded(copy);
     setForm(copy);
     setEditorKey((key) => key + 1);
+    setFocusEditor(typeof document !== "undefined" && Boolean(document.getElementById(BODY_BOX)?.contains(document.activeElement)));
   };
 
   // Saved somewhere else since it was opened: with nothing changed here the saved version is shown; with changes here
@@ -77,31 +73,8 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
   };
   const shown = (field: TemplateField) => (tried ? problems[field] : null);
 
-  // With unsaved changes, a link to another page asks here first, and the browser asks before the tab is closed or
-  // reloaded. (Personalize's pattern; nothing is kept in the tab here, so leaving loses what was typed.)
-  const [leavingTo, setLeavingTo] = useState<string | null>(null);
-  useEffect(() => {
-    if (!changed) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    const click = (event: MouseEvent) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
-      const url = new URL(link.href, window.location.href);
-      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
-      event.preventDefault();
-      setLeavingTo(url.pathname + url.search + url.hash);
-    };
-    window.addEventListener("beforeunload", warn);
-    document.addEventListener("click", click, true);
-    return () => {
-      window.removeEventListener("beforeunload", warn);
-      document.removeEventListener("click", click, true);
-    };
-  }, [changed]);
+  // Nothing is kept in the tab here, so leaving loses what was typed.
+  const leaveWarning = useLeaveWarning(changed, "What you changed in this template is lost if you leave now.");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -234,13 +207,16 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
         </div>
         <div className="space-y-1.5">
           <Label id="template-body-label">Email</Label>
-          <RichTextEditor
-            key={editorKey}
-            content={form.body}
-            onChange={set("body")}
-            ariaLabelledBy="template-body-label"
-            ariaDescribedBy={describedBy("template-body", "body", mergeFieldHintIds("template-body"))}
-          />
+          <div id={BODY_BOX}>
+            <RichTextEditor
+              key={editorKey}
+              content={form.body}
+              onChange={set("body")}
+              autoFocus={focusEditor}
+              ariaLabelledBy="template-body-label"
+              ariaDescribedBy={describedBy("template-body", "body", mergeFieldHintIds("template-body"))}
+            />
+          </div>
           <MergeFieldHints id="template-body" text={form.body} />
           {problemLine("template-body", "body")}
         </div>
@@ -259,27 +235,7 @@ export function TemplateForm({ template, canEdit }: { template?: SavedTemplate; 
           {changed ? "Not saved yet." : ""}
         </span>
       </div>
-      <AlertDialog open={leavingTo !== null} onOpenChange={(open) => (open ? undefined : setLeavingTo(null))}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Leave with changes not saved?</AlertDialogTitle>
-            <AlertDialogDescription>What you changed in this template is lost if you leave now.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel variant="default">Stay here</AlertDialogCancel>
-            <AlertDialogAction
-              variant="outline"
-              onClick={() => {
-                const to = leavingTo;
-                setLeavingTo(null);
-                if (to) router.push(to);
-              }}
-            >
-              Leave
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {leaveWarning}
     </form>
   );
 }

@@ -2,6 +2,7 @@ import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/s
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { isGone } from "./lib/campaignEligibility";
 import { fillMergeFields, MERGE_FIELD_SAMPLES, refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
 import {
   CAMPAIGNS_READ,
@@ -68,6 +69,7 @@ async function campaignsByTemplate(ctx: QueryCtx | MutationCtx, organizationId: 
     .take(CAMPAIGNS_READ + 1);
   const used = new Map<string, string[]>();
   for (const campaign of campaigns.slice(0, CAMPAIGNS_READ)) {
+    if (isGone(campaign)) continue;
     for (const templateId of new Set(campaign.steps.map((step) => step.templateId))) {
       used.set(templateId, [...(used.get(templateId) ?? []), campaign.name]);
     }
@@ -75,13 +77,16 @@ async function campaignsByTemplate(ctx: QueryCtx | MutationCtx, organizationId: 
   return { used, complete: campaigns.length <= CAMPAIGNS_READ };
 }
 
-/** The campaigns that use one template, every one of them (a delete must never miss one). */
+/**
+ * The campaigns that use one template, every one of them (a delete must never miss one), but not one being deleted:
+ * nobody can open it to change it. Should that delete stop, turning the campaign on refuses the missing template.
+ */
 async function campaignsUsing(ctx: MutationCtx, organizationId: Id<"organizations">, templateId: Id<"emailTemplates">) {
   const names: string[] = [];
   for await (const campaign of ctx.db
     .query("dripCampaigns")
     .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))) {
-    if (campaign.steps.some((step) => step.templateId === templateId)) names.push(campaign.name);
+    if (!isGone(campaign) && campaign.steps.some((step) => step.templateId === templateId)) names.push(campaign.name);
   }
   return names;
 }
@@ -112,8 +117,10 @@ export const list = query({
         q.eq("organizationId", org._id)
       )
       .order("desc")
-      .take(TEMPLATES_MAX);
-    const templates = args.category ? kept.filter((t) => t.category === args.category) : kept;
+      .take(TEMPLATES_MAX + 1);
+    // More than the most there can be only with data from before the limit: the newest are listed, and `more` says so.
+    const shown = kept.slice(0, TEMPLATES_MAX);
+    const templates = args.category ? shown.filter((t) => t.category === args.category) : shown;
 
     const { used, complete } = await campaignsByTemplate(ctx, org._id);
     return {
@@ -127,6 +134,7 @@ export const list = query({
         cannotFill: unknownMergeFields(template.subject, template.body),
       })),
       full: kept.length >= TEMPLATES_MAX,
+      more: kept.length > TEMPLATES_MAX,
       usedInComplete: complete,
     };
   },

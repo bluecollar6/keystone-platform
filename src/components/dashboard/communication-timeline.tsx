@@ -33,7 +33,11 @@ const STATUS_COLORS: Record<string, string> = {
   bounced: "bg-error-container text-error",
   complained: "bg-warning-container text-warning",
   failed: "bg-error-container text-error",
+  unconfirmed: "bg-warning-container text-warning",
 };
+
+/** A status whose stored word does not say enough; the others are shown as stored. */
+const STATUS_WORDS: Record<string, string> = { unconfirmed: "Could not be confirmed" };
 
 interface CommunicationTimelineProps {
   contactId: Id<"contacts">;
@@ -233,9 +237,9 @@ export function CommunicationTimeline({
               <div className="flex items-center gap-2">
                 {comm.status && (
                   <Badge
-                    className={`rounded-md capitalize ${STATUS_COLORS[comm.status] ?? "bg-muted text-muted-foreground"}`}
+                    className={`rounded-md ${STATUS_WORDS[comm.status] ? "" : "capitalize "}${STATUS_COLORS[comm.status] ?? "bg-muted text-muted-foreground"}`}
                   >
-                    {comm.status}
+                    {STATUS_WORDS[comm.status] ?? comm.status}
                   </Badge>
                 )}
                 <span className="text-xs tabular-nums text-muted-foreground">

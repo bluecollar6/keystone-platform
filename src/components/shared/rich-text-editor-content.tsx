@@ -13,6 +13,8 @@ export interface RichTextEditorProps {
   /** The id of the label naming this box, and of the lines that describe it. */
   ariaLabelledBy?: string;
   ariaDescribedBy?: string;
+  /** Put the caret at the end when the editor is made (when it replaces one the person was typing in). */
+  autoFocus?: boolean;
 }
 
 export function RichTextEditor({
@@ -21,6 +23,7 @@ export function RichTextEditor({
   placeholder: _placeholder,
   ariaLabelledBy,
   ariaDescribedBy,
+  autoFocus = false,
 }: RichTextEditorProps) {
   const editor = useEditor({
     extensions: [
@@ -28,6 +31,7 @@ export function RichTextEditor({
       Link.configure({ openOnClick: false }),
     ],
     content,
+    autofocus: autoFocus ? "end" : false,
     immediatelyRender: false,
     onUpdate: ({ editor }) => {
       onChange(editor.getHTML());

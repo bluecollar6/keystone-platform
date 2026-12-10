@@ -441,6 +441,7 @@ describe("Phase 2: enrollments", () => {
 
     const contactId = await asOrgA.mutation(api.contacts.create, {
       primaryName: "Alice",
+      primaryEmail: "alice@example.test",
     });
 
     const enrollmentId = await asOrgA.mutation(api.enrollments.enroll, {
@@ -461,7 +462,7 @@ describe("Phase 2: enrollments", () => {
     // Duplicate enrollment should throw
     await expect(
       asOrgA.mutation(api.enrollments.enroll, { campaignId, contactId })
-    ).rejects.toThrow("Contact is already enrolled in this campaign");
+    ).rejects.toThrow("Alice is already in this campaign.");
   });
 
   it("should support pause, resume, and cancel state transitions", async () => {
@@ -482,6 +483,7 @@ describe("Phase 2: enrollments", () => {
 
     const contactId = await asOrgA.mutation(api.contacts.create, {
       primaryName: "Bob",
+      primaryEmail: "bob@example.test",
     });
 
     const enrollmentId = await asOrgA.mutation(api.enrollments.enroll, {
@@ -499,7 +501,7 @@ describe("Phase 2: enrollments", () => {
     // Cannot pause again
     await expect(
       asOrgA.mutation(api.enrollments.pause, { id: enrollmentId })
-    ).rejects.toThrow("Can only pause active enrollments");
+    ).rejects.toThrow("This person is not getting the emails now, so there is nothing to pause.");
 
     // Resume
     await asOrgA.mutation(api.enrollments.resume, { id: enrollmentId });
@@ -511,7 +513,7 @@ describe("Phase 2: enrollments", () => {
     // Cannot resume an active enrollment
     await expect(
       asOrgA.mutation(api.enrollments.resume, { id: enrollmentId })
-    ).rejects.toThrow("Can only resume paused enrollments");
+    ).rejects.toThrow("This person is not paused.");
 
     // Cancel
     await asOrgA.mutation(api.enrollments.cancel, { id: enrollmentId });
@@ -636,6 +638,7 @@ describe("Phase 2: Multi-tenant isolation", () => {
     });
     const contactB = await asOrgB.mutation(api.contacts.create, {
       primaryName: "B Contact",
+      primaryEmail: "b@example.test",
     });
 
     await asOrgB.mutation(api.enrollments.enroll, {

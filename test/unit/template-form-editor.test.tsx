@@ -23,6 +23,14 @@ afterEach(() => {
   calls.length = 0;
 });
 
+// jsdom does not lay text out, so a Range has no boxes; ProseMirror asks for them to scroll to the caret on focus.
+if (!("getClientRects" in Range.prototype)) {
+  Object.assign(Range.prototype, {
+    getClientRects: () => Object.assign([], { item: () => null }) as unknown as DOMRectList,
+    getBoundingClientRect: () => new DOMRect(),
+  });
+}
+
 const v1 = { _id: "t1" as Id<"emailTemplates">, name: "Follow-up", subject: "Hi {{firstName}}", body: "<p>Old body</p>" };
 const v2 = { ...v1, body: "<p>New body from the other tab</p>" };
 type WithEditor = HTMLElement & { editor: { commands: { insertContent: (text: string) => void } } };
@@ -39,6 +47,22 @@ it("saved elsewhere with nothing typed: the editor shows the new email, and a ke
   await waitFor(() => expect(calls).toHaveLength(1));
   expect((calls[0] as { body: string }).body).toContain("New body from the other tab");
   expect((calls[0] as { body: string }).body).not.toContain("Old body");
+});
+
+it("when the caret was in the email, the new editor takes it; when it was elsewhere, it stays there", async () => {
+  const view = render(<TemplateForm template={v1} canEdit />);
+  await shown("Old body");
+  await act(async () => editorBox()!.focus());
+  expect(editorBox()!.contains(document.activeElement) || editorBox() === document.activeElement).toBe(true);
+  view.rerender(<TemplateForm template={v2} canEdit />);
+  await shown("New body from the other tab");
+  await waitFor(() => expect(editorBox()!.contains(document.activeElement) || editorBox() === document.activeElement).toBe(true));
+
+  const name = screen.getByLabelText("Name");
+  act(() => name.focus());
+  view.rerender(<TemplateForm template={{ ...v2, body: "<p>Third</p>" }} canEdit />);
+  await shown("Third");
+  expect(document.activeElement).toBe(name);
 });
 
 it("Show the saved version instead: the editor shows the saved email", async () => {

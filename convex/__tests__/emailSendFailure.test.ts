@@ -257,11 +257,20 @@ describe("drip emails that are refused", () => {
     const run = () => t.action(internal.dripProcessorActions.processDueEnrollments, {});
     const enrollment = () => t.run((ctx) => ctx.db.get(enrollmentId));
     const alerts = () => t.run((ctx) => ctx.db.query("alerts").collect());
-    return { t, orgA, contactId, enrollmentId, run, enrollment, alerts };
+    /** A later morning's run: everyone waiting is due again. */
+    const nextRun = async () => {
+      await t.run(async (ctx) => {
+        for (const row of await ctx.db.query("dripEnrollments").collect()) {
+          if (row.status === "active") await ctx.db.patch(row._id, { nextActionAt: Date.now() - 1000 });
+        }
+      });
+      await run();
+    };
+    return { t, orgA, contactId, enrollmentId, run, nextRun, enrollment, alerts };
   }
 
   it("stays on the step to be tried again on the next run, without counting it as sent", async () => {
-    const { t, orgA, contactId, enrollmentId, run, enrollment, alerts } = await setup();
+    const { t, orgA, contactId, enrollmentId, run, nextRun, enrollment, alerts } = await setup();
     const fetch = stubResend(refused);
 
     await run();
@@ -272,8 +281,13 @@ describe("drip emails that are refused", () => {
     expect(await emailsSent(t, orgA)).toBe(0);
     expect(await alerts()).toHaveLength(0);
 
-    // The next run tries the same step again, as a new try with its own key.
+    // Moved to the next morning: not tried twice in one.
+    expect((await enrollment())?.nextActionAt).toBeGreaterThan(Date.now());
     await run();
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    // The next morning's run tries the same step again, as a new try with its own key.
+    await nextRun();
     expect(await enrollment()).toMatchObject({ status: "active", currentStep: 0, failedSends: 2 });
     expect(await emailRecords(t, contactId)).toHaveLength(2);
     expect(idempotencyKeys(fetch)).toEqual([`drip-${enrollmentId}-step-0-try-0`, `drip-${enrollmentId}-step-0-try-1`]);
@@ -304,7 +318,7 @@ describe("drip emails that are refused", () => {
   });
 
   it("when sending is not set up, does not count it against anyone and tells the agent once a day", async () => {
-    const { t, orgA, run, enrollment, alerts } = await setup();
+    const { t, orgA, run, nextRun, enrollment, alerts } = await setup();
     // A second contact on the same drip.
     const second = await createTestContact(t, orgA, { primaryName: "Sam Reed", primaryEmail: "sam@example.test" });
     const { campaignId } = (await enrollment())!;
@@ -321,12 +335,14 @@ describe("drip emails that are refused", () => {
     );
 
     await run();
-    await run();
+    await nextRun();
 
     for (const row of [await enrollment(), await t.run((ctx) => ctx.db.get(secondEnrollment))]) {
-      expect(row).toMatchObject({ status: "active", currentStep: 0 });
+      expect(row).toMatchObject({ status: "active", currentStep: 0, held: { step: 0, why: "not_set_up" } });
       expect(row?.failedSends).toBeUndefined();
     }
+    // Nothing went and nothing piles up in anyone's history, a row a day for as long as it lasts.
+    expect(await t.run((ctx) => ctx.db.query("communications").collect())).toEqual([]);
     const sent = await alerts();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ organizationId: orgA, type: "system", message: EMAIL_NOT_SET_UP_ALERT });
@@ -335,12 +351,12 @@ describe("drip emails that are refused", () => {
   });
 
   it("after three refusals, pauses the drip for that contact and tells only that agent", async () => {
-    const { t, orgA, contactId, run, enrollment, alerts } = await setup();
+    const { t, orgA, contactId, run, nextRun, enrollment, alerts } = await setup();
     stubResend(refused);
 
     await run();
-    await run();
-    await run();
+    await nextRun();
+    await nextRun();
 
     const paused = await enrollment();
     expect(paused).toMatchObject({ status: "paused", currentStep: 0 });
@@ -352,7 +368,7 @@ describe("drip emails that are refused", () => {
     expect(alert.message).toContain("because the email service refused it");
 
     // A paused drip is not tried again.
-    await run();
+    await nextRun();
     expect(await emailRecords(t, contactId)).toHaveLength(3);
 
     // The alert is visible to this agent only.

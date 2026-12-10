@@ -93,8 +93,10 @@ describe("what a send does when recording a stop it found does not work", () => 
     await t.action(internal.dripProcessorActions.processDueEnrollments, {});
     expect(fetch).not.toHaveBeenCalled();
     expect(await t.run((ctx) => ctx.db.get(enrollment))).toMatchObject({ status: "active", currentStep: 0 });
-    // With the carry working, the contact is stopped and the enrollment ends.
+    // With the carry working, the contact is stopped and the enrollment ends (on the next day's run: a person who
+    // waits is moved to the next run).
     carry.mode = "real";
+    await t.run((ctx) => ctx.db.patch(enrollment, { nextActionAt: Date.now() - 1000 }));
     await t.action(internal.dripProcessorActions.processDueEnrollments, {});
     expect(fetch).not.toHaveBeenCalled();
     expect(await t.run((ctx) => ctx.db.get(enrollment))).toMatchObject({ status: "unsubscribed" });

@@ -11,6 +11,15 @@ export const TEMPLATES_MAX = 100;
 /** Campaigns read to say where each template is used: far more than a workspace has. Past it, "and possibly more". */
 export const CAMPAIGNS_READ = 500;
 
+/**
+ * Characters as a person counts them, near enough: code points, so a common emoji (one code point, though two
+ * UTF-16 units) is one. An emoji joined from several (a family, a flag) counts as several; Intl.Segmenter would count
+ * those as one, but it is not in the convex tsconfig's lib and may not exist in the Convex runtime.
+ */
+export function characterCount(text: string): number {
+  return [...text].length;
+}
+
 /** The stored size of a text in bytes (UTF-8). */
 export const byteSize = (text: string) => new TextEncoder().encode(text).length;
 
@@ -19,8 +28,12 @@ export const byteSize = (text: string) => new TextEncoder().encode(text).length;
  * version saved elsewhere in the meantime is refused instead of quietly replacing it.
  */
 export function templateVersion(template: { name: string; subject: string; body: string }): string {
+  return fingerprint(`${template.name}\u0000${template.subject}\u0000${template.body}`);
+}
+
+/** A short fingerprint of a text (FNV-1a, 32 bits, with its length): the same text always gives the same one. */
+export function fingerprint(text: string): string {
   let hash = 0x811c9dc5;
-  const text = `${template.name}\u0000${template.subject}\u0000${template.body}`;
   for (let at = 0; at < text.length; at++) {
     hash ^= text.charCodeAt(at);
     hash = Math.imul(hash, 0x01000193) >>> 0;
@@ -43,13 +56,13 @@ export function templateProblem(field: TemplateField, value: string): string | n
   if (field === "name") {
     const name = value.trim();
     if (!name) return "Give the template a name.";
-    if (name.length > TEMPLATE_LIMITS.name) return `Keep the name to ${TEMPLATE_LIMITS.name} characters.`;
+    if (characterCount(name) > TEMPLATE_LIMITS.name) return `Keep the name to ${TEMPLATE_LIMITS.name} characters.`;
     return null;
   }
   if (field === "subject") {
     const subject = value.trim();
     if (!subject) return "Write the subject line.";
-    if (subject.length > TEMPLATE_LIMITS.subject) return `Keep the subject to ${TEMPLATE_LIMITS.subject} characters.`;
+    if (characterCount(subject) > TEMPLATE_LIMITS.subject) return `Keep the subject to ${TEMPLATE_LIMITS.subject} characters.`;
     return null;
   }
   if (bodyIsEmpty(value)) return "Write the email.";

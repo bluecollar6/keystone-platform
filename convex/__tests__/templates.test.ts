@@ -3,6 +3,7 @@ import { api } from "../_generated/api";
 import { TEMPLATES_MAX } from "../templates";
 import {
   byteSize,
+  characterCount,
   CAMPAIGNS_READ,
   TEMPLATE_CHANGED_WHILE_SAVING,
   TEMPLATE_LIMITS,
@@ -160,6 +161,30 @@ describe("H2: email templates", () => {
       ctx.db.insert("emailTemplates", { organizationId: orgA, name: "Old", subject: "At {{propertyAddress}}", body: "<p>{{city}}</p>", createdAt: 1 }),
     );
     expect((await owner.query(api.templates.list, {})).templates[0].cannotFill).toEqual(["{{propertyAddress}}", "{{city}}"]);
+  });
+
+  it("names and subjects count characters as a person does: a common emoji is one (not two)", async () => {
+    const { owner } = await setup();
+    const emoji = "🏡";
+    expect(emoji.length).toBe(2);
+    expect(characterCount(`${"a".repeat(99)}${emoji}`)).toBe(100);
+    await owner.mutation(api.templates.create, { ...write, name: `${"a".repeat(99)}${emoji}` });
+    await expect(owner.mutation(api.templates.create, { ...write, name: `${"a".repeat(100)}${emoji}` })).rejects.toThrow("Keep the name to 100 characters.");
+    expect(templateProblem("subject", emoji.repeat(200))).toBeNull();
+    expect(templateProblem("subject", emoji.repeat(201))).toBe("Keep the subject to 200 characters.");
+  });
+
+  it("past the most templates there can be (data from before the limit), the newest are listed and `more` says so", async () => {
+    const { t, orgA, owner } = await setup();
+    await t.run(async (ctx) => {
+      for (let at = 0; at < TEMPLATES_MAX + 3; at++) {
+        await ctx.db.insert("emailTemplates", { organizationId: orgA, ...write, name: `T${at}`, createdAt: at });
+      }
+    });
+    const listed = await owner.query(api.templates.list, {});
+    expect(listed).toMatchObject({ full: true, more: true });
+    expect(listed.templates).toHaveLength(TEMPLATES_MAX);
+    expect(listed.templates[0].name).toBe(`T${TEMPLATES_MAX + 2}`);
   });
 
   it("the words: problems and the campaign list", () => {

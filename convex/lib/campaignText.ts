@@ -1,0 +1,243 @@
+import type { Id } from "../_generated/dataModel";
+import type { MarketingProblem } from "./marketingReady";
+import { characterCount, fingerprint } from "./templateText";
+
+/**
+ * What a campaign must have, checked the same way in the form and on the server, and the words the campaign screens
+ * use. No Convex server imports, so the browser uses it too.
+ */
+export const CAMPAIGN_LIMITS = { name: 100, steps: 20, delayDays: 365 } as const;
+/** The most campaigns a workspace keeps, so the list always shows every one. */
+export const CAMPAIGNS_MAX = 200;
+
+export type CampaignStep = { delayDays: number; templateId: string; channel: "email" | "sms" };
+
+/** The problem with a campaign's name in plain words, or null. Checked as it will be saved (trimmed). */
+export function campaignNameProblem(name: string): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "Give the campaign a name.";
+  if (characterCount(trimmed) > CAMPAIGN_LIMITS.name) return `Keep the name to ${CAMPAIGN_LIMITS.name} characters.`;
+  return null;
+}
+
+/**
+ * The problem with one step's wait, or null: a whole number of days, from 0 to 365 for the first email and from 1 for
+ * each one after (two emails of one campaign in one morning is never wanted).
+ */
+export function delayProblem(delayDays: number, first: boolean): string | null {
+  const least = first ? 0 : 1;
+  if (!Number.isInteger(delayDays) || delayDays < least || delayDays > CAMPAIGN_LIMITS.delayDays) {
+    return `Wait a whole number of days, from ${least} to ${CAMPAIGN_LIMITS.delayDays}.`;
+  }
+  return null;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The daily send's hour, UTC (crons.ts): 9 in the morning Eastern in winter, 10 in summer. */
+export const SEND_HOUR_UTC = 14;
+
+/** The daily send's own time on that UTC day. */
+const sendOfDay = (at: number) => {
+  const day = new Date(at);
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), SEND_HOUR_UTC);
+};
+
+/** The first morning's send at or after `at`. */
+export function sendAtOrAfter(at: number): number {
+  const send = sendOfDay(at);
+  return send < at ? send + DAY_MS : send;
+}
+
+/**
+ * The morning a run belongs to: the send time nearest to when it started, so a run that started late (or a moment
+ * early) dates the next emails as if it had been on time.
+ */
+export function morningOf(runStartedAt: number): number {
+  const send = sendAtOrAfter(runStartedAt);
+  return send - runStartedAt > DAY_MS / 2 ? send - DAY_MS : send;
+}
+
+/** The wait the daily send uses: old data with 0 days before a later email is treated as 1. */
+export const sendDelay = (delayDays: number, at: number) => (at === 0 ? delayDays : Math.max(1, delayDays));
+
+/** The problem with a campaign's emails as a whole, or null (each step's wait is checked with delayProblem too). */
+export function stepsProblem(steps: ReadonlyArray<Pick<CampaignStep, "delayDays" | "channel">>): string | null {
+  if (steps.length === 0) return "Add at least one email.";
+  if (steps.length > CAMPAIGN_LIMITS.steps) return `A campaign can have at most ${CAMPAIGN_LIMITS.steps} emails.`;
+  if (steps.some((step) => step.channel !== "email")) return "Text messages cannot be part of a campaign. Use emails only.";
+  const at = steps.findIndex((step, n) => delayProblem(step.delayDays, n === 0) !== null);
+  if (at >= 0) return `Email ${at + 1}: ${delayProblem(steps[at].delayDays, at === 0)}`;
+  return null;
+}
+
+/**
+ * A fingerprint of a campaign's saved name and emails, sent with a save as "based on" so a save made on top of a
+ * version saved elsewhere in the meantime is refused instead of quietly replacing it.
+ */
+export function campaignVersion(campaign: { name: string; steps: ReadonlyArray<CampaignStep> }): string {
+  return fingerprint(JSON.stringify([campaign.name, campaign.steps.map((step) => [step.delayDays, step.templateId, step.channel])]));
+}
+
+export const CAMPAIGN_CHANGED_WHILE_SAVING =
+  "This campaign was saved somewhere else while you were saving. Your changes are still here; nothing was saved.";
+
+/**
+ * When emails go out: the daily run is at 14:00 UTC (crons.ts), 9 or 10 in the morning Eastern. A first email that
+ * waits 0 days goes at the first send after the person is added, which is the same morning when they are added
+ * before it.
+ */
+export const SEND_TIME_LINE =
+  "Emails go out once a day, in the morning (Eastern time). A person's first email goes at the first morning's send after they are added, unless it waits longer.";
+
+/** At the top of the campaign screens while nothing can be sent, so no agent learns it from silence. */
+export function sendingProblemLine(problem: MarketingProblem): string {
+  const after = "You can build campaigns and add people now; nothing is sent until it is.";
+  if (problem === "email_not_set_up") return `Emails cannot be sent yet: the email service is not connected. ${after}`;
+  if (problem === "link_not_set_up") {
+    return `Emails cannot be sent yet: the unsubscribe link every email must carry is not set up on the server. ${after}`;
+  }
+  return "Emails cannot be sent yet: add your mailing address in Settings → Mailing address for your emails (the law requires it at the bottom of every marketing email). You can build campaigns and add people now; nothing is sent until it is filled in.";
+}
+
+/** Why a contact cannot get campaign emails (campaignEligibility.emailProblem). */
+export type EmailProblem = "no_email" | "unsubscribed" | "stopped" | "bounced";
+/** Why a contact cannot be added to a campaign. */
+export type JoinProblem = EmailProblem | "already_in" | "deleted";
+
+/** Each problem as the end of a sentence that starts with the person's name. */
+export const JOIN_PROBLEM_WORDS: Record<JoinProblem, string> = {
+  no_email: "has no email address",
+  unsubscribed: "unsubscribed from your emails",
+  stopped: "asked not to get your emails",
+  bounced: "has an email address that bounced",
+  already_in: "is already in this campaign",
+  deleted: "was deleted from your contacts",
+};
+
+/** "Ana Ruiz has no email address." */
+export const joinProblemSentence = (name: string, problem: JoinProblem) => `${name} ${JOIN_PROBLEM_WORDS[problem]}.`;
+
+/** The most people added to a campaign in one go. */
+export const PEOPLE_ADD_MAX = 50;
+/** The most people a campaign page lists (the newest added first). */
+export const PEOPLE_SHOWN = 200;
+/** The most of a campaign's records counted for its page; past it the counts say "more than". */
+export const PEOPLE_COUNT_MAX = 1000;
+/** The most people's records a delete clears at once; past it the delete goes in scheduled batches. */
+export const REMOVE_RECORDS_MAX = 1000;
+export const ADD_TOO_MANY =`Add at most ${PEOPLE_ADD_MAX} people at a time.`;
+
+/** Where a person stands in a campaign. "taken_out" and "finished" are both stored as completed. */
+export type PersonState = "in" | "paused" | "finished" | "taken_out" | "unsubscribed";
+
+/** One person's row on a campaign's page (enrollments.people). */
+export type PersonRow = {
+  _id: Id<"dripEnrollments">;
+  contactId: Id<"contacts">;
+  /** Null when the contact was deleted. */
+  name: string | null;
+  email: string | null;
+  state: PersonState;
+  /** The email they are on (from 1); past the last when finished. */
+  emailNumber: number;
+  nextActionAt: number | null;
+  enrolledAt: number;
+  /** Why their next email would not go now (campaignEligibility.waitingProblem), for people still in it. */
+  problem: WaitingProblem | null;
+  /** Their email was tried at the last run and did not go; it is tried again at the next. */
+  triedAgain: "refused" | "busy" | null;
+  /** Their email was handed over and never answered: the same one is being tried again today. */
+  retrying: boolean;
+  /** Due this morning, but the send stopped because the email service did not answer: when it goes on (past: it has). */
+  heldUntil: number | null;
+  /** The emails (from 1) that could not be confirmed as sent. */
+  unconfirmed: number[];
+};
+
+/** Everything that keeps a person's next email from going: their own problem, the email's, or the workspace's. */
+export type WaitingProblem =
+  | EmailProblem
+  | MarketingProblem
+  | "contact_deleted"
+  | "template_missing"
+  | "text_step"
+  | "cannot_fill"
+  | "too_long"
+  | "not_set_up";
+
+/** On a person's row while something stops their emails: "Waiting: …". */
+export const WAITING_WORDS: Record<WaitingProblem, string> = {
+  no_email: "no email address",
+  unsubscribed: "unsubscribed",
+  stopped: "they asked not to get your emails",
+  bounced: "their email address bounced",
+  contact_deleted: "this contact was deleted",
+  template_missing: "the template of their next email was deleted",
+  text_step: "their next step is a text message, which campaigns do not send",
+  cannot_fill: "the template of their next email uses a field that cannot be filled in",
+  too_long: "their next email is too long to send; shorten its template",
+  email_not_set_up: "the email service is not connected",
+  link_not_set_up: "the unsubscribe link is not set up on the server",
+  no_mailing_address: "your mailing address is not filled in",
+  not_set_up: "the email service does not accept emails from your account yet",
+};
+
+/** The whole workspace's problems: the notice at the top of the screen says them, so the waiting line does not. */
+export const WORKSPACE_PROBLEMS: ReadonlySet<WaitingProblem> = new Set(["email_not_set_up", "link_not_set_up", "no_mailing_address"]);
+
+/** "email 1", "emails 1 and 2", "emails 1, 2 and 4". */
+export function emailsNamed(numbers: readonly number[]): string {
+  if (numbers.length === 1) return `email ${numbers[0]}`;
+  return `emails ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
+}
+
+/**
+ * The agent's one notification a day per campaign about emails that could not be confirmed: the first names the
+ * person and the email, and more that day only raise the count.
+ */
+export function unconfirmedAlert(campaignName: string, count: number, only: { name: string; email: number }): string {
+  return count === 1
+    ? `Could not be confirmed: email ${only.email} to ${only.name} ("${campaignName}"). The email service did not answer, so it may or may not have gone. It is not sent again, so nobody gets it twice.`
+    : `Could not be confirmed: ${count.toLocaleString("en-US")} emails ("${campaignName}"). The email service did not answer, so they may or may not have gone. They are not sent again, so nobody gets one twice. The campaign's list of people says whose.`;
+}
+
+/** The count in one of this campaign's unconfirmedAlert messages, or null when it is another message. */
+export function unconfirmedCount(campaignName: string, message: string): number | null {
+  if (!message.startsWith("Could not be confirmed: ") || !message.includes(` ("${campaignName}"). The email service did not answer`)) return null;
+  const many = /^Could not be confirmed: ([\d,]+) emails /.exec(message);
+  return many ? Number(many[1].replace(/,/g, "")) : 1;
+}
+
+/** How long the daily send waits when the email service has stopped answering, before it goes on. */
+export const HOLD_MS = 60 * 60 * 1000;
+
+/** The alert when the email service did not answer all morning and the rest of the emails were kept for the next day. */
+export const MORNING_HELD_ALERT =
+  "This morning's campaign emails were held: the email service did not answer. They go tomorrow morning.";
+
+/** Shown before a save that removes, moves or swaps an email while people are part-way through. */
+export const partWayWarning = (people: number, more: boolean) =>
+  `${more ? "More than " : ""}${people === 1 && !more ? "1 person is" : `${people.toLocaleString("en-US")} people are`} part-way through. Removing or moving emails changes which email they get next.`;
+
+/** Under a step that was a text message (old data) until it is saved. */
+export const WAS_TEXT_STEP = "This was a text-message step. Texts are not sent from campaigns; saving makes it an email.";
+
+/**
+ * What each step's wait means, in words that match the daily send exactly: the first email is due its wait after the
+ * person is added and goes at the first send at or after that; each later one goes that many sends after the one
+ * before.
+ */
+export function waitWords(delayDays: number, first: boolean): string {
+  if (first) {
+    return delayDays === 0
+      ? "At the first morning's send after they are added"
+      : `At the first morning's send ${delayDays} or more days after they are added`;
+  }
+  if (delayDays < 1) return "The morning after the email before (a wait of 0 days is sent as 1)";
+  return delayDays === 1 ? "The morning after the email before" : `${delayDays} mornings after the email before`;
+}
+
+/** The agent is told once a day per campaign when people wait on a text-message step (old data). */
+export const TEXT_STEP_ALERT = (campaignName: string) =>
+  `The campaign "${campaignName}" has a text-message step. Texts are not sent from campaigns, so people who reach it wait. Open the campaign and save it: that step becomes an email.`;

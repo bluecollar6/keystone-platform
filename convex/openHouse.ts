@@ -8,6 +8,7 @@ import { contactMatchKeys } from "./lib/contactMatchKeys";
 import { tagsAsChanged } from "./lib/tagChanges";
 import { OPEN_HOUSE_TAG } from "./lib/tagText";
 import { carryEmailStop } from "./lib/emailOptOut";
+import { dueAt, joinProblem } from "./lib/campaignEligibility";
 
 /**
  * Register a visitor at an open house. Internal: the public way in is the HTTP route POST /public/open-house
@@ -184,8 +185,13 @@ export const storeRegistration = internalMutation({
         (c) => c.isActive && c.triggerTag === openHouseTag
       );
 
-      if (matchingCampaign && args.marketingConsent === true && !contact.unsubscribed) {
-        // Check if already enrolled
+      // The shared check, the same as when the agent adds someone: never an address that stopped or bounced, nor
+      // someone in it already (running or paused). Someone who has had it before is not put through it again.
+      if (
+        matchingCampaign &&
+        args.marketingConsent === true &&
+        (await joinProblem(ctx, args.organizationId, matchingCampaign._id, contact)) === null
+      ) {
         const contactId = contact._id;
         const existing = await ctx.db
           .query("dripEnrollments")
@@ -194,23 +200,20 @@ export const storeRegistration = internalMutation({
           )
           .collect();
 
-        const alreadyEnrolled = existing.some(
-          (e) =>
-            e.campaignId === matchingCampaign._id &&
-            (e.status === "active" || e.status === "completed")
+        const hadItBefore = existing.some(
+          (e) => e.campaignId === matchingCampaign._id && e.status === "completed"
         );
 
-        if (!alreadyEnrolled) {
+        if (!hadItBefore) {
+          const now = Date.now();
           await ctx.db.insert("dripEnrollments", {
             organizationId: args.organizationId,
             campaignId: matchingCampaign._id,
             contactId: contact._id,
             status: "active",
             currentStep: 0,
-            nextActionAt:
-              Date.now() +
-              (matchingCampaign.steps[0]?.delayDays ?? 0) * 86400000,
-            enrolledAt: Date.now(),
+            nextActionAt: dueAt(matchingCampaign, 0, now),
+            enrolledAt: now,
           });
         }
       }

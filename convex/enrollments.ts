@@ -1,212 +1,305 @@
-import { query, mutation, internalMutation } from "./_generated/server";
+import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import {
+  backInDueList,
+  dueAt,
+  emailProblem,
+  heldProblem,
+  heldUntil,
+  isGone,
+  joinProblem,
+  outOfDueList,
+  pastTheEnd,
+  waitingProblem,
+} from "./lib/campaignEligibility";
+import {
+  ADD_TOO_MANY,
+  PEOPLE_ADD_MAX,
+  PEOPLE_COUNT_MAX,
+  PEOPLE_SHOWN,
+  WORKSPACE_PROBLEMS,
+  joinProblemSentence,
+  type JoinProblem,
+  type PersonRow,
+  type PersonState,
+  type WaitingProblem,
+} from "./lib/campaignText";
 
+export const CAMPAIGN_NOT_FOUND = "Campaign not found";
+export const CONTACT_NOT_FOUND = "Contact not found";
+export const RECORD_NOT_FOUND = "This person is not in the campaign any more. Reload the page.";
+export const NOT_RUNNING = "This person is not getting the emails now, so there is nothing to pause.";
+export const NOT_PAUSED = "This person is not paused.";
+export const CONTACT_DELETED = "This contact was deleted. Take them out of the campaign instead.";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+type Org = Doc<"organizations">;
+
+/** The campaign, only when it is this workspace's and not being deleted. */
+async function ourCampaign(ctx: QueryCtx, org: Org, id: Id<"dripCampaigns">): Promise<Doc<"dripCampaigns">> {
+  const campaign = await ctx.db.get(id);
+  if (!campaign || campaign.organizationId !== org._id || isGone(campaign)) throw new Error(CAMPAIGN_NOT_FOUND);
+  return campaign;
+}
+
+/** The contact, only when it is this workspace's and not deleted. */
+async function ourContact(ctx: QueryCtx, org: Org, id: Id<"contacts">): Promise<Doc<"contacts">> {
+  const contact = await ctx.db.get(id);
+  if (!contact || contact.organizationId !== org._id || contact.deletedAt) throw new Error(CONTACT_NOT_FOUND);
+  return contact;
+}
 
 /**
- * Enroll a contact in a drip campaign.
+ * A person's record in a campaign, with its campaign and contact, each checked to be this workspace's: the record's
+ * own workspace, the campaign's and the contact's. The contact is null only when it is gone altogether.
+ */
+async function ourRecord(ctx: QueryCtx, org: Org, id: Id<"dripEnrollments">) {
+  const record = await ctx.db.get(id);
+  if (!record || record.organizationId !== org._id) throw new Error(RECORD_NOT_FOUND);
+  const campaign = await ourCampaign(ctx, org, record.campaignId);
+  const contact = await ctx.db.get(record.contactId);
+  if (contact && contact.organizationId !== org._id) throw new Error(CONTACT_NOT_FOUND);
+  return { record, campaign, contact };
+}
+
+/**
+ * Put a contact in a campaign, from its first email; the caller has checked joinProblem. The first email is due its
+ * wait after now and goes at the first morning's send at or after that; in a campaign that is off, not until it is on.
+ */
+async function insertRecord(ctx: MutationCtx, org: Org, campaign: Doc<"dripCampaigns">, contactId: Id<"contacts">) {
+  const now = Date.now();
+  return await ctx.db.insert("dripEnrollments", {
+    organizationId: org._id,
+    campaignId: campaign._id,
+    contactId,
+    status: "active",
+    currentStep: 0,
+    nextActionAt: dueAt(campaign, 0, now),
+    enrolledAt: now,
+  });
+}
+
+/**
+ * Add one contact to a campaign. Refused, in words, when they cannot get campaign emails (the shared check, the same
+ * the daily send makes) or are in it already. A campaign that is off can be filled: its people wait until it is on.
  */
 export const enroll = mutation({
-  args: {
-    campaignId: v.id("dripCampaigns"),
-    contactId: v.id("contacts"),
-  },
+  args: { campaignId: v.id("dripCampaigns"), contactId: v.id("contacts") },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-
-    const campaign = await ctx.db.get(args.campaignId);
-    if (!campaign || campaign.organizationId !== org._id) {
-      throw new Error("Campaign not found");
-    }
-
-    const contact = await ctx.db.get(args.contactId);
-    if (!contact || contact.organizationId !== org._id) {
-      throw new Error("Contact not found");
-    }
-
-    // Check if already enrolled and active
-    const existing = await ctx.db
-      .query("dripEnrollments")
-      .withIndex("by_contactId", (q) => q.eq("contactId", args.contactId))
-      .filter((q) =>
-        q.and(
-          q.eq(q.field("campaignId"), args.campaignId),
-          q.eq(q.field("status"), "active")
-        )
-      )
-      .first();
-
-    if (existing) {
-      throw new Error("Contact is already enrolled in this campaign");
-    }
-
-    // Calculate first action time
-    const firstDelay =
-      campaign.steps.length > 0 ? campaign.steps[0].delayDays : 0;
-
-    return await ctx.db.insert("dripEnrollments", {
-      organizationId: org._id,
-      campaignId: args.campaignId,
-      contactId: args.contactId,
-      status: "active",
-      currentStep: 0,
-      nextActionAt: Date.now() + firstDelay * DAY_MS,
-      enrolledAt: Date.now(),
-    });
+    const campaign = await ourCampaign(ctx, org, args.campaignId);
+    const contact = await ourContact(ctx, org, args.contactId);
+    const problem = await joinProblem(ctx, org._id, campaign._id, contact);
+    if (problem) throw new Error(joinProblemSentence(contact.primaryName, problem));
+    return await insertRecord(ctx, org, campaign, contact._id);
   },
 });
 
 /**
- * Auto-enroll a contact when a matching trigger tag is added.
- * Called internally from contact update logic.
+ * Add several contacts at once (at most PEOPLE_ADD_MAX). Each who can get the emails is added; the rest are listed
+ * back with why, one deleted since they were ticked included. Any contact not this workspace's refuses the whole
+ * request, and nothing is added.
  */
-export const autoEnrollByTag = internalMutation({
-  args: {
-    organizationId: v.id("organizations"),
-    contactId: v.id("contacts"),
-    tag: v.string(),
-  },
-  handler: async (ctx, args) => {
-    // Find active campaigns with this trigger tag
-    const campaigns = await ctx.db
-      .query("dripCampaigns")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", args.organizationId)
-      )
-      .filter((q) =>
-        q.and(
-          q.eq(q.field("triggerTag"), args.tag),
-          q.eq(q.field("isActive"), true)
-        )
-      )
-      .collect();
-
-    for (const campaign of campaigns) {
-      // Check if already enrolled
-      const existing = await ctx.db
-        .query("dripEnrollments")
-        .withIndex("by_contactId", (q) =>
-          q.eq("contactId", args.contactId)
-        )
-        .filter((q) =>
-          q.and(
-            q.eq(q.field("campaignId"), campaign._id),
-            q.eq(q.field("status"), "active")
-          )
-        )
-        .first();
-
-      if (!existing && campaign.steps.length > 0) {
-        const firstDelay = campaign.steps[0].delayDays;
-        await ctx.db.insert("dripEnrollments", {
-          organizationId: args.organizationId,
-          campaignId: campaign._id,
-          contactId: args.contactId,
-          status: "active",
-          currentStep: 0,
-          nextActionAt: Date.now() + firstDelay * DAY_MS,
-          enrolledAt: Date.now(),
-        });
-      }
+export const enrollMany = mutation({
+  args: { campaignId: v.id("dripCampaigns"), contactIds: v.array(v.id("contacts")) },
+  handler: async (ctx, args): Promise<{ added: number; refused: Array<{ contactId: Id<"contacts">; name: string; problem: JoinProblem }> }> => {
+    const { org } = await getWritableOrg(ctx);
+    const ids = [...new Set(args.contactIds)];
+    if (ids.length > PEOPLE_ADD_MAX) throw new Error(ADD_TOO_MANY);
+    const campaign = await ourCampaign(ctx, org, args.campaignId);
+    const contacts = [];
+    for (const id of ids) {
+      const contact = await ctx.db.get(id);
+      if (!contact || contact.organizationId !== org._id) throw new Error(CONTACT_NOT_FOUND);
+      contacts.push(contact);
     }
+    let added = 0;
+    const refused: Array<{ contactId: Id<"contacts">; name: string; problem: JoinProblem }> = [];
+    for (const contact of contacts) {
+      const problem = contact.deletedAt ? "deleted" : await joinProblem(ctx, org._id, campaign._id, contact);
+      if (problem) {
+        refused.push({ contactId: contact._id, name: contact.primaryName, problem });
+        continue;
+      }
+      await insertRecord(ctx, org, campaign, contact._id);
+      added++;
+    }
+    return { added, refused };
   },
 });
 
+/** The most of one contact's campaign records, or one campaign's people, a list returns. */
+export const ENROLLMENTS_LIST_MAX = 200;
+
 /**
- * List enrollments for a specific contact.
+ * List enrollments for a specific contact: only when the contact is this workspace's (checked before anything else
+ * is read), newest first.
  */
 export const listByContact = query({
   args: { contactId: v.id("contacts") },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.contactId);
+    if (!contact || contact.organizationId !== org._id) return [];
 
-    const enrollments = await ctx.db
+    return await ctx.db
       .query("dripEnrollments")
       .withIndex("by_contactId", (q) => q.eq("contactId", args.contactId))
-      .collect();
-
-    return enrollments.filter((e) => e.organizationId === org._id);
+      .order("desc")
+      .take(ENROLLMENTS_LIST_MAX);
   },
 });
 
 /**
- * List enrollments for a specific campaign.
+ * List enrollments for a specific campaign: only when the campaign is this workspace's (checked before anything
+ * else is read), newest first.
  */
 export const listByCampaign = query({
   args: { campaignId: v.id("dripCampaigns") },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
+    const campaign = await ctx.db.get(args.campaignId);
+    if (!campaign || campaign.organizationId !== org._id || isGone(campaign)) return [];
 
-    const enrollments = await ctx.db
+    return await ctx.db
       .query("dripEnrollments")
-      .withIndex("by_campaignId", (q) =>
-        q.eq("campaignId", args.campaignId)
-      )
-      .collect();
-
-    return enrollments.filter((e) => e.organizationId === org._id);
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", args.campaignId))
+      .order("desc")
+      .take(ENROLLMENTS_LIST_MAX);
   },
 });
 
 /**
- * Pause an enrollment.
+ * Where a record stands. Completed is both "had every email" and "taken out", told apart by how it ended (kept on the
+ * record, so adding an email later does not turn one into the other; older records without it are told apart by
+ * whether they reached the end). Someone running or paused past the campaign's last email (it was made shorter) has
+ * had every email: the next run, or letting them go on, only records it.
  */
+function stateOf(record: Doc<"dripEnrollments">, campaign: Doc<"dripCampaigns">): PersonState {
+  if (record.status === "unsubscribed") return "unsubscribed";
+  if (record.status === "completed") return record.endedAs ?? (pastTheEnd(campaign, record) ? "finished" : "taken_out");
+  if (pastTheEnd(campaign, record)) return "finished";
+  return record.status === "active" ? "in" : "paused";
+}
+
+/**
+ * A campaign's people for its page: the newest PEOPLE_SHOWN added, each with where they stand and, for those still
+ * in it, anything that would stop their next email (the check the daily send makes, so a row never promises a morning
+ * on which nothing would go); those still running counted by it over the rows shown, the whole workspace's problems
+ * left to the notice; and counts by state over the newest PEOPLE_COUNT_MAX records (complete is false past that).
+ * Null for a campaign that is not this workspace's.
+ */
+export const people = query({
+  args: { campaignId: v.id("dripCampaigns") },
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const campaign = await ctx.db.get(args.campaignId);
+    if (!campaign || campaign.organizationId !== org._id || isGone(campaign)) return null;
+
+    const records = await ctx.db
+      .query("dripEnrollments")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", args.campaignId))
+      .order("desc")
+      .take(PEOPLE_COUNT_MAX + 1);
+    const counted = records.slice(0, PEOPLE_COUNT_MAX);
+    const counts: Record<PersonState, number> = { in: 0, paused: 0, finished: 0, taken_out: 0, unsubscribed: 0 };
+    for (const record of counted) counts[stateOf(record, campaign)]++;
+
+    // Each template the campaign uses is read once, however many people wait on it.
+    const templates = new Map<Id<"emailTemplates">, Promise<Doc<"emailTemplates"> | null>>();
+    const readTemplate = (id: Id<"emailTemplates">) => {
+      const read = templates.get(id) ?? ctx.db.get(id);
+      templates.set(id, read);
+      return read;
+    };
+    const run = await ctx.db.query("dripRuns").first();
+    const rows: PersonRow[] = [];
+    for (const record of counted.slice(0, PEOPLE_SHOWN)) {
+      const found = await ctx.db.get(record.contactId);
+      const contact = found && found.organizationId === org._id && !found.deletedAt ? found : null;
+      const state = stateOf(record, campaign);
+      const running = state === "in" || state === "paused";
+      const problem = running
+        ? ((await waitingProblem(ctx, org, campaign.steps[record.currentStep], contact, readTemplate)).problem ?? heldProblem(record))
+        : null;
+      const why = running && record.held?.step === record.currentStep ? record.held.why : null;
+      rows.push({
+        _id: record._id,
+        contactId: record.contactId,
+        name: contact?.primaryName ?? null,
+        email: contact?.primaryEmail ?? null,
+        state,
+        emailNumber: record.currentStep + 1,
+        nextActionAt: record.nextActionAt ?? null,
+        enrolledAt: record.enrolledAt,
+        problem,
+        triedAgain: why === "refused" || why === "busy" ? why : null,
+        retrying: running && record.retrying?.step === record.currentStep,
+        // Only when nothing else would stop it: a hold is not why someone without an address waits.
+        heldUntil: state === "in" && campaign.isActive && !problem ? heldUntil(run, record) : null,
+        unconfirmed: (record.unconfirmedSteps ?? []).map((step) => step + 1).sort((one, two) => one - two),
+      });
+    }
+    // Why people still running are waiting, counted over the rows shown (each needs its contact read). Not the paused
+    // (nothing is due to them) nor the unsubscribed (they are leaving, not waiting).
+    const waiting: Partial<Record<WaitingProblem, number>> = {};
+    for (const { state, problem } of rows) {
+      if (state !== "in" || !problem || problem === "unsubscribed" || WORKSPACE_PROBLEMS.has(problem)) continue;
+      waiting[problem] = (waiting[problem] ?? 0) + 1;
+    }
+    return { rows, counts, waiting, complete: records.length <= PEOPLE_COUNT_MAX, more: counted.length > PEOPLE_SHOWN };
+  },
+});
+
+/** Pause a person: no more emails until they are let go on, from where they stopped. */
 export const pause = mutation({
   args: { id: v.id("dripEnrollments") },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const enrollment = await ctx.db.get(args.id);
-    if (!enrollment || enrollment.organizationId !== org._id) {
-      throw new Error("Enrollment not found");
-    }
-    if (enrollment.status !== "active") {
-      throw new Error("Can only pause active enrollments");
-    }
-    await ctx.db.patch(args.id, { status: "paused" });
+    const { record } = await ourRecord(ctx, org, args.id);
+    if (record.status !== "active") throw new Error(NOT_RUNNING);
+    await ctx.db.patch(record._id, { status: "paused" });
   },
 });
 
 /**
- * Resume a paused enrollment.
+ * Let a paused person go on, from the email they stopped at: due when it was due, so one whose date has passed gets
+ * it at the next morning's send. Refused, in words, when they cannot get campaign emails now (the shared check).
  */
 export const resume = mutation({
   args: { id: v.id("dripEnrollments") },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const enrollment = await ctx.db.get(args.id);
-    if (!enrollment || enrollment.organizationId !== org._id) {
-      throw new Error("Enrollment not found");
-    }
-    if (enrollment.status !== "paused") {
-      throw new Error("Can only resume paused enrollments");
-    }
-    // Recalculate nextActionAt from now
-    const campaign = await ctx.db.get(enrollment.campaignId);
-    if (!campaign) throw new Error("Campaign not found");
-
-    const step = campaign.steps[enrollment.currentStep];
-    const nextActionAt = step ? Date.now() + step.delayDays * DAY_MS : undefined;
-
-    await ctx.db.patch(args.id, {
-      status: "active",
-      nextActionAt,
-    });
+    const { record, campaign, contact } = await ourRecord(ctx, org, args.id);
+    if (record.status !== "paused") throw new Error(NOT_PAUSED);
+    if (!contact || contact.deletedAt) throw new Error(CONTACT_DELETED);
+    const problem = await emailProblem(ctx, org._id, contact);
+    if (problem) throw new Error(joinProblemSentence(contact.primaryName, problem));
+    // In a campaign that is off they stay out of the due list, with the wait they had left, until it is turned on.
+    const now = Date.now();
+    const due = campaign.isActive ? backInDueList(campaign, record, now) : outOfDueList(record, now);
+    await ctx.db.patch(record._id, { status: "active", ...due, failedSends: undefined, held: undefined });
   },
 });
 
 /**
- * Cancel an enrollment.
+ * Take a person out: they get no more emails from this campaign. Taking out someone already out changes nothing.
+ * They can be added again later, from the first email.
  */
 export const cancel = mutation({
   args: { id: v.id("dripEnrollments") },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const enrollment = await ctx.db.get(args.id);
-    if (!enrollment || enrollment.organizationId !== org._id) {
-      throw new Error("Enrollment not found");
-    }
-    await ctx.db.patch(args.id, { status: "completed", nextActionAt: undefined });
+    const { record } = await ourRecord(ctx, org, args.id);
+    if (record.status !== "active" && record.status !== "paused") return;
+    await ctx.db.patch(record._id, {
+      status: "completed",
+      endedAs: "taken_out",
+      nextActionAt: undefined,
+      waitLeftMs: undefined,
+      failedSends: undefined,
+      held: undefined,
+    });
   },
 });

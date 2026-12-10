@@ -171,10 +171,15 @@ describe("drips", () => {
     const { fetch } = stubResend();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await run(t);
+    // The next day's run (a person who waits is moved to the next run).
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("dripEnrollments").collect()) await ctx.db.patch(row._id, { nextActionAt: Date.now() - 1000 });
+    });
     await run(t);
     warn.mockRestore();
     expect(fetch).not.toHaveBeenCalled();
-    expect(await t.run((ctx) => ctx.db.get(one.enrollmentId))).toEqual(before);
+    // Waiting: same step and state; only its due time moves on.
+    expect(await t.run((ctx) => ctx.db.get(one.enrollmentId))).toEqual({ ...before, nextActionAt: expect.any(Number) });
     const alerts = await t.run((ctx) => ctx.db.query("alerts").collect());
     expect(alerts).toEqual([
       expect.objectContaining({

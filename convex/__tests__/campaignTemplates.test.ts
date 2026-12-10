@@ -21,7 +21,8 @@ async function setup() {
   const theirs = await b.mutation(api.templates.create, { ...write, name: "B secret", body: "<p>B's private words</p>" });
   return { t, orgA, orgB, a, mine, theirs, write };
 }
-const step = (templateId: Id<"emailTemplates">) => ({ delayDays: 0, templateId, channel: "email" as const });
+// A day's wait: emails after the first must wait at least one (two in one morning is never wanted).
+const step = (templateId: Id<"emailTemplates">) => ({ delayDays: 1, templateId, channel: "email" as const });
 
 describe("M2: a campaign step can only use this workspace's own template", () => {
   it("another workspace's template is refused on create and on update; nothing is written", async () => {

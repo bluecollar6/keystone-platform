@@ -27,14 +27,16 @@ type Row = { _id: Id<"emailTemplates">; name: string; subject: string; usedIn: s
 
 const quoted = (names: string[]) => usedInWords(names.map((name) => `"${name}"`));
 
-type Listed = { templates: Row[]; full: boolean; usedInComplete: boolean };
+type Listed = { templates: Row[]; full: boolean; more?: boolean; usedInComplete: boolean };
 
 /** Where a template is used, saying so when not every campaign could be looked at. */
 function usedLine(usedIn: string[], complete: boolean) {
   if (complete) return usedIn.length ? `Used in: ${usedInWords(usedIn)}` : "Not used in a campaign";
-  return usedIn.length
-    ? `Used in: ${usedIn.join(", ")} and possibly more`
-    : `Not used in your first ${CAMPAIGNS_READ} campaigns; it may be used in a later one`;
+  if (!usedIn.length) return `Not used in your first ${CAMPAIGNS_READ} campaigns; it may be used in a later one`;
+  // Past three names usedInWords already ends "and N more": that becomes "at least N more".
+  return usedIn.length > 3
+    ? `Used in: ${usedInWords(usedIn).replace(/ and (\d+) more$/, " and at least $1 more")}`
+    : `Used in: ${usedInWords(usedIn)}, and possibly more`;
 }
 
 export default function TemplatesPage() {
@@ -72,7 +74,9 @@ export default function TemplatesPage() {
               New template
             </Button>
             <p id="templates-full" className="max-w-xs text-xs text-muted-foreground sm:text-right">
-              You have {TEMPLATES_MAX} templates, the most there can be. Delete one you no longer use to add another.
+              {listed.more
+                ? "You have more templates than there can be now. Delete ones you no longer use to add another."
+                : `You have ${TEMPLATES_MAX} templates, the most there can be. Delete one you no longer use to add another.`}
             </p>
           </div>
         ) : access ? (
@@ -86,6 +90,11 @@ export default function TemplatesPage() {
         ) : null}
       </div>
       {access === false ? <p className="text-sm text-muted-foreground">Only people who can edit can change templates.</p> : null}
+      {listed?.more ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Only your newest {TEMPLATES_MAX} templates are shown here. Delete ones you no longer use to see the older ones.
+        </p>
+      ) : null}
 
       {templates === undefined ? (
         <p role="status" className="text-sm text-muted-foreground">

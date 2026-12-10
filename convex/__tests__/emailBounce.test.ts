@@ -188,20 +188,26 @@ describe("sending to a hard-bounced address", () => {
     const before = await t.run((ctx) => ctx.db.get(enrollmentId));
     const fetch = stubResend();
     const alerts = () => t.run((ctx) => ctx.db.query("alerts").collect());
+    // Waiting: same step and state; only its due time moves to the next run.
+    const waiting = { ...before, nextActionAt: expect.any(Number) };
+    const dueAgain = () => t.run((ctx) => ctx.db.patch(enrollmentId, { nextActionAt: Date.now() - 1000 }));
     await t.action(internal.dripProcessorActions.processDueEnrollments, {});
     expect(fetch).not.toHaveBeenCalled();
-    expect(await t.run((ctx) => ctx.db.get(enrollmentId))).toEqual(before);
+    expect(await t.run((ctx) => ctx.db.get(enrollmentId))).toEqual(waiting);
+    expect((await t.run((ctx) => ctx.db.get(enrollmentId)))?.nextActionAt).toBeGreaterThan(Date.now());
     expect((await contact(t, dana))?.unsubscribed).toBeFalsy();
     // The agent is told once.
     expect((await alerts()).map((a) => [a.type, a.contactId, a.message])).toEqual([
       ["system", dana, "A follow-up email to Dana Seller is waiting: the last email to dana@example.com bounced. Correct the address on their page."],
     ]);
     // Not again on the next daily run, nor after another bounce report for the same address.
+    await dueAgain();
     await t.action(internal.dripProcessorActions.processDueEnrollments, {});
     await post(t, hard("email_a1", { bounce: { type: "Permanent", subType: "Suppressed" } }));
+    await dueAgain();
     await t.action(internal.dripProcessorActions.processDueEnrollments, {});
     expect(await alerts()).toHaveLength(1);
-    expect(await t.run((ctx) => ctx.db.get(enrollmentId))).toEqual(before);
+    expect(await t.run((ctx) => ctx.db.get(enrollmentId))).toEqual(waiting);
     expect(fetch).not.toHaveBeenCalled();
   });
 

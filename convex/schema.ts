@@ -521,6 +521,8 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_contactId", ["contactId"])
     .index("by_contactId_timestamp", ["contactId", "timestamp"])
+    // One kind on one contact, newest first: the contact page's Activity reads only the kinds it shows.
+    .index("by_contactId_and_activityType_and_timestamp", ["contactId", "activityType", "timestamp"])
     .index("by_organizationId_timestamp", ["organizationId", "timestamp"])
     .index("by_organizationId_and_activityType_and_timestamp", ["organizationId", "activityType", "timestamp"]), // one kind in a week, for the reports
 
