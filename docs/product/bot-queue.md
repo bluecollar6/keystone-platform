@@ -274,3 +274,13 @@ NEEDS THE OWNER
 IN FLIGHT: A16 net sheet (walk 11 still running; S15 and F-3 staged behind it) · Campaigns M1-M4 + unreachable retry (builder-2; then fix-only review by reviewer-13, then a walk of Templates + Campaigns) · B37 seller price message (plain-name greeting owed, then save) · A25 (builder-3) · A19 held for H13.
 Walks owed for sets saved on review + tests only: everything saved 9 December.
 
+
+## 2026-12-10 about 12:15 am
+
+Saved since the 10:45 pm note (local only): d4e22c6 B37 seller price message · 8e19911 A25 deleted-house cost · 659f609 A16 net sheet from an offer · 52f615d S15 · 22c0e0c Campaigns H10 (switch off) · 7282d03 net sheet walk fixes · 0c3f791 A25 follow-ups · 1e610ca H1b Activity · e4a6246 Activity fixes · d471793 Campaigns backstop F1 + N1-N4 · f09f45d H1a Timeline · c8acc69 F-3 nets side by side + S16 · 3e60204 note box + Undo · b0048cd evening test fix.
+LOCAL ONLY, NOT SAVED: src/lib/feature-readiness.ts has templates, campaigns, alerts set true for walk12 and for the owner to look. Save as on only if the walk grades B or better; otherwise set back to false. Its test fails meanwhile (expected).
+UNSAVED, IN REVIEW: H4 Team + live join step in dashboard-guard (reviewer-15 Parts A-B) · texting-details privacy fix + account ids (Part C) · H5 Texting screen + sign-up wording (Part D) · E-k offer note + slip fix, saved WITH auth.ts/lib/team.ts (reviewer-13) · Campaigns settleAfterClosing · E-f1b tag rename follows newsletters · S1 email agreement record · nets S17-S19 (a0bf698) · Offers PDF long-name fix and the two contact tabs left out (builder-3, save with nets S17).
+STAGING ONLY: email opt-in S2 + S3 (/Users/colin/claude-staging/murging-2026-12-09), landed only on the owner's answer about agent-recorded agreement.
+IN PROGRESS: H6 Deals Set A (builder-2); Sets B, C after. contactTabs goes on after the two tabs are saved and a walk.
+PUSH RULE (after a half-built push at 23:14): before every dev push, both builders say their convex/ is safe, and tsc -p convex is run.
+Walk12 pretend account must be removed afterwards (see its report).

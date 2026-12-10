@@ -1,9 +1,21 @@
 # Your to-do list
 
 The one page for Colin. The build bot keeps it current: it adds what it finished for you
-to try, and what only you can decide, sign up for or pay for. Last updated 2026-12-07.
+to try, and what only you can decide, sign up for or pay for. Last updated 2026-12-10.
 
 ## 1. Try these
+
+New from the bot on 2026-12-09 and the night after (all saved on this Mac; press nothing with a price):
+
+- **What the seller nets from each offer, side by side.** 1. Click **Properties**, open a house with a saved net sheet and two or more offers. 2. Click **Net sheet**. 3. Scroll below the sheet to **What the seller nets from each offer**. 4. Press its **Download PDF**. What should happen: one column per standing offer, in your order, each using your saved costs with that offer's price and seller concessions (commission is worked out again at each price); nothing is ranked; withdrawn offers are left out and it says so. To undo: tell the bot "undo the side-by-side nets".
+- **A net sheet from an offer.** On the net sheet, pick an offer and press the button to use its price and concessions. The PDF says under its title who it is for ("For the offer from The Garcias"), and says so if the offer has changed since.
+- **Tags.** Type "buyers, past clients" in a tags box: two tags, not one. Existing tags are offered as you type, whatever the capitals. In **Settings > Contact tags**, renaming a tag really renames it everywhere, including a tag nobody uses yet.
+- **Today: To get back to.** Showings where you ticked "get back to this agent" and recent open house visitors now show on Today.
+- **Open house visits on a contact.** Open a contact who came to an open house: the visit is on their page under **Open houses**.
+- **New price: a message for the seller.** After changing a price, the panel offers a short message to the seller to copy. Nothing is sent.
+- **Recent notes.** On a contact, the note box now says "Up to 5,000 characters." and tells you when it is full. Reload any contact page left open from before.
+- **Hidden screens, finished and switched ON on this Mac only so you can look** (menu: **Email templates**, **Campaigns**, **Notifications** and the bell). No email can go out: no email service is connected. Make a template, make a campaign of three emails, add a pretend contact, and read when each email says it will go. Say what to cut. To hide them again: tell the bot "switch them off".
+- **Finished but still hidden** (tell the bot "show me <name>"): the contact page's **Timeline** and **Activity** tabs, the **Team** screen, the **Texting** details screen.
 
 New from the bot on 2026-12-07:
 
@@ -11,7 +23,7 @@ New from the bot on 2026-12-07:
 - **Bring your brand in from your website.** Personalize, Design, the card "Bring in your brand from your website": type your website address and press "Read my website". It should offer your logo, colours, phone and email, and only fill what is empty. It has only been tried on a stand-in site, so say what it gets wrong on yours. To undo: tell the bot "undo read my website".
 - **Use my logo's colours.** Personalize, Design: once your logo is uploaded, a card shows its two main colours with a "Use my logo's colours" button.
 - **Replace all photos.** Open a property that has photos and no promo video, go to its photos (stage "2. Prep"), press "Replace all photos" beside "Add photos" and choose the new ones. A box shows them and says what goes and what stays; "Use these instead" swaps them. To undo: tell the bot "undo the photo swap".
-- **What the assistant has cost.** Settings: a card under Contact tags shows one figure, "Altogether so far", for everything the assistant has cost that is recorded: photo reading, descriptions and social posts on all your properties (archived and closed ones too), filling in Add property from a listing (with this month's figure), and copying a flyer or matching a look. It lists what is not included: deleted properties, the promo video, and tries that stopped part way. Read a photo on a house and the figure should go up by that amount.
+- **What the assistant has cost.** Settings: a card under Contact tags shows one figure, "Altogether so far", for everything the assistant has cost that is recorded: photo reading, descriptions and social posts on all your properties (archived and closed ones too), filling in Add property from a listing (with this month's figure), and copying a flyer or matching a look. Deleted properties now have their own line, so the total no longer drops when you delete a house. It lists what is not included: the promo video, and tries that stopped part way. Read a photo on a house and the figure should go up by that amount.
 - **Your team, and your usual city, state and property type.** Personalize, Contact line, at the bottom. The team is only kept on file. The usual values are filled in on Add property for each new house.
 - **Put in walkthrough order.** Open a house whose photos you already had read, go to its photos (stage "2. Prep"), press "Put in walkthrough order", then "Put back the previous order". Then in Personalize, Contact line, "Usual photo order", move "Back of the home, pool and water" up, Save, and press the button again. No new spend; if no house is read yet, reading 4 photos costs about $0.12 and is your call.
 - **Put in walkthrough order.** Open a house whose photos the assistant has already read, go to its photos (stage "2. Prep"), and press "Put in walkthrough order", then "Put back the previous order". Your own order of rooms is in Personalize, Contact line, at the bottom. Free.
@@ -42,6 +54,15 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 
 ## 2. Decide
 
+- **NEW 2026-12-10. May an agent record that a person agreed to marketing emails?** Your rule: campaigns and newsletters go only to people who agreed. The only online way to agree today is the tick on the open house sign-in page, which is hidden, so enforcing the rule now would block every contact. The bot can add "Record that they agreed" on the contact page (one tick, "They told me they want my marketing emails", an optional note, kept as evidence). Yes: the rule is enforced and campaigns refuse people who have not agreed. No, or attorney first: the record is kept but campaigns still go to anyone who has not opted out. Recommendation: ask the attorney; do not email real clients from Campaigns until this is settled.
+- **NEW. Where should replies to your emails go?** No reply address is set anywhere and the from addresses are stand-ins, so a client who replied would reach nobody. Recommendation: each agent's own email address.
+- **NEW. A person who can only look: tell them up front?** On Import contacts, Mailing address, Personalize's two paid buttons and the Tasks form, a look-only teammate is refused only after pressing. May those finished screens say so first (and hide the paid buttons from them)? Nothing changes for you. Recommendation: yes.
+- **NEW. One real invitation.** Before the Team screen is switched on, invite a second mailbox of yours and go through joining, changing access and removing. Also check in Clerk that the "user.updated" event is sent to the app. Say when, and the bot writes the steps.
+- **NEW. Before any client gets a campaign email:** one walk with a real Resend key and your own addresses: a normal send, a bounce, an unsubscribe and a wrong key. Do not start a sending run by hand in the morning.
+- **NEW. Deals: may a deal with documents be deleted?** Florida brokers must keep records for five years. For now delete is allowed, says how many document links go, and suggests cancelling instead. Ask the attorney. Also the word for a deal where you act for both sides: the bot uses "Both sides", not "Dual".
+- **NEW. A note on an offer that was put back in by mistake** stays for good after 10 minutes ("Was withdrawn on…", your screen only). Want a way to clear it?
+- **NEW. Ask the attorney:** the open house sign-in page says "By registering, you agree to receive communications from your agent." under its button, ticked or not. The program does not count that as agreement.
+- **NEW. The brokerage stand-in.** A missing brokerage name is replaced by "<workspace>'s Real Estate" on flyers, seller PDFs and posts, so the "brokerage missing" stops never fire. May the bot remove the stand-in (it changes finished features)? Recommendation: yes.
 - **Which hidden screens should agents see?** Deals, templates, campaigns, newsletters, billing, the open house sign-in page and agent websites are built but switched off for everyone. Recommendation: switch on Deals first, because linking a property to its deal checklist is waiting on it. Several items on the bot's list build things on these screens that nobody can see until you choose.
 - **May the open house sign-in page be public?** The QR code on a property is no use until visitors can open the page it points to. Recommendation: yes, that one page.
 - **Music on reels.** Reels made today carry one of four music tracks from the video maker, and nothing on screen says "silent". Your earlier decision was silent export first, and the rule is never to ship music without a licence. Please check the licence for those four tracks (they were made with ElevenLabs through fal.ai) or say to switch reels to silent.
