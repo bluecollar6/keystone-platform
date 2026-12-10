@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import {
   createTestConvex,
@@ -6,6 +6,10 @@ import {
   createTestContact,
   makeIdentity,
 } from "./helpers.test";
+
+// Midday here, whenever this runs: "two hours from now" is tomorrow after 10 PM.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 9, 12) }));
+afterEach(() => void vi.useRealTimers());
 
 describe("dashboardStats.get", () => {
   it("should return zero counts for an empty org", async () => {
