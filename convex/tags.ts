@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { logger } from "./lib/logger";
-import { changedTags, type TagChange } from "./lib/tagChanges";
+import { aimedTags, changedTags, startingTagAfter, type TagChange } from "./lib/tagChanges";
 import { contactsInOrder } from "./contacts";
 import { TAG_COUNT_CAP } from "./lib/contactPaging";
 import { OPEN_HOUSE_TAG, suggestedTagsAfter, tagNameProblem } from "./lib/tagText";
@@ -122,11 +122,81 @@ async function applyPage(
   return { updated, isDone: page.isDone, cursor: page.continueCursor };
 }
 
+/** Newsletters not sent yet that one call re-aims, and the most characters of them it reads: the first call has read
+ * up to 8 MB of contacts already, and Convex stops one at 16 MB. */
+const AIM_ROWS = 100;
+const AIM_CHARACTERS = 1_500_000;
+type NewsletterPlace = { status: "scheduled" | "draft"; after: number };
+
+/**
+ * Re-aim the workspace's newsletters that have not gone out (drafts and scheduled; one sending, sent or failed keeps
+ * what it was sent to) at the tag's new name. Scheduled ones first: they go by themselves. Returns where to carry on
+ * from when there are more than one call takes, or null when all are done. Running a batch twice changes nothing.
+ */
+async function aimNewsletters(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  { kind, from, to }: TagChange,
+  finished: boolean,
+  start: NewsletterPlace = { status: "scheduled", after: 0 },
+): Promise<NewsletterPlace | null> {
+  let rows = 0;
+  let characters = 0;
+  for (const status of start.status === "scheduled" ? (["scheduled", "draft"] as const) : (["draft"] as const)) {
+    let after = status === start.status ? start.after : 0;
+    for await (const newsletter of ctx.db
+      .query("newsletters")
+      .withIndex("by_organizationId_and_status", (q) => q.eq("organizationId", organizationId).eq("status", status).gt("_creationTime", after))) {
+      const tags = aimedTags(newsletter.recipientTags, { kind, from, to }, finished);
+      if (tags) await ctx.db.patch(newsletter._id, { recipientTags: tags });
+      after = newsletter._creationTime;
+      characters += newsletter.body.length + JSON.stringify(newsletter.blocks ?? []).length;
+      if (++rows >= AIM_ROWS || characters >= AIM_CHARACTERS) return { status, after };
+    }
+  }
+  return null;
+}
+
+/** The change's cursor once its contacts are done and its newsletters are not: where they have got to. */
+const NEWSLETTERS_FROM = "newsletters:";
+const newslettersCursor = ({ status, after }: NewsletterPlace) => `${NEWSLETTERS_FROM}${status}:${after}`;
+function newslettersPlace(cursor: string): NewsletterPlace | null {
+  if (!cursor.startsWith(NEWSLETTERS_FROM)) return null;
+  const [status, after] = cursor.slice(NEWSLETTERS_FROM.length).split(":");
+  return { status: status === "draft" ? "draft" : "scheduled", after: Number(after) };
+}
+
+/**
+ * While the contacts are still changing: the next batch of newsletters aimed at both names. Stops once the change has
+ * finished with them (continueTagChange then aims every one at the new name).
+ */
+export const aimAtBothNames = internalMutation({
+  args: { changeId: v.id("tagChanges"), status: v.union(v.literal("scheduled"), v.literal("draft")), after: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { changeId, status, after }) => {
+    const change = await ctx.db.get(changeId);
+    if (!change || newslettersPlace(change.cursor)) return null;
+    const next = await aimNewsletters(ctx, change.organizationId, change, false, { status, after });
+    if (next) await ctx.scheduler.runAfter(0, internal.tags.aimAtBothNames, { changeId, ...next });
+    return null;
+  },
+});
+
+/** The tag each campaign starts from follows the change. A workspace has few campaigns (campaigns CAMPAIGNS_MAX). */
+async function changeStartingTags(ctx: MutationCtx, organizationId: Id<"organizations">, change: TagChange) {
+  for await (const campaign of ctx.db.query("dripCampaigns").withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))) {
+    const next = startingTagAfter(campaign.triggerTag, change);
+    if (next) await ctx.db.patch(campaign._id, { triggerTag: next.tag });
+  }
+}
+
 /**
  * Start a rename or removal. The first 1,000 contacts change at once, so an
  * ordinary workspace sees it finished when the call returns ({ done: true }).
  * Beyond that it carries on in the background, a page at a time, while
- * tags.changeInProgress says so. Only one runs per workspace at a time.
+ * tags.changeInProgress says so. Only one runs per workspace at a time, and it
+ * runs until the last newsletter is done: a second rename let in before then
+ * could leave one aimed at a name nobody has.
  */
 async function startTagChange(ctx: MutationCtx, org: Doc<"organizations">, change: TagChange) {
   const running = await ctx.db
@@ -138,22 +208,27 @@ async function startTagChange(ctx: MutationCtx, org: Doc<"organizations">, chang
   const suggested = suggestedTagsAfter(org.suggestedTags ?? PREDEFINED_TAGS, change);
   if (suggested) await ctx.db.patch(org._id, { suggestedTags: suggested });
   const first = await applyPage(ctx, org._id, change, null, { rows: TAG_CHANGE_FIRST_ROWS, bytes: TAG_CHANGE_FIRST_BYTES });
-  if (first.isDone) return { updated: first.updated, done: true };
+  await changeStartingTags(ctx, org._id, change);
+  const more = await aimNewsletters(ctx, org._id, change, first.isDone);
+  if (first.isDone && !more) return { updated: first.updated, done: true };
+  const cursor = first.isDone && more ? newslettersCursor(more) : first.cursor;
   const now = Date.now();
   const changeId = await ctx.db.insert("tagChanges", {
     organizationId: org._id,
     ...change,
-    cursor: first.cursor,
+    cursor,
     updated: first.updated,
     startedAt: now,
     updatedAt: now,
   });
-  await ctx.scheduler.runAfter(0, internal.tags.continueTagChange, { changeId, cursor: first.cursor });
+  await ctx.scheduler.runAfter(0, internal.tags.continueTagChange, { changeId, cursor });
+  if (!first.isDone && more) await ctx.scheduler.runAfter(0, internal.tags.aimAtBothNames, { changeId, ...more });
   return { updated: first.updated, done: false };
 }
 
 /**
- * Rename a tag across all contacts in the organization.
+ * Rename a tag across all contacts in the organization, and in the newsletters not sent yet and the campaigns that
+ * use it.
  */
 export const rename = mutation({
   args: {
@@ -173,7 +248,8 @@ export const rename = mutation({
 });
 
 /**
- * Delete a tag from all contacts, optionally reassigning to another tag.
+ * Delete a tag from all contacts, optionally reassigning to another tag; newsletters not sent yet and campaigns that
+ * use it follow.
  */
 export const remove = mutation({
   args: {
@@ -210,7 +286,8 @@ export const changeInProgress = query({
 
 /**
  * The next page of a tag change, scheduled with the one before it in the same
- * transaction. The row is deleted when the last page is done.
+ * transaction: the contacts, then the newsletters not sent yet. The row is
+ * deleted when the last of both is done.
  */
 export const continueTagChange = internalMutation({
   args: { changeId: v.id("tagChanges"), cursor: v.string() },
@@ -219,15 +296,18 @@ export const continueTagChange = internalMutation({
     const change = await ctx.db.get(args.changeId);
     // Finished, or another run of this change (one resumed after stalling) has moved past this page.
     if (!change || change.cursor !== args.cursor) return null;
-    const page = await applyPage(ctx, change.organizationId, change, change.cursor);
+    const place = newslettersPlace(change.cursor);
+    const page = place ? { updated: 0, isDone: true, cursor: change.cursor } : await applyPage(ctx, change.organizationId, change, change.cursor);
     const updated = change.updated + page.updated;
-    if (page.isDone) {
+    const more = page.isDone ? await aimNewsletters(ctx, change.organizationId, change, true, place ?? undefined) : null;
+    if (page.isDone && !more) {
       logger.info(`Tag ${change.kind} of "${change.from}" finished: ${updated} contact(s) changed`, { organizationId: change.organizationId });
       await ctx.db.delete(change._id);
       return null;
     }
-    await ctx.db.patch(change._id, { cursor: page.cursor, updated, resumes: undefined, updatedAt: Date.now() });
-    await ctx.scheduler.runAfter(0, internal.tags.continueTagChange, { changeId: change._id, cursor: page.cursor });
+    const cursor = more ? newslettersCursor(more) : page.cursor;
+    await ctx.db.patch(change._id, { cursor, updated, resumes: undefined, updatedAt: Date.now() });
+    await ctx.scheduler.runAfter(0, internal.tags.continueTagChange, { changeId: change._id, cursor });
     return null;
   },
 });

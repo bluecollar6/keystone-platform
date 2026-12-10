@@ -203,15 +203,60 @@ describe("E-f1: Settings → Tags renames for real, one name at a time", () => {
     }
   });
 
+  const twoTags = [
+    { name: "Buyer", count: 37 },
+    { name: "Lead", count: 5 },
+  ];
+  const newsletters = "Newsletters waiting to go to Lead will go to everyone tagged Buyer.";
+  const choose = (name: string) => {
+    const picker = screen.getByRole("combobox");
+    fireEvent.mouseDown(picker);
+    fireEvent.click(picker);
+    const option = screen.getByRole("option", { name });
+    fireEvent.mouseMove(option);
+    fireEvent.click(option);
+  };
+
   it.each([
-    { on: [], line: null },
-    { on: ["newsletters"], line: "Renaming or removing a tag does not change newsletters that use the old name." },
-    { on: ["campaigns"], line: "Renaming or removing a tag does not change campaigns that use the old name." },
-    { on: ["newsletters", "campaigns"], line: "Renaming or removing a tag does not change newsletters or campaigns that use the old name." },
-  ])("says what keeps the old name, naming only the screens that are on: $on", ({ on, line }) => {
+    { on: [], also: "" },
+    { on: ["newsletters"], also: ` ${newsletters}` },
+    // Only open house sign-ins start a campaign by tag today, so there is nothing true to say of any other tag.
+    { on: ["campaigns"], also: "" },
+  ])("before Save, a rename onto another tag says what else moves, only for the screens that are on: $on", ({ on, also }) => {
     state.on = on;
+    state.tags = twoTags;
     render(<TagManagerPage />);
-    expect(screen.queryAllByText(/does not change/).map((each) => each.textContent)).toEqual(line ? [line] : []);
+    expect(screen.queryByText(/does not change/)).toBeNull();
+    const box = open("Lead");
+    // A new name joins nobody else's tag: nothing to warn of.
+    fireEvent.change(box, { target: { value: "Leads" } });
+    expect(screen.queryByText(/newsletter|campaign/i)).toBeNull();
+    fireEvent.change(box, { target: { value: "Buyer" } });
+    expect(box).toHaveAccessibleDescription(`Buyer is already a tag. Saving moves the 5 contacts tagged Lead to it.${also}`);
+  });
+
+  it.each([
+    { on: [], alone: "", moved: "" },
+    { on: ["newsletters"], alone: "A newsletter waiting to go only to Lead will go to nobody.", moved: newsletters },
+  ])("before Delete, says who a waiting newsletter will go to: $on", ({ on, alone, moved }) => {
+    state.on = on;
+    state.tags = twoTags;
+    render(<TagManagerPage />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]);
+    // The confirming button of the Lead row is the last one.
+    const confirm = () => screen.getAllByRole("button", { name: "Delete" }).at(-1)!;
+    expect(confirm()).toHaveAccessibleDescription(alone);
+    choose("Buyer");
+    expect(confirm()).toHaveAccessibleDescription(moved);
+  });
+
+  it("Open House with Campaigns on: says its campaign still starts", () => {
+    state.on = ["campaigns"];
+    state.tags = [{ name: "Buyer", count: 37 }, { name: "Open House", count: 2 }];
+    render(<TagManagerPage />);
+    expect(open("Open House")).toHaveAccessibleDescription(
+      "Open house sign-ins tag new visitors Open House, so the tag comes back with the next new visitor. A campaign that starts with those sign-ins still does.",
+    );
   });
 
   it("removing a tag never offers to move people to a name a tag cannot have", () => {

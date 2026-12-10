@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { api } from "../_generated/api";
+import { describe, expect, it, vi } from "vitest";
+import { api, internal } from "../_generated/api";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 import type { Id } from "../_generated/dataModel";
-import { PREDEFINED_TAGS } from "../tags";
+import { PREDEFINED_TAGS, TAG_CHANGE_BUSY, TAG_CHANGE_STUCK_MS } from "../tags";
 import { OPEN_HOUSE_TAG, SUGGESTED_TAGS_MAX, TAG_LIMITS, TAG_RENAME, renameTarget, suggestedTagsAfter, tagNameProblem } from "../lib/tagText";
 
 // E-f1: the real rename. The suggested tags live on the workspace, so renaming or removing one no contact has
@@ -108,10 +108,106 @@ describe("E-f1: what a rename can be", () => {
 
   it("a viewer can neither rename nor remove, and nothing changes", async () => {
     const { helper, names, suggested } = await setup();
-    await expect(helper.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" })).rejects.toThrow(/Forbidden/);
-    await expect(helper.mutation(api.tags.remove, { tagName: "Lead" })).rejects.toThrow(/Forbidden/);
+    await expect(helper.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.tags.remove, { tagName: "Lead" })).rejects.toThrow("but not change it");
     expect(await names(helper)).toEqual(sorted(PREDEFINED_TAGS));
     expect(await suggested()).toBeNull();
+  });
+});
+
+describe("E-f1b: newsletters not sent yet and campaigns follow a rename or removal", () => {
+  type Status = "draft" | "scheduled" | "sending" | "sent" | "failed";
+  const withNewsletters = async () => {
+    const all = await setup();
+    const newsletter = (tags: string[] | undefined, status: Status, org = all.orgA, body = "<p>Hi</p>") =>
+      all.t.run((ctx) =>
+        ctx.db.insert("newsletters", { organizationId: org, name: "N", subject: "S", body, recipientFilter: "tags", recipientTags: tags, status, createdAt: 1 }),
+      );
+    const campaign = (triggerTag: string | undefined, org = all.orgA) =>
+      all.t.run((ctx) => ctx.db.insert("dripCampaigns", { organizationId: org, name: "C", triggerTag, steps: [], isActive: true, createdAt: 1 }));
+    const aimed = (id: Id<"newsletters">) => all.t.run(async (ctx) => (await ctx.db.get(id))?.recipientTags);
+    const starts = (id: Id<"dripCampaigns">) => all.t.run(async (ctx) => (await ctx.db.get(id))?.triggerTag);
+    return { ...all, newsletter, campaign, aimed, starts };
+  };
+
+  it("drafts and scheduled ones go to the new name, once; sending, sent and failed ones and another workspace's stay", async () => {
+    const { owner, orgB, newsletter, aimed } = await withNewsletters();
+    const draft = await newsletter(["Seller", "Lead"], "draft");
+    const both = await newsletter(["Lead", "Leads"], "scheduled");
+    const apart = await newsletter(["Seller"], "scheduled");
+    const kept = [await newsletter(["Lead"], "sending"), await newsletter(["Lead"], "sent"), await newsletter(["Lead"], "failed"), await newsletter(["Lead"], "draft", orgB)];
+    await owner.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" });
+    expect([...((await aimed(draft)) ?? [])].sort()).toEqual(["Leads", "Seller"]);
+    expect(await aimed(both)).toEqual(["Leads"]);
+    expect(await aimed(apart)).toEqual(["Seller"]);
+    for (const id of kept) expect(await aimed(id)).toEqual(["Lead"]);
+  });
+
+  it("a newsletter whose only tag is removed goes to nobody, never to everyone; moved onto another tag it goes there", async () => {
+    const { t, orgA, owner, newsletter, aimed } = await withNewsletters();
+    await t.run((ctx) => ctx.db.insert("contacts", { organizationId: orgA, primaryName: "Ana", primaryEmail: "ana@example.com", tags: ["Buyer"], createdAt: 1 }));
+    const only = await newsletter(["Lead"], "scheduled");
+    await owner.mutation(api.tags.remove, { tagName: "Lead" });
+    expect(await aimed(only)).toEqual([]);
+    const reaches = async (recipientTags: string[]) => (await owner.query(api.newsletters.getRecipientCount, { recipientFilter: "tags", recipientTags })).count;
+    expect([await reaches(["Buyer"]), await reaches([])]).toEqual([1, 0]);
+    const moved = await newsletter(["Investor"], "draft");
+    await owner.mutation(api.tags.remove, { tagName: "Investor", reassignTo: "Buyer" });
+    expect(await aimed(moved)).toEqual(["Buyer"]);
+  });
+
+  it("more waiting newsletters than one call takes: the rest go in the background, and a second rename waits for the last of them", async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, owner, orgA } = await withNewsletters();
+      await t.run(async (ctx) => {
+        for (let i = 0; i < 230; i++) {
+          await ctx.db.insert("newsletters", {
+            organizationId: orgA, name: `N ${i}`, subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Lead"], status: i % 2 ? "draft" : "scheduled", createdAt: i,
+          });
+        }
+      });
+      const left = () => t.run(async (ctx) => (await ctx.db.query("newsletters").collect()).filter((each) => each.recipientTags?.includes("Lead")).length);
+      expect(await owner.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" })).toEqual({ updated: 0, done: false });
+      expect(await left()).toBe(130);
+      // Renamed on again now, the 130 would end up aimed at Leads, which nobody has.
+      expect(await owner.query(api.tags.changeInProgress, {})).toEqual({ kind: "rename", from: "Lead", to: "Leads" });
+      await expect(owner.mutation(api.tags.rename, { oldName: "Leads", newName: "Prospects" })).rejects.toThrow(TAG_CHANGE_BUSY);
+      // Its next batch never runs: resumed from where it got to.
+      await t.run(async (ctx) => {
+        for (const job of await ctx.db.system.query("_scheduled_functions").collect()) if (job.state.kind === "pending") await ctx.scheduler.cancel(job._id);
+      });
+      vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
+      await t.mutation(internal.tags.resumeStalledTagChanges, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await left()).toBe(0);
+      expect(await owner.query(api.tags.changeInProgress, {})).toBeNull();
+      await owner.mutation(api.tags.rename, { oldName: "Leads", newName: "Prospects" });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const aimedAt = await t.run(async (ctx) => (await ctx.db.query("newsletters").collect()).map((each) => each.recipientTags));
+      expect(aimedAt.every((tags) => tags?.length === 1 && tags[0] === "Prospects")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a campaign's starting tag follows; Open House is never moved, from or to; a viewer changes nothing", async () => {
+    const { owner, helper, orgB, newsletter, aimed, campaign, starts } = await withNewsletters();
+    const lead = await campaign("Lead");
+    const openHouse = await campaign(OPEN_HOUSE_TAG);
+    const investor = await campaign("Investor");
+    const theirs = await campaign("Lead", orgB);
+    const draft = await newsletter(["Lead"], "draft");
+    await expect(helper.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" })).rejects.toThrow("but not change it");
+    expect([await starts(lead), await aimed(draft)]).toEqual(["Lead", ["Lead"]]);
+    await owner.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" });
+    expect([await starts(lead), await starts(theirs)]).toEqual(["Leads", "Lead"]);
+    await owner.mutation(api.tags.remove, { tagName: "Leads" });
+    expect((await starts(lead)) ?? null).toBeNull();
+    await owner.mutation(api.tags.rename, { oldName: "Investor", newName: OPEN_HOUSE_TAG });
+    expect(await starts(investor)).toBe("Investor");
+    await owner.mutation(api.tags.rename, { oldName: OPEN_HOUSE_TAG, newName: "Sunday visitors" });
+    expect(await starts(openHouse)).toBe(OPEN_HOUSE_TAG);
   });
 });
 

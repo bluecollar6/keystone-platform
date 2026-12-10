@@ -126,7 +126,8 @@ export default function TagManagerPage() {
   }
 
   // Only the screens this agent can see are named.
-  const elsewhere = TAG_RENAME.elsewhere({ newsletters: featureOn("newsletters"), campaigns: featureOn("campaigns") });
+  const newslettersOn = featureOn("newsletters");
+  const openHouseLine = [TAG_RENAME.openHouseReturns, featureOn("campaigns") ? TAG_RENAME.openHouseCampaign : ""].filter(Boolean).join(" ");
 
   return (
     <div className="max-w-3xl">
@@ -139,7 +140,6 @@ export default function TagManagerPage() {
           Go to contacts
         </Link>
       </p>
-      {elsewhere ? <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{elsewhere}</p> : null}
 
       {error && (
         <p role="alert" className="mt-5 rounded-lg bg-error-container px-4 py-3 text-sm text-error">
@@ -169,7 +169,13 @@ export default function TagManagerPage() {
           const saidId = `rename-said-${index}`;
           const returnsId = `open-house-returns-${index}`;
           const joins = target?.problem === null && target.joins;
-          const said = target?.problem ?? (joins ? TAG_RENAME.joins(target.name, tag.name, tag.count, counted) : null);
+          const said =
+            target?.problem ??
+            (joins
+              ? [TAG_RENAME.joins(target.name, tag.name, tag.count, counted), newslettersOn ? TAG_RENAME.newslettersJoin(tag.name, target.name) : ""].filter(Boolean).join(" ")
+              : null);
+          const removing = !newslettersOn ? null : reassignTo === "none" ? TAG_RENAME.newslettersNobody(tag.name) : TAG_RENAME.newslettersJoin(tag.name, reassignTo);
+          const removingId = `remove-said-${index}`;
           const opensAgain = tag.name === OPEN_HOUSE_TAG;
           return (
             <div
@@ -224,7 +230,7 @@ export default function TagManagerPage() {
                     ) : null}
                     {opensAgain ? (
                       <p id={returnsId} className="basis-full text-sm text-muted-foreground">
-                        {TAG_RENAME.openHouseReturns}
+                        {openHouseLine}
                       </p>
                     ) : null}
                   </div>
@@ -255,7 +261,7 @@ export default function TagManagerPage() {
                     <Button
                       size="sm"
                       variant="destructive"
-                      aria-describedby={opensAgain ? returnsId : undefined}
+                      aria-describedby={[removing ? removingId : "", opensAgain ? returnsId : ""].filter(Boolean).join(" ") || undefined}
                       onClick={() => handleDelete(tag.name)}
                     >
                       Delete
@@ -267,9 +273,14 @@ export default function TagManagerPage() {
                     >
                       Cancel
                     </Button>
+                    {removing ? (
+                      <p id={removingId} className="basis-full text-sm text-muted-foreground">
+                        {removing}
+                      </p>
+                    ) : null}
                     {opensAgain ? (
                       <p id={returnsId} className="basis-full text-sm text-muted-foreground">
-                        {TAG_RENAME.openHouseReturns}
+                        {openHouseLine}
                       </p>
                     ) : null}
                   </div>

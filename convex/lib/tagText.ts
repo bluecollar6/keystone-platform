@@ -161,14 +161,12 @@ export const TAG_RENAME = {
   moved: (name: string) => `Moved to ${name}`,
   /** Under the rename and remove of OPEN_HOUSE_TAG only: a new visitor from the sign-in sheet gets it again. */
   openHouseReturns: `Open house sign-ins tag new visitors ${OPEN_HOUSE_TAG}, so the tag comes back with the next new visitor.`,
-  /**
-   * One line on the page, naming only the screens the agent can see; null when neither is on. True until E-f1b, which
-   * updates both and takes this line out.
-   */
-  elsewhere: (on: { newsletters: boolean; campaigns: boolean }) => {
-    const named = [on.newsletters ? "newsletters" : "", on.campaigns ? "campaigns" : ""].filter(Boolean).join(" or ");
-    return named ? `Renaming or removing a tag does not change ${named} that use the old name.` : null;
-  },
+  /** Before Save or Delete, while Newsletters is on: the two groups become one, so more people may get it. */
+  newslettersJoin: (from: string, to: string) => `Newsletters waiting to go to ${from} will go to everyone tagged ${to}.`,
+  /** The same, for a tag removed with nothing in its place. */
+  newslettersNobody: (from: string) => `A newsletter waiting to go only to ${from} will go to nobody.`,
+  /** With `openHouseReturns`, while Campaigns is on: its campaign keeps its tag (lib/tagChanges startingTagAfter). */
+  openHouseCampaign: "A campaign that starts with those sign-ins still does.",
   /** A suggested tag no contact had: it is renamed in the suggestions, and nobody changes. */
   noContactYet: (name: string) => `Renamed to ${name}. No contact had this tag yet.`,
   tooManySuggested: `A workspace can keep at most ${TAGS_PER_CONTACT} suggested tags.`,

@@ -59,6 +59,36 @@ describe("tag rename and removal", () => {
     expect(await changes(t)).toHaveLength(0);
   });
 
+  it("E-f1b: while it runs a waiting newsletter goes to both names; at the end only the new one, a draft made meanwhile too", { timeout: HEAVY_TEST_MS }, async () => {
+    const { t, org, asA, settle } = await workspace(1300, () => ["Lead"]);
+    const newsletter = () =>
+      t.run((ctx) =>
+        ctx.db.insert("newsletters", { organizationId: org, name: "N", subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Lead"], status: "scheduled", createdAt: 1 }),
+      );
+    const aimed = async (id: Awaited<ReturnType<typeof newsletter>>) => (await t.run((ctx) => ctx.db.get(id)))?.recipientTags;
+    const before = await newsletter();
+    expect(await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" })).toMatchObject({ done: false });
+    expect(await aimed(before)).toEqual(["Lead", "Prospect"]);
+    const meanwhile = await newsletter();
+    await settle();
+    expect(await aimed(before)).toEqual(["Prospect"]);
+    expect(await aimed(meanwhile)).toEqual(["Prospect"]);
+  });
+
+  it("E-f1b: many contacts and many newsletters: every one ends at the new name, and the change lasts until then", { timeout: HEAVY_TEST_MS }, async () => {
+    const { t, org, asA, settle } = await workspace(1300, () => ["Lead"]);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 250; i++) {
+        await ctx.db.insert("newsletters", { organizationId: org, name: "N", subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Lead"], status: "draft", createdAt: i });
+      }
+    });
+    await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    await settle();
+    const aimed = await t.run(async (ctx) => (await ctx.db.query("newsletters").collect()).map((each) => each.recipientTags));
+    expect(aimed.every((tags) => tags?.length === 1 && tags[0] === "Prospect")).toBe(true);
+    expect(await changes(t)).toHaveLength(0);
+  });
+
   it("a removal that moves people to another tag, past 1,000", { timeout: HEAVY_TEST_MS }, async () => {
     const { asA, tagsOf, settle } = await workspace(1600, (i) => (i % 2 ? ["Old", "Buyer"] : ["Buyer"]));
     expect(await asA.mutation(api.tags.remove, { tagName: "Old", reassignTo: "Past Client" })).toMatchObject({ done: false });

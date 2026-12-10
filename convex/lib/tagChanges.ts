@@ -1,6 +1,6 @@
 import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import { tagLimitProblem, tagsToStore } from "./tagText";
+import { OPEN_HOUSE_TAG, tagLimitProblem, tagsToStore } from "./tagText";
 
 /** A tag rename, or a removal that may move people to another tag. */
 export type TagChange = { kind: "rename" | "remove"; from: string; to?: string };
@@ -16,6 +16,27 @@ export function changedTags(tags: string[] | undefined, change: TagChange): stri
   const next = current.filter((tag) => tag !== change.from);
   if (change.to && !next.includes(change.to)) next.push(change.to);
   return next;
+}
+
+/**
+ * The tags a newsletter is sent to, after the change, or null when the change does not touch them. Until the change
+ * has reached every contact (`finished` false) it is sent to both names, so one going out meanwhile misses nobody;
+ * then only to the new one. A removed tag with no other in its place just goes: none left is nobody, never everyone.
+ */
+export function aimedTags(tags: string[] | undefined, change: TagChange, finished: boolean): string[] | null {
+  if (!tags?.includes(change.from)) return null;
+  if (finished) return changedTags(tags, change);
+  return change.to !== undefined && !tags.includes(change.to) ? [...tags, change.to] : null;
+}
+
+/**
+ * The tag a campaign starts from, after the change; null when the change does not touch it. "Open House" is left out
+ * both ways: open house sign-ins always tag visitors with that name, so a campaign renamed away from it would stop
+ * starting without a word, and one renamed to it would begin emailing them.
+ */
+export function startingTagAfter(tag: string | undefined, change: TagChange): { tag: string | undefined } | null {
+  if (tag === undefined || tag !== change.from || change.from === OPEN_HOUSE_TAG || change.to === OPEN_HOUSE_TAG) return null;
+  return { tag: change.to };
 }
 
 /**
