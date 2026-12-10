@@ -400,7 +400,10 @@ function OffersBoard({
   // "later", which read as moving a date.
   // Withdrawn, in words: under the offer's name, and for an editor the tick that puts it back on the seller's page.
   const standing = (offer: ListedOffer) =>
-    offer.withdrawnAt ? (
+    !offer.withdrawnAt && offer.backIn ? (
+      // A private note for the team: the seller's page never says it.
+      <p className="mt-1 text-sm font-normal text-muted-foreground">{OFFER_WITHDRAWN.backIn(dayOf(offer.backIn.withdrawnAt), dayOf(offer.backIn.backAt))}</p>
+    ) : offer.withdrawnAt ? (
       <div className="mt-1 text-sm font-normal">
         <p>{OFFER_WITHDRAWN.on(dayOf(offer.withdrawnAt))}</p>
         {canEdit ? (

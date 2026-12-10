@@ -88,7 +88,10 @@ export const OFFERS_AND_NET_SHEET = {
 } as const;
 
 /** Whether an offer was withdrawn, and whether it is still to go on the seller's page. Not terms. */
-export type OfferStanding = { withdrawnAt?: number; onSellerPage?: boolean };
+export type OfferStanding = { withdrawnAt?: number; onSellerPage?: boolean; backIn?: { withdrawnAt: number; backAt: number; onSellerPage?: boolean } };
+
+/** "Mark withdrawn" or "Mark not withdrawn" taken back within this time was a slip: the offer is as it was before it. */
+export const WITHDRAWN_BY_MISTAKE_MS = 10 * 60 * 1000;
 
 /** The words for a withdrawn offer, in one place (the screen and the tests read them from here). */
 export const OFFER_WITHDRAWN = {
@@ -113,6 +116,9 @@ export const OFFER_WITHDRAWN = {
   allOutViewer: "Every offer is withdrawn, so there is nothing to print.",
   /** Its name on the seller's page: the date in words, so its price is never read as still on offer. */
   printed: (label: string, date: string) => `${label} (withdrawn ${date})`,
+  /** On the agent's screen only, once an offer is put back in; never on the seller's page. */
+  backIn: (withdrawnOn: string, backOn: string) =>
+    `${withdrawnOn === backOn ? `Was withdrawn and put back in on ${backOn}.` : `Was withdrawn on ${withdrawnOn}; back in on ${backOn}.`} Only you and your team see this.`,
   /** Under the tick, once ticked: exactly what the seller will read. */
   headed: (printed: string) => `The PDF heads it "${printed}".`,
   headedViewer: (printed: string) => `On the seller's page, headed "${printed}".`,

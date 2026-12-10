@@ -274,6 +274,32 @@ describe("offers: side by side", () => {
 describe("offers: withdrawn", () => {
   const withdrawnOn = new Date(2026, 11, 8, 15, 0).getTime();
 
+  it("put back in: a private note on the agent's screen, for viewers too, and never on the seller's page", async () => {
+    const backIn = { withdrawnAt: withdrawnOn, backAt: new Date(2026, 11, 9, 10, 0).getTime() };
+    const note = "Was withdrawn on December 8, 2026; back in on December 9, 2026. Only you and your team see this.";
+    state.offers = [saved("o1", "Offer 1", 40_000_000), saved("o2", "Offer 2", 45_000_000, { backIn } as never)];
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    const table = within(section().getByRole("table", { name: "Offers side by side" }));
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Term", "Offer 1", `Offer 2${note}`]);
+    expect(within(section().getByRole("list", { name: "Offers, one by one" })).getByText(note)).toBeInTheDocument();
+    // A standing offer again: offered for withdrawing, and printed like any other.
+    expect(table.getByRole("button", { name: "Mark Offer 2 withdrawn" })).toBeInTheDocument();
+    fireEvent.click(section().getByRole("button", { name: "Download PDF" }));
+    await waitFor(() => expect(state.pdf).toHaveBeenCalledOnce());
+    const printed = offersPrintText({ address: "12 Palm Way", offers: (state.pdf.mock.calls[0][0] as { offers: OfferTerms[] }).offers, preparedOn: new Date() });
+    expect(printed.pages[0].labels).toEqual(["Offer 1", "Offer 2"]);
+    expect(JSON.stringify(printed)).not.toMatch(/withdrawn|back in|your team/i);
+    cleanup();
+    render(<OffersSection property={house} agent={agent} canEdit={false} />);
+    expect(within(section().getByRole("table", { name: "Offers side by side" })).getByText(note)).toBeInTheDocument();
+    // Withdrawn again: the withdrawn line, not the note.
+    cleanup();
+    state.offers = [saved("o2", "Offer 2", 45_000_000, { backIn, withdrawnAt: backIn.backAt + 1 } as never)];
+    render(<OffersSection property={house} agent={agent} canEdit />);
+    expect(section().queryByText(note)).not.toBeInTheDocument();
+    expect(section().getAllByText("Withdrawn on December 9, 2026. No longer a live offer.").length).toBeGreaterThan(0);
+  });
+
   it("a withdrawn offer stays on the screen, marked in words, and is left off the seller's page unless ticked back on", async () => {
     state.offers = [saved("o1", "Offer 1", 40_000_000), saved("o2", "Offer 2", 45_000_000, { withdrawnAt: withdrawnOn }), saved("o3", "Offer 3", 42_500_000)];
     render(<OffersSection property={house} agent={agent} canEdit />);

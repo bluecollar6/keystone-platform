@@ -2,7 +2,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { OFFERS_MAX, cleanOffer, offerProblem, type OfferTerms } from "./lib/offers";
+import { OFFERS_MAX, WITHDRAWN_BY_MISTAKE_MS, cleanOffer, offerProblem, type OfferTerms } from "./lib/offers";
 
 /**
  * The offers on a property, kept in the agent's own order. Anyone in the workspace may read and print them; only
@@ -75,6 +75,7 @@ export const list = query({
       ...terms,
       withdrawnAt: v.optional(v.number()),
       onSellerPage: v.optional(v.boolean()),
+      backIn: v.optional(v.object({ withdrawnAt: v.number(), backAt: v.number(), onSellerPage: v.optional(v.boolean()) })),
       updatedAt: v.number(),
     }),
   ),
@@ -132,6 +133,7 @@ export const update = mutation({
       // Withdrawn is not a term: saving the terms of a withdrawn offer keeps it withdrawn (and on the page or not).
       ...(offer.withdrawnAt !== undefined ? { withdrawnAt: offer.withdrawnAt } : {}),
       ...(offer.onSellerPage ? { onSellerPage: true } : {}),
+      ...(offer.backIn ? { backIn: offer.backIn } : {}),
       ...clean,
       updatedAt: Math.max(Date.now(), offer.updatedAt + 1),
       updatedBy: identity.subject,
@@ -154,6 +156,7 @@ export const remove = mutation({
 /**
  * Marks an offer withdrawn, or not: it stays on file and on the screen. Not a change to its terms, so updatedAt
  * stays (an editor open elsewhere is not told the terms were saved). Un-withdrawing forgets the seller's-page tick.
+ * Either press taken back within ten minutes was a slip, and leaves the offer as it was before it.
  */
 export const withdraw = mutation({
   args: { id: v.id("propertyOffers"), withdrawn: v.boolean() },
@@ -162,9 +165,25 @@ export const withdraw = mutation({
     const { org } = await getWritableOrg(ctx);
     const offer = await offerIn(ctx, org._id, args.id);
     if (args.withdrawn) {
-      if (offer.withdrawnAt === undefined) await ctx.db.patch(offer._id, { withdrawnAt: Date.now() });
-    } else {
-      await ctx.db.patch(offer._id, { withdrawnAt: undefined, onSellerPage: undefined });
+      if (offer.withdrawnAt !== undefined) return null;
+      const now = Date.now();
+      const { backIn } = offer;
+      // Put back in by mistake and marked withdrawn again within minutes: it never came back, so it is withdrawn from
+      // the day it was, with its seller's-page tick, and there is nothing to note.
+      const slip = backIn !== undefined && now - backIn.backAt <= WITHDRAWN_BY_MISTAKE_MS;
+      await ctx.db.patch(
+        offer._id,
+        slip ? { withdrawnAt: backIn.withdrawnAt, onSellerPage: backIn.onSellerPage ? true : undefined, backIn: undefined } : { withdrawnAt: now },
+      );
+    } else if (offer.withdrawnAt !== undefined) {
+      const backAt = Date.now();
+      // When it was withdrawn and when it came back are kept, for the agent's screen only. Taken back within minutes,
+      // it was a slip and the buyer never withdrew: nothing is noted, and an earlier note stays.
+      const note =
+        backAt - offer.withdrawnAt > WITHDRAWN_BY_MISTAKE_MS
+          ? { backIn: { withdrawnAt: offer.withdrawnAt, backAt, ...(offer.onSellerPage ? { onSellerPage: true } : {}) } }
+          : {};
+      await ctx.db.patch(offer._id, { withdrawnAt: undefined, onSellerPage: undefined, ...note });
     }
     return null;
   },

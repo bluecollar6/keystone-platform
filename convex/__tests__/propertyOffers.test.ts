@@ -5,6 +5,7 @@ import {
   NO_CONTINGENCIES,
   OFFERS_MAX,
   OFFER_WITHDRAWN,
+  WITHDRAWN_BY_MISTAKE_MS,
   OFFER_ROW_HEADINGS,
   cleanOffer,
   formatOfferDate,
@@ -157,7 +158,7 @@ describe("offers: saving and reading", () => {
   });
 
   it("a withdrawn offer stays on file with its terms, keeps its place, and can be ticked back on and un-withdrawn", async () => {
-    const { owner, house } = await setup();
+    const { t, owner, house } = await setup();
     const one = await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 1", 40_000_000) });
     const two = await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 2", 41_500_000) });
     const listed = () => owner.query(api.propertyOffers.list, { propertyId: house });
@@ -188,9 +189,57 @@ describe("offers: saving and reading", () => {
     // Un-withdrawn: a standing offer again, the tick forgotten.
     await owner.mutation(api.propertyOffers.showOnSellerPage, { id: two, on: true });
     await owner.mutation(api.propertyOffers.withdraw, { id: two, withdrawn: false });
+    const [, slip] = await listed();
+    expect(slip.withdrawnAt).toBeUndefined();
+    expect(slip.onSellerPage).toBeUndefined();
+    // Taken back within minutes: a slip, so nothing says the buyer ever withdrew.
+    expect(slip.backIn).toBeUndefined();
+
+    // Really withdrawn, then back: when each was is kept, as a note; not a term, so updatedAt stays.
+    const outAt = Date.now() - WITHDRAWN_BY_MISTAKE_MS - 1_000;
+    await t.run((ctx) => ctx.db.patch(two, { withdrawnAt: outAt }));
+    await owner.mutation(api.propertyOffers.withdraw, { id: two, withdrawn: false });
     const [, back] = await listed();
-    expect(back.withdrawnAt).toBeUndefined();
-    expect(back.onSellerPage).toBeUndefined();
+    expect(back.backIn).toEqual({ withdrawnAt: outAt, backAt: expect.any(Number) });
+    expect(back.updatedAt).toBe(slip.updatedAt);
+    // Saving its terms keeps the note; so does un-withdrawing a standing offer.
+    await owner.mutation(api.propertyOffers.update, { id: two, terms: offer("Offer 2", 2), basedOn: back.updatedAt });
+    expect((await listed())[1].backIn).toEqual(back.backIn);
+    await owner.mutation(api.propertyOffers.withdraw, { id: two, withdrawn: false });
+    expect((await listed())[1].backIn).toEqual(back.backIn);
+    expect(OFFER_WITHDRAWN.backIn("December 8, 2026", "December 9, 2026")).toBe(
+      "Was withdrawn on December 8, 2026; back in on December 9, 2026. Only you and your team see this.",
+    );
+    expect(OFFER_WITHDRAWN.backIn("December 8, 2026", "December 8, 2026")).toBe("Was withdrawn and put back in on December 8, 2026. Only you and your team see this.");
+  });
+
+  it("put back in by mistake and withdrawn again within minutes: withdrawn from the day it was, tick and all; later, it is a new withdrawal", async () => {
+    const { t, owner, house } = await setup();
+    const id = await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("The Garcias", 40_000_000) });
+    const now = async () => (await owner.query(api.propertyOffers.list, { propertyId: house }))[0];
+    const mark = (withdrawn: boolean) => owner.mutation(api.propertyOffers.withdraw, { id, withdrawn });
+    const wentOut = Date.now() - 2 * 86_400_000;
+    for (const onSellerPage of [true, undefined]) {
+      await t.run((ctx) => ctx.db.patch(id, { withdrawnAt: wentOut, onSellerPage }));
+      await mark(false);
+      expect(await now()).not.toHaveProperty("withdrawnAt");
+      await mark(true);
+      const again = await now();
+      expect(again.withdrawnAt).toBe(wentOut);
+      expect(again.onSellerPage).toBe(onSellerPage);
+      expect(again.backIn).toBeUndefined();
+    }
+    // Back in for longer than that, then withdrawn again: today's date, no tick, and the note stays on file.
+    await mark(false);
+    const cameBack = Date.now() - WITHDRAWN_BY_MISTAKE_MS - 1_000;
+    await t.run((ctx) => ctx.db.patch(id, { backIn: { withdrawnAt: wentOut, backAt: cameBack, onSellerPage: true } }));
+    await mark(true);
+    const later = await now();
+    expect(later.withdrawnAt).toBeGreaterThan(cameBack);
+    expect(later.onSellerPage).toBeUndefined();
+    // Taken back at once: that was the slip, and the earlier note is as it was.
+    await mark(false);
+    expect((await now()).backIn).toEqual({ withdrawnAt: wentOut, backAt: cameBack, onSellerPage: true });
   });
 
   it("the seller's page: offers not withdrawn, and a withdrawn one only when ticked on, headed as withdrawn", () => {
@@ -226,12 +275,12 @@ describe("offers: saving and reading", () => {
     const { owner, helper, house } = await setup();
     const id = await owner.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("Offer 1", 1) });
     expect(await helper.query(api.propertyOffers.list, { propertyId: house })).toHaveLength(1);
-    await expect(helper.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("x", 1) })).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.propertyOffers.update, { id, terms: offer("x", 1), basedOn: 0 })).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.propertyOffers.remove, { id })).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.propertyOffers.move, { id, direction: "later" })).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.propertyOffers.withdraw, { id, withdrawn: true })).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.propertyOffers.showOnSellerPage, { id, on: true })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.propertyOffers.add, { propertyId: house, terms: offer("x", 1) })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.propertyOffers.update, { id, terms: offer("x", 1), basedOn: 0 })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.propertyOffers.remove, { id })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.propertyOffers.move, { id, direction: "later" })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.propertyOffers.withdraw, { id, withdrawn: true })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.propertyOffers.showOnSellerPage, { id, on: true })).rejects.toThrow("but not change it");
   });
 
   it("refuses the 13th offer and anything the screen refuses", async () => {
