@@ -258,3 +258,19 @@ PROJECT-WIDE NOTE (reviewer-15): Convex replaces a plain `Error` message with "S
 Later: hide the menus and the bell while a person has no workspace (every menu link throws there today, not new). Notifications dismiss should return quietly when the alert is already gone.
 In progress: A16 net sheet (walk 11 running; S15 option (a) waits for it) · E-f3 tag suggestions + import page cap check (builder-3) · H10a Campaigns (builder-2).
 
+## 2026-12-09 about 10:45 pm
+
+Saved since the last note: 8916050 tag suggestions + import tag box limits · 3b41ba1 open house sign-in limit 20 · 7c8b9f0 real tag rename + open house visits on the contact (schema.ts whole) · 932245a Today's To get back to. convex/_generated/api.d.ts is deliberately NOT saved yet (it names modules of unsaved sets): save it with the last of Campaigns / net sheet.
+B28 (a note is not contact) was already built in 7bb4414: closed.
+
+NEEDS THE OWNER
+- A24 (no picture post download without a brokerage name): built, unsaved, and INERT: a missing brokerage is replaced by the workspace name ("<name>'s Real Estate") in convex/personalize.ts agentCard, and Personalize then saves that as if typed. The flyer's own "brokerage missing" stop (adCheck.ts:78) cannot fire for the same reason. Fix = drop that fallback, which also changes flyers, seller PDFs, the showings update and Personalize: needs his yes.
+- A25: a cost made while the assistant is writing or changing social posts at the moment a house is deleted is not kept (the social tool is not to be touched). Ask if he wants that one change.
+- A14 part 2: which "people interested in a house" he meant. C43: delete for good vs archive. B36: which Live box links. B29: what happens at the plan's send limit.
+- CLAUDE.md rule 5 still says 5/min for open house sign-in; the code is 20 (his number).
+- Before real clients get a campaign email: one walk with a real Resend key and his own addresses, incl. a bounce and an unsubscribe.
+- The contact block uses the sign-in email when no email is saved (may be personal).
+
+IN FLIGHT: A16 net sheet (walk 11 still running; S15 and F-3 staged behind it) · Campaigns M1-M4 + unreachable retry (builder-2; then fix-only review by reviewer-13, then a walk of Templates + Campaigns) · B37 seller price message (plain-name greeting owed, then save) · A25 (builder-3) · A19 held for H13.
+Walks owed for sets saved on review + tests only: everything saved 9 December.
+
