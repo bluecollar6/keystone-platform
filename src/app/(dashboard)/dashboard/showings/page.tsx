@@ -56,9 +56,20 @@ export default function ShowingsPage() {
         </p>
       ) : found.showings.length === 0 ? (
         <div className="py-12 text-center">
-          <h2 className="font-display text-xl font-normal">{toGetBackTo ? "Nobody to get back to" : "No showings to list"}</h2>
+          <h2 className="font-display text-xl font-normal">
+            {found.older ? "None among the newest showings" : toGetBackTo ? "Nobody to get back to" : "No showings to list"}
+          </h2>
           <p className="mx-auto mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">
-            {toGetBackTo ? (
+            {found.older ? (
+              // Older ones were not looked at, so it cannot say there are none.
+              <>
+                Only the newest are looked through here, so there may be older ones. Look under Showings on each property: go to{" "}
+                <Link href="/dashboard/properties" className={linkClass}>
+                  Properties
+                </Link>{" "}
+                and open one.
+              </>
+            ) : toGetBackTo ? (
               "A showing is listed here while “I still need to get back to this agent” is ticked on it."
             ) : (
               <>
@@ -102,7 +113,7 @@ export default function ShowingsPage() {
           })}
         </ol>
       )}
-      {found?.older ? (
+      {found?.older && found.showings.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           Only the newest are listed here. Any older ones are under Showings on each property.
         </p>

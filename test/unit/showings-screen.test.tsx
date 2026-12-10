@@ -56,6 +56,18 @@ it("To get back to asks the server for those only; each empty view says what wou
   expect(screen.getByText("Nobody to get back to")).toBeInTheDocument();
 });
 
+it("never says there are none when older ones were not looked at", () => {
+  state.found = { showings: [], older: true };
+  render(<ShowingsPage />);
+  for (const view of ["All", "To get back to"]) {
+    fireEvent.click(screen.getByRole("button", { name: view }));
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("None among the newest showings");
+    expect(screen.getByText(/there may be older ones\. Look under Showings on each property/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nobody to get back to|No showings to list/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Properties" })).toHaveAttribute("href", "/dashboard/properties");
+  }
+});
+
 it("says when older ones are left out, and where they are", () => {
   state.found = { showings: rows, older: true };
   render(<ShowingsPage />);
