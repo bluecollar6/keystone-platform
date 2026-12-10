@@ -1,15 +1,18 @@
 import { verifiedWebsite } from "./lib/verifiedDomains";
-import { query, mutation } from "./_generated/server";
+import { query } from "./_generated/server";
 import { v } from "convex/values";
-import { getWritableOrg } from "./auth";
 
 /**
- * Look up an organization by its subdomain.
- * Used by middleware to resolve subdomain → org.
- * This is a public query (no auth required) for agent site rendering.
+ * What a stranger gets when they open an agent's web address: which workspace it is and its name, for the page's
+ * layout (src/app/(portal)/layout.tsx). Anyone can call these two queries, so nothing else goes here: never the
+ * plan, the billing status, the mailing address or the domain setup.
  */
+const publicSite = v.union(v.object({ _id: v.id("organizations"), name: v.string() }), v.null());
+
+/** The workspace at a platform subdomain, or null when there is none or it is canceled. Public. */
 export const getBySubdomain = query({
   args: { subdomain: v.string() },
+  returns: publicSite,
   handler: async (ctx, args) => {
     const org = await ctx.db
       .query("organizations")
@@ -18,28 +21,14 @@ export const getBySubdomain = query({
 
     if (!org || org.status === "canceled") return null;
 
-    // Return public-safe org data for agent site rendering
-    return {
-      _id: org._id,
-      name: org.name,
-      subdomain: org.subdomain,
-      customDomain: org.customDomain,
-      customDomainVerified: verifiedWebsite(org),
-      logoUrl: org.logoUrl,
-      primaryColor: org.primaryColor,
-      secondaryColor: org.secondaryColor,
-      socialLinks: org.socialLinks,
-      tier: org.tier,
-      status: org.status,
-    };
+    return { _id: org._id, name: org.name };
   },
 });
 
-/**
- * Look up an organization by custom domain.
- */
+/** The workspace at a custom domain whose ownership is proven, or null (also when it is canceled). Public. */
 export const getByCustomDomain = query({
   args: { domain: v.string() },
+  returns: publicSite,
   handler: async (ctx, args) => {
     const org = await ctx.db
       .query("organizations")
@@ -50,19 +39,7 @@ export const getByCustomDomain = query({
       return null;
     }
 
-    return {
-      _id: org._id,
-      name: org.name,
-      subdomain: org.subdomain,
-      customDomain: org.customDomain,
-      customDomainVerified: verifiedWebsite(org),
-      logoUrl: org.logoUrl,
-      primaryColor: org.primaryColor,
-      secondaryColor: org.secondaryColor,
-      socialLinks: org.socialLinks,
-      tier: org.tier,
-      status: org.status,
-    };
+    return { _id: org._id, name: org.name };
   },
 });
 
@@ -111,33 +88,5 @@ export const checkAvailability = query({
       available: !existing,
       reason: existing ? "This subdomain is already taken." : undefined,
     };
-  },
-});
-
-/**
- * Update the org's subdomain (authenticated, org-scoped).
- */
-export const setSubdomain = mutation({
-  args: { subdomain: v.string() },
-  handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx, "admin");
-
-    const normalized = args.subdomain.toLowerCase().trim();
-
-    // Re-validate on server
-    if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(normalized)) {
-      throw new Error("Invalid subdomain format");
-    }
-
-    const existing = await ctx.db
-      .query("organizations")
-      .withIndex("by_subdomain", (q) => q.eq("subdomain", normalized))
-      .unique();
-
-    if (existing && existing._id !== org._id) {
-      throw new Error("Subdomain already taken");
-    }
-
-    await ctx.db.patch(org._id, { subdomain: normalized });
   },
 });

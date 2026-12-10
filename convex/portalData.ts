@@ -9,8 +9,8 @@ import { contactMatchKeys } from "./lib/contactMatchKeys";
 import { carryEmailStop } from "./lib/emailOptOut";
 
 /**
- * Get public website settings for an org (used by portal pages).
- * No auth required — this is public-facing data.
+ * What the public website's home and about pages show. Anyone can call this, so it holds only what those two pages
+ * print: never the mailing address (it can be someone's home), the plan or the domain setup.
  */
 export const getWebsiteSettings = query({
   args: { organizationId: v.id("organizations") },
@@ -19,13 +19,8 @@ export const getWebsiteSettings = query({
     if (!org || org.status === "canceled") return null;
 
     return {
-      _id: org._id,
       name: org.name,
-      subdomain: org.subdomain,
-      customDomain: org.customDomain ?? null,
-      logoUrl: org.logoUrl ?? null,
       primaryColor: org.primaryColor ?? "#2563eb",
-      secondaryColor: org.secondaryColor ?? "#1e40af",
       agentPhoto: org.agentPhoto ?? null,
       agentBio: org.agentBio ?? null,
       agentLicense: org.agentLicense ?? null,
@@ -34,9 +29,7 @@ export const getWebsiteSettings = query({
       heroHeadline: org.heroHeadline ?? null,
       heroSubheadline: org.heroSubheadline ?? null,
       testimonials: org.testimonials ?? [],
-      blogEnabled: org.blogEnabled ?? false,
       socialLinks: org.socialLinks ?? null,
-      physicalAddress: org.physicalAddress ?? null,
     };
   },
 });

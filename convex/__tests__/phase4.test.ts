@@ -71,7 +71,21 @@ describe("subdomains:getBySubdomain", () => {
     });
     expect(result).not.toBeNull();
     expect(result!.name).toBe("Sub Realty");
-    expect(result!.subdomain).toBe("sub-realty");
+  });
+
+  it("gives a signed-out stranger only the id and name, by subdomain or custom domain", async () => {
+    const t = createTestConvex();
+    const id = await createTestOrg(t, { clerkOrgId: "org_private", name: "Private Realty", subdomain: "private" });
+    await t.run((ctx) =>
+      ctx.db.patch(id, {
+        tier: "brokerage", status: "past_due", trialEndsAt: 1, stripeCustomerId: "cus_1", physicalAddress: "12 Home Lane",
+        customDomain: "private.example", customDomainVerified: true, domainVerificationSource: "cloudflare",
+        cloudflareHostnameId: "host_1", resendDomainId: "res_1",
+      }),
+    );
+    const only = { _id: id, name: "Private Realty" };
+    expect(await t.query(api.subdomains.getBySubdomain, { subdomain: "private" })).toEqual(only);
+    expect(await t.query(api.subdomains.getByCustomDomain, { domain: "private.example" })).toEqual(only);
   });
 
   it("returns null for an unknown subdomain", async () => {
@@ -96,15 +110,34 @@ describe("subdomains:getBySubdomain", () => {
   });
 });
 
-// ─── subdomains.setSubdomain ───────────────────────────────────────────────
+// ─── portalData.getWebsiteSettings ─────────────────────────────────────────
 
-describe("subdomains:setSubdomain", () => {
+describe("portalData:getWebsiteSettings", () => {
+  it("gives a signed-out stranger only what the home and about pages print", async () => {
+    const t = createTestConvex();
+    const id = await createTestOrg(t, { clerkOrgId: "org_site", name: "Site Realty", subdomain: "site-realty" });
+    await t.run((ctx) =>
+      ctx.db.patch(id, { agentBio: "My bio", physicalAddress: "12 Home Lane", customDomain: "site.example", stripeCustomerId: "cus_1" }),
+    );
+    const shown = await t.query(api.portalData.getWebsiteSettings, { organizationId: id });
+    expect(shown).toMatchObject({ name: "Site Realty", agentBio: "My bio" });
+    // Every field is listed here on purpose: a new one must be a decision to show it to strangers.
+    expect(Object.keys(shown!).sort()).toEqual([
+      "agentBio", "agentBrokerage", "agentLicense", "agentPhoto", "heroHeadline", "heroImageUrl", "heroSubheadline",
+      "name", "primaryColor", "socialLinks", "testimonials",
+    ]);
+  });
+});
+
+// ─── organizations.saveSubdomain ───────────────────────────────────────────
+
+describe("organizations:saveSubdomain", () => {
   it("updates the org subdomain with valid format", async () => {
     const t = createTestConvex();
     await createTestOrg(t, { clerkOrgId: "org_s", subdomain: "old-name" });
     const asOrg = t.withIdentity(makeIdentity("org_s"));
 
-    await asOrg.mutation(api.subdomains.setSubdomain, {
+    await asOrg.mutation(api.organizations.saveSubdomain, {
       subdomain: "new-name",
     });
 
@@ -112,7 +145,16 @@ describe("subdomains:setSubdomain", () => {
       subdomain: "new-name",
     });
     expect(result).not.toBeNull();
-    expect(result!.subdomain).toBe("new-name");
+    expect(await t.query(api.subdomains.getBySubdomain, { subdomain: "old-name" })).toBeNull();
+  });
+
+  it("refuses the names the platform keeps for itself", async () => {
+    const t = createTestConvex();
+    await createTestOrg(t, { clerkOrgId: "org_r", subdomain: "plain-name" });
+    const asOrg = t.withIdentity(makeIdentity("org_r"));
+    for (const subdomain of ["app", "admin", "www", "portal"]) {
+      await expect(asOrg.mutation(api.organizations.saveSubdomain, { subdomain })).rejects.toThrow("reserved");
+    }
   });
 
   it("rejects invalid subdomain format", async () => {
@@ -121,8 +163,8 @@ describe("subdomains:setSubdomain", () => {
     const asOrg = t.withIdentity(makeIdentity("org_s2"));
 
     await expect(
-      asOrg.mutation(api.subdomains.setSubdomain, { subdomain: "a" })
-    ).rejects.toThrow("Invalid subdomain format");
+      asOrg.mutation(api.organizations.saveSubdomain, { subdomain: "a" })
+    ).rejects.toThrow("Subdomain must be 2–32 characters.");
   });
 
   it("prevents taking another org's subdomain", async () => {
@@ -132,8 +174,8 @@ describe("subdomains:setSubdomain", () => {
     const asOrgB = t.withIdentity(makeIdentity("org_b"));
 
     await expect(
-      asOrgB.mutation(api.subdomains.setSubdomain, { subdomain: "alpha-org" })
-    ).rejects.toThrow("Subdomain already taken");
+      asOrgB.mutation(api.organizations.saveSubdomain, { subdomain: "alpha-org" })
+    ).rejects.toThrow("That subdomain is already taken.");
   });
 
   it("allows an org to re-set its own subdomain", async () => {
@@ -142,7 +184,7 @@ describe("subdomains:setSubdomain", () => {
     const asOrg = t.withIdentity(makeIdentity("org_self"));
 
     // Should not throw — same org re-claiming its own subdomain
-    await asOrg.mutation(api.subdomains.setSubdomain, {
+    await asOrg.mutation(api.organizations.saveSubdomain, {
       subdomain: "my-domain",
     });
   });
@@ -351,8 +393,8 @@ describe("phase4:multi-tenant isolation", () => {
 
     // Org A tries to take Org B's subdomain
     await expect(
-      asOrgA.mutation(api.subdomains.setSubdomain, { subdomain: "iso-org-b" })
-    ).rejects.toThrow("Subdomain already taken");
+      asOrgA.mutation(api.organizations.saveSubdomain, { subdomain: "iso-org-b" })
+    ).rejects.toThrow("That subdomain is already taken.");
   });
 
   it("Org A cannot see Org B's blog posts", async () => {
