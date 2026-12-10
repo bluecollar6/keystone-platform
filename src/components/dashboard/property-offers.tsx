@@ -1001,7 +1001,7 @@ function OfferEditor({
           {help("closingDate", "The date written in the offer.")}
           {error("closingDate")}
         </div>
-        {textBox("concessions", "Seller credit asked for", "In dollars, like 5,000.", { money: true })}
+        {textBox("concessions", "Seller concessions", "In dollars, like 5,000.", { money: true })}
       </div>
 
       <fieldset className="mt-6">

@@ -3,7 +3,7 @@
  * sorted by price, worked out from another term, or turned into a date or deadline. Money is whole cents; a percent
  * is hundredths of a percent. One set of rules for the server, the screen, the PDF and the tests.
  */
-import { NET_SHEET_MAX_CENTS, NET_SHEET_MAX_PERCENT, formatCents, formatPercent } from "./netSheet";
+import { NET_SHEET_MAX_CENTS, NET_SHEET_MAX_PERCENT, formatCents, formatPercent, offerNamed, sentenceStart } from "./netSheet";
 
 export const OFFERS_MAX = 12;
 export const OFFER_LIMITS = {
@@ -52,7 +52,7 @@ export type OfferTerms = {
   otherContingencies?: string;
   /** Periods and conditions as the agent typed them ("Inspection 10 days"): never turned into dates. */
   contingencyNotes?: string;
-  /** The seller credit the buyer asks for. */
+  /** The seller concessions the buyer asks for (the net sheet's name for them). */
   concessionsCents?: number;
   escalationUpToCents?: number;
   escalationByCents?: number;
@@ -97,8 +97,8 @@ export const OFFER_WITHDRAWN = {
   markFor: (label: string) => `Mark ${label} withdrawn`,
   unmarkFor: (label: string) => `Mark ${label} not withdrawn`,
   on: (date: string) => `Withdrawn on ${date}. No longer a live offer.`,
-  marked: (label: string) => `${label} is marked withdrawn.`,
-  unmarked: (label: string) => `${label} is no longer withdrawn.`,
+  marked: (label: string) => `${sentenceStart(offerNamed(label))} is marked withdrawn.`,
+  unmarked: (label: string) => `${sentenceStart(offerNamed(label))} is no longer withdrawn.`,
   tick: "Show on the seller's page",
   tickFor: (label: string) => `Show ${label} on the seller's page`,
   editing: "This offer is marked withdrawn.",
@@ -250,7 +250,7 @@ export const OFFER_ROW_HEADINGS = [
   "Closing date",
   "Contingencies",
   "Contingency periods and notes",
-  "Seller credit asked for",
+  "Seller concessions",
   "Escalation",
   "Notes",
 ] as const;
@@ -300,7 +300,7 @@ export function offerRows(terms: OfferTerms): OfferRow[] {
     "Closing date": Boolean(terms.closingDate),
     Contingencies: terms.noContingencies === true || ticked.length > 0,
     "Contingency periods and notes": Boolean(terms.contingencyNotes),
-    "Seller credit asked for": terms.concessionsCents !== undefined,
+    "Seller concessions": terms.concessionsCents !== undefined,
     Escalation: Boolean(escalationText),
     Notes: Boolean(terms.notes),
   };
@@ -312,7 +312,7 @@ export function offerRows(terms: OfferTerms): OfferRow[] {
     "Closing date": terms.closingDate ? formatOfferDate(terms.closingDate) : NOT_ENTERED,
     Contingencies: terms.noContingencies ? "None" : ticked.length ? ticked.join(", ") : NOT_ENTERED,
     "Contingency periods and notes": terms.contingencyNotes ?? NOT_ENTERED,
-    "Seller credit asked for": money(terms.concessionsCents),
+    "Seller concessions": money(terms.concessionsCents),
     Escalation: escalationText || NOT_ENTERED,
     Notes: terms.notes ?? NOT_ENTERED,
   };

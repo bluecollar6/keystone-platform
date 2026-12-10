@@ -187,7 +187,7 @@ describe("using an offer's figures", () => {
     render(<NetSheetSection property={house} agent={agent} canEdit />);
     const choice = section().getByLabelText("Use an offer's figures") as HTMLSelectElement;
     // Withdrawn offers are not offered; the choice says each offer's name and price, nothing worked out.
-    expect([...choice.options].map((option) => option.textContent)).toEqual(["Offer 1, $400,000.00", "Offer 2, $415,000.00"]);
+    expect([...choice.options].map((option) => option.textContent)).toEqual(["Choose an offer", "Offer 1, $400,000.00", "Offer 2, $415,000.00"]);
     expect(choice).toHaveAccessibleDescription(
       "Fills in the sale price, and the Seller concessions line when the offer has concessions. Nothing is saved until you save the net sheet. Withdrawn offers are not listed.",
     );
@@ -966,7 +966,7 @@ describe("using an offer's figures", () => {
       state.offers = [{ ...garcias, priceCents: 41_300_000, updatedAt: offeredOn + 90_000 }, mercers];
       view.rerender(sheetUi());
       expect(button("Save")).toBeDisabled();
-      expect(section().getByText("Choose above first: The Garcias changed after you used its figures here.")).toBeInTheDocument();
+      expect(section().getByText("Choose above first: the offer from The Garcias changed after you used its figures here.")).toBeInTheDocument();
       fireEvent.click(button("Keep this sheet's figures"));
       expect(await saveAndComeBack(view)).toMatchObject({ priceFrom: { offerId: "g", keep: { termsAt: offeredOn + 90_000 } } });
       expect((state.sheet as { priceFrom: { kept: unknown } }).priceFrom.kept).toMatchObject({ priceCents: 41_300_000 });
@@ -1006,7 +1006,7 @@ describe("using an offer's figures", () => {
       view.rerender(sheetUi());
       expect(section().getByText(/^From The Garcias, changed after this sheet took its figures/)).toBeInTheDocument();
       expect(button("Save")).toBeDisabled();
-      expect(section().getByText("Choose above first: The Garcias changed after you used its figures here.")).toBeInTheDocument();
+      expect(section().getByText("Choose above first: the offer from The Garcias changed after you used its figures here.")).toBeInTheDocument();
       fireEvent.click(button("Use the new figures from The Garcias"));
       expect(await saveAndComeBack(view)).toMatchObject({ priceFrom: { offerId: "g", take: { termsAt: offeredOn + 60_000 } } });
       cleanup();
@@ -1092,7 +1092,7 @@ describe("using an offer's figures", () => {
       state.offers = [{ ...garcias, priceCents: 42_000_000, updatedAt: offeredOn + 60_000, withdrawnAt: offeredOn + 70_000 }, mercers];
       view.rerender(sheetUi());
       expect(button("Save")).toBeDisabled();
-      expect(section().getByText("The Garcias changed and was withdrawn after you used its figures here. Use the list price, or type another.")).toBeInTheDocument();
+      expect(section().getByText("The offer from The Garcias changed and was withdrawn after you used its figures here. Use the list price, or type another.")).toBeInTheDocument();
       expect(section().queryByText(/Choose above first/)).not.toBeInTheDocument();
       fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "405,000" } });
       edit("6,500");
@@ -1110,7 +1110,7 @@ describe("using an offer's figures", () => {
       expect(button("Save")).toBeDisabled();
       expect(
         section().getByText(
-          "The Garcias changed and was withdrawn after you used its seller concessions here. Type the Seller concessions figure yourself, or empty that line.",
+          "The offer from The Garcias changed and was withdrawn after you used its seller concessions here. Type the Seller concessions figure yourself, or empty that line.",
         ),
       ).toBeInTheDocument();
       edit("6,500");
@@ -1190,11 +1190,13 @@ describe("using an offer's figures", () => {
       fireEvent.click(button(/Use the list price/));
       fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "415,000" } });
       expect(section().queryByText(/^From The Mercers/)).not.toBeInTheDocument();
-      expect(section().getByText("These figures are not saved yet.")).toBeInTheDocument();
+      // No figure changed, only whose price it is.
+      expect(section().getByText("Where these figures came from is not saved yet.")).toBeInTheDocument();
       cleanup();
       render(sheetUi());
       expect(section().queryByText(/^From The Mercers/)).not.toBeInTheDocument();
-      expect(section().getByText("These figures are not saved yet.")).toBeInTheDocument();
+      // No figure changed, only whose price it is.
+      expect(section().getByText("Where these figures came from is not saved yet.")).toBeInTheDocument();
       expect(button("Save")).toBeEnabled();
     });
 
@@ -1239,7 +1241,7 @@ describe("using an offer's figures", () => {
       return pdfLine();
     };
 
-    it("names the offer while the saved price is still its own, as it stood; nothing for a typed or list price", async () => {
+    it("names the offer while the saved price is still its own, as it stood; the asking price said as such; nothing for a typed price", async () => {
       state.offers = offers;
       state.sheet = savedSheet();
       render(<NetSheetSection property={house} agent={agent} canEdit />);
@@ -1256,6 +1258,10 @@ describe("using an offer's figures", () => {
       cleanup();
       state.sheet = savedSheet({ salePriceCents: 40_000_000, priceFrom: null, lines: [] });
       render(<NetSheetSection property={house} agent={agent} canEdit />);
+      expect(await download()).toEqual(["Sale price is the asking price, $400,000.00."]);
+      cleanup();
+      state.sheet = savedSheet({ salePriceCents: 40_500_000, priceFrom: null, lines: [] });
+      render(<NetSheetSection property={house} agent={agent} canEdit />);
       expect(await download()).toEqual([]);
     });
 
@@ -1263,7 +1269,8 @@ describe("using an offer's figures", () => {
       state.offers = [changedOffer({ concessionsCents: 600_000 })];
       state.sheet = savedSheet({ priceFrom: { ...took, kept: { priceCents: 42_000_000, concessionsCents: 600_000, at: offeredOn + 70_000 } } });
       render(<NetSheetSection property={house} agent={agent} canEdit />);
-      expect(await download()).toEqual(["Sale price and seller concessions from Offer 2, as the offer stood on December 8, 2026."]);
+      // A kept sheet never reads as up to date; no new figures are quoted, as the offer may change again.
+      expect(await download()).toEqual(["Sale price and seller concessions from Offer 2, as the offer stood on December 8, 2026. The offer has changed since then."]);
       cleanup();
       state.offers = [{ ...offers[1], withdrawnAt: offeredOn }];
       state.sheet = savedSheet();
@@ -1307,6 +1314,289 @@ describe("using an offer's figures", () => {
       render(<NetSheetSection property={house} agent={agent} canEdit={false} />);
       expect(section().queryByText(/Nothing to save yet/)).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("after the newcomer's second walk", () => {
+  const on = new Date(2026, 11, 9, 10, 0).getTime();
+  const offer = (id: string, label: string, priceCents: number, extra: Record<string, unknown> = {}) => ({ _id: id, label, priceCents, updatedAt: on, ...extra });
+  const garcias = offer("g", "The Garcias", 41_000_000, { concessionsCents: 600_000 });
+  const mercers = offer("m", "The Mercers", 41_500_000);
+  const fromG = { offerId: "g", label: "The Garcias", priceCents: 41_000_000, concessionsCents: 600_000, termsAt: on };
+  const fromM = { offerId: "m", label: "The Mercers", priceCents: 41_500_000, termsAt: on };
+  const lineG = { offerId: "g", label: "The Garcias", cents: 600_000, termsAt: on };
+  const conc = (cents?: number) => ({ key: "c", label: "Seller concessions", credit: false, ...(cents !== undefined ? { amountCents: cents } : {}) });
+  const commission = { key: "a", label: "Commission", credit: false, percentHundredths: 600 };
+  const sheetUi = (canEdit = true) => <NetSheetSection property={house} agent={agent} canEdit={canEdit} />;
+  const button = (name: string | RegExp) => section().getByRole("button", { name });
+  const picker = () => section().getByLabelText("Use an offer's figures") as HTMLSelectElement;
+  const pick = (id: string) => fireEvent.change(picker(), { target: { value: id } });
+  const printed = async () => {
+    const before = state.pdf.mock.calls.length;
+    fireEvent.click(button("Download PDF"));
+    await waitFor(() => expect(state.pdf.mock.calls.length).toBe(before + 1));
+    return state.pdf.mock.calls.at(-1)![0] as { source: { title: string; file: string }; street: string; fromOffer: string[] };
+  };
+  const notUsed = "Not used yet: press Use this offer's figures.";
+
+  it("(a) the PDF is told who it is for: the offer, the asking price, or a price; never 'you', which the seller would read as them", async () => {
+    state.offers = [garcias, mercers];
+    state.sheet = { salePriceCents: 41_000_000, lines: [conc(600_000)], priceFrom: fromG, concessionsFrom: lineG, updatedAt: 1 };
+    render(sheetUi());
+    expect(await printed()).toMatchObject({ source: { title: "For the offer from The Garcias", file: "The Garcias" }, street: "12 Palm Way" });
+    cleanup();
+    // Renamed since: as it is named now. A name that is already "Offer ..." is not said twice.
+    state.offers = [{ ...garcias, label: "Offer 2" }];
+    render(sheetUi());
+    expect((await printed()).source.title).toBe("For Offer 2");
+    cleanup();
+    state.sheet = { salePriceCents: 40_000_000, lines: [], priceFrom: null, concessionsFrom: null, updatedAt: 1 };
+    render(sheetUi());
+    expect((await printed()).source).toEqual({ title: "At the asking price", file: "asking price" });
+    cleanup();
+    state.sheet = { salePriceCents: 40_512_345, lines: [], priceFrom: null, concessionsFrom: null, updatedAt: 1 };
+    render(sheetUi());
+    expect((await printed()).source.title).toBe("At a sale price of $405,123.45");
+  });
+
+  it("(a) it is in the printed heading and in the file name, with safe characters only", async () => {
+    const input = { address: "48 Heron Lane, Cape Coral, FL 33904", salePriceCents: 100, lines: [], agent, preparedOn: new Date(2026, 11, 9, 13, 33, 7) };
+    expect(netSheetPrintText({ ...input, source: { title: "For the offer from The Garcias", file: "The Garcias" } }).source).toBe("For the offer from The Garcias");
+    expect(netSheetPrintText(input).source).toBeNull();
+    const real = await vi.importActual<typeof PdfModule>("@/components/dashboard/property-net-sheet-pdf");
+    const name = (source?: string) => real.pdfFileName("net-sheet", "48 Heron Lane", input.preparedOn, source);
+    expect(name("The Garcias")).toBe("net-sheet-48-heron-lane-the-garcias-2026-12-09-133307.pdf");
+    expect(name("asking price")).toBe("net-sheet-48-heron-lane-asking-price-2026-12-09-133307.pdf");
+    expect(name("José Núñez / <b>../..")).toBe("net-sheet-48-heron-lane-jose-nunez-b-2026-12-09-133307.pdf");
+    // A name with no letters a file name can hold still says it is an offer's.
+    expect(name("李伟")).toBe("net-sheet-48-heron-lane-offer-2026-12-09-133307.pdf");
+    expect(name("x".repeat(60))).toBe(`net-sheet-48-heron-lane-${"x".repeat(40)}-2026-12-09-133307.pdf`);
+    expect(name()).toBe("net-sheet-48-heron-lane-2026-12-09-133307.pdf");
+  });
+
+  it("(b) a concessions figure kept after its offer changed is said to have changed on the PDF; not once the offer lists it again", async () => {
+    state.offers = [{ ...garcias, concessionsCents: 400_000, updatedAt: on + 1 }];
+    state.sheet = { salePriceCents: 40_500_000, lines: [conc(600_000)], priceFrom: null, concessionsFrom: { ...lineG, kept: true }, updatedAt: 1 };
+    const view = render(sheetUi());
+    expect((await printed()).fromOffer).toEqual(["Seller concessions from The Garcias, as the offer stood on December 9, 2026. The offer has changed since then."]);
+    state.offers = [{ ...garcias, updatedAt: on + 2 }];
+    view.rerender(sheetUi());
+    expect((await printed()).fromOffer).toEqual(["Seller concessions from The Garcias, as the offer stood on December 9, 2026."]);
+  });
+
+  it("M5: until the offers are read, a sheet with a kept figure waits to print and nothing calls its offer removed, for a viewer too", async () => {
+    state.sheet = { salePriceCents: 40_500_000, lines: [conc(600_000)], priceFrom: null, concessionsFrom: { ...lineG, kept: true }, updatedAt: 1 };
+    state.offers = undefined;
+    for (const canEdit of [true, false]) {
+      const view = render(sheetUi(canEdit));
+      expect(button("Download PDF")).toBeDisabled();
+      expect(section().getByText("Checking the offers this sheet's figures came from…")).toBeInTheDocument();
+      fireEvent.click(button("Download PDF"));
+      state.offers = [garcias];
+      view.rerender(sheetUi(canEdit));
+      expect((await printed()).fromOffer).toEqual(["Seller concessions from The Garcias, as the offer stood on December 9, 2026."]);
+      view.unmount();
+      state.offers = undefined;
+    }
+    expect(state.pdf).toHaveBeenCalledTimes(2);
+  });
+
+  it("M5: no sentence about an offer's state, in any kind of sheet, while the offers are still being read", () => {
+    const keptPrice = { ...fromG, kept: { priceCents: 42_000_000, concessionsCents: 600_000, at: 2 } };
+    const sheets = [
+      { salePriceCents: 41_000_000, lines: [conc(600_000)], priceFrom: fromG, concessionsFrom: lineG },
+      { salePriceCents: 41_000_000, lines: [conc(600_000)], priceFrom: keptPrice, concessionsFrom: lineG },
+      { salePriceCents: 41_500_000, lines: [conc(600_000)], priceFrom: fromM, concessionsFrom: lineG },
+      { salePriceCents: 41_500_000, lines: [conc()], priceFrom: fromM, concessionsFrom: null },
+      { salePriceCents: 40_500_000, lines: [conc(600_000)], priceFrom: null, concessionsFrom: lineG },
+      { salePriceCents: 40_500_000, lines: [conc(600_000)], priceFrom: null, concessionsFrom: { ...lineG, kept: true } },
+      { salePriceCents: 41_000_000, lines: [conc(600_000)], priceFrom: fromG },
+    ];
+    state.offers = undefined;
+    for (const sheet of sheets) {
+      state.sheet = { ...sheet, updatedAt: 1 };
+      const view = render(sheetUi());
+      expect(button("Download PDF")).toBeDisabled();
+      expect(screen.getByRole("region", { name: "Seller net sheet" }).textContent).not.toMatch(/removed|withdrawn|changed|now says|now lists|lists no/i);
+      view.unmount();
+    }
+  });
+
+  it("a kept sheet's own offer in the picker says the sheet keeps earlier figures; taking the new ones ends it", () => {
+    state.offers = [{ ...garcias, priceCents: 42_000_000, updatedAt: on + 1 }, mercers];
+    state.sheet = {
+      salePriceCents: 41_000_000, lines: [conc(600_000)], concessionsFrom: lineG, updatedAt: 1,
+      priceFrom: { ...fromG, kept: { priceCents: 42_000_000, concessionsCents: 600_000, at: 2 } },
+    };
+    render(sheetUi());
+    const earlier = "This sheet keeps earlier figures from this offer.";
+    expect(picker().selectedOptions[0].textContent).toBe("The Garcias, $420,000.00");
+    expect(picker()).toHaveAccessibleDescription(expect.stringContaining(earlier));
+    pick("m");
+    expect(section().queryByText(earlier)).not.toBeInTheDocument();
+    expect(section().getByText(notUsed)).toBeInTheDocument();
+    pick("g");
+    fireEvent.click(button("Use this offer's figures"));
+    expect(section().queryByText(earlier)).not.toBeInTheDocument();
+  });
+
+  it("price from one offer and concessions from another: the PDF's heading names both, on two lines; one offer, one line", async () => {
+    state.offers = [garcias, mercers];
+    state.sheet = { salePriceCents: 41_500_000, lines: [conc(600_000)], priceFrom: fromM, concessionsFrom: lineG, updatedAt: 1 };
+    render(sheetUi());
+    const { source } = await printed();
+    expect(source).toEqual({ title: "For the offer from The Mercers", also: "With seller concessions from The Garcias", file: "The Mercers" });
+    expect(netSheetPrintText({ address: "x", salePriceCents: 1, lines: [], preparedOn: new Date(), source })).toMatchObject({
+      source: "For the offer from The Mercers",
+      sourceAlso: "With seller concessions from The Garcias",
+    });
+    cleanup();
+    state.sheet = { salePriceCents: 41_000_000, lines: [conc(600_000)], priceFrom: fromG, concessionsFrom: lineG, updatedAt: 1 };
+    render(sheetUi());
+    expect((await printed()).source).not.toHaveProperty("also");
+    cleanup();
+    // The asking price with an offer's concessions, kept ones included, is not read as no offer's.
+    state.sheet = { salePriceCents: 40_000_000, lines: [conc(600_000)], priceFrom: null, concessionsFrom: { ...lineG, kept: true }, updatedAt: 1 };
+    render(sheetUi());
+    expect((await printed()).source).toMatchObject({ title: "At the asking price", also: "With seller concessions from The Garcias" });
+  });
+
+  it("(c) the asking price is said, from the button or typed, until the price is something else; the picker goes back to nothing", () => {
+    state.offers = [garcias, mercers];
+    render(sheetUi());
+    const asking = "Sale price is the asking price, $400,000.00.";
+    pick("m");
+    fireEvent.click(button("Use this offer's figures"));
+    expect(picker().value).toBe("m");
+    expect(section().queryByText(asking)).not.toBeInTheDocument();
+    fireEvent.click(button(/Use the list price/));
+    expect(section().getByText(asking)).toBeInTheDocument();
+    expect(picker().value).toBe("");
+    fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "399,000" } });
+    expect(section().queryByText(asking)).not.toBeInTheDocument();
+    fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "400,000" } });
+    expect(section().getByText(asking)).toBeInTheDocument();
+  });
+
+  it("(c) an offer at the asking price is that offer's, also while the offers are still being read", () => {
+    const atList = offer("m", "The Mercers", 40_000_000);
+    state.sheet = { salePriceCents: 40_000_000, lines: [], priceFrom: { ...fromM, priceCents: 40_000_000 }, concessionsFrom: null, updatedAt: 1 };
+    const view = render(sheetUi());
+    expect(section().queryByText(/asking price, /)).not.toBeInTheDocument();
+    state.offers = [atList];
+    view.rerender(sheetUi());
+    expect(section().getByText(/^From The Mercers/)).toBeInTheDocument();
+    expect(section().queryByText(/asking price, /)).not.toBeInTheDocument();
+  });
+
+  it("(d) the picker starts on the sheet's own offer, or on nothing; another one shown says it is not used yet", () => {
+    state.offers = [garcias, mercers];
+    const view = render(sheetUi());
+    expect(picker().value).toBe("");
+    expect(button("Use this offer's figures")).toBeDisabled();
+    expect(button("Use this offer's figures")).toHaveAccessibleDescription("Choose an offer first.");
+    pick("g");
+    expect(section().getByText(notUsed)).toBeInTheDocument();
+    fireEvent.click(button("Use this offer's figures"));
+    expect(section().queryByText(notUsed)).not.toBeInTheDocument();
+    pick("m");
+    expect(picker()).toHaveAccessibleDescription(expect.stringContaining(notUsed));
+    expect(section().getByText(/^From The Garcias: sale price/)).toBeInTheDocument();
+    // After a reload the picker is on the offer the figures are from.
+    view.unmount();
+    state.sheet = { salePriceCents: 41_500_000, lines: [conc()], priceFrom: fromM, concessionsFrom: null, updatedAt: 1 };
+    window.sessionStorage.clear();
+    render(sheetUi());
+    expect(picker().value).toBe("m");
+    expect([...picker().options].map((option) => option.value)).toEqual(["g", "m"]);
+    expect(section().queryByText(notUsed)).not.toBeInTheDocument();
+  });
+
+  it("(d) a sheet whose offer was withdrawn leaves the picker on nothing", () => {
+    state.offers = [{ ...garcias, withdrawnAt: on }, mercers];
+    state.sheet = { salePriceCents: 41_000_000, lines: [conc(600_000)], priceFrom: fromG, concessionsFrom: lineG, updatedAt: 1 };
+    render(sheetUi());
+    expect(picker().value).toBe("");
+    expect(section().queryByText(notUsed)).not.toBeInTheDocument();
+  });
+
+  it("(e) what the PDF leaves off is said of what Download makes now, never of the saved sheet behind unsaved figures", () => {
+    state.sheet = { salePriceCents: 42_000_000, lines: [commission, { key: "b", label: "Repairs", credit: false }], updatedAt: 1 };
+    render(sheetUi());
+    expect(section().getByText("1 line with no amount is left off the PDF.")).toBeInTheDocument();
+    fireEvent.change(section().getByLabelText("Amount in dollars, line 2"), { target: { value: "500" } });
+    expect(section().queryByText(/left off the PDF/)).not.toBeInTheDocument();
+    expect(section().getByText("Save first: the PDF shows the saved sheet.")).toBeInTheDocument();
+  });
+
+  it("(f) an offer that lists no concessions: the empty line says so and is not counted as forgotten; ticked or typed, it is as before", () => {
+    state.offers = [garcias, mercers];
+    state.sheet = { salePriceCents: 41_500_000, lines: [commission, conc()], priceFrom: fromM, concessionsFrom: null, updatedAt: 1 };
+    render(sheetUi());
+    expect(section().getByText("The offer lists no seller concessions.")).toBeInTheDocument();
+    expect(section().getByText("none listed")).toBeInTheDocument();
+    expect(section().queryByText("not entered")).not.toBeInTheDocument();
+    expect(section().queryByText(/no amount yet/)).not.toBeInTheDocument();
+    expect(section().getByText("The Seller concessions line is left off the PDF: the offer lists none.")).toBeInTheDocument();
+    fireEvent.click(section().getByLabelText("Show on the PDF as not yet known, line 2"));
+    expect(section().queryByText("The offer lists no seller concessions.")).not.toBeInTheDocument();
+    expect(section().getByText("1 line has no amount yet and is not counted.")).toBeInTheDocument();
+    fireEvent.click(section().getByLabelText("Show on the PDF as not yet known, line 2"));
+    // At a typed price the empty line is nobody's again.
+    fireEvent.change(section().getByLabelText("Sale price"), { target: { value: "405,000" } });
+    expect(section().getByText("1 line has no amount yet and is not counted.")).toBeInTheDocument();
+    cleanup();
+    // Kept figures, and the offer lists concessions now: never said to list none.
+    window.sessionStorage.clear();
+    state.offers = [{ ...mercers, concessionsCents: 400_000, updatedAt: on + 1 }];
+    state.sheet = { ...(state.sheet as object), priceFrom: { ...fromM, kept: { priceCents: 41_500_000, concessionsCents: 400_000, at: 2 } } };
+    render(sheetUi());
+    expect(section().queryByText("The offer lists no seller concessions.")).not.toBeInTheDocument();
+    expect(section().getByText("not entered")).toBeInTheDocument();
+  });
+
+  it("(g) the usual lines are there after an offer filled the concessions first, and keep its figure in its usual place", () => {
+    state.offers = [garcias];
+    render(sheetUi());
+    pick("g");
+    fireEvent.click(button("Use this offer's figures"));
+    fireEvent.click(button("Start with the usual lines"));
+    const labels = section().getAllByLabelText("Description").map((box) => (box as HTMLInputElement).value);
+    expect(labels).toHaveLength(7);
+    expect(labels.filter((label) => label === "Seller concessions")).toHaveLength(1);
+    expect((section().getByLabelText("Amount in dollars, line 6") as HTMLInputElement).value).toBe("6,000");
+    expect(section().getByText("From The Garcias: $6,000.00")).toBeInTheDocument();
+    expect(section().queryByRole("button", { name: "Start with the usual lines" })).not.toBeInTheDocument();
+    // Removing one of them does not bring the button back.
+    fireEvent.click(button("Remove Repairs"));
+    expect(section().queryByRole("button", { name: "Start with the usual lines" })).not.toBeInTheDocument();
+  });
+
+  it("(h) with no figure changed, what is unsaved is named: the choice to keep, or the check of a figure", () => {
+    state.offers = [{ ...garcias, priceCents: 42_000_000, updatedAt: on + 1 }];
+    state.sheet = { salePriceCents: 41_000_000, lines: [conc(600_000)], priceFrom: fromG, concessionsFrom: lineG, updatedAt: 1 };
+    render(sheetUi());
+    fireEvent.click(button("Keep this sheet's figures"));
+    expect(section().getByText("Your choice to keep these figures is not saved yet.")).toBeInTheDocument();
+    expect(section().queryByText("These figures are not saved yet.")).not.toBeInTheDocument();
+    fireEvent.change(section().getByLabelText("Amount in dollars"), { target: { value: "7,000" } });
+    expect(section().getByText("These figures are not saved yet.")).toBeInTheDocument();
+    cleanup();
+    window.sessionStorage.clear();
+    // The concessions alone, kept.
+    state.offers = [{ ...garcias, concessionsCents: 400_000, updatedAt: on + 1 }];
+    state.sheet = { salePriceCents: 40_500_000, lines: [conc(600_000)], priceFrom: null, concessionsFrom: lineG, updatedAt: 1 };
+    render(sheetUi());
+    fireEvent.click(button("Keep $6,000.00 on this sheet"));
+    expect(section().getByText("Your choice to keep these figures is not saved yet.")).toBeInTheDocument();
+    cleanup();
+    window.sessionStorage.clear();
+    // A figure of unknown source, confirmed.
+    state.offers = [mercers];
+    state.sheet = { salePriceCents: 41_500_000, lines: [conc(600_000)], priceFrom: fromM, updatedAt: 1 };
+    render(sheetUi());
+    fireEvent.click(button("This figure is right"));
+    expect(section().getByText("Your check of the Seller concessions figure is not saved yet.")).toBeInTheDocument();
   });
 });
 

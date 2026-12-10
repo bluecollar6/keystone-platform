@@ -74,7 +74,7 @@ describe("offers: the terms as shown", () => {
       "Closing date": "March 5, 2027",
       Contingencies: "Inspection, Financing, HOA documents",
       "Contingency periods and notes": "Inspection 10 days",
-      "Seller credit asked for": "$5,000.00",
+      "Seller concessions": "$5,000.00",
       Escalation: "Up to $450,000.00, in steps of $1,000.00",
       Notes: "Pre-approval attached",
     });

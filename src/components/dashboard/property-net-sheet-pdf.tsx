@@ -13,6 +13,10 @@ import {
 
 export type NetSheetPrint = {
   address: string;
+  /** The street line alone, for the file name; the address when absent. */
+  street?: string;
+  /** What this copy is for (an offer, the asking price, a price): under the title, and in the file name. */
+  source?: { title: string; also?: string; file: string } | null;
   sellerName?: string | null;
   salePriceCents: number;
   lines: NetSheetLine[];
@@ -29,12 +33,23 @@ export function preparedAt(when: Date): string {
   return `${day}, ${time}`;
 }
 
+/** Letters, digits and hyphens only, for a file name; accents are dropped, not the letters under them. */
+const fileWords = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
 /**
  * "net-sheet-7-egret-court-2026-12-08-133307.pdf": the address and the second it was made (local time), so two
- * versions made in the same minute never share a name.
+ * versions made in the same minute never share a name. `source` (who a net sheet is for) goes after the address.
  */
-export function pdfFileName(kind: string, address: string, when: Date): string {
-  const place = address.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "property";
+export function pdfFileName(kind: string, address: string, when: Date, source?: string): string {
+  const place = [fileWords(address) || "property", source === undefined ? "" : fileWords(source).slice(0, 40).replace(/-$/, "") || "offer"]
+    .filter(Boolean)
+    .join("-");
   const two = (value: number) => String(value).padStart(2, "0");
   const stamp = `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())}-${two(when.getHours())}${two(when.getMinutes())}${two(when.getSeconds())}`;
   return `${kind}-${place}-${stamp}.pdf`;
@@ -45,12 +60,14 @@ export function pdfFileName(kind: string, address: string, when: Date): string {
  * line and the agent's own contact block: no tax rate, no county custom, no advice, no platform name. Lines with
  * no amount are left off (they are not counted), unless the agent asked for one to print as not yet known.
  */
-export function netSheetPrintText({ address, sellerName, salePriceCents, lines, agent, preparedOn, fromOffer }: NetSheetPrint) {
+export function netSheetPrintText({ address, sellerName, salePriceCents, lines, agent, preparedOn, fromOffer, source }: NetSheetPrint) {
   const totals = netSheetTotals(salePriceCents, lines);
   const net = totals.netCents ?? 0;
   return {
     title: "Seller net sheet",
-    // Which offer it is for, so two copies for two offers can be told apart.
+    // Which offer it is for, so two copies for two offers can be told apart at a glance; the details are below.
+    source: source?.title.trim() || null,
+    sourceAlso: source?.also?.trim() || null,
     fromOffer: (fromOffer ?? []).map((line) => line.trim()).filter(Boolean),
     address,
     preparedFor: sellerName?.trim() ? `Prepared for ${sellerName.trim()}` : null,
@@ -89,6 +106,8 @@ export async function downloadNetSheetPdf(input: NetSheetPrint): Promise<void> {
     page: { paddingTop: 56, paddingHorizontal: 56, paddingBottom: 150, fontFamily: "Helvetica", fontSize: 11, color: INK, backgroundColor: "#FFFFFF" },
     eyebrow: { fontSize: 8, letterSpacing: 2, color: GOLD, marginBottom: 6 },
     title: { fontFamily: "Times-Roman", fontSize: 26, color: FOREST },
+    source: { fontSize: 14, color: INK, marginTop: 6 },
+    sourceAlso: { fontSize: 11, color: INK, marginTop: 3 },
     rule: { width: 48, height: 1, backgroundColor: GOLD, marginTop: 10, marginBottom: 14 },
     meta: { fontSize: 10, color: MUTED, marginBottom: 2 },
     table: { marginTop: 22 },
@@ -105,10 +124,12 @@ export async function downloadNetSheetPdf(input: NetSheetPrint): Promise<void> {
     agentLine: { fontSize: 9, color: MUTED, marginBottom: 2 },
   });
   const SheetDocument = () => (
-    <Document title={`Seller net sheet, ${text.address}`}>
+    <Document title={[text.title, text.source, text.address].filter(Boolean).join(", ")}>
       <Page size="LETTER" style={styles.page}>
         <Text style={styles.eyebrow}>ESTIMATE</Text>
         <Text style={styles.title}>{text.title}</Text>
+        {text.source ? <Text style={styles.source}>{text.source}</Text> : null}
+        {text.sourceAlso ? <Text style={styles.sourceAlso}>{text.sourceAlso}</Text> : null}
         <View style={styles.rule} />
         {text.fromOffer.map((line) => (
           <Text key={line} style={styles.meta}>
@@ -153,7 +174,7 @@ export async function downloadNetSheetPdf(input: NetSheetPrint): Promise<void> {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = pdfFileName("net-sheet", text.address, input.preparedOn);
+  link.download = pdfFileName("net-sheet", input.street?.trim() || text.address, input.preparedOn, input.source?.file);
   link.click();
   // As the flyer does: the browser may still be reading the file just after the click.
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);

@@ -436,6 +436,22 @@ function keptLine(label: string, from: PriceFrom, day: string, now: OfferFigures
   return `This sheet keeps the figures from ${label} as of ${day}: ${join(ours)}. The offer now says ${join(theirs)}.`;
 }
 
+/**
+ * An offer's name inside a sentence. A label may be "Offer 2" or the buyers ("The Garcias"), and "The Garcias is
+ * withdrawn" reads wrong: a name that is not already "Offer ..." is said as "the offer from The Garcias".
+ */
+export const offerNamed = (label: string) => (/^offer\b/i.test(label.trim()) ? label : `the offer from ${label}`);
+/** The same at the start of a sentence. */
+export const sentenceStart = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
+/**
+ * What became of the offer after its figures were taken, on the PDF. "Changed" quotes no new figures: the offer can
+ * change again after the PDF is made, and "has changed since then" stays true.
+ */
+export type OfferSince = "withdrawn" | "removed" | "changed";
+const sinceWords = (since?: OfferSince) =>
+  since === "changed" ? " The offer has changed since then." : since ? ` The offer has since been ${since}.` : "";
+
 /** The words for a net sheet taken from an offer, in one place (the screen and the tests read them from here). */
 export const NET_SHEET_FROM_OFFER = {
   choose: "Use an offer's figures",
@@ -515,16 +531,39 @@ export const NET_SHEET_FROM_OFFER = {
   keepRefused: "That offer changed again while you were choosing. Choose again which figures this sheet uses.",
   offerGone: "That offer is no longer on this property. Choose an offer again, or type the price.",
   /** Under a greyed Save, while figures used here and not saved changed on their offer since. */
-  chooseBeforeSave: (label: string) => `Choose above first: ${label} changed after you used its figures here.`,
+  chooseBeforeSave: (label: string) => `Choose above first: ${offerNamed(label)} changed after you used its figures here.`,
   /** The same, when the offer was also withdrawn meanwhile: nothing above to choose, so the way out is said. */
-  withdrawnBeforeSave: (label: string) => `${label} changed and was withdrawn after you used its figures here. Use the list price, or type another.`,
+  withdrawnBeforeSave: (label: string) => `${sentenceStart(offerNamed(label))} changed and was withdrawn after you used its figures here. Use the list price, or type another.`,
   concessionsWithdrawnBeforeSave: (label: string) =>
-    `${label} changed and was withdrawn after you used its seller concessions here. Type the Seller concessions figure yourself, or empty that line.`,
-  // The PDF says which offer, under its title: true in every state. Never the escalation.
-  pdfPrice: (label: string, day: string, withConcessions: boolean, gone?: "withdrawn" | "removed") =>
-    `Sale price${withConcessions ? " and seller concessions" : ""} from ${label}, as the offer stood on ${day}.${gone ? ` The offer has since been ${gone}.` : ""}`,
-  pdfConcessions: (label: string, day: string, gone?: "withdrawn" | "removed") =>
-    `Seller concessions from ${label}, as the offer stood on ${day}.${gone ? ` The offer has since been ${gone}.` : ""}`,
+    `${sentenceStart(offerNamed(label))} changed and was withdrawn after you used its seller concessions here. Type the Seller concessions figure yourself, or empty that line.`,
+  // The PDF says which offer, in its details: true in every state. Never the escalation.
+  pdfPrice: (label: string, day: string, withConcessions: boolean, since?: OfferSince) =>
+    `Sale price${withConcessions ? " and seller concessions" : ""} from ${label}, as the offer stood on ${day}.${sinceWords(since)}`,
+  pdfConcessions: (label: string, day: string, since?: OfferSince) =>
+    `Seller concessions from ${label}, as the offer stood on ${day}.${sinceWords(since)}`,
+  // Right under the PDF's title: what this copy is for. The seller reads it, so a typed price is never "you typed".
+  pdfForOffer: (label: string) => `For ${offerNamed(label)}`,
+  /** A second line under it, when the concessions are from an offer the price is not from. */
+  pdfAlsoConcessions: (label: string) => `With seller concessions from ${label}`,
+  pdfForAsking: "At the asking price",
+  pdfForPrice: (cents: number) => `At a sale price of ${formatCents(cents)}`,
+  /** On the screen and the PDF, while the price is the list price and no offer's. */
+  askingPrice: (cents: number) => `Sale price is the asking price, ${formatCents(cents)}.`,
+  /** The picker shows an offer the sheet is not using. */
+  notUsedYet: "Not used yet: press Use this offer's figures.",
+  /** The picker shows the sheet's own offer, whose figures changed after the agent kept the sheet's. */
+  keepsEarlier: "This sheet keeps earlier figures from this offer.",
+  chooseOne: "Choose an offer",
+  chooseOneFirst: "Choose an offer first.",
+  /** The line is empty because the offer lists none: not a figure the agent forgot. */
+  noneListed: "The offer lists no seller concessions.",
+  noneListedShort: "none listed",
+  noneListedPdf: "The Seller concessions line is left off the PDF: the offer lists none.",
+  // Under Save: what is not saved yet, when no figure changed.
+  unsavedFigures: "These figures are not saved yet.",
+  unsavedKeep: "Your choice to keep these figures is not saved yet.",
+  unsavedCheck: "Your check of the Seller concessions figure is not saved yet.",
+  unsavedSource: "Where these figures came from is not saved yet.",
   /** Under a greyed Save while a gone offer's line shows. */
   nothingToSave: "Nothing to save yet: change a figure, then save.",
 } as const;

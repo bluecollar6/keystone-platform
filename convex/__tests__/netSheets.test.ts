@@ -310,6 +310,9 @@ describe("seller net sheet: from an offer", () => {
     expect(NET_SHEET_FROM_OFFER.pdfPrice("Offer 2", day, false, "withdrawn")).toBe(
       "Sale price from Offer 2, as the offer stood on December 8, 2026. The offer has since been withdrawn.",
     );
+    expect(NET_SHEET_FROM_OFFER.pdfPrice("The Garcias", day, true, "changed")).toBe(
+      "Sale price and seller concessions from The Garcias, as the offer stood on December 8, 2026. The offer has changed since then.",
+    );
     expect(NET_SHEET_FROM_OFFER.pdfConcessions("The Garcias", day, "removed")).toBe(
       "Seller concessions from The Garcias, as the offer stood on December 8, 2026. The offer has since been removed.",
     );

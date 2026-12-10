@@ -48,6 +48,7 @@ import {
   type ConcessionsMemory,
   type NetSheetLine,
   type OfferFigures,
+  type OfferSince,
   type OfferNow,
   type PriceFrom,
   type PriceFromStatus,
@@ -308,6 +309,7 @@ function NetSheetEditor({
     setCheck(null);
     setChecked(false);
     setTouched(new Set());
+    setPicked("");
   };
   // Saved again (here, in another tab or by a teammate). With no edits since the boxes were filled, show the new
   // copy; with edits, keep them and say so below. Adjusted while rendering, as React advises, not in an effect.
@@ -348,14 +350,20 @@ function NetSheetEditor({
     sourceMoved ||
     (savedLine === "unknown" && memory.known) ||
     (priceSuperseded && savedFrom !== null && sheet.salePriceCents === savedFrom.priceCents);
+  // What is unsaved, when no figure changed: a choice about where the figures came from, not "these figures".
+  const unsavedWords = !same(sheet, saved)
+    ? NET_SHEET_FROM_OFFER.unsavedFigures
+    : choice?.keep || (keptNow && keptNow.offerId !== savedKept?.offerId)
+      ? NET_SHEET_FROM_OFFER.unsavedKeep
+      : savedLine === "unknown" && memory.known && !choice && !sourceMoved
+        ? NET_SHEET_FROM_OFFER.unsavedCheck
+        : NET_SHEET_FROM_OFFER.unsavedSource;
   const unreadable = rows.filter((row) => sheet.errors[`${row.key}-value`]).length;
   const needsPrice =
     sheet.salePriceCents === null ? sheet.lines.filter((line) => line.percentHundredths !== undefined).length : 0;
-  const empty = totals.blank - unreadable - needsPrice;
-  // What the PDF (made from the saved sheet) leaves off.
-  const savedBlank = saved?.salePriceCents ? netSheetTotals(saved.salePriceCents, saved.lines).lines.filter(({ cents }) => cents === null) : [];
-  const printsUnknown = savedBlank.filter(({ line }) => line.showUnknown).length;
-  const leftOff = savedBlank.length - printsUnknown;
+  // What Download leaves off: said only while nothing is unsaved, when the boxes are what it prints.
+  const blankLines = totals.lines.filter(({ cents }) => cents === null);
+  const printsUnknown = blankLines.filter(({ line }) => line.showUnknown).length;
 
   // Keep the unsaved figures in this tab; forget them once they match what is saved.
   useEffect(() => {
@@ -387,6 +395,20 @@ function NetSheetEditor({
         NET_SHEET_MAX_LINES,
       ),
     );
+
+  // Nothing in the costs yet but, at most, the Seller concessions line an offer filled in and lines never typed in.
+  const onlyConcessions = rows.every(
+    (row) => concessionsLineAt([row.label]) === 0 || (!row.label.trim() && !row.value.trim()),
+  );
+  /** The usual lines, the Seller concessions line already here (with its figure) in its usual place among them. */
+  const addUsualLines = () =>
+    setRows((current) => {
+      const at = concessionsLineAt(current.map((row) => row.label));
+      const usual = NET_SHEET_STARTER_LABELS.map((label): Row =>
+        label === CONCESSIONS_LABEL && at >= 0 ? current[at] : { key: newKey(), label, credit: false, percent: false, value: "" },
+      );
+      return [...usual, ...current.filter((_, index) => index !== at)].slice(0, NET_SHEET_MAX_LINES);
+    });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -473,6 +495,8 @@ function NetSheetEditor({
     setChoice({ offerId: offer._id, label: offer.label, take: figuresOf(offer, offer.updatedAt) });
     setEmptied(was);
     setCheck(null);
+    // The sheet is from this offer now, so the picker follows the sheet.
+    setPicked("");
   }
   /** A price typed by hand: the offer's while it equals the remembered offer's price (a slip and back), else nobody's. */
   const typePrice = (text: string) => setPriceText(text);
@@ -486,6 +510,7 @@ function NetSheetEditor({
     setPriceSuperseded(true);
     setEmptied(null);
     setCheck(null);
+    setPicked("");
     if (lineNow.kind === "from") {
       const next = emptyConcessions(rows);
       setRows(next);
@@ -531,10 +556,14 @@ function NetSheetEditor({
   // Any change the agent makes to a line whose source was not known makes it theirs for good: they looked at it (S10).
   if (!memory.known && lineSignature(sheet.lines) !== memory.baseline) setMemory({ ...memory, known: true });
   const concessionsAt = concessionsLineAt(rows.map((row) => row.label));
+  // For names and for the picker only. Where an offer stands is asked of the two below, never of this list: while the
+  // offers are still being read it is empty, and an offer not in it would be said to be removed (M5).
   const offersNow = offerList ?? [];
+  const priceOfferStatus = (source: PriceFrom) => (offerList === undefined ? null : priceFromStatus(source, offerList));
+  const concessionsOfferStatus = (source: ConcessionsFrom) => (offerList === undefined ? null : concessionsStatus(source, offerList));
   /** An offer's name now, while it exists (it may have been renamed); the name it had, once it is gone. */
   const labelNow = (offerId: string, label: string) => offersNow.find((offer) => offer._id === offerId)?.label ?? label;
-  const sourceStatus = heldSource && offerList !== undefined ? concessionsStatus(heldSource, offersNow) : null;
+  const sourceStatus = heldSource ? concessionsOfferStatus(heldSource) : null;
   const sourceGone = sourceStatus && (sourceStatus.kind === "removed" || sourceStatus.kind === "withdrawn") ? sourceStatus.kind : null;
   /** What Save sends about the line: kept, taken here, not known, or the agent's (null). */
   const sendConcessions: { offerId: Id<"propertyOffers">; take?: { termsAt: number }; keep?: true } | null | "unknown" = (() => {
@@ -553,7 +582,6 @@ function NetSheetEditor({
 
   // Where the sheet's price came from, and where that offer stands now (only while the price is still the one taken).
   const standing = offersNow.filter((offer) => offer.withdrawnAt === undefined);
-  const pickedOffer = standing.find((offer) => offer._id === picked) ?? standing[0];
   // Where the price came from: the figures just taken, the saved ones kept as just chosen, or the saved ones (not once
   // another offer or the list price was used here). Said only while the box holds that price.
   const from: PriceFrom | null = choice?.take
@@ -563,14 +591,36 @@ function NetSheetEditor({
       : priceSuperseded
         ? null
         : savedFrom;
-  const fromStatus = from && offerList !== undefined ? priceFromStatus(from, offersNow) : null;
+  const fromStatus = from ? priceOfferStatus(from) : null;
   const shownFrom = from && fromStatus && sheet.salePriceCents === from.priceCents ? { from, status: fromStatus } : null;
+  // The picker shows the offer the sheet is from, or nothing; another one only while the agent is choosing it.
+  const inUse = standing.find((offer) => offer._id === shownFrom?.from.offerId);
+  const pickedOffer = standing.find((offer) => offer._id === picked) ?? inUse;
+  const notUsedYet = pickedOffer !== undefined && pickedOffer !== inUse;
+  // The sheet's own offer, which says something else now: the option shows its new price, the sheet the earlier one.
+  const keepsEarlier = pickedOffer !== undefined && pickedOffer === inUse && shownFrom?.status.kind === "kept";
+  // The list price, and no offer's (while the offers are being read, an offer's price is not called the asking price).
+  const atAsking =
+    sheet.salePriceCents !== null &&
+    sheet.salePriceCents === listPriceCents &&
+    !shownFrom &&
+    !(offerList === undefined && from?.priceCents === sheet.salePriceCents);
+  // The Seller concessions line is empty because the offer the price is from lists none: nothing was forgotten.
+  const noneListed =
+    lineNow.kind === "empty" &&
+    rows[concessionsAt]?.unknown !== true &&
+    shownFrom !== null &&
+    shownFrom.from.concessionsCents === undefined &&
+    (shownFrom.status.kind === "same" || shownFrom.status.kind === "kept" || shownFrom.status.kind === "withdrawn") &&
+    shownFrom.status.offer.concessionsCents === undefined;
+  const empty = totals.blank - unreadable - needsPrice - (noneListed ? 1 : 0);
+  const leftOff = blankLines.length - printsUnknown - (noneListed ? 1 : 0);
   // The line's offer changed its concessions; the price's own "changed" covers it when both are that offer's.
   // An unsaved take or keep, or a concessions figure taken here, whose offer was edited elsewhere without changing
   // these figures: still exactly the offer's, so it follows the offer's time (a change to the figures asks instead,
   // as for a saved sheet). Adjusted while rendering, as React advises.
   // S12: a keep not saved yet, whose offer now says what the sheet says again: nothing is left to keep or choose.
-  if (choice?.keep && savedFrom && offerList !== undefined && priceFromStatus(savedFrom, offersNow).kind === "same") setChoice(null);
+  if (choice?.keep && savedFrom && priceOfferStatus(savedFrom)?.kind === "same") setChoice(null);
   else if (choice && offerList !== undefined) {
     const offer = offersNow.find((each) => each._id === choice.offerId);
     const figures = choice.take ?? choice.keep;
@@ -589,8 +639,7 @@ function NetSheetEditor({
     savedSourceNow &&
     savedSourceNow.offerId === lineNow.keptFrom.offerId &&
     savedSourceNow.cents === lineNow.cents &&
-    offerList !== undefined &&
-    concessionsStatus(savedSourceNow, offersNow).kind === "same"
+    concessionsOfferStatus(savedSourceNow)?.kind === "same"
   ) {
     setMemory({ source: savedSourceNow, baseline: memory.baseline, known: true });
   }
@@ -605,7 +654,7 @@ function NetSheetEditor({
   const concessionsChanged =
     sourceStatus?.kind === "changed" && !(shownFrom && shownFrom.from.offerId === heldSource?.offerId) ? sourceStatus.offer : null;
   // The PDF is the saved sheet: while its offer changed and nobody chose, it is not printed at the old figures.
-  const savedStatus = savedFrom && offerList !== undefined ? priceFromStatus(savedFrom, offersNow) : null;
+  const savedStatus = savedFrom ? priceOfferStatus(savedFrom) : null;
   const offerLock = savedStatus?.kind === "changed" && saved?.salePriceCents === savedFrom?.priceCents;
 
   /** Where the price came from and where that offer stands now, in words; the choice when it changed. */
@@ -686,13 +735,17 @@ function NetSheetEditor({
 
   // The PDF is the saved sheet: while the offer its concessions came from changed them and nobody chose, it waits.
   const savedSource = savedMemory.source;
-  const savedSourceStatus = savedSource && offerList !== undefined ? concessionsStatus(savedSource, offersNow) : null;
+  const savedSourceStatus = savedSource ? concessionsOfferStatus(savedSource) : null;
   const savedPriceIsOffers = Boolean(savedFrom && saved?.salePriceCents === savedFrom.priceCents);
   const concessionsLock =
     savedSourceStatus?.kind === "changed" && !(savedPriceIsOffers && savedFrom?.offerId === savedSource?.offerId) ? savedSource : null;
   // Until the offers are read, whether a saved sheet's offer changed is not known: the PDF waits.
-  const checking = offerList === undefined && Boolean(savedFrom || savedSource);
-  const gone = (status: { kind: string } | null) => (status?.kind === "withdrawn" || status?.kind === "removed" ? (status.kind as "withdrawn" | "removed") : undefined);
+  // A figure the agent kept names its offer too (M5).
+  const savedRecord = savedKept && saved?.concessionsFrom?.kept ? saved.concessionsFrom : null;
+  const checking = offerList === undefined && Boolean(savedFrom || savedSource || savedRecord);
+  // "Kept" is a sheet whose figures the agent kept after the offer changed: to the seller, the offer has changed.
+  const since = (status: { kind: string } | null): OfferSince | undefined =>
+    status?.kind === "withdrawn" || status?.kind === "removed" ? status.kind : status?.kind === "kept" || status?.kind === "changed" ? "changed" : undefined;
 
   /**
    * The PDF's lines naming the offers, true in every state: the price's offer while the saved price is its own (with
@@ -705,12 +758,40 @@ function NetSheetEditor({
     if (savedFrom && savedStatus && savedPriceIsOffers && savedStatus.kind !== "changed") {
       priceOffer = savedFrom.offerId;
       const both = savedSource?.offerId === savedFrom.offerId;
-      said.push(NET_SHEET_FROM_OFFER.pdfPrice(labelNow(savedFrom.offerId, savedFrom.label), dayOf(savedFrom.termsAt), both, gone(savedStatus)));
+      said.push(NET_SHEET_FROM_OFFER.pdfPrice(labelNow(savedFrom.offerId, savedFrom.label), dayOf(savedFrom.termsAt), both, since(savedStatus)));
+    } else if (saved?.salePriceCents && saved.salePriceCents === listPriceCents) {
+      said.push(NET_SHEET_FROM_OFFER.askingPrice(saved.salePriceCents));
     }
     if (savedSource && savedSource.offerId !== priceOffer) {
-      said.push(NET_SHEET_FROM_OFFER.pdfConcessions(labelNow(savedSource.offerId, savedSource.label), dayOf(savedSource.termsAt), gone(savedSourceStatus)));
+      said.push(NET_SHEET_FROM_OFFER.pdfConcessions(labelNow(savedSource.offerId, savedSource.label), dayOf(savedSource.termsAt), since(savedSourceStatus)));
+    }
+    // A figure the agent kept after its offer changed: the seller is told where it came from, and that it changed.
+    if (savedRecord) {
+      said.push(
+        NET_SHEET_FROM_OFFER.pdfConcessions(
+          labelNow(savedRecord.offerId, savedRecord.label),
+          dayOf(savedRecord.termsAt),
+          since(concessionsOfferStatus(savedRecord)),
+        ),
+      );
     }
     return said;
+  }
+
+  /** What the PDF is for, right under its title and in its file name: an offer, the asking price, or a price. */
+  function pdfSource(cents: number): { title: string; also?: string; file: string } {
+    // Seller concessions from an offer the price is not from: a second line, so the copy is not read as one offer's.
+    const other = savedSource ?? savedRecord;
+    const also =
+      other && !(savedPriceIsOffers && savedFrom?.offerId === other.offerId)
+        ? { also: NET_SHEET_FROM_OFFER.pdfAlsoConcessions(labelNow(other.offerId, other.label)) }
+        : {};
+    if (savedFrom && savedPriceIsOffers) {
+      const label = labelNow(savedFrom.offerId, savedFrom.label);
+      return { title: NET_SHEET_FROM_OFFER.pdfForOffer(label), ...also, file: label };
+    }
+    if (cents === listPriceCents) return { title: NET_SHEET_FROM_OFFER.pdfForAsking, ...also, file: "asking price" };
+    return { title: NET_SHEET_FROM_OFFER.pdfForPrice(cents), ...also, file: `at ${centsForBox(cents).replace(/,/g, "")}` };
   }
 
   async function download() {
@@ -720,6 +801,8 @@ function NetSheetEditor({
       const { downloadNetSheetPdf } = await import("@/components/dashboard/property-net-sheet-pdf");
       await downloadNetSheetPdf({
         address,
+        street: property.address,
+        source: pdfSource(saved.salePriceCents),
         sellerName,
         salePriceCents: saved.salePriceCents,
         lines: saved.lines,
@@ -778,6 +861,7 @@ function NetSheetEditor({
       {/* Where the price came from: said while the sale price is still that offer's. */}
       <div role="status" className="text-sm">
         {shownFrom ? fromLines(shownFrom.from, shownFrom.status) : null}
+        {atAsking && listPriceCents ? <p className="mt-3">{NET_SHEET_FROM_OFFER.askingPrice(listPriceCents)}</p> : null}
         {/* The list price emptied an offer's concessions, or left a figure of unknown source: said while it still is so. */}
         {emptied && !choice?.take && lineNow.kind === "empty" ? <p className="mt-3">{NET_SHEET_FROM_OFFER.listPriceEmptied(emptied)}</p> : null}
         {check && !choice?.take && lineNow.kind === "unknown" ? <p className="mt-3">{NET_SHEET_FROM_OFFER.listPriceCheck(lineNow.cents)}</p> : null}
@@ -812,25 +896,44 @@ function NetSheetEditor({
           </div>
         ) : null}
       </div>
-      {canEdit && pickedOffer ? (
+      {canEdit && standing.length > 0 ? (
         <div className="mt-5 max-w-md">
           <Label htmlFor="net-sheet-offer">{NET_SHEET_FROM_OFFER.choose}</Label>
           <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
             <NativeSelect
               id="net-sheet-offer"
-              value={pickedOffer._id}
-              aria-describedby="net-sheet-offer-help"
+              value={pickedOffer?._id ?? ""}
+              aria-describedby={notUsedYet || keepsEarlier ? "net-sheet-offer-note net-sheet-offer-help" : "net-sheet-offer-help"}
               onChange={(e) => setPicked(e.target.value)}
             >
+              {inUse ? null : <option value="">{NET_SHEET_FROM_OFFER.chooseOne}</option>}
               {standing.map((offer) => (
                 <option key={offer._id} value={offer._id}>
                   {NET_SHEET_FROM_OFFER.option(offer.label, offer.priceCents)}
                 </option>
               ))}
             </NativeSelect>
-            <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => takeOffer(pickedOffer)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 sm:min-h-9"
+              disabled={!pickedOffer}
+              aria-describedby={pickedOffer ? undefined : "net-sheet-offer-first"}
+              onClick={() => pickedOffer && takeOffer(pickedOffer)}
+            >
               {NET_SHEET_FROM_OFFER.use}
             </Button>
+          </div>
+          <div aria-live="polite" className="text-sm">
+            {notUsedYet || keepsEarlier ? (
+              <p id="net-sheet-offer-note" className="mt-1.5">
+                {notUsedYet ? NET_SHEET_FROM_OFFER.notUsedYet : NET_SHEET_FROM_OFFER.keepsEarlier}
+              </p>
+            ) : !pickedOffer ? (
+              <p id="net-sheet-offer-first" className="mt-1.5 text-muted-foreground">
+                {NET_SHEET_FROM_OFFER.chooseOneFirst}
+              </p>
+            ) : null}
           </div>
           <p id="net-sheet-offer-help" className="mt-1.5 text-sm text-muted-foreground">
             {NET_SHEET_FROM_OFFER.help}
@@ -917,6 +1020,9 @@ function NetSheetEditor({
                         {NET_SHEET_FROM_OFFER.concessionsFrom(labelNow(heldSource.offerId, heldSource.label), heldSource.cents)}
                       </p>
                     ) : null}
+                    {noneListed && index === concessionsAt ? (
+                      <p className="mt-1.5 text-sm text-muted-foreground">{NET_SHEET_FROM_OFFER.noneListed}</p>
+                    ) : null}
                     {/* A second line called Seller concessions: only the first is ever an offer's. */}
                     {index !== concessionsAt && concessionsLineAt([row.label]) === 0 ? (
                       <p className="mt-1.5 text-sm text-muted-foreground">
@@ -968,6 +1074,8 @@ function NetSheetEditor({
                         <span className="text-muted-foreground">Needs the sale price</span>
                       ) : row.unknown ? (
                         <span className="text-muted-foreground">not yet known</span>
+                      ) : noneListed && index === concessionsAt ? (
+                        <span className="text-muted-foreground">{NET_SHEET_FROM_OFFER.noneListedShort}</span>
                       ) : (
                         <span className="text-muted-foreground">not entered</span>
                       )}
@@ -993,8 +1101,8 @@ function NetSheetEditor({
 
         {canEdit ? (
           <div className="mt-4 flex flex-wrap gap-2">
-            {rows.length === 0 ? (
-              <Button type="button" variant="outline" onClick={() => add(NET_SHEET_STARTER_LABELS)}>
+            {onlyConcessions ? (
+              <Button type="button" variant="outline" onClick={addUsualLines}>
                 Start with the usual lines
               </Button>
             ) : null}
@@ -1065,7 +1173,7 @@ function NetSheetEditor({
           {printing ? "Making the PDF…" : "Download PDF"}
         </Button>
       </div>
-      {canEdit && changed ? <p className="mt-2 text-sm">These figures are not saved yet.</p> : null}
+      {canEdit && changed ? <p className="mt-2 text-sm">{unsavedWords}</p> : null}
       {canEdit && mustChoose ? (
         <p id="net-sheet-must-choose" className="mt-2 text-sm text-muted-foreground">
           {/* Withdrawn meanwhile: there is nothing above to choose, so the way out is said here (S12). */}
@@ -1084,11 +1192,12 @@ function NetSheetEditor({
       {canEdit && rows.length > 0 && !priceText.trim() ? (
         <p className="mt-2 text-sm">The sale price is empty: the PDF cannot be made without it.</p>
       ) : null}
-      {saved?.salePriceCents && (printsUnknown > 0 || leftOff > 0) ? (
+      {saved?.salePriceCents && !changed && (printsUnknown > 0 || leftOff > 0 || noneListed) ? (
         <p className="mt-2 text-sm text-muted-foreground">
           {[
             printsUnknown > 0 ? `${printsUnknown} ${printsUnknown === 1 ? "line prints" : "lines print"} as not yet known.` : "",
             leftOff > 0 ? `${leftOff} ${leftOff === 1 ? "line with no amount is" : "lines with no amount are"} left off the PDF.` : "",
+            noneListed ? NET_SHEET_FROM_OFFER.noneListedPdf : "",
           ]
             .filter(Boolean)
             .join(" ")}

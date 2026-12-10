@@ -305,6 +305,9 @@ describe("offers: withdrawn", () => {
     fireEvent.click(table.getByRole("button", { name: "Mark Offer 3 withdrawn" }));
     await waitFor(() => expect(callsTo("propertyOffers:withdraw")).toEqual([{ id: "o2", withdrawn: false }, { id: "o3", withdrawn: true }]));
     expect(toast.success).toHaveBeenCalledWith("Offer 3 is marked withdrawn.");
+    // Buyers' names are often plural: the offer is withdrawn, not they.
+    expect(OFFER_WITHDRAWN.marked("The Okonkwos")).toBe("The offer from The Okonkwos is marked withdrawn.");
+    expect(OFFER_WITHDRAWN.unmarked("The Okonkwos")).toBe("The offer from The Okonkwos is no longer withdrawn.");
     for (const control of [...table.getAllByRole("button"), ...table.getAllByRole("checkbox").map((box) => box.closest("label")!)]) {
       expect(control.className).toMatch(/(^| )min-h-11( |$)/);
     }
