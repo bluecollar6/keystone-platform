@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { TAG_LIMITS, TAG_SEPARATE_HINT, cleanTags, joinTags, tagKey, tagsFromText, tagsToStore, withTags } from "../lib/tagText";
+import {
+  TAG_LIMITS,
+  TAG_SEPARATE_HINT,
+  cleanTags,
+  inKnownSpelling,
+  joinTags,
+  knownSpellings,
+  tagKey,
+  tagSuggestions,
+  tagsFromText,
+  tagsToStore,
+  withTags,
+} from "../lib/tagText";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 // Tags typed with commas are separate tags, read one way everywhere (E-f2).
@@ -114,7 +126,7 @@ describe("the reviewer's fix: a contact's own tags are left exactly as stored; o
 
   it("caps: 60 characters a tag and 50 tags a contact, for added tags only; a sign-in is never refused", async () => {
     expect(TAG_LIMITS.tooLong).toBe("A tag can be at most 60 characters.");
-    expect(TAG_LIMITS.tooMany).toBe("A contact can have at most 50 tags. Remove one before adding another.");
+    expect(TAG_LIMITS.tooMany).toBe("A contact can have at most 50 tags. Remove some before adding another.");
     const { user, id, tagsNow } = await withOldTags();
     await expect(user.mutation(api.contacts.updateTags, { id, tags: [...OLD, "x".repeat(61)] })).rejects.toThrow(TAG_LIMITS.tooLong);
     await user.mutation(api.contacts.updateTags, { id, tags: [...OLD, "x".repeat(60)] });
@@ -142,5 +154,56 @@ describe("the reviewer's fix: a contact's own tags are left exactly as stored; o
     expect(tagsToStore(["Seller", "Buyer"], ["Buyer"])).toEqual(["Seller", "Buyer"]);
     expect(tagsToStore(["buyer", "Buyer"], ["Buyer"])).toEqual(["Buyer"]);
     expect(withTags(["Buyer, VIP", "buyer"], "BUYER, Seller")).toEqual(["Buyer, VIP", "buyer", "Seller"]);
+  });
+});
+
+describe("E-f3: the workspace's own tags, suggested and kept in one spelling", () => {
+  it("a typed tag the workspace already has (capitals and spacing aside) takes its spelling; the most used wins", () => {
+    const known = knownSpellings([{ name: "buyer", count: 1 }, { name: "Buyer", count: 5 }, { name: "Past Client", count: 0 }]);
+    expect(known).toEqual(["Buyer", "buyer", "Past Client"]);
+    expect(inKnownSpelling(["BUYER", "past   client", "Golf"], known)).toEqual(["Buyer", "Past Client", "Golf"]);
+    // "buyer" is itself in use, so it stays as typed (SF2); "BUYER" is not, so it takes the most used spelling.
+    expect(withTags(["SOI"], "buyer, soi, Golf", known)).toEqual(["SOI", "buyer", "Golf"]);
+    expect(withTags(["SOI"], "BUYER", known)).toEqual(["SOI", "Buyer"]);
+    // The contact's own spelling still comes first.
+    expect(withTags(["buyer"], "BUYER", known)).toEqual(["buyer"]);
+  });
+
+  it("suggests the tags the contact has not got, whatever the capitals", () => {
+    expect(tagSuggestions([{ name: "Buyer" }, { name: "Past Client" }, { name: "SOI" }], ["soi", "BUYER"])).toEqual(["Past Client"]);
+  });
+
+  it("SF2: a tag typed in a spelling already in use stays as typed, even where another spelling is used more", () => {
+    const known = knownSpellings([{ name: "buyer", count: 5 }, { name: "Buyer", count: 3 }, { name: "VIP", count: 1 }, { name: "vip", count: 4 }]);
+    expect(inKnownSpelling(["Buyer", "VIP", "buyer"], known)).toEqual(["Buyer", "VIP", "buyer"]);
+    // A spelling not in use takes the most used one.
+    expect(inKnownSpelling(["BUYER", "Vip"], known)).toEqual(["buyer", "vip"]);
+    expect(withTags([], "Buyer, Vip", known)).toEqual(["Buyer", "vip"]);
+  });
+
+  it("SF2: a known spelling with doubled spaces is offered and applied single-spaced, as the server stores typed text", () => {
+    const list = [{ name: "Past  Client", count: 4 }, { name: " Past Client ", count: 1 }, { name: "SOI", count: 0 }];
+    expect(knownSpellings(list)).toEqual(["Past Client", "SOI"]);
+    expect(tagSuggestions(list, [])).toEqual(["Past Client", "SOI"]);
+    const applied = withTags([], "past client", knownSpellings(list));
+    expect(applied).toEqual(["Past Client"]);
+    // What the server stores for it: the same.
+    expect(tagsToStore(applied)).toEqual(applied);
+  });
+
+  it("only this workspace's own tags (and the standard ones) are suggested, never another workspace's", async () => {
+    const t = createTestConvex();
+    await createTestOrg(t, { clerkOrgId: "org_a" });
+    await createTestOrg(t, { clerkOrgId: "org_b" });
+    const a = t.withIdentity(makeIdentity("org_a"));
+    const b = t.withIdentity(makeIdentity("org_b"));
+    await a.mutation(api.contacts.create, { primaryName: "Ana Ruiz", tags: ["Golf Club"] });
+    await b.mutation(api.contacts.create, { primaryName: "Bo Lee", tags: ["Secret Client List"] });
+    const ofA = (await a.query(api.tags.list, {})).tags;
+    const ofB = (await b.query(api.tags.list, {})).tags;
+    expect(tagSuggestions(ofA, [])).toContain("Golf Club");
+    expect(tagSuggestions(ofA, [])).not.toContain("Secret Client List");
+    expect(tagSuggestions(ofB, [])).toContain("Secret Client List");
+    expect(tagSuggestions(ofB, [])).not.toContain("Golf Club");
   });
 });

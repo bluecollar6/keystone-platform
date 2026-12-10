@@ -24,6 +24,7 @@ import { verifyContactImportBackend, contactImportFailureMessage } from "@/lib/c
 import { Input } from "@/components/ui/input";
 import { CONTACT_FIELDS, autoMapHeaders, contactForSaving, mapContactRow, prepareImportRows, unmatchedHeaders, unrecognisedSources } from "@/lib/contact-import";
 import { contactSourceFromText } from "../../../../../../convex/lib/contactSource";
+import { TAG_SEPARATE_HINT, tagLimitProblem, tagsFromText } from "../../../../../../convex/lib/tagText";
 import { featureOn } from "@/lib/feature-readiness";
 import { Label } from "@/components/ui/label"
 
@@ -37,6 +38,8 @@ const PREVIEW_PAGE_SIZE = 10;
 const DUPLICATE_CHOICES = { skip: "Keep the one I already have", merge: "Fill in anything that is missing", overwrite: "Replace it with the one in this file" };
 const DUPLICATE_SUMMARY = { skip: "keep what I have", merge: "fill in what is missing", overwrite: "replace with this file" };
 const hasNameColumn = (mapping: Record<string, string>) => Object.values(mapping).some((field) => field === "primaryName" || field === "lastName");
+/** The tag box on the column-matching step, named the same wherever it is pointed to. */
+const BATCH_TAGS_LABEL = "Add tags to everyone in this file";
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 export default function ImportContactsPage() {
@@ -124,6 +127,27 @@ export default function ImportContactsPage() {
   const allRows = step === "preview" ? csvRows.map(mapRow) : [];
   const sourcesNotRecognised = unrecognisedSources(allRows);
   const sourcesKnown = allRows.some((contact) => contactSourceFromText(contact.source));
+  // The tag limits (50 a contact, 60 characters a tag), checked before Import: the tags for everyone in this file on
+  // their own, and each row with them. Rows whose own cells break a limit are skipped by the import with a message;
+  // tags for everyone that would push rows over would fail every one of them, so Import waits for the box to change.
+  // The limit itself, said once ("A contact can have at most 50 tags."), without the contact screens' advice after it.
+  const limitWords = (problem: string | null | undefined) => (problem ? `${problem.split(". ")[0].replace(/\.$/, "")}.` : "");
+  const batchProblem = limitWords(tagLimitProblem([], tagsFromText(batchTags)));
+  const rowTagProblems = allRows.map((contact, at) => {
+    const withBatch = tagLimitProblem([], contact.tags ?? []);
+    if (!withBatch) return null;
+    const ownOnly = tagLimitProblem([], mapContactRow(csvHeaders, csvRows[at], mapping).tags ?? []);
+    return { problem: withBatch, fromBatch: !ownOnly };
+  });
+  const rowsPushedOver = rowTagProblems.filter((each) => each?.fromBatch);
+  const rowsOverOnTheirOwn = rowTagProblems.filter((each) => each && !each.fromBatch);
+  // The way back to the box, by the button's own name and the box's own label.
+  const wayBack = `Press Change column matching and change "${BATCH_TAGS_LABEL}".`;
+  const importBlocked = batchProblem
+    ? `${batchProblem} ${wayBack}`
+    : rowsPushedOver.length > 0
+      ? `With the tags for everyone in this file, ${plural(rowsPushedOver.length, "contact")} would go over the limit: ${limitWords(rowsPushedOver[0]?.problem)} ${wayBack}`
+      : "";
 
   const handleImport = async () => {
     setImportError("");
@@ -278,9 +302,21 @@ export default function ImportContactsPage() {
           </div>
 
           <div>
-            <Label htmlFor="import-tags">Add a tag to everyone in this file (optional)</Label>
-            <Input id="import-tags" className="mt-1.5" value={batchTags} onChange={(e) => setBatchTags(e.target.value)} aria-describedby="import-tags-hint" />
-            <p id="import-tags-hint" className="mt-1.5 text-xs text-muted-foreground">For example: Past Client, Sphere</p>
+            <Label htmlFor="import-tags">{BATCH_TAGS_LABEL} (optional)</Label>
+            <Input
+              id="import-tags"
+              className="mt-1.5"
+              value={batchTags}
+              onChange={(e) => setBatchTags(e.target.value)}
+              aria-describedby={batchProblem ? "import-tags-hint import-tags-problem" : "import-tags-hint"}
+            />
+            <p id="import-tags-hint" className="mt-1.5 text-xs text-muted-foreground">{TAG_SEPARATE_HINT} For example: Past Client, Sphere</p>
+            {/* Under the hint, as on the contact form and the contact's page. */}
+            {batchProblem && (
+              <p id="import-tags-problem" className="mt-1.5 text-sm text-destructive">
+                {batchProblem}
+              </p>
+            )}
           </div>
           <p className="-mt-3 text-sm leading-6 text-muted-foreground">Tags are labels you can filter by later. Extra emails, phones, and family details are kept as notes on the contact.</p>
           <div>
@@ -304,7 +340,8 @@ export default function ImportContactsPage() {
           <div className="flex flex-wrap gap-2 border-t pt-6">
             <Button
               onClick={() => goToStep("preview")}
-              disabled={!hasNameColumn(mapping)}
+              disabled={!hasNameColumn(mapping) || Boolean(batchProblem)}
+              aria-describedby={batchProblem ? "import-review-blocked" : undefined}
             >
               Review contacts
             </Button>
@@ -314,6 +351,11 @@ export default function ImportContactsPage() {
           </div>
           {!hasNameColumn(mapping) && (
             <p className="text-sm text-muted-foreground">Pick the column that holds the person&apos;s name to continue.</p>
+          )}
+          {batchProblem && (
+            <p id="import-review-blocked" className="text-sm text-destructive">
+              {batchProblem} Change &quot;{BATCH_TAGS_LABEL}&quot; to continue.
+            </p>
           )}
         </div>
       )}
@@ -342,8 +384,14 @@ export default function ImportContactsPage() {
           </div>
           <div className="flex flex-col items-start gap-4 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-muted-foreground">No emails or texts will be sent to anyone.</p>
-            <Button onClick={handleImport} disabled={checkingBackend}>{checkingBackend ? "Checking workspace…" : `Import ${plural(csvRows.length, "contact")}`}</Button>
+            <Button onClick={handleImport} disabled={checkingBackend || Boolean(importBlocked)} aria-describedby={importBlocked ? "import-tags-blocked" : undefined}>{checkingBackend ? "Checking workspace…" : `Import ${plural(csvRows.length, "contact")}`}</Button>
           </div>
+          {importBlocked && <p id="import-tags-blocked" className="text-sm text-destructive">{importBlocked}</p>}
+          {!importBlocked && rowsOverOnTheirOwn.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {plural(rowsOverOnTheirOwn.length, "contact")} in this file {rowsOverOnTheirOwn.length === 1 ? "has" : "have"} tags over the limit ({limitWords(rowsOverOnTheirOwn[0]?.problem).replace(/\.$/, "")}): {rowsOverOnTheirOwn.length === 1 ? "it is" : "they are"} not imported. The issues are listed when the import ends: the first 20 by name, any more as a count.
+            </p>
+          )}
         </div>
       )}
 

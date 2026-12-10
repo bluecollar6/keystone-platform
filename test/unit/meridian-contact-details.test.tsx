@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue("note"),
   push: vi.fn(),
   contact: {} as Record<string, unknown>,
+  tags: undefined as unknown,
 }));
 vi.mock("@/lib/feature-readiness", () => ({
   get developmentFeaturesEnabled() { return state.development; },
@@ -33,6 +34,7 @@ vi.mock("@/components/dashboard/verification-badges", () => ({
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref);
+    if (name === "tags:list") return state.tags;
     if (name === "contacts:get")
       return {
         _id: "contact",
@@ -75,6 +77,7 @@ afterEach(() => {
   state.role = "agent";
   state.development = false;
   state.contact = {};
+  state.tags = undefined;
   vi.clearAllMocks();
 });
 it("shows both people and both addresses without inventing communication consent", () => {
@@ -138,7 +141,18 @@ it("E-f2 review: a contact at 50 tags is told before anything is sent", () => {
   render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
   fireEvent.change(screen.getByLabelText("New tag"), { target: { value: "One more" } });
   expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
-  expect(screen.getByText("A contact can have at most 50 tags. Remove one before adding another.")).toBeInTheDocument();
+  expect(screen.getByText("A contact can have at most 50 tags. Remove some before adding another.")).toBeInTheDocument();
+});
+
+it("E-f3: the New tag box suggests the workspace's tags the contact has not got; a typed one is saved in its spelling", async () => {
+  state.tags = { tags: [{ name: "Buyer", count: 4 }, { name: "Past Client", count: 2 }, { name: "SOI", count: 9 }], complete: true };
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  const box = screen.getByLabelText("New tag");
+  const list = document.getElementById(box.getAttribute("list") ?? "");
+  expect([...(list?.querySelectorAll("option") ?? [])].map((option) => option.getAttribute("value"))).toEqual(["Buyer", "Past Client"]);
+  fireEvent.change(box, { target: { value: "BUYER,  past client" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(state.save).toHaveBeenCalledWith({ id: "contact", tags: ["SOI", "Buyer", "Past Client"] }));
 });
 
 it("submits a real contact-linked note through its form", async () => {

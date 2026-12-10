@@ -9,7 +9,17 @@ import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id, Doc } from "../../../convex/_generated/dataModel";
 import { STAGE_LABELS } from "../../../convex/lib/propertyStages";
-import { TAG_LIMITS, TAG_SEPARATE_HINT, joinTags, tagKey, tagLimitProblem, tagsFromText, withTags } from "../../../convex/lib/tagText";
+import {
+  TAG_LIMITS,
+  TAG_SEPARATE_HINT,
+  joinTags,
+  knownSpellings,
+  tagKey,
+  tagLimitProblem,
+  tagSuggestions,
+  tagsFromText,
+  withTags,
+} from "../../../convex/lib/tagText";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -223,6 +233,8 @@ const SOURCE_LABELS: Record<string, string> = {
 
 export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   const router = useRouter();
+  // The workspace's own tags: suggested in the New tag box, and the spelling a typed tag is saved in (E-f3).
+  const tagList = useAuthedQuery(api.tags.list) as { tags: { name: string; count: number }[] } | undefined;
   const contact = useAuthedQuery(api.contacts.get, { id: contactId }) as
     | Doc<"contacts">
     | null
@@ -308,7 +320,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
     );
   // What is wrong with the New tag box, said under it while Add is greyed: only commas, or over the caps.
   const tagProblem =
-    tag.trim() && tagsFromText(tag).length === 0 ? TAG_LIMITS.noTag : tagLimitProblem(contact.tags ?? [], withTags(contact.tags ?? [], tag));
+    tag.trim() && tagsFromText(tag).length === 0 ? TAG_LIMITS.noTag : tagLimitProblem(contact.tags ?? [], withTags(contact.tags ?? [], tag, knownSpellings(tagList?.tags ?? [])));
   // A hard bounce counts only while that address is still on the contact, so changing the email clears it.
   const bounceOf = (email: string | undefined) => {
     const at = email ? contact.emailBounces?.find((bounce) => bounce.address === email.trim().toLowerCase())?.at : undefined;
@@ -781,7 +793,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 // "Buyer, Past Client" adds two tags; one the contact already has (capitals aside) is not added again.
                 // The contact's own tags are sent back exactly as stored.
                 const current = contact.tags ?? [];
-                const next = withTags(current, tag);
+                const next = withTags(current, tag, knownSpellings(tagList?.tags ?? []));
                 const added = next.slice(current.length);
                 if (tagProblem) return;
                 if (added.length === 0) {
@@ -806,7 +818,14 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 aria-describedby={tagProblem ? "contact-page-tag-hint contact-page-tag-problem" : "contact-page-tag-hint"}
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
+                list="contact-page-tag-suggestions"
+                autoComplete="off"
               />
+              <datalist id="contact-page-tag-suggestions">
+                {tagSuggestions(tagList?.tags ?? [], contact.tags ?? []).map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
               <Button
                 type="submit"
                 variant="outline"

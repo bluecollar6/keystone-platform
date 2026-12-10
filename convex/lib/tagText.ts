@@ -34,14 +34,51 @@ export function tagsFromText(text: string): string[] {
 }
 
 /**
- * The tags a contact has, exactly as stored (an old one-piece "Buyer, VIP", or "buyer" beside "Buyer", stays as it
- * is), with the typed ones added: only typed text is cleaned, and a typed tag the contact already has (capitals
- * aside) is not added again.
+ * A spelling as it is offered and applied: trimmed, inner spaces single, as the server stores typed text, so the
+ * screen and the server agree on it.
  */
-export function withTags(current: readonly string[], typed: string): string[] {
+const singleSpaced = (name: string) => name.trim().replace(/\s+/g, " ");
+
+/**
+ * The spellings the workspace already uses (from tags.list), most used first: a typed tag that matches one, capitals
+ * and spacing aside, is saved in that spelling, so "buyer" never starts a second Buyer tag (E-f3).
+ */
+export function knownSpellings(list: readonly { name: string; count: number }[]): string[] {
+  return [...new Set([...list].sort((a, b) => b.count - a.count).map((tag) => singleSpaced(tag.name)))].filter(Boolean);
+}
+
+/**
+ * Each tag in the workspace's spelling when the workspace already has it (capitals and spacing aside); a tag typed
+ * in a spelling already in use stays as typed ("Buyer" stays "Buyer" even where "buyer" is used more).
+ */
+export function inKnownSpelling(tags: readonly string[], known: readonly string[]): string[] {
+  const used = new Set(known.map(singleSpaced));
+  const spelling = new Map<string, string>();
+  for (const name of used) {
+    const key = tagKey(name);
+    if (key && !spelling.has(key)) spelling.set(key, name);
+  }
+  return tags.map((tag) => (used.has(singleSpaced(tag)) ? singleSpaced(tag) : (spelling.get(tagKey(tag)) ?? tag)));
+}
+
+/**
+ * What a tag box suggests: the workspace's own tags (and the standard ones), single-spaced and each once, less those
+ * the contact already has (capitals aside).
+ */
+export function tagSuggestions(list: readonly { name: string }[], have: readonly string[]): string[] {
+  const had = new Set(have.map(tagKey));
+  return [...new Set(list.map((tag) => singleSpaced(tag.name)))].filter((name) => name && !had.has(tagKey(name)));
+}
+
+/**
+ * The tags a contact has, exactly as stored (an old one-piece "Buyer, VIP", or "buyer" beside "Buyer", stays as it
+ * is), with the typed ones added: only typed text is cleaned, each typed tag takes the workspace's spelling when it
+ * already has that tag (`known`, E-f3), and a typed tag the contact already has (capitals aside) is not added again.
+ */
+export function withTags(current: readonly string[], typed: string, known: readonly string[] = []): string[] {
   const keys = new Set(current.map(tagKey));
   const added: string[] = [];
-  for (const tag of tagsFromText(typed)) {
+  for (const tag of inKnownSpelling(tagsFromText(typed), known)) {
     if (keys.has(tagKey(tag))) continue;
     keys.add(tagKey(tag));
     added.push(tag);
@@ -54,7 +91,7 @@ export const TAGS_PER_CONTACT = 50;
 export const TAG_MAX_CHARACTERS = 60;
 export const TAG_LIMITS = {
   tooLong: `A tag can be at most ${TAG_MAX_CHARACTERS} characters.`,
-  tooMany: `A contact can have at most ${TAGS_PER_CONTACT} tags. Remove one before adding another.`,
+  tooMany: `A contact can have at most ${TAGS_PER_CONTACT} tags. Remove some before adding another.`,
   /** Under a box holding only commas or spaces, while its Add is greyed. */
   noTag: "Commas alone are not a tag: type a tag name.",
 } as const;

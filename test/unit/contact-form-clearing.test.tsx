@@ -2,9 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import type { Id } from "../../convex/_generated/dataModel";
 import { ContactForm } from "@/components/dashboard/contact-form";
-const mocks = vi.hoisted(() => ({ save: vi.fn().mockResolvedValue(null) }));
+import { getFunctionName } from "convex/server";
+const mocks = vi.hoisted(() => ({ save: vi.fn().mockResolvedValue(null), tags: undefined as unknown }));
 vi.mock("convex/react", () => ({ useMutation: () => mocks.save }));
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+vi.mock("@/hooks/use-authed-query", () => ({
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => (getFunctionName(ref) === "tags:list" ? mocks.tags : undefined),
+}));
+afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.tags = undefined; });
 it("sends explicit clear intent when existing contact fields are emptied", async () => {
   render(<ContactForm contact={{_id: "contact" as Id<"contacts">, primaryName: "Sample", primaryEmail: "sample@example.test", notes: "Old note", mailingAddress: {street:"1 Main",city:"Sample",state:"NY",zip:"10001"}}}/>);
   fireEvent.change(screen.getByLabelText("Primary Email"), {target:{value:""}});
@@ -68,9 +72,32 @@ it("E-f2 review: only commas grey Add and say why; over the caps is said before 
   expect(screen.getByText("Commas alone are not a tag: type a tag name.")).toBeInTheDocument();
   fireEvent.change(box, { target: { value: "One more" } });
   expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
-  expect(screen.getByText("A contact can have at most 50 tags. Remove one before adding another.")).toBeInTheDocument();
+  expect(screen.getByText("A contact can have at most 50 tags. Remove some before adding another.")).toBeInTheDocument();
   // Left in the box at Save: said, and nothing sent.
   fireEvent.click(screen.getByRole("button", { name: "Update Contact" }));
-  expect(await screen.findAllByText("A contact can have at most 50 tags. Remove one before adding another.")).not.toHaveLength(0);
+  expect(await screen.findAllByText("A contact can have at most 50 tags. Remove some before adding another.")).not.toHaveLength(0);
   expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("E-f3: the box suggests the workspace's tags the contact has not got, and a typed tag it already has is saved in its spelling", async () => {
+  mocks.tags = { tags: [{ name: "Buyer", count: 4 }, { name: "Past Client", count: 2 }, { name: "SOI", count: 0 }], complete: true };
+  render(<ContactForm contact={{ _id: "contact" as Id<"contacts">, primaryName: "Ana Ruiz", tags: ["SOI"] }} />);
+  const box = screen.getByLabelText("Tags");
+  const list = document.getElementById(box.getAttribute("list") ?? "");
+  expect([...(list?.querySelectorAll("option") ?? [])].map((option) => option.getAttribute("value"))).toEqual(["Buyer", "Past Client"]);
+  expect(box).toHaveAttribute("autocomplete", "off");
+  // Typed in other capitals and spacing: the workspace's spelling, never a second tag.
+  fireEvent.change(box, { target: { value: "buyer, past  CLIENT, Golf" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  fireEvent.change(box, { target: { value: "soi" } });
+  fireEvent.click(screen.getByRole("button", { name: "Update Contact" }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ tags: ["SOI", "Buyer", "Past Client", "Golf"] })));
+});
+
+it("E-f3: before the workspace's tags arrive, the box still works and saves what was typed", async () => {
+  render(<ContactForm />);
+  fireEvent.change(screen.getByLabelText(/Primary Name/), { target: { value: "Ana Ruiz" } });
+  fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "buyer" } });
+  fireEvent.click(screen.getByRole("button", { name: /Create Contact/ }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ tags: ["buyer"] })));
 });
