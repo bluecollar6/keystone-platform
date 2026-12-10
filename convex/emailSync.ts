@@ -5,7 +5,7 @@ import {
   internalQuery,
 } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 
 const providerValidator = v.union(v.literal("gmail"), v.literal("outlook"));
 const syncModeValidator = v.union(
@@ -14,83 +14,38 @@ const syncModeValidator = v.union(
 );
 
 /**
- * List email sync accounts for the current org.
+ * The signed-in person's own connected mailboxes: a teammate's address is not theirs to see. Only what a screen would
+ * show, never a token or the place a sync has got to.
  */
 export const listAccounts = query({
   args: {},
+  returns: v.array(
+    v.object({ _id: v.id("emailSyncAccounts"), provider: providerValidator, emailAddress: v.string(), isConnected: v.boolean(), syncEnabled: v.boolean() }),
+  ),
   handler: async (ctx) => {
-    const { org } = await getAuthenticatedOrg(ctx);
-
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const user = await getOrgUser(ctx, org._id, identity.subject);
+    if (!user) return [];
     const accounts = await ctx.db
       .query("emailSyncAccounts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
+      .withIndex("by_userId", (q) => q.eq("userId", user._id))
       .take(100);
-
-    return accounts.map(({ accessToken: _accessToken, refreshToken: _refreshToken, ...account }) => account);
+    return accounts
+      .filter((account) => account.organizationId === org._id)
+      .map(({ _id, provider, emailAddress, isConnected, syncEnabled }) => ({ _id, provider, emailAddress, isConnected, syncEnabled }));
   },
 });
 
 /**
- * Connect an email sync account (stores OAuth tokens).
+ * Connecting Gmail or Outlook, refused: nothing here can check with Google or Microsoft that the mailbox is the
+ * person's own, so nothing is saved as connected. The real sign-in saves it from the server, never from what a browser sends.
  */
 export const connectAccount = mutation({
-  args: {
-    userId: v.id("users"),
-    provider: providerValidator,
-    emailAddress: v.string(),
-    accessToken: v.optional(v.string()),
-    refreshToken: v.optional(v.string()),
-    tokenExpiresAt: v.optional(v.number()),
-    syncMode: v.optional(syncModeValidator),
-  },
-  handler: async (ctx, args) => {
-    const { org, identity } = await getWritableOrg(ctx);
-
-    const user = await ctx.db.get(args.userId);
-    if (!user || user.organizationId !== org._id || user.clerkUserId !== identity.subject) {
-      throw new Error("User not found");
-    }
-
-    // Check if already connected for this user + provider
-    const existing = await ctx.db
-      .query("emailSyncAccounts")
-      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
-      .collect();
-
-    const match = existing.find(
-      (a) =>
-        a.provider === args.provider && a.organizationId === org._id
-    );
-
-    if (match) {
-      await ctx.db.patch(match._id, {
-        emailAddress: args.emailAddress,
-        accessToken: args.accessToken,
-        refreshToken: args.refreshToken,
-        tokenExpiresAt: args.tokenExpiresAt,
-        isConnected: true,
-        syncEnabled: true,
-        syncMode: args.syncMode ?? "contacts_only",
-        connectedAt: Date.now(),
-      });
-      return match._id;
-    }
-
-    return await ctx.db.insert("emailSyncAccounts", {
-      organizationId: org._id,
-      userId: args.userId,
-      provider: args.provider,
-      emailAddress: args.emailAddress,
-      accessToken: args.accessToken,
-      refreshToken: args.refreshToken,
-      tokenExpiresAt: args.tokenExpiresAt,
-      isConnected: true,
-      syncEnabled: true,
-      syncMode: args.syncMode ?? "contacts_only",
-      connectedAt: Date.now(),
-    });
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    await getWritableOrg(ctx);
+    throw new Error("Connecting an email account is not available yet. Nothing was saved.");
   },
 });
 

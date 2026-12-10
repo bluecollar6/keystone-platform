@@ -271,111 +271,27 @@ describe("audiences:previewMatches", () => {
 
 // ─── Email Sync ─────────────────────────────────────────────────────────────
 
-describe("emailSync:connectAccount/disconnectAccount", () => {
-  it("should connect and list an email sync account", async () => {
+describe("emailSync:disconnectAccount", () => {
+  it("stops the sync and forgets the tokens", async () => {
     const t = createTestConvex();
     const orgId = await createTestOrg(t, { clerkOrgId: "org_a" });
     const asOrgA = t.withIdentity(makeIdentity("org_a"));
-
-    // Create a user first (emailSync.connectAccount requires a userId)
-    const userId = await t.run(async (ctx) => {
-      return await ctx.db.insert("users", {
-        clerkUserId: "user_test_default",
-        organizationId: orgId,
-        role: "owner",
-        email: "agent@example.com",
-        name: "Test Agent",
-        createdAt: Date.now(),
-      });
-    });
-
-    const accountId = await asOrgA.mutation(api.emailSync.connectAccount, {
-      userId,
-      provider: "gmail",
-      emailAddress: "agent@gmail.com",
-      accessToken: "tok_abc123",
-      refreshToken: "ref_abc123",
-    });
-
-    expect(accountId).toBeDefined();
-
-    const accounts = await asOrgA.query(api.emailSync.listAccounts, {});
-    expect(accounts).toHaveLength(1);
-    expect(accounts[0].provider).toBe("gmail");
-    expect(accounts[0].emailAddress).toBe("agent@gmail.com");
-    expect(accounts[0].isConnected).toBe(true);
-    expect(accounts[0].syncEnabled).toBe(true);
-  });
-
-  it("should disconnect an email sync account", async () => {
-    const t = createTestConvex();
-    const orgId = await createTestOrg(t, { clerkOrgId: "org_a" });
-    const asOrgA = t.withIdentity(makeIdentity("org_a"));
-
-    const userId = await t.run(async (ctx) => {
-      return await ctx.db.insert("users", {
-        clerkUserId: "user_test_default",
-        organizationId: orgId,
-        role: "owner",
-        email: "agent@example.com",
-        name: "Test Agent",
-        createdAt: Date.now(),
-      });
-    });
-
-    const accountId = await asOrgA.mutation(api.emailSync.connectAccount, {
-      userId,
-      provider: "outlook",
-      emailAddress: "agent@outlook.com",
-    });
+    const userId = await t.run((ctx) =>
+      ctx.db.insert("users", { clerkUserId: "user_test_default", organizationId: orgId, role: "owner", email: "agent@example.com", name: "Test Agent", createdAt: 1 }),
+    );
+    const accountId = await t.run((ctx) =>
+      ctx.db.insert("emailSyncAccounts", {
+        organizationId: orgId, userId, provider: "outlook", emailAddress: "agent@outlook.com", accessToken: "tok", refreshToken: "ref",
+        isConnected: true, syncEnabled: true, syncMode: "contacts_only", connectedAt: 1,
+      }),
+    );
 
     await asOrgA.mutation(api.emailSync.disconnectAccount, { id: accountId });
 
     const accounts = await asOrgA.query(api.emailSync.listAccounts, {});
-    expect(accounts).toHaveLength(1);
-    expect(accounts[0].isConnected).toBe(false);
-    expect(accounts[0].syncEnabled).toBe(false);
-    expect(accounts[0]).not.toHaveProperty("accessToken");
-  });
-
-  it("should update existing account on reconnect", async () => {
-    const t = createTestConvex();
-    const orgId = await createTestOrg(t, { clerkOrgId: "org_a" });
-    const asOrgA = t.withIdentity(makeIdentity("org_a"));
-
-    const userId = await t.run(async (ctx) => {
-      return await ctx.db.insert("users", {
-        clerkUserId: "user_test_default",
-        organizationId: orgId,
-        role: "owner",
-        email: "agent@example.com",
-        name: "Test Agent",
-        createdAt: Date.now(),
-      });
-    });
-
-    // Connect initially
-    await asOrgA.mutation(api.emailSync.connectAccount, {
-      userId,
-      provider: "gmail",
-      emailAddress: "agent@gmail.com",
-      accessToken: "old_token",
-    });
-
-    // Reconnect with new token
-    await asOrgA.mutation(api.emailSync.connectAccount, {
-      userId,
-      provider: "gmail",
-      emailAddress: "agent@gmail.com",
-      accessToken: "new_token",
-    });
-
-    // Should still be just one account
-    const accounts = await asOrgA.query(api.emailSync.listAccounts, {});
-    expect(accounts).toHaveLength(1);
-    expect(accounts[0]).not.toHaveProperty("accessToken");
-    const stored = await t.run((ctx) => ctx.db.get(accounts[0]._id));
-    expect(stored?.accessToken).toBe("new_token");
+    expect(accounts).toMatchObject([{ isConnected: false, syncEnabled: false }]);
+    const stored = await t.run((ctx) => ctx.db.get(accountId));
+    expect([stored?.accessToken, stored?.refreshToken]).toEqual([undefined, undefined]);
   });
 });
 
@@ -507,11 +423,12 @@ describe("phase9:multi-tenant isolation", () => {
       });
     });
 
-    const accountId = await asOrgB.mutation(api.emailSync.connectAccount, {
-      userId: userBId,
-      provider: "gmail",
-      emailAddress: "agentb@gmail.com",
-    });
+    const accountId = await t.run((ctx) =>
+      ctx.db.insert("emailSyncAccounts", {
+        organizationId: orgBId, userId: userBId, provider: "gmail", emailAddress: "agentb@gmail.com",
+        isConnected: true, syncEnabled: true, syncMode: "contacts_only", connectedAt: 1,
+      }),
+    );
 
     await expect(
       asOrgA.mutation(api.emailSync.disconnectAccount, { id: accountId })

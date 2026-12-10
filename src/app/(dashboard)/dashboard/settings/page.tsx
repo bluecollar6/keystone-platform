@@ -62,8 +62,7 @@ const SETTINGS_SECTIONS = [
   },
   {
     title: "Integrations",
-    description:
-      "Connect MLS, email sync, social accounts, and other services.",
+    description: "What works with other programs today, and what does not yet.",
     href: "/dashboard/settings/integrations",
     icon: Plug,
   },

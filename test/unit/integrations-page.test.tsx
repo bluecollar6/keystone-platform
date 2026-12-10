@@ -1,0 +1,38 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import IntegrationsPage from "@/app/(dashboard)/dashboard/settings/integrations/page";
+import { isFeatureRouteAvailable } from "@/lib/feature-readiness";
+
+const state = vi.hoisted(() => ({ access: true as boolean | undefined }));
+vi.mock("@/hooks/use-edit-access", () => ({ useEditAccess: () => state.access }));
+
+beforeEach(() => void (state.access = true));
+afterEach(cleanup);
+const part = (name: string) => within(screen.getByRole("region", { name }));
+
+describe("Settings → Integrations", () => {
+  it("lists what works, each with a link to a screen that is on", () => {
+    render(<IntegrationsPage />);
+    const links = part("Works").getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["Import contacts", "Add a property"]);
+    for (const link of links) expect(isFeatureRouteAvailable(link.getAttribute("href")!.split("?")[0], false)).toBe(true);
+  });
+
+  it("says what is not available, with nothing to press, fill in or connect anywhere", () => {
+    render(<IntegrationsPage />);
+    const missing = part("Not available yet");
+    expect(missing.getAllByRole("heading", { level: 3 }).map((one) => one.textContent)).toEqual([
+      "Gmail and Outlook email", "Google and Outlook calendars", "Facebook, Instagram and LinkedIn", "Your MLS", "County property records",
+    ]);
+    expect(missing.queryAllByRole("link")).toEqual([]);
+    for (const role of ["button", "textbox", "combobox", "checkbox", "switch"]) expect(screen.queryAllByRole(role)).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/mock|coming soon|connected|API|OAuth|configur|\$/i);
+  });
+
+  it("someone who may only look is told why there is nothing to open", () => {
+    state.access = false;
+    render(<IntegrationsPage />);
+    expect(screen.getByText("Only people who can edit can bring these in.")).toBeInTheDocument();
+    expect(screen.queryAllByRole("link")).toEqual([]);
+  });
+});

@@ -119,7 +119,7 @@ export default function SocialPage() {
               </div>
             ))
           ) : (
-            <p className="text-sm text-on-surface-variant">No social accounts connected. Go to Settings &gt; Integrations to connect.</p>
+            <p className="text-sm text-on-surface-variant">Connecting a social account is not available yet. Copy your post and paste it there yourself.</p>
           )}
         </div>
       </div>

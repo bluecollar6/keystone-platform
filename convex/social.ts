@@ -156,71 +156,31 @@ export const retryPost = mutation({
 // ─── Social Account Connections ──────────────────────────────────────
 
 /**
- * List connected social accounts for the current org.
+ * The workspace's connected social accounts: only what the Social screen shows, never a token or the account's own id.
  */
 export const listAccounts = query({
   args: {},
+  returns: v.array(v.object({ _id: v.id("socialAccounts"), platform: platformValidator, accountName: v.string(), isConnected: v.boolean() })),
   handler: async (ctx) => {
     const { org } = await getAuthenticatedOrg(ctx);
-
     const accounts = await ctx.db
       .query("socialAccounts")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
       .take(100);
-
-    return accounts.map(({ accessToken: _accessToken, refreshToken: _refreshToken, ...account }) => account);
+    return accounts.map(({ _id, platform, accountName, isConnected }) => ({ _id, platform, accountName, isConnected }));
   },
 });
 
 /**
- * Connect a social account (stores OAuth tokens).
+ * Connecting a social account, refused: nothing here can check with Facebook, Instagram or LinkedIn that the account is
+ * theirs, so nothing is saved as connected. The real sign-in saves it from the server, never from what a browser sends.
  */
 export const connectAccount = mutation({
-  args: {
-    platform: platformValidator,
-    accountName: v.string(),
-    accountId: v.string(),
-    accessToken: v.optional(v.string()),
-    refreshToken: v.optional(v.string()),
-    tokenExpiresAt: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx, "admin");
-
-    // Check if already connected
-    const existing = await ctx.db
-      .query("socialAccounts")
-      .withIndex("by_organizationId_platform", (q) =>
-        q.eq("organizationId", org._id).eq("platform", args.platform)
-      )
-      .first();
-
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        accountName: args.accountName,
-        accountId: args.accountId,
-        accessToken: args.accessToken,
-        refreshToken: args.refreshToken,
-        tokenExpiresAt: args.tokenExpiresAt,
-        isConnected: true,
-        connectedAt: Date.now(),
-      });
-      return existing._id;
-    }
-
-    return await ctx.db.insert("socialAccounts", {
-      organizationId: org._id,
-      platform: args.platform,
-      accountName: args.accountName,
-      accountId: args.accountId,
-      accessToken: args.accessToken,
-      refreshToken: args.refreshToken,
-      tokenExpiresAt: args.tokenExpiresAt,
-      isConnected: true,
-      connectedAt: Date.now(),
-    });
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    await getWritableOrg(ctx, "admin");
+    throw new Error("Connecting a social account is not available yet. Nothing was saved.");
   },
 });
 
