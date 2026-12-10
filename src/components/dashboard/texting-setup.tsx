@@ -22,6 +22,8 @@ type Setup = {
   rejectionReason: string | null;
   /** The workspace's own working web address, when it has one. */
   ownWebsite: string | null;
+  /** A saved website that was not kept as an answer, because it does not work yet. */
+  websiteLeftOut?: string | null;
   /** The answers (a tax ID among them) come only to the owner and admins; null for everyone else. */
   fields: Fields | null;
   knownAddress: string | null;
@@ -110,6 +112,7 @@ export function TextingSetup({ signup = false }: { signup?: boolean }) {
   const business = fields.businessType === "business";
   const locked = !setup.canEdit || setup.stage === "approved";
   const unsaved = Object.keys(edits).length > 0;
+  const leftOut = locked || fields.website ? null : setup.websiteLeftOut;
 
   // Nobody is told off about a form they have not started: what is missing shows once something was saved or, in
   // sign-up, once they asked for it to be checked.
@@ -223,15 +226,16 @@ export function TextingSetup({ signup = false }: { signup?: boolean }) {
           {need("street", "street")}
           {/* Each box has a visible name above it: grey words inside a box were read as a saved value. */}
           <div className="mt-2.5 grid grid-cols-6 gap-2.5">
-            <div className="col-span-3">
+            {/* On a phone the city has its own line: beside it, the State box was too narrow for its two letters. */}
+            <div className="col-span-6 sm:col-span-3">
               <Label htmlFor="city">City</Label>
               <Input {...box("city", "city")} onChange={(e) => set("city", e.target.value)} />
             </div>
-            <div className="col-span-1">
+            <div className="col-span-2 sm:col-span-1">
               <Label htmlFor="state">State</Label>
               <Input {...box("state", "state", "state-hint")} maxLength={2} onChange={(e) => set("state", e.target.value.toUpperCase())} />
             </div>
-            <div className="col-span-2">
+            <div className="col-span-4 sm:col-span-2">
               <Label htmlFor="zip">ZIP code</Label>
               <Input {...box("zip", "zip")} inputMode="numeric" onChange={(e) => set("zip", e.target.value)} />
             </div>
@@ -245,12 +249,17 @@ export function TextingSetup({ signup = false }: { signup?: boolean }) {
 
         <div>
           <Label htmlFor="website">Website</Label>
-          <Input {...box("website", "website", "website-hint")} onChange={(e) => set("website", e.target.value)} />
+          <Input {...box("website", "website", leftOut ? "website-hint website-left-out" : "website-hint")} onChange={(e) => set("website", e.target.value)} />
           <p id="website-hint" className={HINT}>
             {setup.ownWebsite
               ? `Your site here is ${setup.ownWebsite}. The carriers will look at the website to see the texting box on your forms.`
               : "Your site here does not have its own web address yet. If you have another website, enter it starting with https://, or leave this empty."}
           </p>
+          {leftOut ? (
+            <p id="website-left-out" className="mt-1.5 break-words text-xs leading-5 text-warning">
+              {leftOut} was left out because it does not work yet. Enter another website, or leave the box empty.
+            </p>
+          ) : null}
           {need("website", "website")}
         </div>
 

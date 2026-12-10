@@ -46,6 +46,14 @@ export function cleanDetails(details: TextingDetails): TextingDetails {
 
 export type DetailNeeds = Partial<Record<keyof TextingDetails, string>>;
 
+/**
+ * Numbers typed only to get past the box. Just the ones that can never be real: no tax ID starts with 00, and no US
+ * phone number has an area code, or the three digits after it, starting with 0 or 1.
+ */
+const oneDigit = (digits: string) => /^(.)\1*$/.test(digits);
+const neverATaxId = (digits: string) => digits.startsWith("00") || oneDigit(digits);
+const neverAPhone = (digits: string) => !/^[2-9][0-9]{2}[2-9]/.test(digits) || oneDigit(digits);
+
 /** What each box still needs, in plain words, by box. Empty when the details are complete. */
 export function detailNeeds(given: TextingDetails): DetailNeeds {
   const details = cleanDetails(given);
@@ -56,7 +64,11 @@ export function detailNeeds(given: TextingDetails): DetailNeeds {
         ? "Add the legal business name, exactly as it appears on your tax paperwork."
         : "Add your full legal name.";
   }
-  if (details.businessType === "business" && !/^[0-9]{9}$/.test(details.ein ?? "")) needs.ein = "Add the 9-digit business tax ID (EIN).";
+  if (details.businessType === "business") {
+    const ein = details.ein ?? "";
+    if (!/^[0-9]{9}$/.test(ein)) needs.ein = "Add the 9-digit business tax ID (EIN).";
+    else if (neverATaxId(ein)) needs.ein = "This is not a real tax ID. Copy the 9 digits from your IRS paperwork.";
+  }
   if (!details.street) needs.street = "Add the street address.";
   if (!details.city) needs.city = "Add the city.";
   if (!US_STATES.has(details.state)) needs.state = "Add the state as two letters, for example FL.";
@@ -68,6 +80,8 @@ export function detailNeeds(given: TextingDetails): DetailNeeds {
   if (!details.contactFirstName) needs.contactFirstName = "Add the first name of the person to contact.";
   if (!details.contactLastName) needs.contactLastName = "Add the last name of the person to contact.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.contactEmail)) needs.contactEmail = "Add a working email address for the contact person.";
-  if (normalizeUsPhone(details.contactPhone).length !== 10) needs.contactPhone = "Add a 10-digit mobile number for the contact person.";
+  const mobile = normalizeUsPhone(details.contactPhone);
+  if (mobile.length !== 10) needs.contactPhone = "Add a 10-digit mobile number for the contact person.";
+  else if (neverAPhone(mobile)) needs.contactPhone = "This is not a real US phone number. Check the digits.";
   return needs;
 }

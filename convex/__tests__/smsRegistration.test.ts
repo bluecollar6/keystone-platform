@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { api, internal } from "../_generated/api";
+import { api } from "../_generated/api";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -66,14 +66,19 @@ describe("texting signup", () => {
     expect((await asA.query(api.smsRegistration.get, {})).fields?.website).toBe("");
   });
 
-  it("a stand-in address saved by an earlier version reads as empty, and cannot be given as a website", async () => {
+  it("a stand-in address saved by an earlier version, or typed, reads as empty and is said to be left out, and cannot be given as a website", async () => {
     const { t, orgA, asA } = await setup();
     await asA.mutation(api.smsRegistration.saveDraft, complete);
+    expect((await asA.query(api.smsRegistration.get, {})).websiteLeftOut).toBeNull();
     await t.run(async (ctx) => {
       const org = await ctx.db.get(orgA);
       await ctx.db.patch(orgA, { smsRegistration: { ...org!.smsRegistration!, website: "https://a.realplatform.com" } });
     });
-    expect((await asA.query(api.smsRegistration.get, {})).fields?.website).toBe("");
+    const seen = await asA.query(api.smsRegistration.get, {});
+    expect([seen.fields?.website, seen.websiteLeftOut]).toEqual(["", "https://a.realplatform.com"]);
+    // Saved again with the box empty, as it shows: there is nothing left to say.
+    await asA.mutation(api.smsRegistration.saveDraft, { ...complete, website: undefined });
+    expect((await asA.query(api.smsRegistration.get, {})).websiteLeftOut).toBeNull();
     await expect(asA.mutation(api.smsRegistration.submit, { ...complete, website: "https://A.RealPlatform.com/contact" })).rejects.toThrow("This address does not work yet");
     await asA.mutation(api.smsRegistration.submit, { ...complete, website: "https://notrealplatform.com" });
   });
@@ -102,6 +107,9 @@ describe("texting signup", () => {
     await expect(
       asA.mutation(api.smsRegistration.submit, { ...complete, businessType: "business", legalName: "Palm Realty LLC", ein: "12-345" }),
     ).rejects.toThrow("9-digit business tax ID");
+    await expect(
+      asA.mutation(api.smsRegistration.submit, { ...complete, businessType: "business", legalName: "Palm Realty LLC", ein: "000000000", contactPhone: "0000000000" }),
+    ).rejects.toThrow(/not a real tax ID.*not a real US phone number/);
     const org = await t.run((ctx) => ctx.db.get(orgA));
     expect(org?.smsRegistration).toBeUndefined();
     expect(org?.twilio10dlcStatus).toBeUndefined();
@@ -290,22 +298,19 @@ describe("who is sent the answers", () => {
     const { t, orgA } = await withAccounts("admin");
     await t.run((ctx) => ctx.db.patch(orgA, { mlsConnections: ["FGCMLS"], customDomainVerified: true }));
     const platform = t.withIdentity({ subject: "staff", platformAdmin: true } as never);
-    for (const rows of [await platform.query(api.adminApi.orgList, {}), await t.query(internal.admin.orgList, {})]) {
-      expect(Object.keys(rows.find((row) => row._id === orgA)!).sort()).toEqual(
-        ["_id", "createdAt", "customDomain", "customDomainVerified", "mlsConnections", "name", "status", "subdomain", "tier"],
-      );
-    }
-    for (const detail of [await platform.query(api.adminApi.orgDetail, { orgId: orgA }), await t.query(internal.admin.orgDetail, { orgId: orgA })]) {
-      expect(detail?.users).toEqual([{ _id: expect.any(String), name: "Sam Other", email: "them@example.test", role: "admin" }]);
-      expect(detail).toMatchObject({ clerkOrgId: "org_a", stripeCustomerId: "cus_secret", userCount: 1 });
-      // What its page shows and no more: no other company's ids, records or tokens, whatever the workspace gains later.
-      const shown = [
-        "_id", "activeListingCount", "clerkOrgId", "contactCount", "createdAt", "customDomain", "customDomainVerified", "listingCount",
-        "mlsConnections", "name", "ownerId", "status", "stripeCustomerId", "stripeSubscriptionId", "subdomain", "tier", "trialEndsAt",
-        "usage", "userCount", "users",
-      ];
-      expect(Object.keys(detail!).filter((key) => !shown.includes(key))).toEqual([]);
-    }
+    const { rows } = await platform.query(api.adminApi.orgList, {});
+    expect(Object.keys(rows.find((row) => row._id === orgA)!).sort()).toEqual(
+      ["_id", "createdAt", "customDomain", "customDomainVerified", "mlsConnections", "name", "status", "subdomain", "tier"],
+    );
+    const detail = await platform.query(api.adminApi.orgDetail, { orgId: orgA, now: Date.now() });
+    expect(detail?.users).toEqual([{ _id: expect.any(String), name: "Sam Other", email: "them@example.test", role: "admin" }]);
+    expect(detail).toMatchObject({ clerkOrgId: "org_a", stripeCustomerId: "cus_secret", people: { count: 1, more: false } });
+    // What its page shows and no more: no other company's ids, records or tokens, whatever the workspace gains later.
+    const shown = [
+      "_id", "clerkOrgId", "contacts", "createdAt", "customDomain", "customDomainVerified", "houses", "mlsConnections", "name", "ownerId",
+      "people", "sentThisMonth", "status", "stripeCustomerId", "stripeSubscriptionId", "subdomain", "tier", "trialEndsAt", "users",
+    ];
+    expect(Object.keys(detail!).filter((key) => !shown.includes(key))).toEqual([]);
   });
 
   it("everyone is told whether there is a number to text from, which approval alone does not give", async () => {
@@ -321,9 +326,7 @@ describe("who is sent the answers", () => {
     const platform = t.withIdentity({ subject: "staff", platformAdmin: true } as never);
     const answers = [
       await platform.query(api.adminApi.orgList, {}),
-      await platform.query(api.adminApi.orgDetail, { orgId: orgA }),
-      await t.query(internal.admin.orgList, {}),
-      await t.query(internal.admin.orgDetail, { orgId: orgA }),
+      await platform.query(api.adminApi.orgDetail, { orgId: orgA, now: Date.now() }),
     ];
     for (const answer of answers) {
       expect(JSON.stringify(answer)).toContain("Palm Realty");

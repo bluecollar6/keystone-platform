@@ -54,6 +54,8 @@ export const get = query({
       hasNumber: Boolean(org.twilioPhoneNumber),
       rejectionReason: saved?.rejectionReason ?? null,
       ownWebsite: website,
+      // A saved address on the stand-in is not given back as an answer (below): the page says so, or it just vanishes.
+      websiteLeftOut: saved?.website && isStandInAddress(saved.website) ? saved.website : null,
       // Saved answers, or what we already know so the agent types as little as possible.
       fields: !canEdit ? null : {
         businessType: saved?.businessType ?? ("sole_proprietor" as const),

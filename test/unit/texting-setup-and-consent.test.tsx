@@ -188,6 +188,36 @@ it("a save that fails says so and keeps what was typed", async () => {
   expect(toast.success).not.toHaveBeenCalled();
 });
 
+it("a website that was saved and left out is named with the reason, until something else is typed", () => {
+  state.setup = { ...full, websiteLeftOut: "https://jen.realplatform.com" };
+  render(page());
+  const website = screen.getByLabelText("Website");
+  expect(website).toHaveValue("");
+  const why = "https://jen.realplatform.com was left out because it does not work yet. Enter another website, or leave the box empty.";
+  expect(website).toHaveAccessibleDescription(expect.stringContaining(why));
+  // Empty is a fine answer, so it is not counted as one that needs attention.
+  expect(screen.getByRole("status")).not.toHaveTextContent("attention");
+  fireEvent.change(website, { target: { value: "https://jen.example.test" } });
+  expect(screen.queryByText(why)).not.toBeInTheDocument();
+});
+
+it("made-up numbers are not taken: a tax ID or a phone that can never be real is marked by its box", () => {
+  state.setup = { ...full, fields: { ...full.fields, businessType: "business", ein: "12-3456789" } };
+  render(page());
+  const [ein, mobile] = [screen.getByLabelText("Business tax ID (EIN)"), screen.getByLabelText("Mobile number")];
+  expect([ein, mobile].map((box) => box.getAttribute("aria-invalid"))).toEqual([null, null]);
+  for (const typed of ["000000000", "00-1234567", "11-1111111"]) {
+    fireEvent.change(ein, { target: { value: typed } });
+    expect(ein).toHaveAccessibleDescription(/This is not a real tax ID\. Copy the 9 digits from your IRS paperwork\.$/);
+  }
+  for (const typed of ["0000000000", "123-555-0100", "239-155-0100", "555-555-5555"]) {
+    fireEvent.change(mobile, { target: { value: typed } });
+    expect(mobile).toHaveAccessibleDescription(/This is not a real US phone number\. Check the digits\.$/);
+  }
+  fireEvent.change(mobile, { target: { value: "+1 (239) 555-0100" } });
+  expect(mobile).toBeValid();
+});
+
 it("names the workspace's own web address when it has one", () => {
   state.setup = { ...baseSetup, ownWebsite: "https://palmrealty.test", fields: { ...baseSetup.fields, website: "https://palmrealty.test" } };
   render(page());
