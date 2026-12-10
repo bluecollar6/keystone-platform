@@ -1,6 +1,8 @@
 export type BillingTier = "solo" | "team" | "brokerage";
 const TIERS: BillingTier[] = ["solo", "team", "brokerage"];
 type CatalogEnvironment = Record<string, string | undefined>;
+/** Whether anyone can pay here: the server has a Stripe key. Until then nothing may ask for money or depend on it. */
+export const billingSetUp = (environment: CatalogEnvironment = process.env): boolean => Boolean(environment.STRIPE_SECRET_KEY?.trim());
 export function tierForPrice(priceId: string, environment: CatalogEnvironment = process.env): BillingTier | undefined {
   return TIERS.find((tier) => ["MONTHLY", "ANNUAL"].some((interval) => environment[`STRIPE_PRICE_${tier.toUpperCase()}_${interval}`] === priceId));
 }

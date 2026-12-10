@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { MARK_ALL_MAX, UNREAD_SHOWN } from "../alerts";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+
+afterEach(() => void vi.unstubAllEnvs());
 
 async function setup() {
   const t = createTestConvex();
@@ -89,7 +91,8 @@ describe("H3: notifications", () => {
     expect(await t.query(api.alerts.unreadCount, {})).toEqual({ count: 0, more: false });
   });
 
-  it("an ended trial is marked past due for billing, with no untrue 'Subscribe to continue' notification", async () => {
+  it("once billing is set up, an ended trial is marked past due, with no untrue 'Subscribe to continue' notification", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "test");
     const { t, orgA } = await setup();
     await t.run((ctx) => ctx.db.patch(orgA, { status: "trialing", trialEndsAt: Date.now() - 1000 }));
     await t.mutation(internal.trialManager.expireTrials, {});
