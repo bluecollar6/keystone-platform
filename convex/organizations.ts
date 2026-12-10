@@ -1,5 +1,6 @@
 import { verifiedWebsite, verifiedEmail } from "./lib/verifiedDomains";
 import { workspaceRowFor } from "./lib/workspaceRow";
+import { bioProblem } from "./lib/website";
 import { v } from "convex/values";
 import {
   query,
@@ -264,13 +265,16 @@ export const saveWebsiteContent = mutation({
   },
   handler: async (ctx, args) => {
     const { identity, org } = await getWritableOrg(ctx, "admin");
+    const bio = args.bio?.trim();
+    const problem = bioProblem(bio ?? "");
+    if (problem) throw new Error(problem);
     await ctx.db.patch(org._id, {
       heroHeadline: args.heroHeadline,
-      agentBio: args.bio,
+      agentBio: bio,
     });
-    if (args.bio !== undefined) {
+    if (bio !== undefined) {
       const me = await getOrgUser(ctx, org._id, identity.subject);
-      if (me) await ctx.db.patch(me._id, { bio: args.bio });
+      if (me) await ctx.db.patch(me._id, { bio });
     }
   },
 });

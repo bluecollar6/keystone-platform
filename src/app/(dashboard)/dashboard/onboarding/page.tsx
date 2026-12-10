@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { useOrganization, useOrganizationList, useUser } from "@clerk/nextjs";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "../../../../../convex/_generated/api";
+import { bioProblem } from "../../../../../convex/lib/website";
 
 import {
   isFeatureRouteAvailable,
@@ -806,6 +807,11 @@ export default function OnboardingPage() {
           break;
         }
         case "website": {
+          const tooLong = bioProblem(formData.websiteBio ?? "");
+          if (tooLong) {
+            toast.error(tooLong);
+            return;
+          }
           await saveWebsiteContent({
             heroHeadline: formData.websiteHeadline || undefined,
             bio: formData.websiteBio || undefined,

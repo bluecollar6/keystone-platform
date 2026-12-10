@@ -10,6 +10,7 @@ import { recordPriceChange } from "./propertyPrices";
 import { cleanPhotoSource } from "./lib/photoRights";
 import { propertyStage } from "./schema";
 import { OFFERS_MAX } from "./lib/offers";
+import { leavesWebsite } from "./lib/website";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
   DESCRIPTION_ESTIMATE_USD,
@@ -417,7 +418,7 @@ export const setStage = mutation({
     const { org } = await getWritableOrg(ctx);
     const property = await ownedProperty(ctx, org._id, args.id);
     if (property.stage !== args.stage) {
-      await ctx.db.patch(args.id, { stage: args.stage, stageChangedAt: Date.now() });
+      await ctx.db.patch(args.id, { stage: args.stage, stageChangedAt: Date.now(), ...leavesWebsite({ ...property, stage: args.stage }) });
     }
     return null;
   },
@@ -444,8 +445,9 @@ export const setArchived = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    await ownedProperty(ctx, org._id, args.id);
-    await ctx.db.patch(args.id, { archivedAt: args.archived ? Date.now() : undefined });
+    const property = await ownedProperty(ctx, org._id, args.id);
+    const archivedAt = args.archived ? Date.now() : undefined;
+    await ctx.db.patch(args.id, { archivedAt, ...leavesWebsite({ ...property, archivedAt }) });
     return null;
   },
 });

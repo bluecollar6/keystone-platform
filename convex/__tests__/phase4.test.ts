@@ -67,14 +67,16 @@ describe("portalData:getWebsiteSettings", () => {
     const t = createTestConvex();
     const id = await createTestOrg(t, { clerkOrgId: "org_site", name: "Site Realty", subdomain: "site-realty" });
     await t.run((ctx) =>
-      ctx.db.patch(id, { agentBio: "My bio", physicalAddress: "12 Home Lane", customDomain: "site.example", stripeCustomerId: "cus_1" }),
+      ctx.db.patch(id, {
+        agentBio: "My bio", testimonials: [{ name: "Dana", text: "Honest." }], physicalAddress: "12 Home Lane", customDomain: "site.example", stripeCustomerId: "cus_1",
+      }),
     );
     const shown = await t.query(api.portalData.getWebsiteSettings, { organizationId: id });
-    expect(shown).toMatchObject({ name: "Site Realty", agentBio: "My bio" });
+    expect(shown).toMatchObject({ name: "Site Realty" });
     // Every field is listed here on purpose: a new one must be a decision to show it to strangers.
     expect(Object.keys(shown!).sort()).toEqual([
-      "agentBio", "agentBrokerage", "agentLicense", "agentPhoto", "heroHeadline", "heroImageUrl", "heroSubheadline",
-      "name", "primaryColor", "socialLinks", "testimonials",
+      "agentBrokerage", "agentLicense", "agentPhoto", "heroHeadline", "heroImageUrl", "heroSubheadline",
+      "name", "primaryColor", "socialLinks",
     ]);
   });
 });

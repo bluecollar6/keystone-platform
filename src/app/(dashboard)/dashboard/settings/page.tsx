@@ -51,7 +51,7 @@ const SETTINGS_SECTIONS = [
   {
     title: "Website",
     description:
-      "Customize your branded agent website — branding, homepage, and blog.",
+      "Choose what goes on your one-page website and see it as visitors would. It is not on the internet yet.",
     href: "/dashboard/settings/website",
     icon: Paintbrush,
   },

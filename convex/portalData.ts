@@ -10,7 +10,8 @@ import { carryEmailStop } from "./lib/emailOptOut";
 
 /**
  * What the public website's home and about pages show. Anyone can call this, so it holds only what those two pages
- * print: never the mailing address (it can be someone's home), the plan or the domain setup.
+ * print: never the mailing address (it can be someone's home), the plan or the domain setup. Nor the words about the
+ * agent or the clients' quotes: Settings, Website says only people in the workspace see those (websiteSettings.preview).
  */
 export const getWebsiteSettings = query({
   args: { organizationId: v.id("organizations") },
@@ -22,13 +23,11 @@ export const getWebsiteSettings = query({
       name: org.name,
       primaryColor: org.primaryColor ?? "#2563eb",
       agentPhoto: org.agentPhoto ?? null,
-      agentBio: org.agentBio ?? null,
       agentLicense: org.agentLicense ?? null,
       agentBrokerage: org.agentBrokerage ?? null,
       heroImageUrl: org.heroImageUrl ?? null,
       heroHeadline: org.heroHeadline ?? null,
       heroSubheadline: org.heroSubheadline ?? null,
-      testimonials: org.testimonials ?? [],
       socialLinks: org.socialLinks ?? null,
     };
   },

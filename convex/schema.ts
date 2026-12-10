@@ -213,6 +213,9 @@ export default defineSchema({
       )
     ),
     blogEnabled: v.optional(v.boolean()),
+    // The brokerage's name in Personalize is the same as this workspace's, and the owner or an admin said that is its
+    // licensed name: this name, who and when. Another name there is asked about again (websiteSettings.brokerageOf).
+    websiteBrokerageOk: v.optional(v.object({ name: v.string(), at: v.number(), clerkUserId: v.string() })),
 
     // Integration status
     emailDnsRecords: v.optional(v.array(v.object({ type: v.string(), name: v.string(), value: v.string() }))),
@@ -503,7 +506,7 @@ export default defineSchema({
     source: v.union(v.literal("open_house_form"), v.literal("agent")),
     clerkUserId: v.optional(v.string()), // the agent who recorded it
     byName: v.optional(v.string()), // their name at the time, so it survives them leaving the team
-    note: v.optional(v.string()), // the agent's own words on how they were told
+    note: v.optional(v.string()), // the agent's own words on how they were told; or why a box ticked did not count
     wording: v.optional(v.string()), // the exact words beside the box the person ticked
     pageUrl: v.optional(v.string()), // reported by the visitor's browser
     userAgent: v.optional(v.string()), // reported by the visitor's browser
@@ -945,9 +948,15 @@ export default defineSchema({
     scanCount: v.number(),
     associatedListingId: v.optional(v.id("listings")),
     associatedContactId: v.optional(v.id("contacts")),
+    // An open house's own sign-in code (convex/openHouseSignIn.ts): the house, its day ("YYYY-MM-DD"), and whose
+    // name the sign-in page shows. An openHouse code without them takes no sign-ins.
+    propertyId: v.optional(v.id("properties")),
+    openHouseOn: v.optional(v.string()),
+    agentClerkUserId: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
+    .index("by_propertyId_and_openHouseOn", ["propertyId", "openHouseOn"])
     .index("by_code", ["code"]),
 
   // ─── Blog Posts ────────────────────────────────────────────────────
@@ -1102,6 +1111,12 @@ export default defineSchema({
     photoRights: v.optional(
       v.object({ at: v.number(), clerkUserId: v.string(), source: v.string() }),
     ),
+    // When this home was chosen for the agent's website (websiteSettings.showHome). Only a live or under contract one
+    // that is not archived is ever on it (lib/website), so a sold home is gone without anyone taking it off.
+    onWebsiteAt: v.optional(v.number()),
+    // Kept as a record: the agent confirmed they may use this home's photos on their website. Photos added after `at`
+    // are not shown there until it is confirmed again.
+    websitePhotosOk: v.optional(v.object({ at: v.number(), clerkUserId: v.string() })),
     photoCount: v.number(),
     photosReadCount: v.number(),
     // Running total of AI spend on this property, in US dollars. Only goes up.
@@ -1114,7 +1129,8 @@ export default defineSchema({
     // So an uploaded file can be recognised as a property's film or poster (personalize: never adopted or deleted as a logo).
     .index("by_video_filmStorageId", ["video.filmStorageId"])
     .index("by_video_posterStorageId", ["video.posterStorageId"])
-    .index("by_organizationId_and_transactionId", ["organizationId", "transactionId"]), // the property a deal belongs to
+    .index("by_organizationId_and_transactionId", ["organizationId", "transactionId"]) // the property a deal belongs to
+    .index("by_organizationId_and_onWebsiteAt", ["organizationId", "onWebsiteAt"]), // the homes on the website
 
   // One social post: a property, an occasion and a platform. Every occasion
   // keeps its own posts, and each platform's post is changed on its own.
@@ -1637,7 +1653,17 @@ export default defineSchema({
     // under the visitor while it still differs; never written to the contact by the program.
     sheetEmail: v.optional(v.string()),
     sheetPhone: v.optional(v.string()),
-    enteredBy: v.string(),
+    // Signed in by the visitor on the online page (convex/openHouseSignIn.ts); unset: typed in from paper.
+    source: v.optional(v.literal("online")),
+    timeline: v.optional(v.string()),
+    preApproved: v.optional(v.boolean()),
+    // Someone already in the contacts ticked the marketing email or the texting box: kept here, never counted.
+    emailTicked: v.optional(v.boolean()),
+    smsTicked: v.optional(v.boolean()),
+    // The contact holds the email or phone typed but goes by another name: the agent is to say who it was. Until
+    // then sheetEmail and sheetPhone are exactly what was typed.
+    askWho: v.optional(v.boolean()),
+    enteredBy: v.string(), // the agent's Clerk user id, or "online"
     createdAt: v.number(),
   })
     .index("by_propertyId_and_visitedOn", ["propertyId", "visitedOn"])
