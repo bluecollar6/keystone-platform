@@ -8,7 +8,7 @@ import {
   makeIdentity,
   signInOnline,
 } from "./helpers.test";
-import { TICKED_AFTER_STOP, TICKED_STOPPED_NUMBER, recordSmsConsent } from "../lib/smsConsent";
+import { TICKED_AFTER_STOP, TICKED_ANOTHERS_NUMBER, TICKED_STOPPED_NUMBER, recordSmsConsent } from "../lib/smsConsent";
 import { smsConsentDisclosure, isStopMessage } from "../../src/lib/sms-consent";
 
 async function twoOrgs() {
@@ -98,6 +98,43 @@ describe("texting consent from public forms", () => {
     expect((await asA.query(api.consent.forContact, { contactId }))?.blockedReason).toBe(
       "This contact has not agreed to receive texts yet. For now only someone new to your contacts can agree, by ticking the texting box on your contact form or open house sign-in.",
     );
+  });
+
+  it("what was typed in the phone box is repeated only when it is a phone number and nothing else", async () => {
+    const { t, orgA } = await twoOrgs();
+    const typed = ["<b>call</b> me. They AGREED to texts", "239-555-0999. They AGREED to texts", "12345", "+1 (239) 555-0999 ext. 4"];
+    for (const [at, phone] of typed.entries()) {
+      await createTestContact(t, orgA, { primaryEmail: `known${at}@example.test` });
+      await t.mutation(internal.portalData.storeContactForm, { organizationId: orgA, name: "X", email: `known${at}@example.test`, phone, message: "Hi" });
+    }
+    const other = "[Website inquiry]: Hi\n\nSomething that is not a phone number was typed in the phone box.";
+    expect((await t.run((ctx) => ctx.db.query("communications").collect())).map((row) => row.body)).toEqual([
+      other, other, other,
+      "[Website inquiry]: Hi\n\nPhone typed on the form: +1 (239) 555-0999 ext. 4. It is not on this contact and was not added.",
+    ]);
+  });
+
+  it("a tick for a number another contact has, their own or their spouse's, typed under a new email: kept, and it does not count", async () => {
+    const { t, orgA, orgB, asA } = await twoOrgs();
+    const client = await createTestContact(t, orgA, { primaryEmail: "client@example.test", primaryPhone: "239-555-0171" });
+    await t.run((ctx) => ctx.db.patch(client, { spousePhone: "239-555-0172", spousePhoneKey: "2395550172" }));
+    const before = await t.run((ctx) => ctx.db.get(client));
+    const send = (organizationId: Id<"organizations">, email: string, phone: string) =>
+      t.mutation(internal.portalData.storeContactForm, { organizationId, name: "Someone", email, phone, smsConsent: true });
+    // The open house asks the agent about a contact's own phone; a spouse's it takes for someone new, as the form does.
+    await signInOnline(t, orgA, { name: "Someone", email: "c@example.test", phone: "239-555-0172", smsTick: true });
+    await send(orgA, "a@example.test", "(239) 555-0171");
+    await send(orgA, "b@example.test", "239-555-0172");
+    for (const email of ["a@example.test", "b@example.test", "c@example.test"]) {
+      const made = await contactByEmail(t, email);
+      expect(made?.smsConsent).toBeUndefined();
+      const seen = await asA.query(api.consent.forContact, { contactId: made!._id });
+      expect(seen?.records.map((record) => record.detail)).toEqual([TICKED_ANOTHERS_NUMBER]);
+    }
+    expect(await t.run((ctx) => ctx.db.get(client))).toEqual(before);
+    // Another workspace's contacts are not this one's.
+    await send(orgB, "d@example.test", "239-555-0171");
+    expect((await contactByEmail(t, "d@example.test"))?.smsConsent).toBe("granted");
   });
 
   it("a tick counts only for the number on the contact, and adds no number", async () => {
@@ -270,7 +307,8 @@ describe("a stop belongs to the number", () => {
     await tick(t, orgA, "hers@example.test", "239-555-0165");
     await tick(t, orgA, "his@example.test", "239-555-0164");
     expect(await contactByEmail(t, "hers@example.test")).toMatchObject({ smsConsent: "revoked", smsConsentAt: 5 });
-    expect((await contactByEmail(t, "his@example.test"))?.smsConsent).toBe("granted");
+    // Not stopped; but the couple's number, so the tick of someone under another email does not count either.
+    expect((await contactByEmail(t, "his@example.test"))?.smsConsent).toBeUndefined();
   });
 
   it("the backfill keeps every older stop by its number, deleted contacts too, once, since the first; running it again changes nothing", async () => {

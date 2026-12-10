@@ -20,6 +20,8 @@ const clip = (value: string | undefined, max: number) => {
 export const TICKED_AFTER_STOP = "They had already asked not to be texted, so this did not turn texts on.";
 /** On the record of a tick that did not count: the number typed had already asked for no texts. */
 export const TICKED_STOPPED_NUMBER = "This number had already asked to stop texts, so this did not turn texts on.";
+/** On the record of a tick that did not count: anyone can type a client's number under another name and email. */
+export const TICKED_ANOTHERS_NUMBER = "This number is also on another contact, so this did not turn texts on.";
 
 /**
  * The phone on file is the number that texted with more after it, such as an
@@ -80,9 +82,27 @@ export async function recordNumbersOfStop(ctx: MutationCtx, record: Doc<"consent
   }
 }
 
-/** The most contacts per phone index, and records of each, looked at for a stop from before smsStops. */
-const OLDER_HOLDERS = 25;
+/** The most contacts per phone index read for one number, and records of each looked at for a stop from before smsStops. */
+const HOLDERS_READ = 25;
 const OLDER_RECORDS = 25;
+
+/** The living contacts with this number (a stopKey) as their own phone or their spouse's. */
+async function holdersOfNumber(ctx: QueryCtx, organizationId: Id<"organizations">, key: string): Promise<Doc<"contacts">[]> {
+  const byPhone = await ctx.db
+    .query("contacts")
+    .withIndex("by_organizationId_and_deletedAt_and_phoneKey", (q) =>
+      q.eq("organizationId", organizationId).eq("deletedAt", undefined).eq("phoneKey", key),
+    )
+    .take(HOLDERS_READ);
+  const bySpouse = await ctx.db
+    .query("contacts")
+    .withIndex("by_organizationId_and_deletedAt_and_spousePhoneKey", (q) =>
+      q.eq("organizationId", organizationId).eq("deletedAt", undefined).eq("spousePhoneKey", key),
+    )
+    .take(HOLDERS_READ);
+  // A stale key never matches: the phone on file decides.
+  return [...byPhone, ...bySpouse].filter((holder) => [holder.primaryPhone, holder.spousePhone].some((one) => one && stopKey(one) === key));
+}
 
 /**
  * When this number asked for no texts in this workspace, or null. From smsStops; for a stop from before that table,
@@ -98,22 +118,8 @@ async function numberStoppedAt(ctx: QueryCtx, organizationId: Id<"organizations"
     .first();
   if (kept) return kept.stoppedAt;
 
-  const byPhone = await ctx.db
-    .query("contacts")
-    .withIndex("by_organizationId_and_deletedAt_and_phoneKey", (q) =>
-      q.eq("organizationId", organizationId).eq("deletedAt", undefined).eq("phoneKey", key),
-    )
-    .take(OLDER_HOLDERS);
-  const bySpouse = await ctx.db
-    .query("contacts")
-    .withIndex("by_organizationId_and_deletedAt_and_spousePhoneKey", (q) =>
-      q.eq("organizationId", organizationId).eq("deletedAt", undefined).eq("spousePhoneKey", key),
-    )
-    .take(OLDER_HOLDERS);
-  for (const holder of [...byPhone, ...bySpouse]) {
+  for (const holder of await holdersOfNumber(ctx, organizationId, key)) {
     if (holder.smsConsent !== "revoked") continue;
-    // A stale key never matches: the phone on file decides.
-    if (![holder.primaryPhone, holder.spousePhone].some((one) => one && stopKey(one) === key)) continue;
     const records = await ctx.db
       .query("consentRecords")
       .withIndex("by_contactId", (q) => q.eq("contactId", holder._id))
@@ -183,7 +189,8 @@ export async function stoppedNumbers(
  * Only for the contact that form just made: both forms leave someone already in the contacts as they are.
  *
  * Never for a contact or a number that asked for no texts (the rule on stops, above): the tick is kept, saying it did
- * not count, and the contact is stopped since the day of the stop. The visitor is told nothing of it.
+ * not count, and the contact is stopped since the day of the stop. Nor for a number another contact has: it is kept the
+ * same way, and nobody is marked. The visitor is told nothing of it.
  */
 export async function recordSmsConsent(
   ctx: MutationCtx,
@@ -204,7 +211,9 @@ export async function recordSmsConsent(
   const now = Date.now();
   const contactStopped = contact.smsConsent === "revoked";
   const numberStopped = await numberStoppedAt(ctx, args.org._id, args.phone);
-  const detail = numberStopped !== null ? TICKED_STOPPED_NUMBER : contactStopped ? TICKED_AFTER_STOP : null;
+  const anothers = (await holdersOfNumber(ctx, args.org._id, stopKey(args.phone))).some((holder) => holder._id !== contact._id);
+  const detail =
+    numberStopped !== null ? TICKED_STOPPED_NUMBER : contactStopped ? TICKED_AFTER_STOP : anothers ? TICKED_ANOTHERS_NUMBER : null;
   await ctx.db.insert("consentRecords", {
     organizationId: args.org._id,
     contactId: args.contactId,
@@ -223,7 +232,9 @@ export async function recordSmsConsent(
     ? {}
     : numberStopped !== null
       ? { smsConsent: "revoked" as const, smsConsentAt: numberStopped }
-      : { smsConsent: "granted" as const, smsConsentAt: now };
+      : anothers
+        ? {}
+        : { smsConsent: "granted" as const, smsConsentAt: now };
 
   // Consent covers the number the person typed. Only mark the contact as
   // textable when that is the number on file: the agent's saved number may be

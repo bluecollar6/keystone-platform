@@ -105,7 +105,8 @@ export const unfinishedWorkspaces = query({
     const owned = await ctx.db
       .query("organizations")
       .withIndex("by_ownerId", (q) => q.eq("ownerId", identity.subject))
-      .take(WORKSPACES_OWNED_MAX);
+      // Wider than anyone can own now: some were made before there was a most, and finished or cancelled ones count.
+      .take(10 * WORKSPACES_OWNED_MAX);
     return owned
       .filter((one) => one._id !== org._id && one.status !== "canceled" && one.onboardingCompletedAt === undefined)
       .map((one) => one.clerkOrgId);

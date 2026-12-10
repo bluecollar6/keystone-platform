@@ -137,8 +137,14 @@ export const storeContactForm = internalMutation({
 function typedByKnown(contact: Doc<"contacts">, typed: { phone?: string; smsConsent?: boolean }): string[] {
   const phone = typed.phone?.replace(/\s+/g, " ").trim();
   const onFile = [contact.primaryPhone, contact.spousePhone].some((one) => one && phone && normalizeUsPhone(one) === normalizeUsPhone(phone));
+  // Repeated only when it is a phone number and nothing else: other words would read as this note's own.
+  const digits = phone?.replace(/[^0-9]/g, "").length ?? 0;
+  const isPhone = digits >= 7 && digits <= 15 && /^[0-9+().\-/ ]+(?:(?:x|ext\.?) ?[0-9]+)?$/i.test(phone ?? "");
+  const about = isPhone
+    ? `Phone typed on the form: ${phone}. It is not on this contact and was not added.`
+    : "Something that is not a phone number was typed in the phone box.";
   return [
-    ...(phone && !onFile ? [`Phone typed on the form: ${phone}. It is not on this contact and was not added.`] : []),
+    ...(phone && !onFile ? [about] : []),
     ...(typed.smsConsent === true ? ["The texting box was ticked on the form. This does not count as this contact agreeing to texts."] : []),
   ];
 }
