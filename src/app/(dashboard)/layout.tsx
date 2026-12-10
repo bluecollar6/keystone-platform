@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { UserButton } from "@clerk/nextjs";
-import { Bell, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
+import { NotificationsBell } from "@/components/dashboard/notifications-bell";
 import { ConvexClientProvider } from "@/components/providers/convex-client-provider";
 import { MobileNavigation } from "@/components/dashboard/mobile-navigation";
 import { WorkspaceNavigation } from "@/components/dashboard/workspace-navigation";
@@ -24,15 +25,7 @@ export default function DashboardLayout({
             </div>
             <WorkspaceNavigation />
             <div className="flex shrink-0 items-center gap-1 sm:gap-3">
-              {featureOn("alerts") && (
-                <Link
-                  href="/dashboard/alerts"
-                  aria-label="Notifications"
-                  className="rounded-md p-2 text-cream/70 transition-colors hover:bg-white/10 hover:text-cream"
-                >
-                  <Bell className="h-5 w-5" strokeWidth={1.5} />
-                </Link>
-              )}
+              {featureOn("alerts") && <NotificationsBell />}
               {/* In the focused scope Settings is already in the main navigation; the icon goes with the old Settings overview. */}
               {oldPageShown("settingsOverview") && (
                 <Link

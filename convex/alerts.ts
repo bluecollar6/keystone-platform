@@ -1,9 +1,17 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg, tryGetAuthenticatedOrg } from "./auth";
+
+/** The most notifications one list returns. */
+export const ALERTS_LIST_MAX = 200;
+/** The unread count stops here: past it the bell says "99+". */
+export const UNREAD_SHOWN = 99;
+/** The most one "Mark all as read" marks, so one press stays one small write. */
+export const MARK_ALL_MAX = 500;
 
 /**
- * List alerts for the current org.
+ * The workspace's notifications, newest first (they are shared by everyone in it). With unreadOnly, only unread
+ * ones, read from the unread index so the list is never cut short by read ones in between.
  */
 export const list = query({
   args: {
@@ -12,35 +20,41 @@ export const list = query({
   },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
+    const limit = Math.max(1, Math.min(Math.floor(args.limit ?? 50), ALERTS_LIST_MAX));
 
-    let alerts = await ctx.db
+    if (args.unreadOnly) {
+      return await ctx.db
+        .query("alerts")
+        .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", org._id).eq("isRead", false))
+        .order("desc")
+        .take(limit);
+    }
+    return await ctx.db
       .query("alerts")
       .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
       .order("desc")
-      .take(args.limit ?? 50);
-
-    if (args.unreadOnly) {
-      alerts = alerts.filter((a) => !a.isRead);
-    }
-
-    return alerts;
+      .take(limit);
   },
 });
 
 /**
- * Get unread alert count for the org.
+ * How many notifications are unread, up to 99, and whether there are more (the bell then says "99+"). One bounded
+ * read of the by_organizationId_isRead index: at most 100 rows. The bell asks on every dashboard page, including
+ * sign-up's, before there is a workspace: then there are none, and it must not throw.
  */
 export const unreadCount = query({
   args: {},
   handler: async (ctx) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const found = await tryGetAuthenticatedOrg(ctx);
+    if (!found) return { count: 0, more: false };
+    const { org } = found;
 
-    const unreadAlerts = await ctx.db
+    const unread = await ctx.db
       .query("alerts")
       .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", org._id).eq("isRead", false))
-      .collect();
+      .take(UNREAD_SHOWN + 1);
 
-    return unreadAlerts.length;
+    return { count: Math.min(unread.length, UNREAD_SHOWN), more: unread.length > UNREAD_SHOWN };
   },
 });
 
@@ -61,7 +75,7 @@ export const markAsRead = mutation({
 });
 
 /**
- * Mark all alerts as read.
+ * Mark unread notifications as read, up to 500 a press; `more` says some are still unread.
  */
 export const markAllAsRead = mutation({
   args: {},
@@ -71,13 +85,14 @@ export const markAllAsRead = mutation({
     const unread = await ctx.db
       .query("alerts")
       .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", org._id).eq("isRead", false))
-      .collect();
+      .take(MARK_ALL_MAX + 1);
 
-    for (const alert of unread) {
+    const marking = unread.slice(0, MARK_ALL_MAX);
+    for (const alert of marking) {
       await ctx.db.patch(alert._id, { isRead: true });
     }
 
-    return { marked: unread.length };
+    return { marked: marking.length, more: unread.length > MARK_ALL_MAX };
   },
 });
 

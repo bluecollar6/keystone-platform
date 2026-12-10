@@ -7,7 +7,7 @@ const internal = _internal as any;
 /**
  * Check for expired trial organizations and update their status.
  * Runs daily via cron. Orgs with status "trialing" whose trialEndsAt
- * has passed are moved to "past_due" with a system alert.
+ * has passed are moved to "past_due" (no alert; see below).
  */
 export const checkExpiredTrials = internalAction({
   args: {},
@@ -32,16 +32,9 @@ export const expireTrials = internalMutation({
       if (org.trialEndsAt && org.trialEndsAt < now) {
         // Only expire if no active Stripe subscription
         if (!org.stripeSubscriptionId) {
+          // Kept for the billing screen to read. No notification: nothing is stopped yet and there is no way to
+          // subscribe, so "Subscribe to continue" would be untrue. The billing screen says it when it is true.
           await ctx.db.patch(org._id, { status: "past_due" });
-
-          await ctx.db.insert("alerts", {
-            organizationId: org._id,
-            type: "system",
-            message:
-              "Your free trial has ended. Subscribe to continue using the platform.",
-            isRead: false,
-            createdAt: now,
-          });
         }
       }
     }

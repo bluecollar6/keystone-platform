@@ -597,7 +597,8 @@ async function seedHandler(ctx: MutationCtx, args: { organizationId: Id<"organiz
       { type: "activity" as const, contactIdx: 12, message: "Victoria Chen (new lead) favorited 742 Pelican Bay Blvd and viewed 3 listings." },
       { type: "behavioral" as const, contactIdx: 9, message: "Thomas Brighton opened your investment newsletter and clicked 2 property links." },
     ];
-    for (let i = 0; i < alertsData.length; i++) {
+    // Oldest first, so the list (newest first by when each was added) shows them in the order of their dates.
+    for (let i = alertsData.length - 1; i >= 0; i--) {
       const a = alertsData[i];
       await ctx.db.insert("alerts", {
         organizationId: orgId,

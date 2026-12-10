@@ -93,6 +93,8 @@ export const checkLimit = query({
 /**
  * Create usage warning alerts at 80% and 100%.
  * Called after incrementing usage.
+ * Not called anywhere yet, on purpose: its words ("Sends are blocked until you upgrade") become true only once sends
+ * are really blocked at the plan limit (B29), which is what will call it.
  */
 export const checkAndAlert = internalMutation({
   args: {
