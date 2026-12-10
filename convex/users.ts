@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { canManageTeam } from "./lib/permissions";
-import { TEAM_INVITES_MAX, TEAM_MAX, TEAM_WORDS, isTeamEmail, teamEmail, type Access, type TeamMember } from "./lib/team";
+import { INVITE_DAYS, TEAM_INVITES_MAX, TEAM_MAX, TEAM_WORDS, isTeamEmail, teamEmail, type Access, type TeamMember } from "./lib/team";
 
 const access = v.union(v.literal("admin"), v.literal("edit"), v.literal("look"));
 
@@ -98,7 +98,11 @@ export const keepInvite = mutation({
       .query("teamInvites")
       .withIndex("by_organizationId_and_email", (q) => q.eq("organizationId", org._id))
       .take(TEAM_INVITES_MAX);
-    if (open.length >= TEAM_INVITES_MAX) throw new Error(TEAM_WORDS.tooManyInvites);
+    // Full: what was chosen for links that have run out makes room, and is not counted.
+    const over = Date.now() - INVITE_DAYS * 24 * 60 * 60 * 1000;
+    const ended = open.length >= TEAM_INVITES_MAX ? open.filter((row) => row.createdAt < over) : [];
+    for (const row of ended) await ctx.db.delete(row._id);
+    if (open.length - ended.length >= TEAM_INVITES_MAX) throw new Error(TEAM_WORDS.tooManyInvites);
     await ctx.db.insert("teamInvites", { organizationId: org._id, email, access: args.access, createdAt: Date.now() });
     return null;
   },

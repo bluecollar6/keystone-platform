@@ -16,7 +16,7 @@ export const ACCESS_CHOICES: ReadonlyArray<{ access: Access; label: string; mean
   {
     access: "look",
     label: "Can only look",
-    means: "Can see everything in the workspace, including clients' details. Cannot add, change, send or delete anything in the workspace.",
+    means: "Can see everything in the workspace, including clients' details. The only thing they can change is their own style in Personalize.",
   },
 ];
 const LABELS: Record<Access, string> = { admin: "Admin", edit: "Can edit", look: "Can only look" };
@@ -61,6 +61,9 @@ export type TeamMember = {
 export const TEAM_MAX = 200;
 /** The most choices kept for invitations at once. */
 export const TEAM_INVITES_MAX = 100;
+/** The most workspaces one person can own. */
+export const WORKSPACES_OWNED_MAX = 3;
+export const OWNS_THE_MOST = `You already own ${WORKSPACES_OWNED_MAX} workspaces, which is the most one person can own.`;
 
 export const teamEmail = (email: string) => email.trim().toLowerCase();
 export const isTeamEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());

@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import TeamPage from "@/app/(dashboard)/dashboard/settings/team/page";
-import { ACCESS_CHOICES, OWNER_MEANS, TEAM_WORDS, signInProblem, teamFull, type TeamMember } from "../../convex/lib/team";
+import { writePersonalizeDraft } from "@/lib/personalize-drafts";
+import { ACCESS_CHOICES, OWNER_MEANS, TEAM_INVITES_MAX, TEAM_WORDS, signInProblem, teamFull, type TeamMember } from "../../convex/lib/team";
 
 const DAY = 24 * 60 * 60 * 1000;
 const state = vi.hoisted(() => ({
@@ -17,6 +18,11 @@ const state = vi.hoisted(() => ({
   asked: undefined as unknown,
   most: 20,
   count: 4,
+  /** The person's own workspaces, whether they may make one, and the moment before the sign-in service answers. */
+  mine: {} as Record<string, unknown>,
+  mayCreate: true,
+  mayOwnMore: true as boolean | undefined,
+  noOrganization: false,
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 const did = async (name: string, args: unknown) => {
@@ -24,12 +30,24 @@ const did = async (name: string, args: unknown) => {
   if (state.fail[name]) throw state.fail[name];
 };
 vi.mock("sonner", () => ({ toast: state.toast }));
+vi.mock("@/lib/open-page", () => ({ openPage: (path: string) => state.calls.push(["open page", path]) }));
 vi.mock("@clerk/nextjs", () => ({
-  useUser: () => ({ user: { id: state.me } }),
+  useUser: () => ({ user: { id: state.me, fullName: "Zed Cole", createOrganizationEnabled: state.mayCreate } }),
+  useOrganizationList: () => ({
+    isLoaded: true,
+    userMemberships: state.mine,
+    setActive: (args: unknown) => did("clerk open", args),
+    createOrganization: async (args: unknown) => {
+      await did("clerk create", args);
+      return { id: "org_new" };
+    },
+  }),
   useOrganization: (params: unknown) => {
     state.asked = params;
     return {
-      organization: {
+      organization: state.noOrganization ? null : {
+        id: "org_here",
+        name: "Reyes Realty",
         maxAllowedMemberships: state.most,
         membersCount: state.count,
         inviteMember: (args: unknown) => did("clerk invite", args),
@@ -47,7 +65,9 @@ vi.mock("convex/react", () => ({
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === "skip") return undefined;
-    return getFunctionName(ref) === "users:list" ? state.people : state.invites;
+    const name = getFunctionName(ref);
+    if (name === "organizations:canStartWorkspace") return state.mayOwnMore;
+    return name === "users:list" ? state.people : state.invites;
   },
 }));
 
@@ -66,6 +86,7 @@ const choice = (label: string) => screen.getByRole("radio", { name: new RegExp(`
 beforeEach(() => {
   Object.assign(state, {
     me: "user_owner", invites: [], calls: [], fail: {}, invitations: list(), memberships: list(), most: 20, count: 4,
+    mine: list([{ organization: { id: "org_here", name: "Reyes Realty" } }]), mayCreate: true, mayOwnMore: true, noOrganization: false,
     people: [person("owner", "Olive", "owner"), person("admin", "Adam", "admin"), person("agent", "Zed", "agent"), person("viewer", "Vera", "assistant")],
   });
 });
@@ -96,7 +117,8 @@ describe("the list", () => {
   it.each(["user_agent", "user_viewer"])("is for looking only to %s, and the sign-in service is not asked for its lists", (me) => {
     Object.assign(state, { me, people: (state.people as TeamMember[]).map((one) => ({ ...one, email: null })) });
     render(<TeamPage />);
-    expect(screen.queryByRole("button")).toBeNull();
+    // Nothing about the team: only a workspace of their own.
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Start a new workspace"]);
     expect(screen.getByText(/Only the owner or an admin can invite people/)).toBeInTheDocument();
     expect(state.asked).toEqual({ invitations: undefined, memberships: undefined });
     expect(document.body.textContent).not.toContain("@");
@@ -169,6 +191,15 @@ describe("inviting", () => {
     expect(state.calls).toEqual([]);
   });
 
+  it("says there are too many open invitations before asking anyone", () => {
+    state.invitations = list(Array.from({ length: TEAM_INVITES_MAX }, (_, at) => invitation(`p${at}@example.test`)));
+    openForm();
+    typeEmail("nia@example.test");
+    press();
+    expect(screen.getByRole("alert")).toHaveTextContent(TEAM_WORDS.tooManyInvites);
+    expect(state.calls).toEqual([]);
+  });
+
   it("forgets the choice when nothing was sent, keeps what was typed, and never shows the service's own words", async () => {
     state.fail["clerk invite"] = { status: 422, errors: [{ code: "something_new", message: "Raw words" }] };
     openForm();
@@ -203,6 +234,21 @@ describe("open invitations", () => {
     expect(row("boss@example.test")).toHaveTextContent("Admin");
     expect(row("boss@example.test")).toHaveTextContent("The link works until");
     expect(row("odd@example.test")).toHaveTextContent("Can only look, until you choose");
+  });
+
+  it("while what was chosen is loading, says so and cannot be sent again; an admin's is already known", () => {
+    state.invites = undefined;
+    state.invitations = list([invitation("wren@example.test"), invitation("boss@example.test", "org:admin")]);
+    const { rerender } = render(<TeamPage />);
+    expect(row("wren@example.test")).not.toHaveTextContent("Can only look");
+    const again = screen.getByRole("button", { name: "Send again to wren@example.test" });
+    expect(again).toBeDisabled();
+    expect(document.getElementById(again.getAttribute("aria-describedby") ?? "")).toHaveTextContent("Loading what you chose for them…");
+    expect(screen.getByRole("button", { name: "Send again to boss@example.test" })).toBeEnabled();
+    state.invites = [{ email: "wren@example.test", access: "edit" }];
+    rerender(<TeamPage />);
+    expect(row("wren@example.test")).toHaveTextContent("Can edit");
+    expect(screen.getByRole("button", { name: "Send again to wren@example.test" })).toBeEnabled();
   });
 
   it("Send again cancels the old one and sends a new one with the same choice", async () => {
@@ -287,6 +333,14 @@ describe("changing what someone can do", () => {
     await waitFor(() => expect(state.calls.at(-1)).toEqual(["users:setAccess", { id: "row_admin", access: "look" }]));
   });
 
+  it.each([["Zed", "Admin"], ["Adam", "Can only look"]])("before the sign-in service has answered, %s is not changed to '%s' and nothing claims it was", async (name, label) => {
+    state.noOrganization = true;
+    await change(name, label);
+    expect(await screen.findByRole("alert")).toHaveTextContent(TEAM_WORDS.changeFailed);
+    expect(state.calls).toEqual([]);
+    expect(state.toast.success).not.toHaveBeenCalled();
+  });
+
   it("asks an admin to choose for someone nobody has chosen for, and 'only look' can be that choice", async () => {
     state.people = [person("owner", "Olive", "owner"), person("new", "Nia", "assistant", { unchosen: true })];
     render(<TeamPage />);
@@ -323,6 +377,97 @@ describe("removing someone", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText(TEAM_WORDS.removeFailed)).toBeInTheDocument();
     expect(row("Vera")).not.toHaveTextContent("Being removed…");
+  });
+});
+
+describe("other workspaces", () => {
+  const ask = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Start a new workspace" }));
+    return within(await screen.findByRole("alertdialog"));
+  };
+
+  it("someone in another person's workspace can start their own, after being told what that means", async () => {
+    state.me = "user_agent";
+    writePersonalizeDraft("user_agent", { form: { name: "Zed" }, coloursChosen: false, teamName: "", people: [], photoOrder: [], loaded: "{}" });
+    render(<TeamPage />);
+    expect(screen.getByText(/changes in Personalize that are not saved. Save them first/)).toBeInTheDocument();
+    const dialog = await ask();
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("It starts empty, and nothing from Reyes Realty is copied into it. You stay in Reyes Realty and can go back to it from Settings, Team.");
+    expect(state.calls).toEqual([]);
+    fireEvent.click(dialog.getByRole("button", { name: "Start my workspace" }));
+    await waitFor(() => expect(state.calls).toEqual([
+      ["clerk create", { name: "Zed Cole's Real Estate" }],
+      ["clerk open", { organization: "org_new" }],
+      ["open page", "/dashboard/onboarding"],
+    ]));
+    // Unsaved style changes belong to the workspace being left.
+    expect(window.sessionStorage.getItem("realplatform.personalizeDraft.v1:user_agent")).toBeNull();
+  });
+
+  it("trying again after it was made opens it, and never makes a second", async () => {
+    state.me = "user_agent";
+    state.fail["clerk open"] = new Error("offline");
+    render(<TeamPage />);
+    const dialog = await ask();
+    fireEvent.click(dialog.getByRole("button", { name: "Start my workspace" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Your workspace was made but could not be opened. Please try again.");
+    state.fail = {};
+    fireEvent.click(dialog.getByRole("button", { name: "Start my workspace" }));
+    await waitFor(() => expect(state.calls.at(-1)).toEqual(["open page", "/dashboard/onboarding"]));
+    expect(state.calls.filter(([name]) => name === "clerk create")).toHaveLength(1);
+  });
+
+  it("says so when it could not be made, and opens nothing", async () => {
+    state.me = "user_agent";
+    state.fail["clerk create"] = new Error("Raw words");
+    render(<TeamPage />);
+    const dialog = await ask();
+    fireEvent.click(dialog.getByRole("button", { name: "Start my workspace" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Your workspace could not be started. Please try again.");
+    expect(state.calls.map(([name]) => name)).toEqual(["clerk create"]);
+  });
+
+  it("opens another one they belong to, and stays put when it cannot", async () => {
+    state.mine = list([{ organization: { id: "org_here", name: "Reyes Realty" } }, { organization: { id: "org_b", name: "Coast Homes" } }]);
+    state.fail["clerk open"] = new Error("offline");
+    render(<TeamPage />);
+    expect(screen.queryByRole("button", { name: "Open Reyes Realty" })).toBeNull();
+    const open = screen.getByRole("button", { name: "Open Coast Homes" });
+    fireEvent.click(open);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The workspace could not be opened. Please try again.");
+    expect(state.calls.map(([name]) => name)).toEqual(["clerk open"]);
+    state.fail = {};
+    fireEvent.click(open);
+    await waitFor(() => expect(state.calls.at(-1)).toEqual(["open page", "/dashboard"]));
+  });
+
+  it("is not there for an owner with nowhere else to go, nor offered where the sign-in service does not allow it", () => {
+    const { rerender } = render(<TeamPage />);
+    expect(screen.queryByText(/workspace of your own|other workspaces/)).toBeNull();
+    Object.assign(state, { me: "user_agent", mayCreate: false });
+    rerender(<TeamPage />);
+    expect(screen.queryByRole("button", { name: "Start a new workspace" })).toBeNull();
+  });
+
+  it("someone who owns the most one person can is told so instead, and can still open theirs; nothing is offered until that is known", () => {
+    Object.assign(state, { me: "user_agent", mayOwnMore: undefined });
+    const { rerender } = render(<TeamPage />);
+    expect(screen.queryByRole("button", { name: "Start a new workspace" })).toBeNull();
+    state.mayOwnMore = false;
+    state.mine = list([{ organization: { id: "org_b", name: "Coast Homes" } }]);
+    rerender(<TeamPage />);
+    expect(screen.getByText("You already own 3 workspaces, which is the most one person can own.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start a new workspace" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open Coast Homes" })).toBeEnabled();
+  });
+
+  it("says so when they cannot be loaded", () => {
+    const failed = list([], { isError: true });
+    state.mine = failed;
+    render(<TeamPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Your other workspaces could not be loaded.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(failed.revalidate).toHaveBeenCalled();
   });
 });
 

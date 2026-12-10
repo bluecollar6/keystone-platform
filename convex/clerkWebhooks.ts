@@ -82,13 +82,13 @@ export const handleUserCreated = internalMutation({
     imageUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    // Check if user already exists (idempotency)
+    // Check if user already exists (idempotency). They have a row in each workspace they are in.
     const existing = await ctx.db
       .query("users")
       .withIndex("by_clerkUserId", (q) =>
         q.eq("clerkUserId", args.clerkUserId)
       )
-      .unique();
+      .first();
 
     if (existing) {
       logger.info(`User ${args.clerkUserId} already exists, skipping`);

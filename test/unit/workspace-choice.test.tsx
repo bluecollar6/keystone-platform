@@ -103,6 +103,21 @@ it("says so when joining fails, and lets them try again or start their own", asy
   expect(await screen.findByText("The page")).toBeInTheDocument();
 });
 
+it("joined but not opened: trying again opens it, and does not use the invitation twice", async () => {
+  const invited = invitation("org_a", "Reyes Realty");
+  invited.accept.mockResolvedValueOnce(undefined).mockRejectedValue(new Error("already accepted"));
+  state.invitations = list([invited]);
+  state.setActive.mockRejectedValueOnce(new Error("offline"));
+  render(guard());
+  const join = screen.getByRole("button", { name: "Join Reyes Realty" });
+  fireEvent.click(join);
+  expect(await screen.findByRole("alert")).toHaveTextContent("The workspace could not be opened. Please try again.");
+  fireEvent.click(join);
+  await waitFor(() => expect(state.setActive).toHaveBeenCalledTimes(2));
+  expect(invited.accept).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("with several, asks which one", async () => {
   state.memberships = list([member("org_a", "Reyes Realty"), member("org_b", "Coast Homes")]);
   render(guard());

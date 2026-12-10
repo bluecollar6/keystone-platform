@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Webhook } from "svix";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { REFUSAL_WORDS, TEAM_WORDS, roleFor } from "../lib/team";
+import { LOOK_ONLY_READ } from "../brandWebsite";
+import { BRAND_READS_PER_HOUR } from "../lib/brandWebsite";
+import { INVITE_DAYS, OWNS_THE_MOST, REFUSAL_WORDS, TEAM_INVITES_MAX, TEAM_WORDS, WORKSPACES_OWNED_MAX, roleFor } from "../lib/team";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 /** Who may do what in a workspace: what Clerk's events do to people's roles, and the Team page's reads and changes. */
@@ -284,6 +286,59 @@ describe("changing the team", () => {
     await owner.mutation(api.users.forgetInvite, { email: "new@example.test" });
     expect(await owner.query(api.users.invites, {})).toEqual([]);
   });
+});
+
+it("what was chosen for links that have run out never fills the list of invitations; open ones do", async () => {
+  const { t, owner, orgA } = await team();
+  const now = Date.now();
+  const fill = (from: number, to: number, createdAt: number) =>
+    t.run(async (ctx) => {
+      for (let at = from; at < to; at++) await ctx.db.insert("teamInvites", { organizationId: orgA, email: `p${at}@example.test`, access: "look", createdAt });
+    });
+  await fill(0, TEAM_INVITES_MAX - 1, now);
+  await fill(TEAM_INVITES_MAX - 1, TEAM_INVITES_MAX, now - (INVITE_DAYS + 1) * 24 * 60 * 60 * 1000);
+  await owner.mutation(api.users.keepInvite, { email: "new@example.test", access: "edit" });
+  const kept = await owner.query(api.users.invites, {});
+  expect(kept).toHaveLength(TEAM_INVITES_MAX);
+  expect(kept?.some((one) => one.email === `p${TEAM_INVITES_MAX - 1}@example.test`)).toBe(false);
+  await expect(owner.mutation(api.users.keepInvite, { email: "more@example.test", access: "edit" })).rejects.toThrow(TEAM_WORDS.tooManyInvites);
+});
+
+it("someone who owns the most workspaces one person can is told so before another is made, and refused if one is", async () => {
+  const { t, agent } = await team();
+  expect(await agent.query(api.organizations.canStartWorkspace, {})).toBe(true);
+  for (let at = 0; at < WORKSPACES_OWNED_MAX; at++) {
+    expect(await agent.query(api.organizations.canStartWorkspace, {})).toBe(true);
+    await createTestOrg(t, { clerkOrgId: `org_mine_${at}`, ownerId: "user_agent", subdomain: `mine-${at}` });
+  }
+  expect(await agent.query(api.organizations.canStartWorkspace, {})).toBe(false);
+  const another = t.withIdentity(makeIdentity("org_fourth", "user_agent"));
+  await expect(another.mutation(api.organizations.bootstrapFromIdentity, { name: "Fourth" })).rejects.toThrow(OWNS_THE_MOST);
+  await expect(t.query(api.organizations.canStartWorkspace, {})).rejects.toThrow("Not authenticated");
+});
+
+it("a sign-up message sent again for someone in two workspaces is accepted and changes nothing", async () => {
+  const { t, orgB } = await team();
+  await t.run((ctx) => ctx.db.insert("users", { organizationId: orgB, clerkUserId: "user_agent", role: "agent", name: "Zed", email: "z@example.test", createdAt: 6 }));
+  const before = await t.run((ctx) => ctx.db.query("users").collect());
+  expect(
+    await deliver(t, "user.created", 900, {
+      id: "user_agent", first_name: "Other", last_name: "Name", image_url: "", primary_email_address_id: "e1",
+      email_addresses: [{ id: "e1", email_address: "other@example.test" }],
+    }),
+  ).toBe(200);
+  expect(await t.run((ctx) => ctx.db.query("users").collect())).toEqual(before);
+});
+
+it("someone who can only look is told why they cannot read a website, and uses up none of the workspace's reads", async () => {
+  const { owner, agent, viewer } = await team();
+  for (let at = 0; at < BRAND_READS_PER_HOUR + 1; at++) {
+    expect(await viewer.mutation(internal.brandWebsite.startRead, {})).toEqual({ ok: false, message: LOOK_ONLY_READ });
+  }
+  for (let at = 0; at < BRAND_READS_PER_HOUR; at++) {
+    expect(await (at % 2 ? owner : agent).mutation(internal.brandWebsite.startRead, {})).toEqual({ ok: true });
+  }
+  expect(await agent.mutation(internal.brandWebsite.startRead, {})).toMatchObject({ ok: false, message: expect.stringContaining("this hour") });
 });
 
 it("someone who can only look cannot start either paid style read, and can still keep their own style", async () => {

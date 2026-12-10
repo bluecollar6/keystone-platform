@@ -50,6 +50,8 @@ export const get = query({
     return {
       stage: stage(org),
       canEdit,
+      // Approval alone sends nothing: there must be a number to text from.
+      hasNumber: Boolean(org.twilioPhoneNumber),
       rejectionReason: saved?.rejectionReason ?? null,
       ownWebsite: website,
       // Saved answers, or what we already know so the agent types as little as possible.

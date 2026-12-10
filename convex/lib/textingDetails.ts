@@ -61,7 +61,7 @@ export function detailNeeds(given: TextingDetails): DetailNeeds {
   if (!details.city) needs.city = "Add the city.";
   if (!US_STATES.has(details.state)) needs.state = "Add the state as two letters, for example FL.";
   if (!/^[0-9]{5}(-[0-9]{4})?$/.test(details.zip)) needs.zip = "Add a 5-digit ZIP code.";
-  if (details.website && !/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(details.website)) needs.website = "The website should start with https://";
+  if (details.website && !/^https:\/\/[^\s.]+\.[^\s]+$/i.test(details.website)) needs.website = "The website should start with https://";
   else if (details.website && isStandInAddress(details.website)) {
     needs.website = "This address does not work yet. Enter your own website, or leave the box empty.";
   }

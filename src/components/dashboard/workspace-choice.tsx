@@ -16,6 +16,7 @@ export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpe
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const started = useRef(false);
+  const joined = useRef(new Set<string>());
 
   const failed = Boolean(isLoaded && (userMemberships.isError || userInvitations.isError));
   const ready = Boolean(isLoaded && !failed && !userMemberships.isLoading && !userInvitations.isLoading);
@@ -27,7 +28,11 @@ export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpe
   async function go(id: string, accept?: () => Promise<unknown>) {
     onOpening();
     try {
-      await accept?.();
+      // Joined already, when only the opening failed: an invitation is accepted once.
+      if (accept && !joined.current.has(id)) {
+        await accept();
+        joined.current.add(id);
+      }
       await setActive?.({ organization: id });
     } catch {
       setProblem("The workspace could not be opened. Please try again.");

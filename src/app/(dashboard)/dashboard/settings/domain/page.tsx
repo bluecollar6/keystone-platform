@@ -91,6 +91,15 @@ export default function DomainSettingsPage() {
   if (!domainSettings) {
     return <p className="text-sm text-muted-foreground">Loading...</p>;
   }
+  // They are not sent what is set up, so nothing here may look as if it is not.
+  if (domainSettings.canEdit === false) {
+    return (
+      <div className="max-w-4xl space-y-2">
+        <h1 className="text-xl">Domain Settings</h1>
+        <p className="text-sm leading-6 text-muted-foreground">Only the workspace&apos;s owner or an admin can see or change these settings.</p>
+      </div>
+    );
+  }
 
   const handleAddDomain = async () => {
     setDomainError("");

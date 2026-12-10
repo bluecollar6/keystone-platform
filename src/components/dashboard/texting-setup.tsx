@@ -17,6 +17,8 @@ type Fields = { [K in keyof Required<TextingDetails>]: Required<TextingDetails>[
 type Setup = {
   stage: "not_started" | "draft" | "approved" | "rejected";
   canEdit: boolean;
+  /** Whether the workspace has a number to text from: approval alone sends nothing. Missing is taken as no. */
+  hasNumber?: boolean;
   rejectionReason: string | null;
   /** The workspace's own working web address, when it has one. */
   ownWebsite: string | null;
@@ -80,12 +82,15 @@ export function TextingSetup({ signup = false }: { signup?: boolean }) {
   const [busy, setBusy] = useState<"save" | "send" | null>(null);
   const [problem, setProblem] = useState("");
   const [showFiled, setShowFiled] = useState(false);
+  const [checked, setChecked] = useState(false);
 
   if (!setup) return <p role="status" className="text-sm text-muted-foreground">Loading texting setup…</p>;
 
   const approved = setup.stage === "approved" && (
     <p role="status" className="rounded-lg bg-success-container px-4 py-3 text-sm leading-6 text-success">
-      Texting is approved. You can text contacts who have agreed to receive texts.
+      {setup.hasNumber
+        ? "Texting is approved. You can text contacts who have agreed to receive texts."
+        : "The phone carriers have approved your details. Your workspace has no phone number to text from yet, so no texts are sent. We set the number up."}
     </p>
   );
   const status = approved || (!signup && <StillMissing canEdit={setup.canEdit} />);
@@ -106,8 +111,9 @@ export function TextingSetup({ signup = false }: { signup?: boolean }) {
   const locked = !setup.canEdit || setup.stage === "approved";
   const unsaved = Object.keys(edits).length > 0;
 
-  // Nobody is told off about a form they have not started: what is missing shows once something was saved.
-  const needs: DetailNeeds = !signup && !locked && setup.stage !== "not_started" ? detailNeeds(text(fields)) : {};
+  // Nobody is told off about a form they have not started: what is missing shows once something was saved or, in
+  // sign-up, once they asked for it to be checked.
+  const needs: DetailNeeds = !locked && (signup ? checked : setup.stage !== "not_started") ? detailNeeds(text(fields)) : {};
   const needed = Object.keys(needs).length;
 
   const set = <K extends keyof Fields>(key: K, value: Fields[K]) => {
@@ -128,8 +134,19 @@ export function TextingSetup({ signup = false }: { signup?: boolean }) {
 
   const run = async (kind: "save" | "send") => {
     const sent = edits;
-    setBusy(kind);
     setProblem("");
+    // Checked here first, by the same rules as the server: in production its own reasons do not reach the screen.
+    if (kind === "send") {
+      setChecked(true);
+      const missing = Object.keys(detailNeeds(text(fields))).length;
+      if (missing > 0) {
+        setProblem(
+          `Not saved yet. ${missing === 1 ? "One answer needs attention: it is marked by its box." : `${missing} answers need attention: each is marked by its box.`} You can also save and finish later.`,
+        );
+        return;
+      }
+    }
+    setBusy(kind);
     try {
       if (kind === "save") await saveDraft(text(fields));
       else await submit(text(fields));
@@ -313,9 +330,9 @@ export function TextingSetup({ signup = false }: { signup?: boolean }) {
           </p>
         </div>
       )}
-      {signup && (
+      {signup && !approved && (
         <p className="text-xs text-muted-foreground">
-          Until you are approved, texting stays off and no texts are sent.
+          Your details are only kept here. They are not sent to anyone yet, and no texts are sent.
         </p>
       )}
     </div>

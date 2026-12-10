@@ -195,25 +195,31 @@ it("names the workspace's own web address when it has one", () => {
   expect(screen.getByLabelText("Website")).toHaveAccessibleDescription(/^Your site here is https:\/\/palmrealty\.test\./);
 });
 
-it("sign-up keeps its own two buttons and says what is missing in plain words when the check fails", async () => {
+it("sign-up keeps its own two buttons, and checks on the screen: what is missing is marked by its box and nothing is asked of the server", async () => {
   state.setup = baseSetup;
-  state.submit.mockRejectedValueOnce(
-    new Error("[CONVEX M(smsRegistration:submit)] Uncaught Error: Add your full legal name.\n    at handler (../convex/smsRegistration.ts:1:1)"),
-  );
-  render(<TextingSetup signup />);
+  const { container } = render(<TextingSetup signup />);
   expect(screen.getByRole("button", { name: "Save and finish later" })).toBeInTheDocument();
   expect(screen.queryByText("What is still missing")).not.toBeInTheDocument();
-  expect(screen.getByText("Until you are approved, texting stays off and no texts are sent.")).toBeInTheDocument();
+  expect(screen.getByText("Your details are only kept here. They are not sent to anyone yet, and no texts are sent.")).toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/until you are approved/i);
+  // Not told off before asking.
+  expect(container.querySelectorAll("[aria-invalid]")).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Check and finish" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Add your full legal name.");
-  expect(screen.getByRole("alert")).not.toHaveTextContent("CONVEX");
+  expect(screen.getByRole("alert")).toHaveTextContent("Not saved yet. 2 answers need attention: each is marked by its box. You can also save and finish later.");
+  expect(screen.getByLabelText("Your full legal name")).toHaveAccessibleDescription(/Add your full legal name\.$/);
+  expect(screen.getByLabelText("Mobile number")).toBeInvalid();
+  expect(state.submit).not.toHaveBeenCalled();
 
   fireEvent.change(screen.getByLabelText("Your full legal name"), { target: { value: "Jennifer Ruiz" } });
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Your full legal name")).toBeValid();
+  fireEvent.click(screen.getByRole("button", { name: "Check and finish" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("One answer needs attention: it is marked by its box.");
+  fireEvent.change(screen.getByLabelText("Mobile number"), { target: { value: "239-555-0100" } });
   state.submit.mockResolvedValueOnce(null);
   fireEvent.click(screen.getByRole("button", { name: "Check and finish" }));
-  await waitFor(() => expect(state.submit).toHaveBeenCalledTimes(2));
-  expect(state.submit.mock.calls[1][0]).toMatchObject({
+  await waitFor(() => expect(state.submit).toHaveBeenCalledTimes(1));
+  expect(state.submit.mock.calls[0][0]).toMatchObject({
     businessType: "sole_proprietor",
     legalName: "Jennifer Ruiz",
     street: "12 Palm Way",
@@ -234,8 +240,13 @@ it("shows the reason when the carriers refuse the details, and lets them be corr
 
 it("once texting is approved, says so, drops what is missing, and closes the form", () => {
   state.setup = { ...full, stage: "approved" };
-  render(page());
-  expect(screen.getByRole("status")).toHaveTextContent("Texting is approved.");
+  const { rerender } = render(page());
+  // Approved without a number to text from sends nothing, so it is not promised.
+  expect(screen.getByRole("status")).toHaveTextContent("The phone carriers have approved your details. Your workspace has no phone number to text from yet, so no texts are sent. We set the number up.");
+  expect(screen.queryByText(/You can text contacts/)).not.toBeInTheDocument();
+  state.setup = { ...full, stage: "approved", hasNumber: true };
+  rerender(page());
+  expect(screen.getByRole("status")).toHaveTextContent("Texting is approved. You can text contacts who have agreed to receive texts.");
   expect(screen.queryByText("What is still missing")).not.toBeInTheDocument();
   expect(screen.getByLabelText("Street address")).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Save my details" })).not.toBeInTheDocument();

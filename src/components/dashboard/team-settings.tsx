@@ -13,6 +13,7 @@ import {
   INVITE_DAYS,
   OWNER_LABEL,
   OWNER_MEANS,
+  TEAM_INVITES_MAX,
   TEAM_WORDS,
   accessLabel,
   accessOf,
@@ -38,6 +39,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { OtherWorkspaces } from "@/components/dashboard/other-workspaces";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { serverMessage } from "@/lib/server-message";
 
@@ -162,9 +164,11 @@ export function TeamSettings() {
   async function change(person: TeamMember, access: Access): Promise<string | null> {
     const before = accessOf(person.role);
     if ((access === "admin") !== (before === "admin")) {
+      // Not loaded: nothing is changed on our side either, or the sign-in service's next message would undo it.
+      if (!organization) return TEAM_WORDS.changeFailed;
       // The sign-in service first: if ours then fails they are left with less access, never more.
       try {
-        await organization?.updateMember({ userId: person.clerkUserId, role: clerkRoleFor(access) });
+        await organization.updateMember({ userId: person.clerkUserId, role: clerkRoleFor(access) });
       } catch (error) {
         return signInProblem(error, TEAM_WORDS.changeFailed, most);
       }
@@ -277,7 +281,11 @@ export function TeamSettings() {
         <OpenInvitations
           list={invitations}
           accessFor={(email, clerkRole) =>
-            clerkRole === "org:admin" ? "admin" : (choices?.find((one) => one.email === teamEmail(email))?.access ?? null)
+            clerkRole === "org:admin"
+              ? "admin"
+              : choices === undefined
+                ? undefined
+                : (choices?.find((one) => one.email === teamEmail(email))?.access ?? null)
           }
           onAgain={send}
           onCancelled={async (email) => {
@@ -287,6 +295,8 @@ export function TeamSettings() {
           most={most}
         />
       ) : null}
+
+      <OtherWorkspaces here={organization ?? null} owns={me?.role === "owner"} />
 
       {changing ? <ChangeAccess key={changing._id} person={changing} onSave={change} onClose={() => setChanging(null)} /> : null}
       {removing ? (
@@ -335,7 +345,9 @@ function InviteForm({
         ? TEAM_WORDS.alreadyHere
         : invited.includes(to)
           ? TEAM_WORDS.invitedAlready
-          : null;
+          : invited.length >= TEAM_INVITES_MAX
+            ? TEAM_WORDS.tooManyInvites
+            : null;
     setProblem(wrong ?? "");
     if (wrong) return;
     setSending(true);
@@ -388,7 +400,8 @@ function OpenInvitations({
   most,
 }: {
   list: ReturnType<typeof useOrganization>["invitations"] | undefined;
-  accessFor: (email: string, clerkRole: string) => Access | null;
+  /** Null: nobody chose. Undefined: what was chosen is not loaded yet. */
+  accessFor: (email: string, clerkRole: string) => Access | null | undefined;
   onAgain: (email: string, access: Access) => Promise<string | null>;
   onCancelled: (email: string) => Promise<void>;
   most: number;
@@ -407,9 +420,11 @@ function OpenInvitations({
   if (rows.length === 0) return null;
 
   async function act(one: NonNullable<Invitations["data"]>[number], again: boolean) {
-    if (busy) return;
-    setBusy(one.id);
     const email = one.emailAddress;
+    const access = accessFor(email, one.role);
+    // Never sent again with less, or more, than was chosen.
+    if (busy || (again && access === undefined)) return;
+    setBusy(one.id);
     try {
       await one.revoke();
     } catch (error) {
@@ -418,7 +433,7 @@ function OpenInvitations({
       return;
     }
     if (again) {
-      const refused = await onAgain(email, accessFor(email, one.role) ?? "look");
+      const refused = await onAgain(email, access ?? "look");
       if (refused) {
         await onCancelled(email);
         toast.error(`${refused} The earlier invitation to ${email} no longer works, so invite them again.`);
@@ -442,13 +457,22 @@ function OpenInvitations({
             <li key={one.id} className="flex flex-wrap items-center gap-4 px-5 py-4 sm:px-6">
               <div className="min-w-0 flex-1 basis-56">
                 <p className="break-all text-sm font-medium">{one.emailAddress}</p>
-                <p className="text-sm text-muted-foreground">{access ? accessLabel(access) : "Can only look, until you choose"}</p>
+                <p id={`access-${one.id}`} className="text-sm text-muted-foreground">
+                  {access ? accessLabel(access) : access === null ? "Can only look, until you choose" : "Loading what you chose for them…"}
+                </p>
                 <p className="text-xs leading-5 text-muted-foreground">
                   Sent {day(sent)}. {ends > now ? `The link works until ${day(ends)}.` : `The link ran out on ${day(ends)}. Send it again.`}
                 </p>
               </div>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void act(one, true)} aria-label={`Send again to ${one.emailAddress}`}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null || access === undefined}
+                  aria-describedby={access === undefined ? `access-${one.id}` : undefined}
+                  onClick={() => void act(one, true)}
+                  aria-label={`Send again to ${one.emailAddress}`}
+                >
                   Send again
                 </Button>
                 <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void act(one, false)} aria-label={`Cancel invitation to ${one.emailAddress}`}>

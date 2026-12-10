@@ -78,6 +78,14 @@ describe("texting signup", () => {
     await asA.mutation(api.smsRegistration.submit, { ...complete, website: "https://notrealplatform.com" });
   });
 
+  it("a website must start with https://, as the box says", async () => {
+    const { asA } = await setup();
+    for (const website of ["http://palmrealty.example", "palmrealty.example"]) {
+      await expect(asA.mutation(api.smsRegistration.submit, { ...complete, website })).rejects.toThrow("The website should start with https://");
+    }
+    await asA.mutation(api.smsRegistration.submit, { ...complete, website: "HTTPS://palmrealty.example" });
+  });
+
   it("saves a half-finished draft without checking it", async () => {
     const { asA } = await setup();
     await asA.mutation(api.smsRegistration.saveDraft, { ...complete, zip: "", contactPhone: "" });
@@ -240,20 +248,66 @@ describe("who is sent the answers", () => {
     expect([leaked(current), leaked(soft)]).toEqual([[], []]);
   });
 
-  it.each([["owner", true], ["admin", true], ["agent", false], ["assistant", false], ["nobody yet", false]] as const)(
-    "the workspace's Stripe and Twilio account ids go to the owner and admins only (%s)",
-    async (role, sent) => {
-      const s = await withAnswers(role === "nobody yet" ? "owner" : role);
-      // Signed in to the workspace before our own row for them exists.
-      const them = role === "nobody yet" ? s.t.withIdentity(makeIdentity("org_a", "user_new")) : s.them;
-      const ids = { stripeCustomerId: "cus_1", stripeSubscriptionId: "sub_1", twilioSubAccountSid: "AC_1", twilioPhoneSid: "PN_1" };
-      await s.t.run((ctx) => ctx.db.patch(s.orgA, { ...ids, twilioPhoneNumber: "+12395550001" }));
-      for (const row of [await them.query(api.organizations.getCurrent, {}), await them.query(api.organizations.getCurrentOrNull, {})]) {
-        expect(row).toMatchObject({ name: "Palm Realty", twilioPhoneNumber: "+12395550001" });
-        for (const [key, value] of Object.entries(ids)) expect([key, row?.[key as keyof typeof ids]]).toEqual([key, sent ? value : undefined]);
-      }
-    },
-  );
+  // Every id and half-finished step the row keeps about the workspace's accounts at other companies.
+  const accounts = {
+    stripeCustomerId: "cus_secret", stripeSubscriptionId: "sub_secret", twilioSubAccountSid: "AC_secret", twilioPhoneSid: "PN_secret",
+    cloudflareHostnameId: "cf_secret", resendDomainId: "re_secret", managedHostnameId: "mh_secret", managedEmailDomainId: "me_secret",
+    checkoutReservation: { selection: "pick_secret", expires: 1 }, stripeSetupInProgress: true,
+    emailDnsRecords: [{ type: "TXT", name: "dns_secret", value: "value_secret" }],
+  };
+  const everyRole = [["owner", true], ["admin", true], ["agent", false], ["assistant", false], ["nobody yet", false]] as const;
+  async function withAccounts(role: (typeof everyRole)[number][0]) {
+    const s = await withAnswers(role === "nobody yet" ? "owner" : role);
+    await s.t.run((ctx) => ctx.db.patch(s.orgA, { ...accounts, physicalAddress: "1 Main St", customDomain: "palm.test" }));
+    // "nobody yet": signed in to the workspace before our own row for them exists.
+    return { ...s, them: role === "nobody yet" ? s.t.withIdentity(makeIdentity("org_a", "user_new")) : s.them };
+  }
+
+  it.each(everyRole)("the workspace's row carries no account ids, but for the owner and admins the one Billing reads (%s)", async (role, manages) => {
+    const { them } = await withAccounts(role);
+    for (const row of [await them.query(api.organizations.getCurrent, {}), await them.query(api.organizations.getCurrentOrNull, {})]) {
+      // What the screens read, and the address printed on every email.
+      expect(row).toMatchObject({ name: "Palm Realty", ownerId: expect.any(String), subdomain: "a", tier: expect.any(String), createdAt: expect.any(Number), physicalAddress: "1 Main St" });
+      const { stripeCustomerId, ...rest } = row!;
+      expect(stripeCustomerId).toBe(manages ? "cus_secret" : undefined);
+      expect(JSON.stringify(rest)).not.toContain("_secret");
+      for (const key of ["clerkOrgId", ...Object.keys(accounts).filter((one) => one !== "stripeCustomerId")]) expect(row).not.toHaveProperty(key);
+    }
+  });
+
+  it.each(everyRole)("the web address page gets its ids and records for the owner and admins only (%s)", async (role, manages) => {
+    const { them } = await withAccounts(role);
+    const settings = await them.query(api.domains.getDomainSettings, {});
+    expect(settings).toMatchObject({ canEdit: manages, subdomain: "a", customDomain: "palm.test" });
+    expect(settings).toMatchObject(
+      manages
+        ? { cloudflareHostnameId: "cf_secret", resendDomainId: "re_secret", emailDnsRecords: accounts.emailDnsRecords }
+        : { cloudflareHostnameId: null, resendDomainId: null, emailDnsRecords: [] },
+    );
+  });
+
+  it("the platform's list gets nine fields of each workspace, and its page four of each person", async () => {
+    const { t, orgA } = await withAccounts("admin");
+    await t.run((ctx) => ctx.db.patch(orgA, { mlsConnections: ["FGCMLS"], customDomainVerified: true }));
+    const platform = t.withIdentity({ subject: "staff", platformAdmin: true } as never);
+    for (const rows of [await platform.query(api.adminApi.orgList, {}), await t.query(internal.admin.orgList, {})]) {
+      expect(Object.keys(rows.find((row) => row._id === orgA)!).sort()).toEqual(
+        ["_id", "createdAt", "customDomain", "customDomainVerified", "mlsConnections", "name", "status", "subdomain", "tier"],
+      );
+    }
+    for (const detail of [await platform.query(api.adminApi.orgDetail, { orgId: orgA }), await t.query(internal.admin.orgDetail, { orgId: orgA })]) {
+      expect(detail?.users).toEqual([{ _id: expect.any(String), name: "Sam Other", email: "them@example.test", role: "admin" }]);
+      expect(detail).toMatchObject({ clerkOrgId: "org_a", stripeCustomerId: "cus_secret", userCount: 1 });
+    }
+  });
+
+  it("everyone is told whether there is a number to text from, which approval alone does not give", async () => {
+    const { t, orgA, them } = await withAnswers("agent");
+    await t.run((ctx) => ctx.db.patch(orgA, { twilio10dlcStatus: "approved" }));
+    expect(await them.query(api.smsRegistration.get, {})).toMatchObject({ stage: "approved", hasNumber: false });
+    await t.run((ctx) => ctx.db.patch(orgA, { twilioPhoneNumber: "+12395550001" }));
+    expect(await them.query(api.smsRegistration.get, {})).toMatchObject({ stage: "approved", hasNumber: true });
+  });
 
   it("the platform admin's lists and details do not carry them either", async () => {
     const { t, orgA } = await withAnswers("owner");

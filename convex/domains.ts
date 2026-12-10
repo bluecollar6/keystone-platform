@@ -2,6 +2,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { verifiedWebsite, verifiedEmail } from "./lib/verifiedDomains";
+import { managesWorkspace } from "./lib/workspaceRow";
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
@@ -15,20 +16,24 @@ async function scheduleProviderCleanup(ctx: MutationCtx, org: Doc<"organizations
 }
 
 /**
- * Get domain settings for the current org.
+ * Get domain settings for the current org. The accounts behind them and the records to add are for the owner and
+ * admins, who are the only ones who can change any of it.
  */
 export const getDomainSettings = query({
   args: {},
   handler: async (ctx) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const found = await getAuthenticatedOrg(ctx);
+    const { org } = found;
+    const canEdit = await managesWorkspace(ctx, found);
     return {
+      canEdit,
       subdomain: org.subdomain,
       customDomain: org.customDomain ?? null,
       customDomainVerified: verifiedWebsite(org),
-      cloudflareHostnameId: org.cloudflareHostnameId ?? null,
-      resendDomainId: org.resendDomainId ?? null,
+      cloudflareHostnameId: canEdit ? (org.cloudflareHostnameId ?? null) : null,
+      resendDomainId: canEdit ? (org.resendDomainId ?? null) : null,
       resendDomainVerified: verifiedEmail(org),
-      emailDnsRecords: org.emailDnsRecords ?? [],
+      emailDnsRecords: canEdit ? (org.emailDnsRecords ?? []) : [],
       cnameTarget: process.env.CLOUDFLARE_CNAME_TARGET ?? null,
     };
   },

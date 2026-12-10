@@ -6,6 +6,7 @@ import {
   mutation,
   internalMutation,
   type MutationCtx,
+  type QueryCtx,
 } from "./_generated/server";
 import {
   getAuthenticatedOrg,
@@ -20,6 +21,7 @@ import {
   validateSubdomain,
 } from "./lib/subdomains";
 import { onboardingStepValidator } from "./lib/onboarding";
+import { OWNS_THE_MOST, WORKSPACES_OWNED_MAX } from "./lib/team";
 
 /**
  * Get the current user's organization.
@@ -68,6 +70,25 @@ export const getCurrentOrNull = query({
   handler: async (ctx) => {
     const found = await tryGetAuthenticatedOrg(ctx);
     return found ? await workspaceRowFor(ctx, found) : null;
+  },
+});
+
+/** Whether someone already owns as many workspaces as one person can. */
+async function ownsTheMost(ctx: QueryCtx | MutationCtx, clerkUserId: string): Promise<boolean> {
+  const owned = await ctx.db
+    .query("organizations")
+    .withIndex("by_ownerId", (q) => q.eq("ownerId", clerkUserId))
+    .take(WORKSPACES_OWNED_MAX);
+  return owned.length >= WORKSPACES_OWNED_MAX;
+}
+
+/** Asked before the sign-in service makes a workspace: one it made and bootstrapFromIdentity then refused would be left over. */
+export const canStartWorkspace = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => {
+    const { identity } = await getAuthenticatedOrg(ctx);
+    return !(await ownsTheMost(ctx, identity.subject));
   },
 });
 
@@ -122,13 +143,7 @@ export const bootstrapFromIdentity = mutation({
       if (claims.orgRole !== "org:admin" && claims.orgRole !== "admin") {
         throw new Error("Only a Clerk organization administrator can initialize a workspace");
       }
-      const owned = await ctx.db
-        .query("organizations")
-        .withIndex("by_ownerId", (q) => q.eq("ownerId", clerkUserId))
-        .take(3);
-      if (owned.length >= 3) {
-        throw new Error("You already own 3 organizations.");
-      }
+      if (await ownsTheMost(ctx, clerkUserId)) throw new Error(OWNS_THE_MOST);
 
       const desired =
         args.subdomain ?? clerkOrgId.replace(/^org_/, "").toLowerCase();
