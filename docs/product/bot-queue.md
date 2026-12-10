@@ -245,3 +245,9 @@ builder-2's stopping note (arrived after the connection came back): nothing comm
 - H2 fix: M1 done (editor rebuilt when the saved version is loaded; real-editor test added). S1 done (body cap 50,000 bytes, at most 100 templates, list returns no bodies; campaigns/page.tsx minimally adapted). Nits done except break-words on the read-only heading. HALF DONE: the server refuses a save based on an older version (basedOn), but the form does not send it yet, so it has no effect. Tests owed: basedOn, byte cap with multi-byte text, the full list, campaigns past 500.
 - Then H10a (cron to 14:00 UTC; check what else shares that cron entry).
 
+builder-3's stopping note: nothing committed or pushed. Its last check run was killed for low memory.
+- A16 S12-S14: complete, green (112/34/47/10), already pushed to dev; needs the fix-only check and a fresh newcomer walk.
+- E-f2 fix: HALF DONE, server side only (tagText.ts tagsToStore and caps 50/60; tagChanges.ts cleans only tags not already stored, rename applied first; call sites pass stored tags; public sign-in never refused). THE TAG TESTS HAVE NOT BEEN RUN ON THIS and the dev backend does not have it. Not done: the screens ("Already tagged as" in the stored spelling, Add greyed for only commas, cap message under the boxes), the byte-for-byte tests, lint, app tsc.
+- E-f3: only in /private/tmp/claude-501/s/608946262647/scratchpad/ef3 (may be cleared by a restart); must be rebased onto the new withTags before it lands.
+First step back: run the tag tests and both type checks, one at a time.
+
