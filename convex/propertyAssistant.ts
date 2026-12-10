@@ -1,8 +1,9 @@
 import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { components } from "./_generated/api";
-import { internalMutation, internalQuery } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
-import { getWritableOrg } from "./auth";
+import { addSpend } from "./assistantSpend";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { photoReading } from "./schema";
 import { styleOf, writingLines } from "./personalize";
 import {
@@ -29,6 +30,15 @@ const refusal = v.object({ ok: v.literal(false), message: v.string() });
 function overBudget(spent: number | undefined, next: number): string | null {
   if ((spent ?? 0) + next <= AI_BUDGET_PER_PROPERTY_USD) return null;
   return `This property has reached its assistant budget of $${AI_BUDGET_PER_PROPERTY_USD}. Nothing more was spent.`;
+}
+
+/**
+ * The property was deleted while the assistant was working on it. The money is spent, so it joins what deleted
+ * properties cost (A25), in the workspace of the person who asked, as the sign-in says.
+ */
+async function addSpendOfDeleted(ctx: MutationCtx, costUsd: number) {
+  const { org } = await getAuthenticatedOrg(ctx);
+  await addSpend(ctx, org._id, "deleted_property", costUsd);
 }
 
 export const photoToRead = internalQuery({
@@ -90,6 +100,8 @@ export const saveReading = internalMutation({
         photosReadCount: property.photosReadCount + (photo && !photo.reading ? 1 : 0),
         aiSpendUsd: roundUsd((property.aiSpendUsd ?? 0) + args.reading.costUsd),
       });
+    } else {
+      await addSpendOfDeleted(ctx, args.reading.costUsd);
     }
     return null;
   },
@@ -167,7 +179,10 @@ export const saveDescriptionDraft = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const property = await ctx.db.get(args.propertyId);
-    if (!property) return null;
+    if (!property) {
+      await addSpendOfDeleted(ctx, args.costUsd);
+      return null;
+    }
     await ctx.db.patch(property._id, {
       // A draft only. The approved description is untouched until the agent saves it.
       descriptionDraft: {

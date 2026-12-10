@@ -14,15 +14,19 @@ export function spendText(usd: number): string {
 }
 
 const plural = (count: number, one: string, many: string) => `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+/** "December 2026" */
+const monthName = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 const listings = (count: number) => plural(count, "listing", "listings");
 
 type Summary = {
   imports: { monthUsd: number; monthCount: number; allUsd: number; allCount: number };
   designUsd: number;
-  properties: { usd: number; withSpend: number; capped: boolean };
+  /** `usd` includes `deletedUsd`, what properties since deleted had cost. */
+  properties: { usd: number; withSpend: number; deletedUsd: number; capped: boolean };
   altogetherUsd: number;
   importEstimateUsd: number;
   recordedFrom: number | null;
+  deletedKeptFrom: number | null;
 };
 
 /**
@@ -50,7 +54,7 @@ function Row({ label, usd, counted, children }: { label: string; usd: number; co
 /** The figures: one for everything, then what it is made of, then what is not in it. */
 function SpendDetails({ summary }: { summary: Summary }) {
   const { imports, properties } = summary;
-  const anything = summary.altogetherUsd > 0 || imports.allCount > 0 || properties.withSpend > 0;
+  const anything = summary.altogetherUsd > 0 || imports.allCount > 0 || properties.withSpend > 0 || properties.deletedUsd > 0;
   // The figure is the three rows as shown, added up, so what is on screen always adds up.
   const totalCents = shownCents(properties.usd) + shownCents(imports.allUsd) + shownCents(summary.designUsd);
   // Rows that are each under a cent add nothing; if that is all there is, the figure says so too.
@@ -66,10 +70,12 @@ function SpendDetails({ summary }: { summary: Summary }) {
       </div>
 
       <dl className="mt-5 divide-y divide-border border-y border-border">
-        <Row label="Photos read, descriptions and social posts" usd={properties.usd} counted={properties.withSpend > 0}>
+        <Row label="Photos read, descriptions and social posts" usd={properties.usd} counted={properties.withSpend > 0 || properties.deletedUsd > 0}>
           {properties.withSpend > 0
-            ? `On ${plural(properties.withSpend, "property", "properties")}, archived and closed ones included. A property's own figure shows under its Photos once it has photos.`
-            : "A property's own figure shows under its Photos once it has photos."}
+            ? `On ${plural(properties.withSpend, "property", "properties")}, archived and closed ones included${
+                properties.deletedUsd > 0 ? ", and on properties since deleted" : ""
+              }. A property's own figure shows under its Photos once it has photos.`
+            : `${properties.deletedUsd > 0 ? "On properties since deleted. " : ""}A property's own figure shows under its Photos once it has photos.`}
         </Row>
         <Row label="Filling in Add property from a listing" usd={imports.allUsd} counted={imports.allCount > 0}>
           {imports.allCount > 0
@@ -90,17 +96,19 @@ function SpendDetails({ summary }: { summary: Summary }) {
       <div className="mt-4 text-sm leading-6 text-muted-foreground">
         <p className="font-medium text-foreground">Not included</p>
         <ul className="mt-1 list-disc space-y-1 pl-5">
-          <li>Properties that have been deleted. Deleting a property deletes what it cost along with it.</li>
           <li>
             The promo video and messages to its film editor. Their prices show on their buttons and beside the editor&apos;s message
             box.
           </li>
-          <li>A try where the assistant stopped part way without an answer.</li>
+          <li>A try where the assistant stopped part way without an answer, or posts it was still writing when their property was deleted.</li>
           {summary.recordedFrom !== null ? (
             <li>
               Listings read on Add property before counting began in{" "}
-              {new Date(summary.recordedFrom).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}.
+              {monthName(summary.recordedFrom)}.
             </li>
+          ) : null}
+          {summary.deletedKeptFrom !== null ? (
+            <li>Properties deleted before {PLATFORM_NAME} began keeping what they cost in {monthName(summary.deletedKeptFrom)}.</li>
           ) : null}
           {properties.capped ? (
             <li>Properties older than your 500 newest. There are more than 500, so the real total may be higher.</li>

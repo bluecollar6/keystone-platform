@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation } from "./_generated/server";
+import { addSpend } from "./assistantSpend";
 import { getWritableOrg } from "./auth";
 import { OPEN_HOUSE_VISITS_MAX } from "./lib/openHouseVisits";
 import { PRICE_CHANGES_MAX } from "./lib/priceChange";
@@ -37,6 +38,10 @@ export const remove = mutation({
         message: "A video is being made for this property. Wait for it to finish, or stop it, then delete the property.",
       };
     }
+
+    // What the assistant cost on it stays in the workspace's total (A25): only the amount, nothing about the property.
+    const spent = property.aiSpendUsd ?? 0;
+    if (spent > 0) await addSpend(ctx, org._id, "deleted_property", spent);
 
     const photos = await ctx.db
       .query("propertyPhotos")

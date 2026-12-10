@@ -1,5 +1,6 @@
-// What the assistant has cost a workspace for work done before a property
-// exists. No Convex imports, so the browser can use these too.
+// What the assistant has cost a workspace that no property holds: work done
+// before one exists, and what deleted ones had cost. No Convex imports, so the
+// browser can use these too.
 
 /** The month a moment falls in, in UTC, as "2026-12" (the server's usage months are UTC too). */
 export function spendMonth(ms: number): string {
@@ -10,6 +11,9 @@ export const SPEND_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** Listing imports before this day were never recorded, so totals start here. */
 export const SPEND_RECORDED_FROM = Date.UTC(2026, 11, 8);
+
+/** What a property cost is kept when it is deleted from this day on (A25). Before it, the cost went with the property. */
+export const DELETED_KEPT_FROM = Date.UTC(2026, 11, 10);
 
 /** Bounds on what one summary reads: months of history, and members' style rows. */
 export const MAX_SPEND_MONTHS = 600;

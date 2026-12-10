@@ -14,16 +14,17 @@ vi.mock("@/hooks/use-authed-query", () => ({
 const summary = (over: Record<string, unknown> = {}) => ({
   imports: { monthUsd: 0.12, monthCount: 4, allUsd: 0.15, allCount: 5 },
   designUsd: 0.23,
-  properties: { usd: 1.5, withSpend: 3, capped: false },
+  properties: { usd: 1.5, withSpend: 3, deletedUsd: 0, capped: false },
   altogetherUsd: 1.88,
   importEstimateUsd: 0.03,
   recordedFrom: null,
+  deletedKeptFrom: null,
   ...over,
 });
 const EMPTY = {
   imports: { monthUsd: 0, monthCount: 0, allUsd: 0, allCount: 0 },
   designUsd: 0,
-  properties: { usd: 0, withSpend: 0, capped: false },
+  properties: { usd: 0, withSpend: 0, deletedUsd: 0, capped: false },
   altogetherUsd: 0,
 };
 
@@ -75,10 +76,24 @@ describe("what the assistant has cost, in Settings", () => {
     expect(screen.queryByText("All time")).toBeNull();
   });
 
+  it("A25: says the figure has properties since deleted in it, also when they are all there is", () => {
+    const rest = "A property's own figure shows under its Photos once it has photos.";
+    state.summary = summary({ properties: { usd: 1.5, withSpend: 3, deletedUsd: 0.5, capped: false } });
+    const view = render(<AssistantSpendCard />);
+    expect(row("Photos read, descriptions and social posts")).toEqual({
+      amount: "$1.50",
+      under: `On 3 properties, archived and closed ones included, and on properties since deleted. ${rest}`,
+    });
+    state.summary = summary({ ...EMPTY, properties: { usd: 0.5, withSpend: 0, deletedUsd: 0.5, capped: false }, altogetherUsd: 0.5 });
+    view.rerender(<AssistantSpendCard />);
+    expect(row("Photos read, descriptions and social posts")).toEqual({ amount: "$0.50", under: `On properties since deleted. ${rest}` });
+    expect(figure()).toBe("$0.50");
+  });
+
   it("uses the singular for one property and one listing", () => {
     state.summary = summary({
       imports: { monthUsd: 0.03, monthCount: 1, allUsd: 0.03, allCount: 1 },
-      properties: { usd: 0.04, withSpend: 1, capped: false },
+      properties: { usd: 0.04, withSpend: 1, deletedUsd: 0, capped: false },
     });
     render(<AssistantSpendCard />);
     expect(row("Photos read, descriptions and social posts").under).toMatch(/^On 1 property, archived/);
@@ -108,19 +123,19 @@ describe("what the assistant has cost, in Settings", () => {
 
   it("always says what is not included, and adds the start of counting and the 500 bound only when they apply", () => {
     const always = [
-      "Properties that have been deleted. Deleting a property deletes what it cost along with it.",
       "The promo video and messages to its film editor. Their prices show on their buttons and beside the editor's message box.",
-      "A try where the assistant stopped part way without an answer.",
+      "A try where the assistant stopped part way without an answer, or posts it was still writing when their property was deleted.",
     ];
     state.summary = summary();
     const view = render(<AssistantSpendCard />);
     expect(notIncluded()).toEqual(always);
 
-    state.summary = summary({ recordedFrom: Date.UTC(2026, 11, 8), properties: { usd: 5, withSpend: 500, capped: true } });
+    state.summary = summary({ recordedFrom: Date.UTC(2026, 11, 8), deletedKeptFrom: Date.UTC(2026, 11, 10), properties: { usd: 5, withSpend: 500, deletedUsd: 0, capped: true } });
     view.rerender(<AssistantSpendCard />);
     expect(notIncluded()).toEqual([
       ...always,
       "Listings read on Add property before counting began in December 2026.",
+      `Properties deleted before ${PLATFORM_NAME} began keeping what they cost in December 2026.`,
       "Properties older than your 500 newest. There are more than 500, so the real total may be higher.",
     ]);
     expect(screen.queryByText(/December 8/)).toBeNull();
@@ -142,7 +157,7 @@ describe("what the assistant has cost, in Settings", () => {
   it("makes the figure the rows as shown, added up", () => {
     // Each row rounds down; the exact total ($0.07035) would show $0.07 over rows that add to $0.06.
     state.summary = summary({
-      properties: { usd: 0.01234, withSpend: 1, capped: false },
+      properties: { usd: 0.01234, withSpend: 1, deletedUsd: 0, capped: false },
       imports: { monthUsd: 0, monthCount: 0, allUsd: 0.02345, allCount: 1 },
       designUsd: 0.03456,
       altogetherUsd: 0.07035,
@@ -155,7 +170,7 @@ describe("what the assistant has cost, in Settings", () => {
 
     // Each row rounds up; the exact total ($1.005) would not match rows that add to $1.02.
     state.summary = summary({
-      properties: { usd: 0.335, withSpend: 1, capped: false },
+      properties: { usd: 0.335, withSpend: 1, deletedUsd: 0, capped: false },
       imports: { monthUsd: 0, monthCount: 0, allUsd: 0.335, allCount: 1 },
       designUsd: 0.335,
       altogetherUsd: 1.005,
@@ -167,7 +182,7 @@ describe("what the assistant has cost, in Settings", () => {
 
   it("shows a row under a cent as such, leaves it out of the figure, and says under a cent when everything is", () => {
     state.summary = summary({
-      properties: { usd: 0.004, withSpend: 1, capped: false },
+      properties: { usd: 0.004, withSpend: 1, deletedUsd: 0, capped: false },
       imports: { monthUsd: 0, monthCount: 0, allUsd: 0.03, allCount: 1 },
       designUsd: 0,
       altogetherUsd: 0.034,
@@ -177,7 +192,7 @@ describe("what the assistant has cost, in Settings", () => {
     expect(figure()).toBe("$0.03");
 
     state.summary = summary({
-      properties: { usd: 0.004, withSpend: 1, capped: false },
+      properties: { usd: 0.004, withSpend: 1, deletedUsd: 0, capped: false },
       imports: { monthUsd: 0, monthCount: 0, allUsd: 0, allCount: 0 },
       designUsd: 0.003,
       altogetherUsd: 0.007,

@@ -546,7 +546,9 @@ export default defineSchema({
         v.literal("clicked"),
         v.literal("bounced"),
         v.literal("complained"),
-        v.literal("failed")
+        v.literal("failed"),
+        // Handed to the email service and never answered: it may or may not have gone. Never counted as sent.
+        v.literal("unconfirmed")
       )
     ),
     externalId: v.optional(v.string()), // Resend messageId or Twilio SID
@@ -810,12 +812,31 @@ export default defineSchema({
     waitLeftMs: v.optional(v.number()),
     // Times in a row the current step's email was refused; cleared when a step goes out.
     failedSends: v.optional(v.number()),
+    // The step's email was handed to the email service and the answer never came: it may have gone. `since` is the
+    // first try; the same email is tried again with the same key for a few hours, then recorded as unconfirmed.
+    retrying: v.optional(v.object({ step: v.number(), since: v.number(), rowId: v.id("communications") })),
+    // The steps whose email could not be confirmed as sent (never sent again: a missing email beats two).
+    unconfirmedSteps: v.optional(v.array(v.number())),
+    // Why this step's email did not go at the last run, when only the send itself could tell.
+    held: v.optional(
+      v.object({
+        step: v.number(),
+        why: v.union(v.literal("not_set_up"), v.literal("too_long"), v.literal("refused"), v.literal("busy")),
+      })
+    ),
+    // How a completed record ended, so adding an email later does not change it. Older records have none.
+    endedAs: v.optional(v.union(v.literal("finished"), v.literal("taken_out"))),
     enrolledAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_contactId", ["contactId"])
     .index("by_campaignId", ["campaignId"])
     .index("by_status_nextActionAt", ["status", "nextActionAt"]),
+
+  // ─── Drip Runs ─────────────────────────────────────────────────────
+  // The daily send that is going now, at most one row: a second one started meanwhile stops at once. `aliveAt` is
+  // moved by each page, so a run that died is recognised and taken over.
+  dripRuns: defineTable({ startedAt: v.number(), aliveAt: v.number() }),
 
   // ─── Alerts ────────────────────────────────────────────────────────
   alerts: defineTable({
@@ -1103,13 +1124,14 @@ export default defineSchema({
     .index("by_logoStorageId", ["logoStorageId"])
     .index("by_headshotStorageId", ["headshotStorageId"]),
 
-  // What the assistant cost for work done before a property exists (reading a
-  // listing on Add property). One row per workspace, kind and month (UTC).
-  // Work on a property stays on properties.aiSpendUsd. `kind` lets a later
-  // pre-property charge be added without a backfill.
+  // What the assistant cost that no property holds: work done before one exists
+  // (listing_import, reading a listing on Add property) and what deleted ones
+  // had cost (deleted_property; its month is when the cost was moved here, not
+  // when it was spent, so it is never shown by month). One row per workspace,
+  // kind and month (UTC). Work on a property stays on properties.aiSpendUsd.
   assistantSpend: defineTable({
     organizationId: v.id("organizations"),
-    kind: v.literal("listing_import"),
+    kind: v.union(v.literal("listing_import"), v.literal("deleted_property")),
     month: v.string(),
     usd: v.number(),
     count: v.number(),
