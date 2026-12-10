@@ -185,6 +185,14 @@ Still waiting from before (each needs a real listing or real money, so the bot c
   - **Before any real newsletter or campaign:** one live send to a handful of your own addresses, to see the "from" address accepted and one-click unsubscribe working.
   - **With one real invitation to a second email of yours, also check:** does a person in two workspaces get asked which one; can a plain member see teammates' emails through the sign-in service; can an admin remove the owner there.
 
+  - **Social post tool and the brokerage name:** an unapproved change was found sitting in the working copy on 10 December: it switched the picture download off when no brokerage name is saved ("a real estate ad must show it"). The bot took it out, because that tool is finished and you had not said yes. Want it? [Left out. A copy is kept.]
+  - **Day 15 of a trial, while nobody can pay yet:** today an ended trial is marked "payment failed" and the weekly report and listing alerts quietly stop for that workspace. [The bot is making an ended trial change nothing until a payment account exists.] Later: prices, whether send limits really stop sends, and when you open a Stripe account.
+  - **A texting tick at an open house from someone already in your contacts** is kept on the visit but does not count as agreement, because anyone can type a client's name and number into a public page. [Not counted.] For the attorney, with "recording agreement on a client's behalf".
+  - **A contact who agreed to texts can be texted on either of their two numbers,** though the box covered only the number typed. Decide before texting goes live.
+  - **Old website settings with no screen any more:** blog on/off, the big heading and the line under it, logo link, agent photo link, second colour, the workspace's own licence and brokerage boxes. Saved data is untouched. [Left without a screen until the site goes online.]
+  - **A home that sells and later goes back to Live** does not reappear on your website by itself; you tick it again. [Needs a new tick.]
+  - **The public Features page** says "capture open house visitors with automated follow-up". After the open house rework a sign-in no longer starts a campaign by itself, so that line needs rewording when that page is done.
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
