@@ -7,7 +7,7 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { sendingLine } from "../../../convex/lib/newsletterText";
+import { sendingLine, sentWord } from "../../../convex/lib/newsletterText";
 import { NEWSLETTERS, type Newsletter } from "@/components/dashboard/newsletter-form";
 import { NewsletterNotice, NewsletterPreview, type Sender } from "@/components/dashboard/newsletter-preview";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,7 @@ function standing(newsletter: Newsletter): { title: string; line: string } {
       return { title: "Sending now", line: `${line} You can leave this page; it carries on.` };
     case "sent":
       return {
-        title: newsletter.stoppedEarly ? "Sent to some" : "Sent",
+        title: sentWord(newsletter),
         line: [newsletter.sentAt ? `${whenLabel(newsletter.sentAt)}.` : "", line || `Sent to ${sentTo(newsletter)}.`].filter(Boolean).join(" "),
       };
     case "failed":

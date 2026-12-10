@@ -140,6 +140,8 @@ export const get = query({
 /**
  * What the newsletter screens show before a send: everything that stops it now, where replies go, and the sender's
  * own details and the footer as the email carries them. The sender is whoever pressed Send, or whoever is looking.
+ * Their name comes from where the email takes it (claimPage, when nobody is signed in): Personalize or their team
+ * record, never the sign-in. Only the address for replies can be the sign-in's, as schedule keeps it.
  */
 export const sender = query({
   args: { id: v.optional(v.id("newsletters")) },
@@ -148,12 +150,14 @@ export const sender = query({
     const newsletter = args.id ? await ctx.db.get(args.id) : null;
     const saved = newsletter?.organizationId === org._id ? newsletter : null;
     const by = saved?.sentBy && saved.status !== "draft" ? saved.sentBy : identity.subject;
-    const agent = await agentDetails(ctx, org, by, by === identity.subject ? identity : {});
+    const agent = await agentDetails(ctx, org, by, by === identity.subject ? { email: identity.email } : {});
     const repliesTo = (saved?.status !== "draft" ? saved?.replyTo : undefined) ?? agent.email ?? null;
     const fields = mergeFields({ primaryName: "" }, { ...agent, email: repliesTo ?? undefined }, org);
     return {
       problems: marketingProblems(org),
       repliesTo,
+      /** No name is saved for the sender, so {{agentName}} is the workspace's name. */
+      nameMissing: !agent.name,
       agent: {
         agentName: fields["{{agentName}}"],
         agentPhone: fields["{{agentPhone}}"],
@@ -171,7 +175,7 @@ const RESULTS_NAMED = 50;
 
 /**
  * Who certainly or possibly did not get a newsletter that went out: refused, not confirmed, or sent back by their
- * mail server since. Their names, to fix the address; `more` when not everyone could be named or looked through.
+ * mail server since. Their names, to fix the address (nothing of someone deleted since); `more` when not everyone could be named or looked through.
  */
 export const notReached = query({
   args: { id: v.id("newsletters") },
@@ -189,7 +193,7 @@ export const notReached = query({
         const contact = await ownContact(ctx, org._id, row.contactId);
         const why: "refused" | "unconfirmed" | "bounced" =
           row.status === "failed" ? "refused" : row.status === "unconfirmed" ? "unconfirmed" : "bounced";
-        return { contactId: contact?._id ?? null, name: contact?.primaryName ?? "Someone no longer in your contacts", email: row.toEmail ?? "", why };
+        return { contactId: contact?._id ?? null, name: contact?.primaryName ?? "Someone no longer in your contacts", email: contact ? (row.toEmail ?? "") : "", why };
       }),
     );
     return { people, more: missed.length > RESULTS_NAMED || rows.length > RESULTS_READ };

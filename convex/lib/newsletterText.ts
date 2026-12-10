@@ -85,6 +85,12 @@ export function sendingLine(newsletter: Sending): string | null {
     .join(" ");
 }
 
+/** How a newsletter that is over reads at a glance: "Sent" only when nothing says otherwise. */
+export function sentWord(newsletter: Sending): "Sent" | "Sent to some" | "Not confirmed" {
+  if ((newsletter.stats?.sent ?? 0) === 0) return "Not confirmed";
+  return newsletter.stoppedEarly ? "Sent to some" : "Sent";
+}
+
 /** The notification when a send ended without surely reaching everyone, since nobody may have been watching. */
 export function sendEndedAlert(name: string, newsletter: Sending): string {
   const onlyInDoubt = newsletter.status === "sent" && !newsletter.stoppedEarly && !newsletter.refused;

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Newspaper, Plus } from "lucide-react";
 import { api } from "../../../../../convex/_generated/api";
 import type { Doc } from "../../../../../convex/_generated/dataModel";
-import { sendingLine } from "../../../../../convex/lib/newsletterText";
+import { sendingLine, sentWord } from "../../../../../convex/lib/newsletterText";
 import { NewsletterNotice, type Sender } from "@/components/dashboard/newsletter-preview";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
@@ -21,6 +21,12 @@ const STATUS: Record<Status, { word: string; look: string }> = {
   sent: { word: "Sent", look: "bg-success-container text-success" },
   failed: { word: "Not sent", look: "bg-error-container text-error" },
 };
+/** Its badge. Green only for one nothing says otherwise about (sentWord). */
+function badge(row: Row): { word: string; look: string } {
+  if (row.status !== "sent") return STATUS[row.status];
+  const word = sentWord(row);
+  return word === "Sent" ? STATUS.sent : { word, look: "bg-warning-container text-warning" };
+}
 const FILTERS: Array<{ status: Status | null; word: string; none: string }> = [
   { status: null, word: "All", none: "" },
   { status: "draft", word: "Drafts", none: "No drafts." },
@@ -114,7 +120,7 @@ export default function NewslettersPage() {
                     {row.name}
                   </Link>
                 </h2>
-                <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium ${STATUS[row.status].look}`}>{STATUS[row.status].word}</span>
+                <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium ${badge(row).look}`}>{badge(row).word}</span>
               </div>
               <p className="mt-1 break-words text-sm text-muted-foreground">{row.subject || "(no subject yet)"}</p>
               <p className="mt-2 text-xs text-muted-foreground">{rowLine(row)}</p>

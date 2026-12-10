@@ -214,6 +214,27 @@ describe("what the screens read and save", () => {
     expect((await asA.query(api.newsletters.sender, {})).problems).toEqual(["email_not_set_up"]);
   });
 
+  it("the preview is signed as the email is: never with a sign-in name the email would not carry, and it says when none is saved", async () => {
+    const { t, orgA, draft, asA } = await setup(1);
+    const { sent } = stubResend();
+    // Signed in as "Test User", with no name saved anywhere here.
+    await t.run(async (ctx) => {
+      const me = (await ctx.db.query("users").collect()).find((user) => user.clerkUserId === "user_test_default");
+      await ctx.db.patch(me!._id, { name: "" });
+    });
+    const workspace = (await t.run((ctx) => ctx.db.get(orgA)))!.name;
+    const id = await draft({ subject: "From {{agentName}}" });
+    for (const args of [{}, { id }]) {
+      expect(await asA.query(api.newsletters.sender, args)).toMatchObject({ nameMissing: true, agent: { agentName: workspace }, repliesTo: "sam@example.test" });
+    }
+    vi.useFakeTimers();
+    await asA.mutation(api.newsletters.schedule, { id });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(sent.map((email) => email.subject)).toEqual([`From ${workspace}`]);
+    await t.run((ctx) => ctx.db.insert("agentStyles", { organizationId: orgA, clerkUserId: "user_test_default", name: "Sam Prints", updatedAt: 1 }));
+    expect(await asA.query(api.newsletters.sender, {})).toMatchObject({ nameMissing: false, agent: { agentName: "Sam Prints" } });
+  });
+
   it("names who it did not surely reach, never to another workspace", async () => {
     const { t, orgA, draft, asA } = await setup(0);
     const id = await draft({ status: "sent" });
@@ -232,7 +253,9 @@ describe("what the screens read and save", () => {
     expect(missed?.people.map((one) => [one.name, one.why])).toEqual([
       ["Was failed", "refused"], ["Was unconfirmed", "unconfirmed"], ["Someone no longer in your contacts", "bounced"],
     ]);
-    expect(missed?.people[2].contactId).toBeNull();
+    // Nothing of someone deleted since, not even their address.
+    expect(missed?.people[2]).toMatchObject({ contactId: null, email: "" });
+    expect(missed?.people[0].email).toBe("failed@example.com");
     expect(await t.withIdentity(makeIdentity("org_b", "user_b")).query(api.newsletters.notReached, { id })).toBeNull();
   });
 });

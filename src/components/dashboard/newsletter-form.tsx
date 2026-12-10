@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,7 +11,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { composeProblem } from "../../../convex/lib/marketingReady";
 import { newsletterNameProblem, newsletterVersion } from "../../../convex/lib/newsletterText";
-import { templateProblem } from "../../../convex/lib/templateText";
+import { bodyIsEmpty, templateProblem } from "../../../convex/lib/templateText";
 import { MergeFieldHints, mergeFieldHintIds } from "@/components/dashboard/merge-field-hints";
 import { NewsletterNotice, NewsletterPreview, type Sender } from "@/components/dashboard/newsletter-preview";
 import { RichTextEditor } from "@/components/shared/rich-text-editor";
@@ -77,7 +77,8 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
 
   const [loaded, setLoaded] = useState<Copy>(() => copyOf(newsletter));
   const [form, setForm] = useState<Copy>(() => copyOf(newsletter));
-  const [tried, setTried] = useState(false);
+  // What was tried: saving needs less than sending, so it marks less.
+  const [tried, setTried] = useState<"save" | "send" | null>(null);
   const [busy, setBusy] = useState<"saving" | "counting" | "sending" | "deleting" | null>(null);
   const [error, setError] = useState("");
   const [later, setLater] = useState(false);
@@ -88,6 +89,17 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
   const [editorKey, setEditorKey] = useState(0);
   const [focusEditor, setFocusEditor] = useState(false);
   const changed = !same(form, loaded);
+  // Set at once, where `busy` waits for the next drawing: two quick presses do one thing.
+  const working = useRef(false);
+  const once = async (work: () => Promise<void>) => {
+    if (working.current) return;
+    working.current = true;
+    try {
+      await work();
+    } finally {
+      working.current = false;
+    }
+  };
 
   const take = (copy: Copy, next: Copy) => {
     if (differs(next, form, "body")) {
@@ -134,8 +146,15 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
     body: subjectProblem ? composeProblem("Hi", form.body) : composeProblem(form.subject, form.body),
     who: whoProblem(form.who),
   };
+  // A draft may be unfinished, but what is there has to fit.
+  const saveProblems: Record<Field, string | null> = {
+    name: problems.name,
+    subject: form.subject.trim() ? problems.subject : null,
+    body: bodyIsEmpty(form.body) ? null : problems.body,
+    who: null,
+  };
   const cannotFill = mergeFieldProblem(form.subject) ?? mergeFieldProblem(form.body);
-  const shown = (field: Field) => (tried ? problems[field] : null);
+  const shown = (field: Field) => (tried ? (tried === "send" ? problems : saveProblems)[field] : null);
 
   const choice = {
     ...(form.who.filter ? { recipientFilter: form.who.filter } : {}),
@@ -163,11 +182,11 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
     return newsletterVersion({ ...newsletter, ...words, ...choice });
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit() {
     setError("");
-    if (problems.name || (form.subject.trim() && problems.subject)) {
-      setTried(true);
+    if (FIELDS.some((field) => saveProblems[field])) {
+      setTried("save");
+      setError("The draft was not saved. What to change is marked above.");
       return;
     }
     setBusy("saving");
@@ -199,7 +218,7 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
   async function askToSend(at?: number) {
     setError("");
     if (FIELDS.some((field) => problems[field]) || cannotFill) {
-      setTried(true);
+      setTried("send");
       setError(cannotFill ?? "Some things are missing. They are marked above.");
       return;
     }
@@ -226,10 +245,15 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
     const at = date && time ? new Date(`${date}T${time}`).getTime() : Number.NaN;
     if (Number.isNaN(at)) setError("Choose the day and the time first.");
     else if (hasPassed(at)) setError("Choose a time that has not passed yet.");
-    else void askToSend(at);
+    else void once(() => askToSend(at));
   }
 
   async function send(id: Id<"newsletters">, confirmed: { basedOn: string; at?: number }) {
+    if (confirmed.at !== undefined && hasPassed(confirmed.at)) {
+      setAsking(null);
+      setError(`It was not scheduled: ${whenLabel(confirmed.at)} passed while you were being asked. Choose a later time.`);
+      return;
+    }
     setBusy("sending");
     try {
       await schedule({ id, basedOn: confirmed.basedOn, ...(confirmed.at === undefined ? {} : { scheduledAt: confirmed.at }) });
@@ -267,7 +291,10 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
   const people = confirm ? peopleLabel(confirm.count) : "";
 
   return (
-    <form noValidate className="mx-auto max-w-3xl space-y-8" onSubmit={(event) => void submit(event)}>
+    <form noValidate className="mx-auto max-w-3xl space-y-8" onSubmit={(event) => {
+        event.preventDefault();
+        void once(submit);
+      }}>
       <Link href={NEWSLETTERS} className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary">
         <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
         Back to newsletters
@@ -409,7 +436,7 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
             {blocked ?? "What is on this page is saved first. You are asked before anything is sent."}
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" disabled={Boolean(blocked) || busy !== null} aria-describedby="newsletter-send-note" onClick={() => void askToSend()}>
+            <Button type="button" disabled={Boolean(blocked) || busy !== null} aria-describedby="newsletter-send-note" onClick={() => void once(askToSend)}>
               {busy === "counting" ? "Counting who gets it…" : "Send now"}
             </Button>
             <Button type="button" variant="outline" disabled={Boolean(blocked) || busy !== null} aria-describedby="newsletter-send-note" aria-expanded={later} onClick={() => setLater((now) => !now)}>
@@ -475,8 +502,7 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
               onClick={(event) => {
                 event.preventDefault();
                 if (!newsletter) return;
-                if (confirm) void send(newsletter._id, confirm);
-                else void removeIt(newsletter._id);
+                void once(() => (confirm ? send(newsletter._id, confirm) : removeIt(newsletter._id)));
               }}
             >
               {confirm ? (busy === "sending" ? "One moment…" : confirm.at === undefined ? "Send now" : "Schedule it") : busy === "deleting" ? "Deleting…" : "Delete"}

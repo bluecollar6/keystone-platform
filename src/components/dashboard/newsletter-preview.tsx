@@ -12,12 +12,12 @@ import { fillTemplatePreview, type PreviewAgent } from "@/lib/template-variables
 export type Sender = {
   problems: MarketingProblem[];
   repliesTo: string | null;
+  nameMissing: boolean;
   agent: PreviewAgent;
   mailingAddress: string | null;
 };
 
 const BLANKS: Array<[keyof PreviewAgent, string]> = [
-  ["agentName", "name"],
   ["agentPhone", "phone number"],
   ["agentEmail", "email address"],
 ];
@@ -28,6 +28,8 @@ export function NewsletterPreview({ subject, body, sender, live = false }: { sub
     ? BLANKS.filter(([field]) => !sender.agent[field] && new RegExp(`\\{\\{\\s*${field}\\s*\\}\\}`).test(`${subject} ${body}`)).map(([, name]) => name)
     : [];
   const workspace = sender?.agent.companyName || "…";
+  const whose = live ? "you" : "the sender";
+  const noName = Boolean(sender?.nameMissing) && /\{\{\s*agentName\s*\}\}/.test(`${subject} ${body}`);
   return (
     <div>
       <p id="newsletter-preview-hint" className="text-xs text-muted-foreground">
@@ -49,9 +51,14 @@ export function NewsletterPreview({ subject, body, sender, live = false }: { sub
           {footerReason(workspace)} <span className="underline">Unsubscribe</span> from these emails.
         </p>
       </div>
+      {noName ? (
+        <p role="status" className="mt-2 text-xs font-medium text-error">
+          No name is saved for {whose}, so the email says {workspace} there.{live ? " Add your name in Personalize, or type it in yourself." : ""}
+        </p>
+      ) : null}
       {blank.length > 0 ? (
         <p role="status" className="mt-2 text-xs font-medium text-error">
-          No {blank.join(" or ")} is saved for you, so that spot is left blank in the email. Take the field out, or type it in yourself.
+          No {blank.join(" or ")} is saved for {whose}, so that spot is left blank in the email.{live ? " Take the field out, or type it in yourself." : ""}
         </p>
       ) : null}
     </div>
@@ -60,11 +67,13 @@ export function NewsletterPreview({ subject, body, sender, live = false }: { sub
 
 /** At the top of each newsletter screen while nothing can be sent: every reason, the agent's own with where to do it. */
 export function NewsletterNotice({ sender, canEdit }: { sender: Sender | undefined; canEdit: boolean }) {
-  if (!sender || (sender.problems.length === 0 && sender.repliesTo)) return null;
+  // Replies go to whoever sends: nothing for someone who may only look.
+  const noReplies = canEdit && sender?.repliesTo === null;
+  if (!sender || (sender.problems.length === 0 && !noReplies)) return null;
   const look = "font-medium text-primary underline underline-offset-2";
   return (
     <div role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm text-foreground">
-      <p>Newsletters cannot be sent yet. You can write them now; nothing is sent until this is done:</p>
+      <p>Newsletters cannot be sent yet. {canEdit ? "You can write them now; nothing is sent until this is done:" : "Nothing is sent until this is done:"}</p>
       <ul className="mt-2 list-disc space-y-1 pl-5">
         {sender.problems.map((problem) => {
           const { text, yours } = SENDING_PROBLEM_LINES[problem];
@@ -82,14 +91,14 @@ export function NewsletterNotice({ sender, canEdit }: { sender: Sender | undefin
             </li>
           );
         })}
-        {sender.repliesTo ? null : (
+        {noReplies ? (
           <li>
             Add your email address in Personalize, so their replies reach you.{" "}
             <Link href="/dashboard/personalize" className={look}>
               Open Personalize
             </Link>
           </li>
-        )}
+        ) : null}
       </ul>
     </div>
   );

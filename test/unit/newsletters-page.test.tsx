@@ -11,6 +11,7 @@ type Saved = Record<string, unknown> & { name: string; subject: string; body: st
 const READY = {
   problems: [] as string[],
   repliesTo: "sam@example.test" as string | null,
+  nameMissing: false,
   agent: { agentName: "Sam Agent", agentPhone: "", agentEmail: "sam@example.test", companyName: "Sam & Co" },
   mailingAddress: "1 Main St" as string | null,
 };
@@ -21,6 +22,8 @@ const state = vi.hoisted(() => ({
   missed: null as unknown,
   role: "owner" as string,
   count: { count: 12, more: false } as { count: number; more: boolean; sharing?: number },
+  /** Held back, the count the send asks for stays on its way. */
+  hold: null as Promise<void> | null,
   asked: [] as Array<{ name: string; args: unknown }>,
   calls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   results: {} as Record<string, unknown>,
@@ -45,6 +48,7 @@ vi.mock("convex/react", () => ({
   useConvex: () => ({
     query: async (ref: Parameters<typeof getFunctionName>[0], args: Record<string, unknown>) => {
       state.calls.push({ name: getFunctionName(ref), args });
+      await state.hold;
       return state.count;
     },
   }),
@@ -77,7 +81,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  Object.assign(state, { one: undefined, list: undefined, missed: null, role: "owner", count: { count: 12, more: false }, asked: [], calls: [], results: {}, failures: {}, onUpdate: null });
+  Object.assign(state, { one: undefined, list: undefined, missed: null, role: "owner", count: { count: 12, more: false }, hold: null, asked: [], calls: [], results: {}, failures: {}, onUpdate: null });
 });
 
 const base = { _id: "n1", name: "March", subject: "March update", body: "<p>Hi</p>", recipientFilter: "all", status: "draft", createdAt: 1 };
@@ -122,6 +126,44 @@ describe("the list", () => {
     expect(screen.queryByText(/opens|clicks/)).not.toBeInTheDocument();
   });
 
+  it("each reason nothing was sent has its own sentence, and a send that stopped by itself says so", () => {
+    const REASONS = {
+      not_sent: "Nothing was sent.",
+      no_recipients: "Nothing was sent: there was nobody to send it to (no one was chosen, or they have no email address, asked to stop, or their address bounced).",
+      link_not_set_up: "Nothing was sent: the unsubscribe link every email must carry is not set up on the server yet.",
+      web_address_not_set_up: "Nothing was sent: our web address, which the unsubscribe link uses, is not set up yet. That is ours to fix, not yours.",
+      email_not_set_up: "The email service is not set up on the server, so nothing was sent.",
+      no_mailing_address: "Nothing was sent: add your mailing address in Settings → Mailing address for your emails first.",
+      too_many_stops: "This workspace has too many stop records to check in one go. Nothing was sent.",
+      too_long: "This newsletter is too long for Gmail to show whole, so its unsubscribe link could be cut off. Shorten it and send again. Nothing was sent.",
+    };
+    state.list = [
+      ...Object.keys(REASONS).map((failedReason) => ({ ...base, _id: failedReason, name: failedReason, status: "failed", failedReason, recipientCount: 10, stats: stats(0) })),
+      { ...base, _id: "died", name: "died", status: "failed", failedReason: "not_sent", stopReason: "interrupted", recipientCount: 10, stats: stats(0) },
+      { ...base, _id: "part", name: "part", status: "sent", stoppedEarly: true, stopReason: "interrupted", recipientCount: 10, stats: stats(4) },
+    ];
+    render(<NewslettersPage />);
+    for (const line of Object.values(REASONS)) expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.getByText("Nothing was sent. The sending stopped by itself.")).toBeInTheDocument();
+    expect(screen.getByText("4 of 10 were sent. The rest were not sent. The sending stopped by itself.")).toBeInTheDocument();
+  });
+
+  it("only one that went to everyone reads Sent", () => {
+    const row = (_id: string, more: object) => ({ ...base, _id, name: _id, status: "sent", recipientCount: 60, ...more });
+    state.list = [
+      row("all", { stats: stats(60) }),
+      row("some", { stats: stats(20), stoppedEarly: true, stopReason: "busy" }),
+      row("none", { stats: stats(0), unconfirmed: 20, stoppedEarly: true, stopReason: "stopped" }),
+      row("doubt", { stats: stats(0), unconfirmed: 60 }),
+    ];
+    render(<NewslettersPage />);
+    const badge = (name: string, word: string) => within(screen.getByRole("link", { name }).closest("li")!).getByText(word);
+    expect(badge("all", "Sent").className).toContain("success");
+    for (const [name, word] of [["some", "Sent to some"], ["none", "Not confirmed"], ["doubt", "Not confirmed"]]) {
+      expect(badge(name, word).className).not.toContain("success");
+    }
+  });
+
   it("the filters ask the server for that kind, and say when there are none", () => {
     state.list = [];
     render(<NewslettersPage />);
@@ -138,6 +180,20 @@ describe("the list", () => {
     render(<NewslettersPage />);
     expect(screen.queryByRole("link", { name: /New newsletter/ })).not.toBeInTheDocument();
     expect(screen.getByText("Only people who can edit can write or send newsletters.")).toBeInTheDocument();
+  });
+
+  it("someone who may only look is not told to write or to add an email address of their own", () => {
+    state.role = "assistant";
+    state.list = [];
+    state.sender = { ...READY, problems: ["no_mailing_address"], repliesTo: null };
+    render(<NewslettersPage />);
+    expect(screen.getByText("Newsletters cannot be sent yet. Nothing is sent until this is done:")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: /Open/ })).not.toBeInTheDocument();
+    cleanup();
+    state.sender = { ...READY, repliesTo: null };
+    render(<NewslettersPage />);
+    expect(screen.queryByText(/cannot be sent yet/)).not.toBeInTheDocument();
   });
 
   it("says at the top everything that stops a send, and where to do the agent's own part", () => {
@@ -165,7 +221,12 @@ describe("writing one", () => {
     expect(screen.queryByRole("checkbox", { name: /Nobody/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Buyer (5)" }));
     expect(screen.getByText(/^12 people can get it now\./)).toBeInTheDocument();
-    await press("Save and go on");
+    // Pressed twice quickly, it makes one draft.
+    await act(async () => {
+      const button = screen.getByRole("button", { name: "Save and go on" });
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
     expect(state.calls).toEqual([
       { name: "newsletters:create", args: { name: "March", subject: "", body: "", recipientFilter: "tags", recipientTags: ["Buyer"] } },
     ]);
@@ -186,6 +247,45 @@ describe("writing one", () => {
     expect(preview).toHaveTextContent("You are getting this email because you are in Sam & Co's contacts. Unsubscribe from these emails.");
     expect(screen.getByText("No phone number is saved for you, so that spot is left blank in the email. Take the field out, or type it in yourself.")).toBeInTheDocument();
     expect(screen.getByText("Replies go to sam@example.test.")).toBeInTheDocument();
+  });
+
+  it("with no name saved, says the email carries the workspace's name", async () => {
+    state.sender = { ...READY, nameMissing: true, agent: { ...READY.agent, agentName: "Sam & Co" } };
+    await openOne({ ...base, body: "<p>From {{agentName}}</p>" });
+    expect(screen.getByLabelText("Email preview")).toHaveTextContent("From Sam & Co");
+    expect(screen.getByText("No name is saved for you, so the email says Sam & Co there. Add your name in Personalize, or type it in yourself.")).toBeInTheDocument();
+    cleanup();
+    await openOne(base);
+    expect(screen.queryByText(/No name is saved/)).not.toBeInTheDocument();
+  });
+
+  it("an email too long to keep is said on the screen, not sent to the server; an unfinished draft is still saved", async () => {
+    await openOne({ ...base, recipientFilter: undefined });
+    fireEvent.change(screen.getByRole("textbox", { name: "Email" }), { target: { value: `<p>${"x".repeat(50_000)}</p>` } });
+    await press("Save draft");
+    expect(state.calls).toEqual([]);
+    expect(screen.getByRole("alert")).toHaveTextContent("The draft was not saved. What to change is marked above.");
+    expect(screen.getByText("The email is too long. Shorten it.")).toBeInTheDocument();
+    // Who gets it is not needed to save.
+    expect(screen.queryByText("Choose who gets it.")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email" }), { target: { value: "" } });
+    await press("Save draft");
+    expect(called("newsletters:update")).toHaveLength(1);
+  });
+
+  it("leaving with something not saved asks first", async () => {
+    await openOne(base);
+    const back = () => fireEvent.click(screen.getByRole("link", { name: "Back to newsletters" }));
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Mine" } });
+    act(() => void back());
+    expect(dialog().getByRole("heading", { name: "Leave with changes not saved?" })).toBeInTheDocument();
+    expect(dialog().getByText("What you changed in this newsletter is lost if you leave now.")).toBeInTheDocument();
+    await press("Stay here", dialog());
+    expect(screen.getByLabelText("Subject")).toHaveValue("Mine");
+    expect(state.push).not.toHaveBeenCalled();
+    act(() => void back());
+    await press("Leave", dialog());
+    expect(state.push).toHaveBeenCalledWith("/dashboard/newsletters");
   });
 
   it("someone who may only look sees a draft read only", async () => {
@@ -227,6 +327,57 @@ describe("sending one", () => {
     expect(called("newsletters:schedule")).toEqual([
       { name: "newsletters:schedule", args: { id: "n1", basedOn: newsletterVersion({ ...base, subject: "New words" } as never) } },
     ]);
+  });
+
+  it("pressed twice quickly, it asks once and sends once", async () => {
+    await openOne(base);
+    const twice = async (button: HTMLElement) =>
+      act(async () => {
+        fireEvent.click(button);
+        fireEvent.click(button);
+      });
+    await twice(screen.getByRole("button", { name: "Send now" }));
+    expect(called("newsletters:getSendCount")).toHaveLength(1);
+    await twice(dialog().getByRole("button", { name: "Send now" }));
+    expect(called("newsletters:schedule")).toHaveLength(1);
+  });
+
+  it("while the count is on its way, says so and nothing can be sent", async () => {
+    let arrive = () => {};
+    state.hold = new Promise<void>((resolve) => (arrive = resolve));
+    state.count = undefined as never;
+    await openOne(base);
+    expect(screen.getByText("Counting who can get it…")).toHaveAttribute("role", "status");
+    state.count = { count: 12, more: false };
+    await press("Send now");
+    expect(screen.getByRole("button", { name: "Counting who gets it…" })).toBeDisabled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await act(async () => arrive());
+    expect(dialog().getByRole("heading", { name: "Send it to 12 people now?" })).toBeInTheDocument();
+    expect(called("newsletters:schedule")).toEqual([]);
+  });
+
+  it("the server's refusal is shown plainly, not wrapped in request details", async () => {
+    state.failures["newsletters:schedule"] =
+      "[CONVEX M(newsletters:schedule)] [Request ID: 1] Server Error\nUncaught Error: This uses {{month}}, which cannot be filled in.\n    at handler (x)";
+    await openOne(base);
+    await press("Send now");
+    await press("Send now", dialog());
+    expect(screen.getByRole("alert").textContent).toBe("Nothing was sent. This uses {{month}}, which cannot be filled in.");
+  });
+
+  it("a time that passes while the question is open schedules nothing and says so", async () => {
+    await openOne(base);
+    await press("Send it later");
+    fireEvent.change(screen.getByLabelText("Day"), { target: { value: "2099-01-01" } });
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "09:00" } });
+    await press("Schedule it");
+    const now = vi.spyOn(Date, "now").mockReturnValue(new Date(2099, 0, 1, 9, 1).getTime());
+    await press("Schedule it", dialog());
+    now.mockRestore();
+    expect(called("newsletters:schedule")).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("It was not scheduled: Thu, Jan 1, 2099, 9:00 AM passed while you were being asked. Choose a later time.");
   });
 
   it("Cancel sends nothing, and with nothing changed nothing is saved again", async () => {
@@ -361,6 +512,20 @@ describe("once it is on its way", () => {
     expect(screen.getByText("Tue, Dec 1, 2026, 9:00 AM. Sent to 12 people.")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Who it did not surely reach" })).not.toBeInTheDocument();
+  });
+
+  it("once anything went or may have gone, it is never offered to change and try again", async () => {
+    for (const more of [{ status: "sent", stats: stats(60) }, { status: "failed", failedReason: "not_sent", stats: stats(1) }, { status: "failed", failedReason: "not_sent", stats: stats(0), unconfirmed: 1 }]) {
+      await openOne({ ...base, recipientCount: 60, ...more });
+      expect(screen.queryByRole("button", { name: "Change it and try again" })).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it("stopped before anyone surely got it: not headed as sent", async () => {
+    await openOne({ ...base, status: "sent", recipientCount: 50, stats: stats(0), unconfirmed: 20, stoppedEarly: true, stopReason: "stopped", sentAt: 5 });
+    expect(screen.getByRole("heading", { name: "Not confirmed" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to the rest" })).toBeInTheDocument();
   });
 
   it("not sent: why, and it can be changed and tried again; a refusal is shown", async () => {
