@@ -251,3 +251,10 @@ builder-3's stopping note: nothing committed or pushed. Its last check run was k
 - E-f3: only in /private/tmp/claude-501/s/608946262647/scratchpad/ef3 (may be cleared by a restart); must be rebased onto the new withTags before it lands.
 First step back: run the tag tests and both type checks, one at a time.
 
+## 2026-12-09 late evening (after the connection came back)
+
+Saved: 6a50106 security (campaign step templates) · 76855e2 H2 Email templates (switch off) · 58fd7e2 E-f2 tags on commas · H3 Notifications (switch off; reviewed safe to switch on; a newcomer walk is owed first).
+PROJECT-WIDE NOTE (reviewer-15): Convex replaces a plain `Error` message with "Server Error" in a PRODUCTION deployment. Every sentence a screen shows from a thrown mutation reads well only on dev. Before launch: throw ConvexError for messages meant for people (or have screens check first), and audit every toast that shows err.message.
+Later: hide the menus and the bell while a person has no workspace (every menu link throws there today, not new). Notifications dismiss should return quietly when the alert is already gone.
+In progress: A16 net sheet (walk 11 running; S15 option (a) waits for it) · E-f3 tag suggestions + import page cap check (builder-3) · H10a Campaigns (builder-2).
+
