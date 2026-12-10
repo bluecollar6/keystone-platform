@@ -192,7 +192,7 @@ describe("showings: logging one from the driveway", () => {
     expect(said(box("What the showing agent said"))[0]).toBe(
       "For December 8, 2026, 1:35 PM: change the date and time above if the showing was earlier.",
     );
-    expect(said(box("I still need to get back to this agent"))).toEqual(["A reminder on this list only. Today and Tasks do not show it."]);
+    expect(said(box("I still need to get back to this agent"))).toEqual(["Shows on Today under To get back to. Marking it done there or here clears this tick."]);
     expect(box("What the showing agent said")).not.toHaveAttribute("placeholder");
 
     const interest = within(editor().getByRole("group", { name: "Interest" }));

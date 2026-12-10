@@ -153,6 +153,26 @@ export const setOffSellerUpdate = mutation({
   },
 });
 
+/**
+ * Tick or untick "I still need to get back to this agent", alone (Today's Done and its Undo, A13). The same fact as
+ * the tick on the showing, so the showings list changes with it. Never over a copy saved elsewhere since, or one that
+ * is gone: that is an answer (`ok: false`), not an error, because a live site hides an error's words and Today says
+ * why. Returns the showing's new updatedAt, for an Undo.
+ */
+export const setFollowUp = mutation({
+  args: { id: v.id("propertyShowings"), followUp: v.boolean(), basedOn: v.number() },
+  returns: v.union(v.object({ ok: v.literal(true), updatedAt: v.number() }), v.object({ ok: v.literal(false) })),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getWritableOrg(ctx);
+    const showing = await ctx.db.get(args.id);
+    // Another workspace's showing answers exactly as one that is gone.
+    if (!showing || showing.organizationId !== org._id || showing.updatedAt !== args.basedOn) return { ok: false as const };
+    const updatedAt = Math.max(Date.now(), showing.updatedAt + 1);
+    await ctx.db.patch(showing._id, { followUp: args.followUp, updatedAt, updatedBy: identity.subject });
+    return { ok: true as const, updatedAt };
+  },
+});
+
 export const remove = mutation({
   args: { id: v.id("propertyShowings") },
   returns: v.null(),

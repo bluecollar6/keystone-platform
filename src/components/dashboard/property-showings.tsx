@@ -826,7 +826,7 @@ function ShowingEditor({
         <div className="mt-4">
           {tick("followUp", "I still need to get back to this agent", "showing-followUp-help")}
           <p id="showing-followUp-help" className="text-sm text-muted-foreground">
-            A reminder on this list only. Today and Tasks do not show it.
+            Shows on Today under To get back to. Marking it done there or here clears this tick.
           </p>
         </div>
 

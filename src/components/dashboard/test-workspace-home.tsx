@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TodayFollowUps } from "@/components/dashboard/today-follow-ups";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
@@ -211,6 +212,9 @@ export function TestWorkspaceHome() {
           </ol>
         </section>
       )}
+
+      {/* A13: showings and open houses to get back to; shown only when there are some. */}
+      <TodayFollowUps />
 
       <section aria-labelledby="due-heading" className="mt-10 sm:mt-14">
         <div className="flex items-baseline justify-between gap-4 border-b pb-4">

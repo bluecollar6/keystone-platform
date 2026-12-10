@@ -83,6 +83,14 @@ export const remove = mutation({
       if (visits.length < OPEN_HOUSE_BATCH) break;
     }
 
+    // The open houses marked followed up on Today (at most one per open house day, and a house holds at most 500
+    // visits, so at most 500 days).
+    const followedUp = await ctx.db
+      .query("openHouseFollowUps")
+      .withIndex("by_organizationId_and_propertyId_and_visitedOn", (q) => q.eq("organizationId", org._id).eq("propertyId", property._id))
+      .take(OPEN_HOUSE_VISITS_MAX);
+    for (const done of followedUp) await ctx.db.delete(done._id);
+
     // Its price history (a property holds at most 100 changes).
     const priceChanges = await ctx.db
       .query("propertyPriceChanges")
