@@ -193,6 +193,18 @@ export type OfferNetsPrint = {
 /** Offers per page of the nets PDF: four side by side fit a landscape page; more go on the next. */
 export const OFFER_NETS_PER_PAGE = 4;
 
+/**
+ * Where a word of an offer's name may break in its column (four to a landscape page: about 120 points of 10-point
+ * Helvetica). A word that fits is never split; one that cannot fit breaks every 12 letters, so it wraps under itself
+ * instead of running over the next offer's name.
+ */
+export function offerNamePieces(word: string): string[] {
+  const letters = [...word];
+  const width = letters.reduce((sum, letter) => sum + (/[A-Zmw@%&]/.test(letter) ? 7.8 : 5.6), 0);
+  if (width <= 120) return [word];
+  return Array.from({ length: Math.ceil(letters.length / 12) }, (_, at) => letters.slice(at * 12, (at + 1) * 12).join(""));
+}
+
 /** Everything the nets PDF says, in order, with the offers in groups of four (one group a page). */
 export function offerNetsPrintText({ address, sellerName, agent, preparedOn, words }: OfferNetsPrint) {
   const groups: OfferNetWords[][] = [];
@@ -260,7 +272,7 @@ export async function downloadOfferNetsPdf(input: OfferNetsPrint): Promise<void>
               <Text style={styles.rowLabel}> </Text>
               {group.map((column) => (
                 <View key={column.offerId} style={styles.headCell}>
-                  <Text hyphenationCallback={(word) => [word]}>{column.label}</Text>
+                  <Text hyphenationCallback={offerNamePieces}>{column.label}</Text>
                   <Text style={styles.asOf}>{column.asOf}</Text>
                 </View>
               ))}

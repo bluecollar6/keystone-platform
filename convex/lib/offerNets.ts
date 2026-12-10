@@ -25,6 +25,8 @@ export type OfferNetsSheet = {
   lines: NetSheetLine[];
   priceFrom?: PriceFrom | null;
   concessionsFrom?: ConcessionsFrom | null;
+  /** When it was saved: an offer it took a figure from may have changed since. */
+  updatedAt?: number;
 };
 
 export type OfferNet = {
@@ -42,6 +44,8 @@ export type OfferNet = {
   netCents: number;
   /** Counted at the offer price; said under the column. */
   escalationUpToCents?: number;
+  /** The saved sheet took a figure from this offer, and the offer has changed since the save; said under the column. */
+  changedSinceSaved?: true;
 };
 
 export type OfferNets = {
@@ -67,6 +71,7 @@ function withConcessions(lines: NetSheetLine[], cents: number): NetSheetLine[] {
 export function offerNets(sheet: OfferNetsSheet, offers: OfferNow[]): OfferNets {
   const standing = offers.filter((offer) => offer.withdrawnAt === undefined);
   const at = concessionsLineAt(sheet.lines.map((line) => line.label));
+  const usedBySheet = [sheet.priceFrom?.offerId, sheet.concessionsFrom?.offerId];
   const columns = standing.map((offer): OfferNet => {
     const concessionsCents = offer.concessionsCents ?? 0;
     const totals = netSheetTotals(offer.priceCents, withConcessions(sheet.lines, concessionsCents));
@@ -84,6 +89,7 @@ export function offerNets(sheet: OfferNetsSheet, offers: OfferNow[]): OfferNets 
       blank: totals.blank,
       netCents: totals.netCents ?? 0,
       ...(offer.escalationUpToCents !== undefined ? { escalationUpToCents: offer.escalationUpToCents } : {}),
+      ...(sheet.updatedAt !== undefined && offer.updatedAt > sheet.updatedAt && usedBySheet.includes(offer._id) ? { changedSinceSaved: true as const } : {}),
     };
   });
   // The sheet's own figure, at its own price, when no column here is the offer it came from.
@@ -92,9 +98,12 @@ export function offerNets(sheet: OfferNetsSheet, offers: OfferNow[]): OfferNets 
     const held = netSheetTotals(sheet.salePriceCents, [sheet.lines[at]]).lines[0].cents;
     const source = savedConcessionsFrom(sheet);
     // A figure the agent kept after its offer changed is theirs, not the offer's column figure: still shown apart.
+    // Nor is the figure in its offer's column once the offer has changed its concessions (S18). $0 is nothing unused.
     const shown =
-      sourceHolds(source, concessionsLine(sheet.lines)) && !source.kept && columns.some((column) => column.offerId === source.offerId);
-    if (held !== null && !shown) sheetConcessionsCents = held;
+      sourceHolds(source, concessionsLine(sheet.lines)) &&
+      !source.kept &&
+      columns.some((column) => column.offerId === source.offerId && column.concessionsCents === held);
+    if (held && !shown) sheetConcessionsCents = held;
   }
   return {
     columns,
@@ -113,6 +122,7 @@ export const OFFER_NETS = {
   sheetConcessionsNotUsed: (cents: number) =>
     `Seller concessions here are each offer's own; the ${formatCents(cents)} on this sheet's Seller concessions line is not used.`,
   escalation: (upToCents: number) => `This offer can escalate up to ${formatCents(upToCents)}; this net is at its offer price.`,
+  changedSinceSaved: "This offer has changed since the net sheet was saved; this column uses its terms now.",
   leftOut: (count: number) => (count === 1 ? "1 withdrawn offer is left out." : `${count} withdrawn offers are left out.`),
   saveFirst: "Save first: these nets use the saved sheet.",
   asOf: (day: string) => `as it stood on ${day}`,
@@ -154,7 +164,13 @@ export function offerNetsWords(nets: OfferNets, dayOf: (time: number) => string)
       lineAmount(column.creditsCents, true),
       formatCents(column.netCents),
     ],
-    note: column.escalationUpToCents !== undefined ? OFFER_NETS.escalation(column.escalationUpToCents) : null,
+    note:
+      [
+        column.changedSinceSaved ? OFFER_NETS.changedSinceSaved : "",
+        column.escalationUpToCents !== undefined ? OFFER_NETS.escalation(column.escalationUpToCents) : "",
+      ]
+        .filter(Boolean)
+        .join(" ") || null,
   }));
   return { notes, columns };
 }

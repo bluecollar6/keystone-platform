@@ -64,7 +64,12 @@ export function OfferNetsBlock({
       ))}
 
       {/* Wider screens: one column per offer, in the agent's order; past four, the table scrolls sideways. */}
-      <div className="mt-5 hidden sm:block">
+      <div
+        // Past four it scrolls, so the keyboard can reach it and a screen reader can name it. The shared table's own
+        // scroller is switched off here, or this one would have nothing to scroll.
+        {...(wide ? { tabIndex: 0, role: "region", "aria-label": `${OFFER_NETS.title}, scrolls sideways` } : {})}
+        className={`mt-5 hidden sm:block ${wide ? "overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&>[data-slot=table-container]]:overflow-visible" : ""}`}
+      >
         <Table aria-label={OFFER_NETS.title} style={wide ? { minWidth: `${12 + words.columns.length * 11}rem` } : undefined}>
           <TableHeader className="bg-linen">
             <TableRow>
@@ -72,7 +77,7 @@ export function OfferNetsBlock({
                 <span className="sr-only">Figure</span>
               </TableHead>
               {words.columns.map((column) => (
-                <TableHead key={column.offerId} scope="col" className="h-auto whitespace-normal py-2 align-bottom font-medium text-foreground">
+                <TableHead key={column.offerId} scope="col" className="h-auto whitespace-normal py-2 align-bottom font-medium text-foreground [overflow-wrap:anywhere]">
                   {column.label}
                   <span className="block text-xs font-normal text-muted-foreground">{column.asOf}</span>
                 </TableHead>
@@ -111,7 +116,7 @@ export function OfferNetsBlock({
       <ol className="mt-5 space-y-4 sm:hidden" aria-label={`${OFFER_NETS.title}, one by one`}>
         {words.columns.map((column) => (
           <li key={column.offerId} className="rounded-xl bg-card p-4 ring-1 ring-foreground/[0.07]">
-            <h4 className="font-medium">{column.label}</h4>
+            <h4 className="break-words font-medium">{column.label}</h4>
             <p className="text-xs text-muted-foreground">{column.asOf}</p>
             <dl className="mt-3 space-y-2 text-sm">
               {OFFER_NETS.rows.map((heading, row) => (

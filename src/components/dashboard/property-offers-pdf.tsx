@@ -1,7 +1,7 @@
 "use client";
 
 import { agentLinesOf, type FlyerAgent } from "@/lib/flyer-content";
-import { pdfFileName, preparedAt } from "@/components/dashboard/property-net-sheet-pdf";
+import { offerNamePieces, pdfFileName, preparedAt } from "@/components/dashboard/property-net-sheet-pdf";
 import {
   OFFERS_NOT_ADVICE_PRINT,
   OFFER_ROW_HEADINGS,
@@ -113,7 +113,8 @@ export async function downloadOffersPdf(input: OffersPrint): Promise<void> {
             <View style={[styles.names, styles.row, styles.head]}>
               <Text style={styles.heading}> </Text>
               {group.labels.map((label, column) => (
-                <Text key={column} style={styles.cell} hyphenationCallback={wholeWords}>
+                // A name too wide for its column breaks inside it, never over the next offer's name.
+                <Text key={column} style={styles.cell} hyphenationCallback={offerNamePieces}>
                   {label}
                 </Text>
               ))}

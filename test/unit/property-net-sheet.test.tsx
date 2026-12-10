@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { PropertyWorkspace } from "@/components/dashboard/property-workspace";
 import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
 import { NetSheetSection } from "@/components/dashboard/property-net-sheet";
-import { netSheetPrintText, offerNetsPrintText } from "@/components/dashboard/property-net-sheet-pdf";
+import { netSheetPrintText, offerNamePieces, offerNetsPrintText } from "@/components/dashboard/property-net-sheet-pdf";
 import type * as PdfModule from "@/components/dashboard/property-net-sheet-pdf";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { stageProgress, stepsFor } from "../../convex/lib/propertyStages";
@@ -2437,10 +2437,27 @@ describe("F-3: what the seller nets from each offer, side by side", () => {
     const view = render(<NetSheetSection property={house} agent={agent} canEdit />);
     expect(block().getByRole("table").getAttribute("style") ?? "").not.toContain("min-width");
     expect(block().getByRole("table").closest("[data-slot=table-container]")).toHaveClass("overflow-x-auto");
+    // Nothing scrolls, so nothing extra to stop at.
+    expect(block().getByRole("table").closest("[tabindex]")).toBeNull();
     view.unmount();
     state.offers = ["1", "2", "3", "4", "5"].map((id) => offer(id, `Offer ${id}`, 40_000_000));
     render(<NetSheetSection property={house} agent={agent} canEdit />);
     expect(block().getByRole("table").getAttribute("style")).toBe("min-width: 67rem;");
+    // S19: the keyboard reaches the part that scrolls, and it has a name.
+    const scroller = block().getByRole("region", { name: "What the seller nets from each offer, scrolls sideways" });
+    expect(scroller).toHaveAttribute("tabindex", "0");
+    expect(scroller).toHaveClass("overflow-x-auto");
+    expect(scroller).toContainElement(block().getByRole("table"));
+  });
+
+  it("S17: on the PDF a name too long for its column breaks inside it; a name that fits is never split", () => {
+    const long = "Abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh";
+    expect(long).toHaveLength(60);
+    const pieces = offerNamePieces(long);
+    expect(pieces.join("")).toBe(long);
+    expect(pieces.every((piece) => piece.length <= 12)).toBe(true);
+    expect(offerNamePieces("WWWWWWWWWWWWWWWWWWWW").every((piece) => piece.length <= 12)).toBe(true);
+    for (const word of ["Garcias", "Christopher", "Montgomery-Whitfield", "CONSTANTINE"]) expect(offerNamePieces(word)).toEqual([word]);
   });
 
   it("is not shown without a saved sheet or without a standing offer", () => {

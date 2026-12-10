@@ -78,6 +78,18 @@ describe("offer nets", () => {
       expect(offerNets(sheet(concessions(600_000), { concessionsFrom: source }), [offer("2", 40_000_000)]).sheetConcessionsCents).toBe(600_000);
     });
 
+    it("S18: that offer has changed its concessions since: the sheet's figure is in no column, so it is said", () => {
+      const nets = (cents?: number) =>
+        offerNets(sheet(concessions(600_000), { concessionsFrom: source }), [offer("1", 40_000_000, { ...(cents !== undefined ? { concessionsCents: cents } : {}) })]);
+      expect(nets(400_000).sheetConcessionsCents).toBe(600_000);
+      expect(nets().sheetConcessionsCents).toBe(600_000);
+      expect(nets(600_000)).not.toHaveProperty("sheetConcessionsCents");
+    });
+
+    it("a typed $0: nothing goes unused, so nothing is said", () => {
+      expect(offerNets(sheet(concessions(0), { concessionsFrom: null }), [offer("1", 1, { concessionsCents: 5 })])).not.toHaveProperty("sheetConcessionsCents");
+    });
+
     it("an old sheet with no record: credited to its price's offer only while the line holds that figure", () => {
       const priceFrom = { offerId: "1", label: "Offer 1", priceCents: 40_000_000, concessionsCents: 600_000, termsAt: 1_000 };
       const shown = [offer("1", 40_000_000, { concessionsCents: 600_000 })];
@@ -89,6 +101,19 @@ describe("offer nets", () => {
       expect(offerNets(sheet([line("c", "Seller concessions")], { concessionsFrom: null }), [offer("1", 1)])).not.toHaveProperty("sheetConcessionsCents");
       expect(offerNets(sheet([], { concessionsFrom: null }), [offer("1", 1)])).not.toHaveProperty("sheetConcessionsCents");
     });
+  });
+
+  it("S18: says under its column when an offer the sheet took a figure from has changed since the sheet was saved; no other offer", () => {
+    const priceFrom = { offerId: "1", label: "Offer 1", priceCents: 40_000_000, termsAt: 900 };
+    const concessionsFrom = { offerId: "2", label: "Offer 2", cents: 5, termsAt: 900 };
+    const offers = [offer("1", 42_000_000, { escalationUpToCents: 43_000_000 }), offer("2", 41_000_000), offer("3", 41_000_000)];
+    const notes = (savedAt?: number) =>
+      offerNetsWords(offerNets(sheet([], { priceFrom, concessionsFrom, ...(savedAt !== undefined ? { updatedAt: savedAt } : {}) }), offers), String).columns.map((column) => column.note);
+    const changed = "This offer has changed since the net sheet was saved; this column uses its terms now.";
+    const escalates = "This offer can escalate up to $430,000.00; this net is at its offer price.";
+    expect(notes(999)).toEqual([`${changed} ${escalates}`, changed, null]);
+    expect(notes(1_000)).toEqual([escalates, null, null]);
+    expect(notes()).toEqual([escalates, null, null]);
   });
 
   it("says plainly that every column uses the same costs, and never ranks or recommends", () => {
