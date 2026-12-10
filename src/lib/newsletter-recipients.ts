@@ -1,14 +1,17 @@
-/**
- * The recipients line on a newsletter: "60 recipients", or, when only part of
- * it went out, "50 of 60 recipients" so a partly sent newsletter is not shown
- * as reaching everyone.
- */
-export function newsletterRecipientsLabel(newsletter: {
-  recipientCount?: number;
-  stats?: { sent: number };
-}): string {
-  const total = newsletter.recipientCount ?? 0;
-  const sent = newsletter.stats?.sent;
-  if (sent !== undefined && sent < total) return `${sent} of ${total} recipients`;
-  return `${total} recipients`;
+/** A count from the server in words: "1 person", "12 people", or "4,000+ people" when there were more than it reads. */
+export function peopleLabel({ count, more }: { count: number; more: boolean }): string {
+  if (more) return `${count.toLocaleString("en-US")}+ people`;
+  return count === 1 ? "1 person" : `${count.toLocaleString("en-US")} people`;
 }
+
+/** Said beside a count when some of those chosen have the same address as someone counted; "" when none do. */
+export function sharingLine(sharing: number | undefined): string {
+  if (!sharing) return "";
+  return sharing === 1
+    ? "1 more shares an address with someone already counted, so that address gets one copy."
+    : `${sharing.toLocaleString("en-US")} more share an address with someone already counted, so each address gets one copy.`;
+}
+
+/** A day and time as this device shows them: "Thu, Dec 10, 2026, 9:00 AM". */
+export const whenLabel = (at: number) =>
+  new Date(at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });

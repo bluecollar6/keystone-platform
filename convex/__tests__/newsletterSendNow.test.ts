@@ -3,6 +3,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { PAGE_PEOPLE, RECIPIENT_COUNT_CAP, SENDER_DEAD_MS, SEND_GIVEN_UP_MS } from "../newsletters";
 import { NO_WEB_ADDRESS_MESSAGE } from "../lib/marketingReady";
+import { NEWSLETTER_CHANGED_WHILE_SAVING, newsletterVersion } from "../lib/newsletterText";
 import { mergeFields, substituteVariables } from "../templates";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv, emailBody } from "./helpers.test";
 
@@ -168,6 +169,74 @@ describe("before it goes", () => {
   });
 });
 
+describe("what the screens read and save", () => {
+  it("a save or a send based on a version that changed meanwhile is refused, and nothing is done", async () => {
+    const { t, draft, asA } = await setup(1);
+    stubResend();
+    const id = await draft({ recipientFilter: "tags", recipientTags: ["Buyers"] });
+    const basedOn = newsletterVersion((await get(t, id))!);
+    // A tag renamed while the form was open.
+    await t.run((ctx) => ctx.db.patch(id, { recipientTags: ["Buyer"] }));
+    await expect(asA.mutation(api.newsletters.update, { id, recipientTags: ["Buyers"], basedOn })).rejects.toThrow(NEWSLETTER_CHANGED_WHILE_SAVING);
+    await expect(asA.mutation(api.newsletters.schedule, { id, basedOn })).rejects.toThrow(NEWSLETTER_CHANGED_WHILE_SAVING);
+    expect(await get(t, id)).toMatchObject({ status: "draft", recipientTags: ["Buyer"] });
+    const now = newsletterVersion((await get(t, id))!);
+    await asA.mutation(api.newsletters.update, { id, name: " April ", basedOn: now });
+    expect(await get(t, id)).toMatchObject({ name: "April" });
+    expect(await get(t, id)).not.toHaveProperty("basedOn");
+    await expect(asA.mutation(api.newsletters.update, { id, name: " " })).rejects.toThrow("Give the newsletter a name.");
+  });
+
+  it("the list leaves out the words and the names, keeps to the status asked for, and to the workspace", async () => {
+    const { t, draft, asA } = await setup(0);
+    await draft();
+    const sent = await draft({ status: "sent", stats: { sent: 1, opens: 0, clicks: 0, bounces: 0 } });
+    const all = await asA.query(api.newsletters.list, {});
+    expect(all).toHaveLength(2);
+    for (const row of all) for (const field of ["body", "blocks", "recipientContactIds"]) expect(row).not.toHaveProperty(field);
+    expect((await asA.query(api.newsletters.list, { status: "sent" })).map((row) => row._id)).toEqual([sent]);
+    expect(await t.withIdentity(makeIdentity("org_b", "user_b")).query(api.newsletters.list, {})).toEqual([]);
+  });
+
+  it("the sender is whoever is looking, until it is sent: then whoever sent it, with the replies address it went with", async () => {
+    const { t, orgA, draft, asA } = await setup(0);
+    stubResend();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_lee", role: "agent", name: "Lee Agent", email: "lee@example.test", createdAt: 1 });
+    });
+    expect(await asA.query(api.newsletters.sender, {})).toMatchObject({ problems: [], repliesTo: "sam@example.test", agent: { agentName: "Sam Agent", agentPhone: "555-0100" } });
+    const id = await draft({ status: "sent", sentBy: "user_lee", replyTo: "lee.old@example.test" });
+    expect(await asA.query(api.newsletters.sender, { id })).toMatchObject({ repliesTo: "lee.old@example.test", agent: { agentName: "Lee Agent", agentEmail: "lee.old@example.test" } });
+    // Another workspace's newsletter says nothing about its sender.
+    const theirs = await t.withIdentity(makeIdentity("org_b", "user_b")).query(api.newsletters.sender, { id });
+    expect(JSON.stringify(theirs)).not.toMatch(/Lee|lee\.old|Sam/);
+    vi.stubEnv("RESEND_API_KEY", "");
+    expect((await asA.query(api.newsletters.sender, {})).problems).toEqual(["email_not_set_up"]);
+  });
+
+  it("names who it did not surely reach, never to another workspace", async () => {
+    const { t, orgA, draft, asA } = await setup(0);
+    const id = await draft({ status: "sent" });
+    const statuses = ["sent", "failed", "unconfirmed", "bounced", "delivered"] as const;
+    for (const status of statuses) {
+      const contactId = await createTestContact(t, orgA, { primaryName: `Was ${status}`, primaryEmail: `${status}@example.com` });
+      await t.run(async (ctx) => {
+        await ctx.db.insert("communications", {
+          organizationId: orgA, contactId, channel: "email", direction: "outbound", status, newsletterId: id, toEmail: `${status}@example.com`, createdAt: 1,
+        });
+        if (status === "bounced") await ctx.db.patch(contactId, { deletedAt: 1 });
+      });
+    }
+    const missed = await asA.query(api.newsletters.notReached, { id });
+    expect(missed?.more).toBe(false);
+    expect(missed?.people.map((one) => [one.name, one.why])).toEqual([
+      ["Was failed", "refused"], ["Was unconfirmed", "unconfirmed"], ["Someone no longer in your contacts", "bounced"],
+    ]);
+    expect(missed?.people[2].contactId).toBeNull();
+    expect(await t.withIdentity(makeIdentity("org_b", "user_b")).query(api.newsletters.notReached, { id })).toBeNull();
+  });
+});
+
 describe("scheduled, and a sender that died", () => {
   const tick = (t: T) => t.mutation(internal.newsletters.startDue, {});
 
@@ -307,6 +376,18 @@ describe("who it would go to", () => {
     });
     expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" })).toEqual({ count: RECIPIENT_COUNT_CAP, more: true });
   }, 60_000);
+
+  it("leaves out an address that asked to stop even when its contact still says it gets emails, as the send does", async () => {
+    const { t, orgA, asA } = await setup();
+    const before = await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" });
+    await t.run(async (ctx) => {
+      const contact = (await ctx.db.query("contacts").collect()).find((one) => one.organizationId === orgA && one.primaryEmail && !one.unsubscribed && !one.deletedAt);
+      const address = contact!.primaryEmail!.trim().toLowerCase();
+      await ctx.db.insert("emailAddressDecisions", { organizationId: orgA, address, decision: "stopped", source: "link", createdAt: 1 });
+      await ctx.db.insert("emailAddressStates", { organizationId: orgA, address, stopped: true, source: "link", at: 1 });
+    });
+    expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" })).toEqual({ count: before.count - 1, more: false });
+  });
 
   it("counts the saved newsletter for Send now, only in its own workspace", async () => {
     const { t, draft, asA } = await setup(3);

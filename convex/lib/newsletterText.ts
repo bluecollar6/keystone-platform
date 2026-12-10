@@ -1,7 +1,32 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MarketingProblem } from "./marketingReady";
+import { TEMPLATE_LIMITS, characterCount, fingerprint } from "./templateText";
 
 // What a newsletter's screen and its notification say about a send. Pure, so the browser uses the same words.
+
+/** Why this person gets it: the line above the unsubscribe link in every marketing email, and in the preview. */
+export const footerReason = (workspace: string) => `You are getting this email because you are in ${workspace}'s contacts.`;
+
+/** The problem with a newsletter's name in plain words, or null. Checked as it will be saved (trimmed). */
+export function newsletterNameProblem(value: string): string | null {
+  const name = value.trim();
+  if (!name) return "Give the newsletter a name.";
+  return characterCount(name) > TEMPLATE_LIMITS.name ? `Keep the name to ${TEMPLATE_LIMITS.name} characters.` : null;
+}
+
+/**
+ * A short fingerprint of what is saved, sent with a save or a send as "based on": one made on top of a version that
+ * changed meanwhile (saved in another tab, or a tag renamed) is refused, not done quietly over it.
+ */
+export function newsletterVersion(
+  saved: Pick<Doc<"newsletters">, "name" | "subject" | "body" | "recipientFilter" | "recipientTags" | "recipientContactIds">,
+): string {
+  return fingerprint(
+    JSON.stringify([saved.name, saved.subject, saved.body, saved.recipientFilter ?? "", saved.recipientTags ?? [], saved.recipientContactIds ?? []]),
+  );
+}
+export const NEWSLETTER_CHANGED_WHILE_SAVING =
+  "This newsletter was changed somewhere else a moment ago, so nothing was done. Look at it again, then try once more.";
 
 /** Why a send ended before everyone was reached. */
 export type StopReason = NonNullable<Doc<"newsletters">["stopReason"]>;
@@ -19,7 +44,7 @@ export const STOP_WORDS: Record<StopReason, string> = {
 };
 
 const FAILED_WORDS: Record<NonNullable<Doc<"newsletters">["failedReason"]>, string> = {
-  no_recipients: "Nothing was sent: no one chosen can get it (no email address, asked to stop, or their address bounced).",
+  no_recipients: "Nothing was sent: there was nobody to send it to (no one was chosen, or they have no email address, asked to stop, or their address bounced).",
   not_sent: "Nothing was sent.",
   link_not_set_up: "Nothing was sent: the unsubscribe link every email must carry is not set up on the server yet.",
   web_address_not_set_up:
@@ -60,7 +85,15 @@ export function sendingLine(newsletter: Sending): string | null {
     .join(" ");
 }
 
-/** The notification when a send ended without reaching everyone, since nobody may have been watching. */
+/** The notification when a send ended without surely reaching everyone, since nobody may have been watching. */
 export function sendEndedAlert(name: string, newsletter: Sending): string {
-  return `Your newsletter "${name}" did not go to everyone. ${sendingLine(newsletter) ?? ""}`.trim();
+  const onlyInDoubt = newsletter.status === "sent" && !newsletter.stoppedEarly && !newsletter.refused;
+  const named = newsletter.status === "sent" && Boolean(newsletter.refused || newsletter.unconfirmed);
+  return [
+    `Your newsletter "${name}" ${onlyInDoubt ? "may not have reached everyone" : "did not go to everyone"}.`,
+    sendingLine(newsletter),
+    named ? "The newsletter's page says who." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

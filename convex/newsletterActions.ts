@@ -61,13 +61,26 @@ export const sendNewsletter = internalAction({
           const pause = nextGroupAt - Date.now();
           if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
           nextGroupAt = Date.now() + GROUP_MS;
-          const answers = await Promise.all(
-            group.map(async (person) => {
-              // The merge fields filled for them (every value escaped), the footer and the one-click headers.
-              const ready = await prepareMarketingEmail({
+          // The merge fields filled for them (every value escaped), the footer and the one-click headers.
+          const emails = await Promise.all(
+            group.map((person) =>
+              prepareMarketingEmail({
                 keys, org: page.org, contactId: person.contactId, address: person.address, html: substituteVariables(page.body, person.fields, "html"),
-              });
-              if (tooLongForGmail(ready.html)) return { is: "too_long" as const };
+              }),
+            ),
+          );
+          // Gmail would cut off the footer and its unsubscribe link. Found before anyone is sent it, nobody is.
+          const tooLong = emails.map((email) => tooLongForGmail(email.html));
+          if (page.first && at === 0 && tooLong.some(Boolean)) {
+            logger.error(`Newsletter ${newsletterId}: longer than ${MAX_EMAIL_BYTES} bytes once prepared`);
+            stopFor = "too_long";
+            await ctx.runMutation(internal.newsletters.settle, { newsletterId, results: group.map(({ rowId }) => ({ rowId, is: "not_tried" as const })) });
+            continue;
+          }
+          const answers = await Promise.all(
+            group.map(async (person, index) => {
+              if (tooLong[index]) return { is: "too_long" as const };
+              const ready = emails[index];
               // The record's own id is the key, so no two emails ever share one.
               return await handOver(apiKey, `newsletter-${person.rowId}`, {
                 from: page.from, to: [person.address], replyTo: page.replyTo, subject: person.subject, html: ready.html, headers: ready.headers,
@@ -81,10 +94,8 @@ export const sendNewsletter = internalAction({
               return { rowId, is: "sent", ...(answer.externalId ? { externalId: answer.externalId } : {}) };
             }
             if (answer.is === "too_long") {
-              // Gmail would cut off the footer and its unsubscribe link. Found before anyone was sent it, nobody is.
-              logger.error(`Newsletter ${newsletterId}: longer than ${MAX_EMAIL_BYTES} bytes once prepared`);
-              if (page.first && at === 0) stopFor = "too_long";
-              return { rowId, is: stopFor === "too_long" ? "not_tried" : "refused" };
+              logger.error(`Newsletter ${newsletterId} to contact ${group[index].contactId}: longer than ${MAX_EMAIL_BYTES} bytes once prepared`);
+              return { rowId, is: "refused" };
             }
             logger.error(`Newsletter ${newsletterId} to contact ${group[index].contactId}: ${answer.is}`, { error: answer.message });
             if (answer.is !== "failed") return { rowId, is: "unsure" };

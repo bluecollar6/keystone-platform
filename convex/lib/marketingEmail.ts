@@ -1,4 +1,5 @@
 import sanitizeHtml from "sanitize-html";
+import { footerReason } from "./newsletterText";
 import type { Doc } from "../_generated/dataModel";
 import { escapeHtml } from "./mergeFields";
 import { linkBaseUrl, oneClickUrl } from "./marketingReady";
@@ -401,7 +402,7 @@ export async function prepareMarketingEmail(args: {
     `<tr><td bgcolor="${FOOTER_BACKGROUND}" style="background:${FOOTER_BACKGROUND};padding:16px 0 8px 0;border-top:1px solid #dddddd;` +
     `font-family:Arial,sans-serif;font-size:12px;line-height:18px;color:${FOOTER_TEXT}">` +
     `${name} · ${mailing}<br>` +
-    `You are getting this email because you are in ${name}&#39;s contacts. ` +
+    `${escapeHtml(footerReason(args.org.name))} ` +
     `<a href="${escapeHtml(pageUrl)}" style="color:${FOOTER_TEXT};text-decoration:underline">Unsubscribe</a> from these emails.` +
     `</td></tr></table>`;
   return {

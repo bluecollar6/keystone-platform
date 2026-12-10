@@ -281,6 +281,108 @@ describe("what stops everyone stops the send, and it can carry on", () => {
     await expect(asB.mutation(api.newsletters.unschedule, { id: newsletterId })).rejects.toThrow("Newsletter not found");
   });
 
+  it("a sender that died part-way: the end is told, and the page names those in doubt", { timeout: HEAVY_TEST_MS }, async () => {
+    const { t, newsletterId, send, newsletter, asA } = await setup(PAGE_PEOPLE + 10);
+    stubResend();
+    // It took a page and was never heard of again; the next sender goes on from there.
+    await t.mutation(internal.newsletters.claimPage, { newsletterId });
+    await send();
+    expect(await newsletter()).toMatchObject({ status: "sent", stats: { sent: 10 }, unconfirmed: PAGE_PEOPLE });
+    expect((await newsletter())?.stoppedEarly).toBeUndefined();
+    expect(await alerts(t)).toEqual([
+      `Your newsletter "March" may not have reached everyone. 10 of ${PAGE_PEOPLE + 10} were sent. ${PAGE_PEOPLE} could not be confirmed, so they may or may not have got it. The newsletter's page says who.`,
+    ]);
+    const missed = await asA.query(api.newsletters.notReached, { id: newsletterId });
+    expect(missed?.people).toHaveLength(PAGE_PEOPLE);
+    expect(missed?.people.every((person) => person.why === "unconfirmed")).toBe(true);
+  });
+
+  it("stopped and carried on while a page was in hand, which then comes back untried: it can carry on to them", { timeout: HEAVY_TEST_MS }, async () => {
+    const { t, newsletterId, send, newsletter, asA } = await setup(PAGE_PEOPLE + 30);
+    const { sent } = stubResend();
+    const inHand = async () => {
+      const page = await t.mutation(internal.newsletters.claimPage, { newsletterId });
+      if (page.is !== "page") throw new Error("no page");
+      return page.people.map((person) => ({ rowId: person.rowId, is: "not_tried" as const }));
+    };
+    const first = await inHand();
+    await asA.mutation(api.newsletters.stop, { id: newsletterId });
+    await asA.mutation(api.newsletters.carryOn, { id: newsletterId });
+    await send();
+    expect(sent).toHaveLength(30);
+    // The first sender met "too many for now": its people go back, after the second had ended the send.
+    await t.mutation(internal.newsletters.settle, { newsletterId, results: first });
+    await t.mutation(internal.newsletters.giveUp, { newsletterId, reason: "busy" });
+    expect(await newsletter()).toMatchObject({ status: "sent", stoppedEarly: true, stopReason: "interrupted", stats: { sent: 30 }, unconfirmed: 0 });
+    await asA.mutation(api.newsletters.carryOn, { id: newsletterId });
+    await send();
+    expect(await newsletter()).toMatchObject({ status: "sent", stats: { sent: PAGE_PEOPLE + 30 }, unconfirmed: 0 });
+    expect(new Set(sent.map((email) => email.to)).size).toBe(PAGE_PEOPLE + 30);
+    expect(sent).toHaveLength(PAGE_PEOPLE + 30);
+  });
+
+  it("people put back while it is still sending are gone back for, even when their sender died before it could say so", { timeout: HEAVY_TEST_MS }, async () => {
+    const { t, newsletterId, send, newsletter } = await setup(PAGE_PEOPLE + 5);
+    const { sent } = stubResend();
+    const page = await t.mutation(internal.newsletters.claimPage, { newsletterId });
+    if (page.is !== "page") throw new Error("no page");
+    await t.mutation(internal.newsletters.settle, { newsletterId, results: page.people.map(({ rowId }) => ({ rowId, is: "not_tried" as const })) });
+    await send();
+    expect(sent).toHaveLength(PAGE_PEOPLE + 5);
+    expect(await newsletter()).toMatchObject({ status: "sent", stats: { sent: PAGE_PEOPLE + 5 }, unconfirmed: 0, recipientCount: PAGE_PEOPLE + 5 });
+  });
+
+  it("one mailbox gets one copy, whatever its capitals and however far apart, also after carrying on; another newsletter still reaches it", { timeout: HEAVY_TEST_MS }, async () => {
+    const { t, orgA, contacts, newsletterId, send, newsletter, asA } = await setup(PAGE_PEOPLE + 5);
+    const { sent, state } = stubResend((to) => (to === "p3@example.com" ? "refuse" : "ok"));
+    await t.run(async (ctx) => {
+      await ctx.db.patch(contacts[1], { primaryEmail: "P0@Example.com" }); // beside the first
+      await ctx.db.patch(contacts[PAGE_PEOPLE + 2], { primaryEmail: " p0@example.com " }); // a page later
+      await ctx.db.patch(contacts[PAGE_PEOPLE + 3], { primaryEmail: "p3@example.com" }); // of one that is refused
+    });
+    const people = PAGE_PEOPLE + 5 - 3;
+    expect(await asA.query(api.newsletters.getSendCount, { id: newsletterId })).toEqual({ count: people, more: false, sharing: 3 });
+    await send();
+    const toFirst = () => sent.filter((email) => email.to.trim().toLowerCase() === "p0@example.com");
+    expect(toFirst().map((email) => email.to)).toEqual(["p0@example.com"]);
+    expect(await newsletter()).toMatchObject({ stats: { sent: people - 1 }, refused: 1, recipientCount: people });
+    const copies = await rows(t);
+    expect(copies.filter((row) => row.toEmail === "p0@example.com").map((row) => row.contactId)).toEqual([contacts[0]]);
+    expect(copies.filter((row) => row.toEmail === "p3@example.com").map((row) => row.contactId)).toEqual([contacts[3]]);
+
+    // Carrying on tries the refused address again, for the same person, and nobody else's mailbox twice.
+    state.answer = () => "ok";
+    await t.run((ctx) => ctx.db.patch(newsletterId, { stoppedEarly: true, stopReason: "stopped" }));
+    await asA.mutation(api.newsletters.carryOn, { id: newsletterId });
+    await send();
+    expect(sent).toHaveLength(people);
+    expect(toFirst()).toHaveLength(1);
+
+    const other = await t.run((ctx) =>
+      ctx.db.insert("newsletters", {
+        organizationId: orgA, name: "April", subject: "April", body: "<p>Prices</p>", recipientFilter: "manual",
+        recipientContactIds: [contacts[1], contacts[0]], replyTo: REPLIES_TO, status: "sending", createdAt: 1,
+      }),
+    );
+    await quickly(() => t.action(internal.newsletterActions.sendNewsletter, { newsletterId: other }));
+    expect(toFirst()).toHaveLength(2);
+    expect(sent.at(-1)?.to).toBe("P0@Example.com");
+    expect(sent).toHaveLength(people + 1);
+  });
+
+  it("too long for Gmail once filled in, for one of the first five: nobody is sent it and it says so", async () => {
+    const { t, contacts, newsletterId, send, newsletter } = await setup(5);
+    const { fetch } = stubResend();
+    await t.run(async (ctx) => {
+      await ctx.db.patch(contacts[4], { primaryName: "N".repeat(300) });
+      await ctx.db.patch(newsletterId, { body: `<p>${"{{firstName}}".repeat(400)}</p>` });
+    });
+    await send();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await newsletter()).toMatchObject({ status: "failed", failedReason: "too_long" });
+    expect(await rows(t)).toEqual([]);
+  });
+
   it("two senders at once never take the same person", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, newsletterId, newsletter } = await setup(60);
     const { asked } = stubResend();

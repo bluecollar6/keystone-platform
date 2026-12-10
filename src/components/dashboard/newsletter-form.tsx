@@ -1,0 +1,490 @@
+"use client";
+
+import { useCallback, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useConvex, useMutation } from "convex/react";
+import { ArrowLeft } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "../../../convex/_generated/api";
+import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { composeProblem } from "../../../convex/lib/marketingReady";
+import { newsletterNameProblem, newsletterVersion } from "../../../convex/lib/newsletterText";
+import { templateProblem } from "../../../convex/lib/templateText";
+import { MergeFieldHints, mergeFieldHintIds } from "@/components/dashboard/merge-field-hints";
+import { NewsletterNotice, NewsletterPreview, type Sender } from "@/components/dashboard/newsletter-preview";
+import { RichTextEditor } from "@/components/shared/rich-text-editor";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { useLeaveWarning } from "@/hooks/use-leave-warning";
+import { peopleLabel, sharingLine, whenLabel } from "@/lib/newsletter-recipients";
+import { serverMessage } from "@/lib/server-message";
+import { mergeFieldProblem } from "@/lib/template-variables";
+
+export type Newsletter = Doc<"newsletters">;
+type Count = { count: number; more: boolean; sharing?: number };
+/** Who it goes to. "manual" (people named one by one) is only on older newsletters: kept, not offered. */
+type Who = { filter: "all" | "tags" | "manual" | null; tags: string[] };
+type Copy = { name: string; subject: string; body: string; who: Who };
+type Field = "name" | "subject" | "body" | "who";
+
+export const NEWSLETTERS = "/dashboard/newsletters";
+const BODY_BOX = "newsletter-body-box";
+const EMPTY: Copy = { name: "", subject: "", body: "", who: { filter: null, tags: [] } };
+const FIELDS: Field[] = ["name", "subject", "body", "who"];
+const copyOf = (saved: Newsletter | undefined): Copy =>
+  saved
+    ? { name: saved.name, subject: saved.subject, body: saved.body, who: { filter: saved.recipientFilter ?? null, tags: saved.recipientTags ?? [] } }
+    : EMPTY;
+const text = (copy: Copy, field: Field) =>
+  field === "who" ? JSON.stringify([copy.who.filter, copy.who.filter === "tags" ? [...copy.who.tags].sort() : []]) : copy[field];
+const differs = (one: Copy, other: Copy, field: Field) => text(one, field) !== text(other, field);
+const same = (one: Copy, other: Copy) => FIELDS.every((field) => !differs(one, other, field));
+
+const hasPassed = (at: number) => at <= Date.now();
+
+/** What is missing from the choice of who gets it, or null. */
+const whoProblem = (who: Who): string | null =>
+  who.filter === null ? "Choose who gets it." : who.filter === "tags" && who.tags.length === 0 ? "Choose at least one tag." : null;
+
+/**
+ * The one form for a new newsletter and for a draft: its name, subject, email and who gets it, with how it will look
+ * and, once saved, sending it now or at a time. Sending always saves what is on the screen first and sends exactly
+ * that. A change saved elsewhere is taken in where nothing was typed here (a renamed tag, say) and said where there was.
+ */
+export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
+  const router = useRouter();
+  const convex = useConvex();
+  const create = useMutation(api.newsletters.create);
+  const update = useMutation(api.newsletters.update);
+  const schedule = useMutation(api.newsletters.schedule);
+  const remove = useMutation(api.newsletters.remove);
+  const sender = useAuthedQuery(api.newsletters.sender, {}) as Sender | undefined;
+  const tagList = useAuthedQuery(api.tags.list, {}) as { tags: Array<{ name: string; count: number }>; complete: boolean } | undefined;
+
+  const [loaded, setLoaded] = useState<Copy>(() => copyOf(newsletter));
+  const [form, setForm] = useState<Copy>(() => copyOf(newsletter));
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState<"saving" | "counting" | "sending" | "deleting" | null>(null);
+  const [error, setError] = useState("");
+  const [later, setLater] = useState(false);
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+  const [asking, setAsking] = useState<{ count: Count; basedOn: string; at?: number } | "delete" | null>(null);
+  // The rich editor reads its text only when it is made, so it is made afresh when the email is taken from the server.
+  const [editorKey, setEditorKey] = useState(0);
+  const [focusEditor, setFocusEditor] = useState(false);
+  const changed = !same(form, loaded);
+
+  const take = (copy: Copy, next: Copy) => {
+    if (differs(next, form, "body")) {
+      setEditorKey((key) => key + 1);
+      setFocusEditor(typeof document !== "undefined" && Boolean(document.getElementById(BODY_BOX)?.contains(document.activeElement)));
+    }
+    setLoaded(copy);
+    setForm(next);
+  };
+  // Saved somewhere else since it was opened (another tab, or a tag renamed): what was not touched here follows it.
+  const server = copyOf(newsletter);
+  const moved = newsletter !== undefined && busy === null && asking === null ? FIELDS.filter((field) => differs(server, loaded, field)) : [];
+  const clash = moved.some((field) => differs(form, loaded, field) && differs(form, server, field));
+  if (moved.length > 0 && !clash) {
+    const next = { ...form };
+    for (const field of moved) if (!differs(form, loaded, field)) Object.assign(next, { [field]: server[field] });
+    take(server, next);
+  }
+
+  const leaveWarning = useLeaveWarning(changed && busy !== "deleting", "What you changed in this newsletter is lost if you leave now.");
+
+  const subjectBox = useRef<HTMLInputElement>(null);
+  const subjectTouched = useRef(false);
+  const insertInBody = useRef<((text: string) => void) | null>(null);
+  const onInsertReady = useCallback((insert: ((text: string) => void) | null) => {
+    insertInBody.current = insert;
+  }, []);
+  const set = (field: "name" | "subject" | "body") => (value: string) => setForm((now) => ({ ...now, [field]: value }));
+  const setWho = (who: Partial<Who>) => setForm((now) => ({ ...now, who: { ...now.who, ...who } }));
+  const insertInSubject = (token: string) => {
+    const box = subjectBox.current;
+    const start = (subjectTouched.current ? box?.selectionStart : null) ?? form.subject.length;
+    const end = (subjectTouched.current ? box?.selectionEnd : null) ?? start;
+    flushSync(() => set("subject")(form.subject.slice(0, start) + token + form.subject.slice(end)));
+    box?.focus();
+    box?.setSelectionRange(start + token.length, start + token.length);
+  };
+
+  // Saving a draft needs only its name; sending needs the rest.
+  const subjectProblem = templateProblem("subject", form.subject);
+  const problems: Record<Field, string | null> = {
+    name: newsletterNameProblem(form.name),
+    subject: subjectProblem,
+    body: subjectProblem ? composeProblem("Hi", form.body) : composeProblem(form.subject, form.body),
+    who: whoProblem(form.who),
+  };
+  const cannotFill = mergeFieldProblem(form.subject) ?? mergeFieldProblem(form.body);
+  const shown = (field: Field) => (tried ? problems[field] : null);
+
+  const choice = {
+    ...(form.who.filter ? { recipientFilter: form.who.filter } : {}),
+    ...(form.who.filter === "tags" ? { recipientTags: form.who.tags } : {}),
+  };
+  const counted = useAuthedQuery(
+    api.newsletters.getRecipientCount,
+    problems.who
+      ? "skip"
+      : { ...choice, ...(form.who.filter === "manual" ? { recipientContactIds: newsletter?.recipientContactIds ?? [] } : {}) },
+  ) as Count | undefined;
+
+  const tagNames = [...new Set([...(tagList?.tags ?? []).filter((tag) => tag.count > 0).map((tag) => tag.name), ...form.who.tags])];
+  const tagCount = (name: string) => tagList?.tags.find((tag) => tag.name === name)?.count ?? 0;
+
+  /** Saves what is on the screen over the version it was opened from; gives that version back. */
+  async function save(): Promise<string> {
+    const sent = { ...form, name: form.name.trim(), subject: form.subject.trim() };
+    const words = { name: sent.name, subject: sent.subject, body: sent.body };
+    if (!newsletter) return await create({ ...words, ...choice });
+    await update({ id: newsletter._id, ...words, ...choice, basedOn: newsletterVersion(newsletter) });
+    setLoaded(sent);
+    setForm(sent);
+    // As the server now has it: the tags stay saved while another choice is made.
+    return newsletterVersion({ ...newsletter, ...words, ...choice });
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (problems.name || (form.subject.trim() && problems.subject)) {
+      setTried(true);
+      return;
+    }
+    setBusy("saving");
+    try {
+      const id = await save();
+      if (newsletter) {
+        toast.success("Draft saved");
+      } else {
+        setLoaded(form);
+        toast.success("Draft saved. Next: send it now, or pick a time.");
+        router.push(`${NEWSLETTERS}/${id}`);
+      }
+    } catch (cause) {
+      setError(serverMessage(cause, "The newsletter could not be saved. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Why it cannot be sent at all now; what is missing from the form is said in the form when Send is pressed.
+  const blocked =
+    sender === undefined
+      ? "Checking whether newsletters can be sent…"
+      : sender.problems.length > 0 || !sender.repliesTo
+        ? "Nothing can be sent yet. The top of this page says what is missing."
+        : null;
+
+  /** Saves, counts who the saved newsletter goes to, then asks. Nothing is sent before the agent says so. */
+  async function askToSend(at?: number) {
+    setError("");
+    if (FIELDS.some((field) => problems[field]) || cannotFill) {
+      setTried(true);
+      setError(cannotFill ?? "Some things are missing. They are marked above.");
+      return;
+    }
+    if (!newsletter) return;
+    setBusy("saving");
+    try {
+      const basedOn = changed || clash ? await save() : newsletterVersion(newsletter);
+      setBusy("counting");
+      const count = (await convex.query(api.newsletters.getSendCount, { id: newsletter._id })) as Count;
+      if (count.count === 0 && !count.more) {
+        setError("No one chosen can get an email right now (no email address, asked not to get emails, or their address bounced). Choose someone else.");
+        return;
+      }
+      setAsking({ count, basedOn, ...(at === undefined ? {} : { at }) });
+    } catch (cause) {
+      setError(`Nothing was sent. ${serverMessage(cause, "Try again.")}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function askToSchedule() {
+    setError("");
+    const at = date && time ? new Date(`${date}T${time}`).getTime() : Number.NaN;
+    if (Number.isNaN(at)) setError("Choose the day and the time first.");
+    else if (hasPassed(at)) setError("Choose a time that has not passed yet.");
+    else void askToSend(at);
+  }
+
+  async function send(id: Id<"newsletters">, confirmed: { basedOn: string; at?: number }) {
+    setBusy("sending");
+    try {
+      await schedule({ id, basedOn: confirmed.basedOn, ...(confirmed.at === undefined ? {} : { scheduledAt: confirmed.at }) });
+      // The page now shows it sending, or waiting for its time.
+      toast.success(confirmed.at === undefined ? "Sending. This page shows how far it has got." : `Scheduled for ${whenLabel(confirmed.at)}`);
+    } catch (cause) {
+      setError(`Nothing was sent. ${serverMessage(cause, "Try again.")}`);
+    } finally {
+      setAsking(null);
+      setBusy(null);
+    }
+  }
+
+  async function removeIt(id: Id<"newsletters">) {
+    setBusy("deleting");
+    try {
+      await remove({ id });
+      toast.success("Newsletter deleted");
+      router.push(NEWSLETTERS);
+    } catch (cause) {
+      setBusy(null);
+      setAsking(null);
+      setError(serverMessage(cause, "The newsletter could not be deleted. Try again."));
+    }
+  }
+
+  const problemLine = (field: Field) =>
+    shown(field) ? (
+      <p id={`newsletter-${field}-problem-line`} className="text-xs font-medium text-error">
+        {shown(field)}
+      </p>
+    ) : null;
+  const describedBy = (field: Field, extra: string) => (shown(field) ? `${extra} newsletter-${field}-problem-line` : extra);
+  const confirm = asking === "delete" ? null : asking;
+  const people = confirm ? peopleLabel(confirm.count) : "";
+
+  return (
+    <form noValidate className="mx-auto max-w-3xl space-y-8" onSubmit={(event) => void submit(event)}>
+      <Link href={NEWSLETTERS} className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary">
+        <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+        Back to newsletters
+      </Link>
+      <div>
+        <h1 className="text-2xl text-primary">{newsletter ? "Edit newsletter" : "New newsletter"}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">One email to many of your contacts. Each person gets their own copy and cannot see who else got it.</p>
+      </div>
+      <NewsletterNotice sender={sender} canEdit />
+      {clash ? (
+        <div role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
+          <p>This newsletter was saved somewhere else since you opened it. Saving here replaces that version with yours.</p>
+          <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => take(server, server)}>
+            Show the saved version instead
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="space-y-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
+        <div className="space-y-1.5">
+          <Label htmlFor="newsletter-name">Name</Label>
+          <Input
+            id="newsletter-name"
+            value={form.name}
+            onChange={(event) => set("name")(event.target.value)}
+            aria-invalid={shown("name") ? true : undefined}
+            aria-describedby={describedBy("name", "newsletter-name-example")}
+          />
+          <p id="newsletter-name-example" className="text-xs text-muted-foreground">
+            For example: March market update. Only you and your team see it.
+          </p>
+          {problemLine("name")}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="newsletter-subject">Subject</Label>
+          <Input
+            id="newsletter-subject"
+            ref={subjectBox}
+            onFocus={() => {
+              subjectTouched.current = true;
+            }}
+            value={form.subject}
+            onChange={(event) => set("subject")(event.target.value)}
+            aria-invalid={shown("subject") ? true : undefined}
+            aria-describedby={describedBy("subject", mergeFieldHintIds("newsletter-subject"))}
+          />
+          <MergeFieldHints id="newsletter-subject" text={form.subject} into="subject" onInsert={insertInSubject} />
+          {problemLine("subject")}
+        </div>
+        <div className="space-y-1.5">
+          <Label id="newsletter-body-label">Email</Label>
+          <div id={BODY_BOX}>
+            <RichTextEditor
+              key={editorKey}
+              content={form.body}
+              onChange={set("body")}
+              autoFocus={focusEditor}
+              onInsertReady={onInsertReady}
+              ariaLabelledBy="newsletter-body-label"
+              ariaDescribedBy={describedBy("body", mergeFieldHintIds("newsletter-body"))}
+            />
+          </div>
+          <MergeFieldHints id="newsletter-body" text={form.body} into="email" onInsert={(token) => insertInBody.current?.(token)} />
+          {problemLine("body")}
+        </div>
+        <fieldset className="space-y-3" aria-describedby={describedBy("who", "newsletter-who-count")}>
+          <legend className="text-sm font-medium">Who gets it</legend>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            {([["all", "All contacts"], ["tags", "People with a tag"], ...(form.who.filter === "manual" || newsletter?.recipientFilter === "manual" ? [["manual", "The people chosen one by one"]] : [])] as Array<["all" | "tags" | "manual", string]>).map(([value, label]) => (
+              <label key={value} className="inline-flex min-h-10 items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="newsletter-who"
+                  className="h-4 w-4 accent-primary"
+                  checked={form.who.filter === value}
+                  onChange={() => setWho({ filter: value })}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          {form.who.filter === "tags" ? (
+            <div role="group" aria-label="Tags" className="flex max-h-56 flex-wrap gap-2 overflow-y-auto">
+              {tagNames.map((name) => (
+                <label key={name} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-primary"
+                    checked={form.who.tags.includes(name)}
+                    onChange={(event) => setWho({ tags: event.target.checked ? [...form.who.tags, name] : form.who.tags.filter((tag) => tag !== name) })}
+                  />
+                  <span className="break-words">{tagList?.complete ? `${name} (${tagCount(name)})` : name}</span>
+                </label>
+              ))}
+              {tagList === undefined ? (
+                <p role="status" className="text-sm text-muted-foreground">Loading your tags…</p>
+              ) : tagNames.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No contact has a tag yet. Add tags on a contact&apos;s page, or choose All contacts.</p>
+              ) : null}
+            </div>
+          ) : null}
+          <p id="newsletter-who-count" role="status" className="text-sm text-muted-foreground">
+            {problems.who
+              ? ""
+              : counted
+                ? `${[`${peopleLabel(counted)} can get it now.`, sharingLine(counted.sharing)].filter(Boolean).join(" ")} People without an email address, who asked not to get emails, or whose address bounced are left out.`
+                : "Counting who can get it…"}
+          </p>
+          {problemLine("who")}
+        </fieldset>
+        <div>
+          <p className="mb-1 text-sm font-medium">Preview</p>
+          <NewsletterPreview subject={form.subject} body={form.body} sender={sender} live />
+          {sender?.repliesTo ? <p className="mt-2 text-sm">Replies go to {sender.repliesTo}.</p> : null}
+        </div>
+      </div>
+
+      {error ? (
+        <p role="alert" className="rounded-lg border border-error/30 bg-error-container p-3 text-sm text-on-error-container">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant={newsletter ? "outline" : "default"} disabled={busy !== null}>
+          {busy === "saving" ? "Saving…" : newsletter ? (clash ? "Save mine over it" : "Save draft") : "Save and go on"}
+        </Button>
+        <span role="status" className="text-sm text-muted-foreground">
+          {changed ? "Not saved yet." : ""}
+        </span>
+      </div>
+
+      {newsletter ? (
+        <section aria-labelledby="newsletter-send" className="space-y-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
+          <h2 id="newsletter-send" className="font-display text-xl font-normal">
+            Send it
+          </h2>
+          <p id="newsletter-send-note" role="status" className="text-sm text-muted-foreground">
+            {blocked ?? "What is on this page is saved first. You are asked before anything is sent."}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" disabled={Boolean(blocked) || busy !== null} aria-describedby="newsletter-send-note" onClick={() => void askToSend()}>
+              {busy === "counting" ? "Counting who gets it…" : "Send now"}
+            </Button>
+            <Button type="button" variant="outline" disabled={Boolean(blocked) || busy !== null} aria-describedby="newsletter-send-note" aria-expanded={later} onClick={() => setLater((now) => !now)}>
+              Send it later
+            </Button>
+          </div>
+          {later && !blocked ? (
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="newsletter-date">Day</Label>
+                <Input id="newsletter-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="newsletter-time">Time</Label>
+                <Input id="newsletter-time" type="time" value={time} onChange={(event) => setTime(event.target.value)} aria-describedby="newsletter-time-note" />
+              </div>
+              <Button type="button" disabled={busy !== null} onClick={askToSchedule}>
+                Schedule it
+              </Button>
+              <p id="newsletter-time-note" className="w-full text-xs text-muted-foreground">
+                In your own time, as this device shows it. It starts within 5 minutes of the time you pick.
+              </p>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {newsletter ? (
+        <div className="border-t border-border pt-6">
+          <Button type="button" variant="outline" disabled={busy !== null} onClick={() => setAsking("delete")}>
+            Delete this draft
+          </Button>
+        </div>
+      ) : null}
+
+      <AlertDialog open={asking !== null} onOpenChange={(open) => (open || busy ? undefined : setAsking(null))}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirm
+                ? confirm.at === undefined
+                  ? `Send it to ${people} now?`
+                  : `Send it to ${people} on ${whenLabel(confirm.at)}?`
+                : <>Delete &ldquo;{newsletter?.name}&rdquo;?</>}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirm
+                ? `${confirm.count.sharing ? `${sharingLine(confirm.count.sharing)} ` : ""}The subject is “${form.subject.trim()}”. Replies go to ${sender?.repliesTo ?? "you"}. ${
+                    confirm.at === undefined
+                      ? "You can stop it while it is sending, but an email that has gone cannot be taken back."
+                      : "Until then you can take it back and change it. Who gets it is checked again when it goes."
+                  }`
+                : "This cannot be undone."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel variant={confirm ? "outline" : "default"} disabled={busy !== null}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant={confirm ? "default" : "destructive"}
+              disabled={busy !== null}
+              onClick={(event) => {
+                event.preventDefault();
+                if (!newsletter) return;
+                if (confirm) void send(newsletter._id, confirm);
+                else void removeIt(newsletter._id);
+              }}
+            >
+              {confirm ? (busy === "sending" ? "One moment…" : confirm.at === undefined ? "Send now" : "Schedule it") : busy === "deleting" ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {leaveWarning}
+    </form>
+  );
+}
