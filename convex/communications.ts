@@ -1,6 +1,6 @@
-import { internalMutation, internalQuery, query } from "./_generated/server";
+import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedOrg, getWritableOrg, getClerkClaims } from "./auth";
+import { getWritableOrg, getClerkClaims } from "./auth";
 import { type Id } from "./_generated/dataModel";
 import { logger } from "./lib/logger";
 import { countsAsContact, markContacted, wentThrough } from "./lib/lastContacted";
@@ -168,24 +168,6 @@ export const updateStatus = internalMutation({
     }
 
     return comm._id;
-  },
-});
-
-/**
- * List communications for a contact.
- */
-export const listByContact = query({
-  args: { contactId: v.id("contacts") },
-  handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
-
-    const comms = await ctx.db
-      .query("communications")
-      .withIndex("by_contactId", (q) => q.eq("contactId", args.contactId))
-      .collect();
-
-    // Verify all results belong to this org
-    return comms.filter((c) => c.organizationId === org._id);
   },
 });
 

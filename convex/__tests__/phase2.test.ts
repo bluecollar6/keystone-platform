@@ -203,94 +203,6 @@ describe("Phase 2: communicationLog.addNote", () => {
   });
 });
 
-describe("Phase 2: communicationLog.listFiltered", () => {
-  it("should filter by channel", async () => {
-    const t = createTestConvex();
-    await createTestOrg(t, { clerkOrgId: "org_a" });
-    const asOrgA = t.withIdentity(makeIdentity("org_a"));
-
-    const contactId = await asOrgA.mutation(api.contacts.create, {
-      primaryName: "Alice",
-    });
-
-    await asOrgA.mutation(api.communicationLog.logCall, {
-      contactId,
-      direction: "outbound",
-      body: "Phone call",
-    });
-    await asOrgA.mutation(api.communicationLog.addNote, {
-      contactId,
-      body: "A note",
-    });
-
-    const calls = await asOrgA.query(api.communicationLog.listFiltered, {
-      contactId,
-      channel: "call",
-    });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].channel).toBe("call");
-
-    const notes = await asOrgA.query(api.communicationLog.listFiltered, {
-      contactId,
-      channel: "note",
-    });
-    expect(notes).toHaveLength(1);
-    expect(notes[0].channel).toBe("note");
-  });
-
-  it("should filter by direction", async () => {
-    const t = createTestConvex();
-    await createTestOrg(t, { clerkOrgId: "org_a" });
-    const asOrgA = t.withIdentity(makeIdentity("org_a"));
-
-    const contactId = await asOrgA.mutation(api.contacts.create, {
-      primaryName: "Bob",
-    });
-
-    await asOrgA.mutation(api.communicationLog.logCall, {
-      contactId,
-      direction: "outbound",
-    });
-    await asOrgA.mutation(api.communicationLog.logCall, {
-      contactId,
-      direction: "inbound",
-    });
-
-    const outbound = await asOrgA.query(api.communicationLog.listFiltered, {
-      contactId,
-      direction: "outbound",
-    });
-    expect(outbound).toHaveLength(1);
-    expect(outbound[0].direction).toBe("outbound");
-  });
-
-  it("should filter by search term in body", async () => {
-    const t = createTestConvex();
-    await createTestOrg(t, { clerkOrgId: "org_a" });
-    const asOrgA = t.withIdentity(makeIdentity("org_a"));
-
-    const contactId = await asOrgA.mutation(api.contacts.create, {
-      primaryName: "Carol",
-    });
-
-    await asOrgA.mutation(api.communicationLog.addNote, {
-      contactId,
-      body: "Discussed waterfront properties",
-    });
-    await asOrgA.mutation(api.communicationLog.addNote, {
-      contactId,
-      body: "Follow up next week",
-    });
-
-    const results = await asOrgA.query(api.communicationLog.listFiltered, {
-      contactId,
-      search: "waterfront",
-    });
-    expect(results).toHaveLength(1);
-    expect(results[0].body).toContain("waterfront");
-  });
-});
-
 // ─── Templates CRUD ──────────────────────────────────────────────────────────
 
 describe("Phase 2: templates CRUD", () => {
@@ -552,10 +464,12 @@ describe("Phase 2: Multi-tenant isolation", () => {
     });
 
     // Org A should not see Org B's notes
-    const aComms = await asOrgA.query(api.communicationLog.listFiltered, {
+    const aComms = await asOrgA.query(api.communicationLog.timeline, {
       contactId: contactB,
     });
-    expect(aComms).toHaveLength(0);
+    expect(aComms.rows).toHaveLength(0);
+    // ...while Org B's own member sees it.
+    expect((await asOrgB.query(api.communicationLog.timeline, { contactId: contactB })).rows).toHaveLength(1);
   });
 
   it("Org A cannot see Org B templates", async () => {

@@ -3,6 +3,14 @@ import type { Doc, Id } from "../_generated/dataModel";
 
 type Message = Pick<Doc<"communications">, "channel" | "direction" | "status" | "newsletterId">;
 
+/** A note or a logged call, for the boxes and the server alike. */
+export const LOG_LIMITS = {
+  /** The longest note, or notes of a call, in characters. */
+  words: 5_000,
+  /** A call's date is a real one: nobody logs a call from before this. */
+  earliestCall: Date.UTC(2000, 0, 1),
+} as const;
+
 const WENT_THROUGH = new Set(["sent", "delivered", "opened", "clicked"]);
 
 /** The message actually went out or arrived: not queued, failed, bounced or unknown. */

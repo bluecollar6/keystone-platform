@@ -279,11 +279,25 @@ export default defineSchema({
     licenseNumber: v.optional(v.string()),
     brokerageName: v.optional(v.string()),
     bio: v.optional(v.string()),
+    // What an admin chose for someone who is not one: true, they can only look; false, they can edit. Unset: nobody
+    // has chosen (they joined without an invitation we know), so they can only look and the Team page asks. `role`
+    // is worked out from this and the sign-in service's own role (lib/team roleFor); every check reads `role`.
+    viewOnly: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_clerkUserId", ["clerkUserId"])
     .index("by_organizationId_and_clerkUserId", ["organizationId", "clerkUserId"])
     .index("by_organizationId", ["organizationId"]),
+
+  // ─── Team invitations ─────────────────────────────────────────────
+  // What an admin chose for someone when inviting them, kept until they join. The invitation itself is the sign-in
+  // service's; it knows only admins and members, so this says what a member may do. One row per address.
+  teamInvites: defineTable({
+    organizationId: v.id("organizations"),
+    email: v.string(), // trimmed, lower-cased
+    access: v.union(v.literal("admin"), v.literal("edit"), v.literal("look")),
+    createdAt: v.number(),
+  }).index("by_organizationId_and_email", ["organizationId", "email"]),
 
   // ─── Contacts (CRM leads/clients) ─────────────────────────────────
   contacts: defineTable({
@@ -511,7 +525,8 @@ export default defineSchema({
       v.literal("email_click"),
       v.literal("open_house_visit"),
       v.literal("qr_scan"),
-      // A visit typed in from the paper sign-in sheet: shown, never scored (scoring has no weight for it).
+      // A visit typed in from the paper sign-in sheet: never scored (scoring has no weight for it). The dashboard's recent
+      // activity shows it; the contact page's Activity leaves it out, since its Open houses list says it.
       v.literal("open_house_paper_sign_in")
     ),
     timestamp: v.number(),
@@ -557,11 +572,15 @@ export default defineSchema({
     toEmail: v.optional(v.string()), // The address an outbound email went to, so a bounce marks that address
     ccEmails: v.optional(v.array(v.string())), // Also copied: a bounce on an email to more than one address marks none
     newsletterId: v.optional(v.id("newsletters")), // This recipient's copy of a newsletter: never moves "Last contacted"
+    // A logged call that moved "Last contacted": the date it replaced (null: there was none), so Undo can put it back.
+    lastContactedBefore: v.optional(v.union(v.number(), v.null())),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_and_createdAt", ["organizationId", "createdAt"]) // the week's messages, for the reports
     .index("by_contactId", ["contactId"])
+    .index("by_contactId_and_createdAt", ["contactId", "createdAt"]) // the contact's Timeline, newest first
+    .index("by_contactId_and_channel_and_createdAt", ["contactId", "channel", "createdAt"]) // one kind of it
     .index("by_externalId", ["externalId"]),
 
   // ─── Listings (MLS property data) ──────────────────────────────────
@@ -1499,6 +1518,9 @@ export default defineSchema({
     // (onSellerPage, kept only when true). Neither is a term: changing them never changes updatedAt.
     withdrawnAt: v.optional(v.number()),
     onSellerPage: v.optional(v.boolean()),
+    // The last time it was withdrawn and then put back in: a private note on the agent's screen, never on the
+    // seller's page. Not a term.
+    backIn: v.optional(v.object({ withdrawnAt: v.number(), backAt: v.number() })),
     createdAt: v.number(),
     updatedAt: v.number(),
     updatedBy: v.string(),

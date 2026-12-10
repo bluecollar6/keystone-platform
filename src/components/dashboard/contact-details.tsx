@@ -8,6 +8,7 @@ import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id, Doc } from "../../../convex/_generated/dataModel";
+import { LOG_LIMITS } from "../../../convex/lib/lastContacted";
 import { STAGE_LABELS } from "../../../convex/lib/propertyStages";
 import {
   TAG_LIMITS,
@@ -243,6 +244,8 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   const textingConsent = useTextingConsent(contactId);
   const canEdit = useCanEdit();
   const [tab, setTab] = useState("household");
+  // "See all notes" opens the Timeline on its notes; each press counts, so it starts afresh even when already open.
+  const [notesAsked, setNotesAsked] = useState(0);
   const [editing, setEditing] = useState(false);
   const [compose, setCompose] = useState<"email" | "sms" | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -262,10 +265,9 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   }, [taskOpen]);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDate, setTaskDate] = useState("");
-  const notes = useAuthedQuery(api.communicationLog.listFiltered, {
-    contactId,
-    channel: "note",
-  }) as Doc<"communications">[] | undefined;
+  const notes = useAuthedQuery(api.communicationLog.recentNotes, { contactId }) as
+    | { _id: Id<"communications">; body: string; createdAt: number }[]
+    | undefined;
   const tasks = useAuthedQuery(api.tasksCrud.list, {
     linkedContactId: contactId,
   }) as Doc<"tasks">[] | undefined;
@@ -456,7 +458,13 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             </div>
           </form>
         )}
-        <Tabs value={tab} onValueChange={(value) => setTab(String(value))}>
+        <Tabs
+          value={tab}
+          onValueChange={(value) => {
+            setNotesAsked(0);
+            setTab(String(value));
+          }}
+        >
           {featureOn("contactTabs") && (
             <div className="mb-6 overflow-x-auto">
               <TabsList>
@@ -536,7 +544,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             )}
           </TabsContent>
           <TabsContent value="timeline" className="pt-6">
-            {tab === "timeline" && <Timeline contactId={contactId} />}
+            {tab === "timeline" && <Timeline key={notesAsked} contactId={contactId} onNotes={notesAsked > 0} />}
           </TabsContent>
           <TabsContent value="activity" className="pt-6">
             {tab === "activity" && <ContactActivity contactId={contactId} />}
@@ -657,13 +665,18 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               </label>
               <Textarea
                 id="household-note"
+                aria-describedby="household-note-help"
                 autoFocus
                 onFocus={(event) => event.currentTarget.scrollIntoView?.({ block: "center", behavior: "instant" })}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 rows={4}
+                maxLength={LOG_LIMITS.words}
                 required
               />
+              <p id="household-note-help" className="text-sm text-muted-foreground">
+                {`Up to ${LOG_LIMITS.words.toLocaleString("en-US")} characters.`}
+              </p>
               <div className="flex gap-2">
                 <Button
                   type="submit"
@@ -688,7 +701,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
               Loading notes…
             </p>
           ) : notes.length ? (
-            notes.slice(0, 3).map((item) => (
+            notes.map((item) => (
               <div key={item._id} className="mb-5 border-l border-gold/40 pl-3.5 text-sm last:mb-0">
                 <p className="mb-1 text-xs tabular-nums text-muted-foreground">
                   {date(item.createdAt)}
@@ -700,6 +713,19 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             ))
           ) : (
             <p className="text-sm leading-6 text-muted-foreground">No notes yet. Use Add note to record a call, a meeting, or anything worth remembering.</p>
+          )}
+          {featureOn("contactTabs") && !!notes?.length && (
+            <Button
+              type="button"
+              variant="link"
+              className="mt-4 h-auto min-h-11 px-0 sm:min-h-8"
+              onClick={() => {
+                setNotesAsked((now) => now + 1);
+                setTab("timeline");
+              }}
+            >
+              See all notes
+            </Button>
           )}
         </section>
         {featureOn("contactCompose") && (

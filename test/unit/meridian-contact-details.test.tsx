@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   contact: {} as Record<string, unknown>,
   tags: undefined as unknown,
+  notes: [] as unknown[],
 }));
 vi.mock("@/lib/feature-readiness", () => ({
   get developmentFeaturesEnabled() { return state.development; },
@@ -31,10 +32,14 @@ vi.mock("convex/react", () => ({ useMutation: () => state.save }));
 vi.mock("@/components/dashboard/verification-badges", () => ({
   VerificationBadges: () => <p>Verification controls</p>,
 }));
+vi.mock("@/components/dashboard/communication-timeline", () => ({
+  CommunicationTimeline: ({ onNotes }: { onNotes: boolean }) => <p>{onNotes ? "Timeline on notes" : "Timeline on everything"}</p>,
+}));
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref);
     if (name === "tags:list") return state.tags;
+    if (name === "communicationLog:recentNotes") return state.notes;
     if (name === "contacts:get")
       return {
         _id: "contact",
@@ -80,6 +85,7 @@ afterEach(() => {
   state.development = false;
   state.contact = {};
   state.tags = undefined;
+  state.notes = [];
   vi.clearAllMocks();
 });
 it("shows both people and both addresses without inventing communication consent", () => {
@@ -171,6 +177,27 @@ it("submits a real contact-linked note through its form", async () => {
     }),
   );
 });
+it("shows the recent notes; See all notes, only with the tabs on, opens the Timeline on the notes", async () => {
+  state.notes = [{ _id: "n1", body: "Likes blue", createdAt: 1 }, { _id: "n2", body: "Two dogs", createdAt: 0 }];
+  const page = () => <ContactDetails contactId={"contact" as Id<"contacts">} />;
+  const { unmount } = render(page());
+  expect(screen.getByText("Likes blue")).toBeInTheDocument();
+  expect(screen.getByText("Two dogs")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "See all notes" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  expect(screen.getByLabelText("Note")).toHaveAccessibleDescription("Up to 5,000 characters.");
+  expect(screen.getByLabelText("Note")).not.toHaveAttribute("placeholder");
+  unmount();
+  state.development = true;
+  render(page());
+  fireEvent.click(screen.getByRole("button", { name: "See all notes" }));
+  expect(screen.getByRole("tab", { name: "Timeline" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByText("Timeline on notes")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "Household" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+  expect(await screen.findByText("Timeline on everything")).toBeInTheDocument();
+});
+
 it("keeps assistants read-only in the household workspace", () => {
   state.role = "assistant";
   render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
