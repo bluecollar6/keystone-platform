@@ -38,6 +38,8 @@ export const SWITCHES = {
   contactTabs: false,
   /** Contact page: Compose email. */
   contactCompose: false,
+  /** Contact page: Compose SMS and what the contact agreed to about texts. */
+  contactTexting: false,
   /** Contact page: the email and phone check badges. */
   verifyBadges: false,
   /** The behavioural score: on the contact page, as a Contacts sort, and in the import insights. */

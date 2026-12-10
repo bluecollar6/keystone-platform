@@ -6,6 +6,8 @@ import {
   createTestOrg,
   createTestContact,
   makeIdentity,
+  readyToEmail,
+  REPLIES_TO,
   stubMarketingEnv,
 } from "./helpers.test";
 import {
@@ -16,6 +18,16 @@ import {
 } from "../lib/resendSend";
 import { EMAIL_NOT_SET_UP_ALERT } from "../dripProcessor";
 import { COMPOSE_EMAIL_SERVICE_REFUSAL } from "../lib/marketingReady";
+
+// The product's own web address, set up (a test may put the stand-in back): without it no marketing email goes.
+const STAND_IN = "realplatform.com";
+const platform = vi.hoisted(() => ({ domain: "platform.test" }));
+vi.mock("../lib/platformDomain", async (original) => ({
+  ...(await original<object>()),
+  get PLATFORM_DOMAIN() {
+    return platform.domain;
+  },
+}));
 
 type T = ReturnType<typeof createTestConvex>;
 
@@ -50,6 +62,7 @@ const idempotencyKeys = (fetch: ReturnType<typeof stubResend>) =>
   fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("Idempotency-Key"));
 
 afterEach(() => {
+  platform.domain = "platform.test";
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -127,7 +140,8 @@ describe("communicationActions.sendEmail when the email is refused", () => {
     const orgA = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
     const contactId = await createTestContact(t, orgA, { primaryEmail: "maria@example.test" });
     const asA = t.withIdentity(makeIdentity("org_a"));
-    const email = { contactId, to: "maria@example.test", subject: "Saturday showing", body: "<p>See you at 10.</p>" };
+    await readyToEmail(t, orgA);
+    const email = { contactId, to: "maria@example.test", subject: "Saturday showing", body: "<p>See you at 10.</p>", repliesTo: REPLIES_TO, key: "written-1" };
     return { t, orgA, contactId, asA, email };
   }
 
@@ -186,9 +200,158 @@ describe("communicationActions.sendEmail when the email is refused", () => {
     expect(await emailRecords(t, contactId)).toHaveLength(1);
     expect(await emailsSent(t, orgA)).toBe(1);
 
-    // Pressing Send again is a new email, with its own key.
+  });
+
+  const serviceSays = (name: string, statusCode: number) => () =>
+    new Response(JSON.stringify({ name, message: name, statusCode }), { status: statusCode, headers: { "content-type": "application/json" } });
+  const sentBody = (fetch: ReturnType<typeof stubResend>, at = 0) => JSON.parse(String(fetch.mock.calls[at][1]?.body));
+
+  it("goes from the agent, with replies to the address shown, its words cleaned, and only then is recorded", async () => {
+    const { t, contactId, asA, email } = await setup();
+    const fetch = stubResend(() => accepted("re_1"));
+    await t.run((ctx) => ctx.db.patch(contactId, { spouseEmail: "sam@example.test" }));
+    const body = '<p>See you at 10.</p><script>alert(1)</script>';
+    expect(await asA.action(api.communicationActions.sendEmail, { ...email, cc: "sam@example.test", subject: "  Saturday showing ", body })).toEqual({
+      ok: true, messageId: "re_1",
+    });
+    expect(sentBody(fetch)).toMatchObject({
+      from: "Pat Agent <noreply@sunnyhomes.test>",
+      to: ["maria@example.test"],
+      cc: ["sam@example.test"],
+      reply_to: REPLIES_TO,
+      subject: "Saturday showing",
+      html: "<p>See you at 10.</p>",
+    });
+    expect(await emailRecords(t, contactId)).toEqual([
+      expect.objectContaining({ body: "<p>See you at 10.</p>", toEmail: "maria@example.test", ccEmails: ["sam@example.test"], status: "sent" }),
+    ]);
+  });
+
+  it("is refused before the service is asked: no key or the stand-in address, a reply address not the one shown, no words, or too long", async () => {
+    const { t, orgA, contactId, asA, email } = await setup();
+    const fetch = stubResend(() => accepted());
+    const send = (extra: object = {}) => asA.action(api.communicationActions.sendEmail, { ...email, ...extra });
+    expect(await send({ repliesTo: "old@example.test" })).toMatchObject({ ok: false, message: expect.stringContaining("The address replies go to has changed") });
+    expect(await send({ subject: " " })).toMatchObject({ ok: false, message: "Write the subject line." });
+    expect(await send({ body: "<p></p>" })).toMatchObject({ ok: false, message: "Write the email." });
+    expect(await send({ body: `<p>${"a".repeat(50_001)}</p>` })).toMatchObject({ ok: false, message: "The email is too long. Shorten it." });
+    platform.domain = STAND_IN;
+    await t.run((ctx) => ctx.db.patch(orgA, { customDomain: undefined }));
+    expect(await send()).toEqual({ ok: false, message: COMPOSE_EMAIL_SERVICE_REFUSAL });
+    await t.run((ctx) => ctx.db.patch(contactId, { unsubscribed: true }));
+    expect(await send()).toEqual({ ok: false, message: "They asked not to get your emails, so this was not sent." });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await emailRecords(t, contactId)).toEqual([]);
+  });
+
+  it("no answer: recorded once as unconfirmed, never counted; a later no changes nothing, and a later yes makes it sent", async () => {
+    const { t, orgA, contactId, asA, email } = await setup();
+    const fetch = stubResend(dropped, dropped, dropped, refused, () => accepted("re_late"));
+    const unsure = { ok: false, unsure: true, message: expect.stringContaining("We could not tell whether this email went. Press Send email again") };
+    expect(await asA.action(api.communicationActions.sendEmail, email)).toEqual(unsure);
+    const [first] = await emailRecords(t, contactId);
+    expect(first.status).toBe("unconfirmed");
+    expect(await asA.action(api.communicationActions.sendEmail, email)).toEqual(unsure);
+    expect((await emailRecords(t, contactId)).map((row) => [row._id, row.status])).toEqual([[first._id, "unconfirmed"]]);
+    expect(await emailsSent(t, orgA)).toBe(0);
+    expect(await lastContacted(t, contactId)).toBeNull();
+    expect(await asA.action(api.communicationActions.sendEmail, email)).toEqual({ ok: true, messageId: "re_late" });
+    expect((await emailRecords(t, contactId)).map((row) => [row._id, row.status, row.externalId])).toEqual([[first._id, "sent", "re_late"]]);
+    expect(await emailsSent(t, orgA)).toBe(1);
+    expect(new Set(idempotencyKeys(fetch)).size).toBe(1);
+  });
+
+  it("pressed again after it went (the answer was lost): the same key, the same email, one record, counted once", async () => {
+    const { t, orgA, contactId, asA, email } = await setup();
+    const fetch = stubResend(() => accepted("re_once"));
     await asA.action(api.communicationActions.sendEmail, email);
-    expect(idempotencyKeys(fetch)[2]).not.toBe(first);
+    expect(await asA.action(api.communicationActions.sendEmail, email)).toEqual({ ok: true, messageId: "re_once" });
+    expect(new Set(idempotencyKeys(fetch)).size).toBe(1);
+    expect(await emailRecords(t, contactId)).toHaveLength(1);
+    expect(await emailsSent(t, orgA)).toBe(1);
+    // Another email has its own key.
+    await asA.action(api.communicationActions.sendEmail, { ...email, key: "written-2" });
+    expect(new Set(idempotencyKeys(fetch)).size).toBe(2);
+  });
+
+  it("once recorded as sent it stays one sent record, whatever a repeat of the same press is told", async () => {
+    for (const again of [serviceSays("concurrent_idempotent_requests", 409), refused, dropped]) {
+      const { t, orgA, contactId, asA, email } = await setup();
+      stubResend(() => accepted("re_a"), again);
+      expect(await asA.action(api.communicationActions.sendEmail, email)).toEqual({ ok: true, messageId: "re_a" });
+      expect(await asA.action(api.communicationActions.sendEmail, email)).toEqual({ ok: true });
+      expect((await emailRecords(t, contactId)).map((row) => [row.status, row.externalId])).toEqual([["sent", "re_a"]]);
+      expect(await emailsSent(t, orgA)).toBe(1);
+    }
+  });
+
+  it("a subject is one plain line", async () => {
+    const { contactId, t, asA, email } = await setup();
+    const fetch = stubResend(() => accepted());
+    await asA.action(api.communicationActions.sendEmail, { ...email, subject: " Saturday\r\nBcc: x@y.test\u0000 " });
+    expect(sentBody(fetch).subject).toBe("Saturday Bcc: x@y.test");
+    expect((await emailRecords(t, contactId))[0].subject).toBe("Saturday Bcc: x@y.test");
+    expect(await asA.action(api.communicationActions.sendEmail, { ...email, key: "written-3", subject: "\r\n" })).toMatchObject({ message: "Write the subject line." });
+  });
+
+  it("the key was used for other words: never sent under a new key, and said as not known; still being worked on: the same", async () => {
+    for (const [name, words] of [
+      ["invalid_idempotent_request", "It was not sent again, so it cannot go twice."],
+      ["concurrent_idempotent_requests", "Press Send email again today without changing it"],
+    ]) {
+      const { t, contactId, asA, email } = await setup();
+      const fetch = stubResend(serviceSays(name, 409));
+      expect(await asA.action(api.communicationActions.sendEmail, email)).toEqual({ ok: false, unsure: true, message: expect.stringContaining(words) });
+      expect(new Set(idempotencyKeys(fetch)).size).toBe(1);
+      expect((await emailRecords(t, contactId)).map((row) => row.status)).toEqual(["unconfirmed"]);
+    }
+  });
+});
+
+describe("communications.composeDetails: what the window shows before an email goes", () => {
+  async function setup(identity: { name?: string; email?: string } = {}) {
+    const t = createTestConvex();
+    const orgA = await createTestOrg(t, { clerkOrgId: "org_a", name: "Sunny Homes", subdomain: "a" });
+    await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+    const contactId = await createTestContact(t, orgA, { primaryEmail: "maria@example.test" });
+    const read = () => t.withIdentity({ ...makeIdentity("org_a"), ...identity }).query(api.communications.composeDetails, { contactId });
+    const style = (fields: object) =>
+      t.run((ctx) => ctx.db.insert("agentStyles", { organizationId: orgA, clerkUserId: "user_test_default", updatedAt: 1, ...fields } as never));
+    return { t, orgA, contactId, read, style };
+  }
+
+  it("replies go to the Personalize email, else the sign-in one; never to something that is not an address", async () => {
+    const { t, orgA, read, style } = await setup({ name: "Pat Signin", email: "signin@example.test" });
+    expect(await read()).toMatchObject({ replyTo: "signin@example.test", from: { name: "Pat Signin" } });
+    const id = await style({ email: "pat at home" });
+    expect((await read())?.replyTo).toBe("signin@example.test");
+    await t.run((ctx) => ctx.db.patch(id, { email: " pat@example.test " }));
+    expect((await read())?.replyTo).toBe("pat@example.test");
+    expect(orgA).toBeTruthy();
+    expect((await (await setup({ email: "" })).read())?.replyTo).toBeNull();
+  });
+
+  it("their name is safe in the sender line, and the bottom lines leave out a brokerage that is only the workspace's name", async () => {
+    const { t, read, style } = await setup();
+    const id = await style({ name: 'Pat "PJ" Agent, Jr. <x@y.test>\r\nBcc: z', phone: "239-555-0100", brokerageName: "Sunny Homes" });
+    const shown = await read();
+    expect(shown?.from.name).toBe("Pat PJ Agent Jr. x y.test Bcc z");
+    expect(shown?.signature).toEqual(['Pat "PJ" Agent, Jr. <x@y.test>\r\nBcc: z', "239-555-0100"]);
+    await t.run((ctx) => ctx.db.patch(id, { name: "Pat", brokerageName: "Gulf Realty" }));
+    expect((await read())?.signature).toEqual(["Pat", "239-555-0100", "Gulf Realty"]);
+  });
+
+  it("ready only with the email service and a sender off the stand-in address; another workspace's contact shows nothing", async () => {
+    const { t, orgA, contactId, read } = await setup();
+    platform.domain = STAND_IN;
+    vi.stubEnv("RESEND_API_KEY", "re_test_key");
+    expect((await read())?.ready).toBe(false);
+    await readyToEmail(t, orgA);
+    expect(await read()).toMatchObject({ ready: true, from: { address: "noreply@sunnyhomes.test" } });
+    vi.stubEnv("RESEND_API_KEY", "");
+    expect((await read())?.ready).toBe(false);
+    expect(await t.withIdentity(makeIdentity("org_b", "user_b")).query(api.communications.composeDetails, { contactId })).toBeNull();
+    await expect(t.query(api.communications.composeDetails, { contactId })).rejects.toThrow();
   });
 });
 
@@ -395,9 +558,6 @@ describe("drip emails that are refused", () => {
 // ─── Newsletters ─────────────────────────────────────────────────────────────
 
 describe("newsletters that are refused", () => {
-  const batchAccepted = () =>
-    new Response(JSON.stringify({ data: [{ id: "re_b1" }] }), { status: 200, headers: { "content-type": "application/json" } });
-
   async function setup(contactCount: number) {
     const t = createTestConvex();
     const orgA = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
@@ -408,73 +568,79 @@ describe("newsletters that are refused", () => {
         });
       }
       return await ctx.db.insert("newsletters", {
-        organizationId: orgA, name: "December", subject: "Market update", body: "<p>Hello</p>",
+        organizationId: orgA, name: "December", subject: "Market update", body: "<p>Hello</p>", replyTo: REPLIES_TO,
         recipientFilter: "all", recipientCount: contactCount, status: "sending", createdAt: Date.now(),
       });
     });
     const send = () => t.action(internal.newsletterActions.sendNewsletter, { newsletterId });
     const newsletter = () => t.run((ctx) => ctx.db.get(newsletterId));
-    return { t, newsletterId, send, newsletter };
+    return { t, orgA, newsletterId, send, newsletter };
   }
 
-  it("retries a dropped connection with the same key, so a batch cannot go twice", async () => {
-    const { newsletterId, send, newsletter } = await setup(3);
-    const fetch = stubResend(dropped, batchAccepted);
+  it("retries a dropped connection with the same key, so nobody can get it twice", async () => {
+    const { send, newsletter } = await setup(1);
+    const fetch = stubResend(dropped, accepted);
 
     await send();
 
-    expect(idempotencyKeys(fetch)).toEqual([`newsletter-${newsletterId}-batch-0`, `newsletter-${newsletterId}-batch-0`]);
-    expect((await newsletter())?.stats?.sent).toBe(3);
+    const keys = idempotencyKeys(fetch);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(/^newsletter-/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(await newsletter()).toMatchObject({ status: "sent", stats: { sent: 1 }, unconfirmed: 0 });
+  });
+
+  it("every person's email has its own key", async () => {
+    const { send } = await setup(7);
+    const fetch = stubResend(accepted);
+    await send();
+    expect(new Set(idempotencyKeys(fetch)).size).toBe(7);
   });
 
   it("records how many it was actually sent to, not the count taken when it was scheduled", async () => {
     const { t, newsletterId, send, newsletter } = await setup(3);
     await t.run((ctx) => ctx.db.patch(newsletterId, { recipientCount: 99 }));
-    stubResend(batchAccepted);
+    stubResend(accepted);
 
     await send();
 
     expect(await newsletter()).toMatchObject({ status: "sent", recipientCount: 3, stats: { sent: 3 } });
   });
 
-  it("is marked failed, not sent, when every batch is refused", async () => {
-    const { send, newsletter } = await setup(3);
+  it("is marked failed, not sent, when every email is refused, and the agent is told", async () => {
+    const { t, orgA, send, newsletter } = await setup(3);
     const fetch = stubResend(refused);
 
     await send();
 
-    const result = await newsletter();
-    expect(result?.status).toBe("failed");
-    expect(result?.stats).toBeUndefined();
-    expect(fetch).toHaveBeenCalledTimes(1); // a refusal is not retried
+    expect(await newsletter()).toMatchObject({ status: "failed", failedReason: "not_sent", stopReason: "refused", stats: { sent: 0 }, refused: 3 });
+    expect(fetch).toHaveBeenCalledTimes(3); // a refusal is not retried
+    expect(await emailsSent(t, orgA)).toBe(0);
+    expect((await t.run((ctx) => ctx.db.query("alerts").collect())).map((alert) => alert.message)).toEqual([
+      'Your newsletter "December" did not go to everyone. Nothing was sent. The email service refused the emails.',
+    ]);
   });
 
-  it("counts only the batches that went out", async () => {
-    // 60 readers go out in two batches of 50 and 10; the second is refused.
-    const { send, newsletter } = await setup(60);
-    const fetch = stubResend(batchAccepted, refused);
+  it("one refused address is that person's alone: everyone else still gets it", async () => {
+    const { t, orgA, send, newsletter } = await setup(12);
+    const fetch = stubResend(refused, accepted);
 
     await send();
 
-    const result = await newsletter();
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(result?.status).toBe("sent");
-    expect(result?.stats?.sent).toBe(50);
-    expect(result?.recipientCount).toBe(60);
-    const [firstBatch, secondBatch] = idempotencyKeys(fetch);
-    expect(secondBatch).not.toBe(firstBatch);
+    expect(fetch).toHaveBeenCalledTimes(12);
+    expect(await newsletter()).toMatchObject({ status: "sent", recipientCount: 12, stats: { sent: 11 }, refused: 1 });
+    expect((await newsletter())?.stoppedEarly).toBeUndefined();
+    expect(await emailsSent(t, orgA)).toBe(11);
   });
 
-  it("tries again when the service is down, then counts the batch", async () => {
-    const { send, newsletter } = await setup(3);
-    const fetch = stubResend(serviceDown, batchAccepted);
+  it("tries again when the service is down, then counts the email", async () => {
+    const { send, newsletter } = await setup(1);
+    const fetch = stubResend(serviceDown, accepted);
 
     await send();
 
-    const result = await newsletter();
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(result?.status).toBe("sent");
-    expect(result?.stats?.sent).toBe(3);
+    expect(await newsletter()).toMatchObject({ status: "sent", stats: { sent: 1 } });
   });
 });
 

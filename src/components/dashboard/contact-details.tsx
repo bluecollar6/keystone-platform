@@ -31,6 +31,7 @@ import { bouncedLine } from "@/lib/email-bounce";
 import { VerificationBadges } from "./verification-badges";
 import { ContactActivity } from "./contact-activity";
 import { ContactTextingConsent, useTextingConsent } from "./contact-texting-consent";
+import { ContactComposeEmail } from "./contact-compose-email";
 import { ContactEmailChoice } from "./contact-email-choice";
 const ContactForm = dynamic(
   () => import("./contact-form").then((m) => m.ContactForm),
@@ -39,9 +40,6 @@ const ContactForm = dynamic(
 const Timeline = dynamic(
   () => import("./communication-timeline").then((m) => m.CommunicationTimeline),
   { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading timeline…</p> },
-);
-const EmailCompose = dynamic(() =>
-  import("./email-compose-modal").then((m) => m.EmailComposeModal),
 );
 const SMSCompose = dynamic(() =>
   import("./sms-compose-panel").then((m) => m.SMSComposePanel),
@@ -247,7 +245,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
   // "See all notes" opens the Timeline on its notes; each press counts, so it starts afresh even when already open.
   const [notesAsked, setNotesAsked] = useState(0);
   const [editing, setEditing] = useState(false);
-  const [compose, setCompose] = useState<"email" | "sms" | null>(null);
+  const [composingText, setComposingText] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -471,8 +469,13 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 <TabsTrigger value="household">Household</TabsTrigger>
                 <TabsTrigger value="timeline">Timeline</TabsTrigger>
                 <TabsTrigger value="activity">Activity</TabsTrigger>
-                <TabsTrigger value="transactions">Transactions</TabsTrigger>
-                <TabsTrigger value="documents">Documents</TabsTrigger>
+                {/* Both only lead to the transactions screen, so they are here only when it is. */}
+                {featureOn("transactions") && (
+                  <>
+                    <TabsTrigger value="transactions">Transactions</TabsTrigger>
+                    <TabsTrigger value="documents">Documents</TabsTrigger>
+                  </>
+                )}
               </TabsList>
             </div>
           )}
@@ -731,36 +734,21 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
             </Button>
           )}
         </section>
-        {featureOn("contactCompose") && (
+        {featureOn("contactCompose") && <ContactComposeEmail contact={contact} />}
+        {featureOn("contactTexting") && (
           <section className="mt-8 space-y-2 border-t pt-7">
-            <h3 className={`${LABEL} mb-3`}>Communication</h3>
-            <Button
-              className="w-full justify-start"
-              variant="outline"
-              disabled={
-                !canEdit || !contact.primaryEmail || !!contact.unsubscribed
-              }
-              onClick={() => setCompose("email")}
-            >
-              Compose email
-            </Button>
+            <h3 className={`${LABEL} mb-3`}>Texting</h3>
             <Button
               className="w-full justify-start"
               variant="outline"
               disabled={
                 !canEdit || !contact.primaryPhone || !!contact.unsubscribed || !textingConsent || !!textingConsent.blockedReason
               }
-              onClick={() => setCompose("sms")}
+              onClick={() => setComposingText(true)}
             >
               Compose SMS
             </Button>
             <ContactTextingConsent contactId={contactId} consent={textingConsent} canEdit={canEdit} />
-            <Link
-              className="block py-2 text-sm font-medium text-primary underline decoration-gold/60"
-              href="/dashboard/showings"
-            >
-              Open showings
-            </Link>
           </section>
         )}
         <section className="mt-8 border-t pt-7">
@@ -919,22 +907,13 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
           </section>
         )}
       </aside>
-      {compose === "email" && contact.primaryEmail && (
-        <EmailCompose
-          contactId={contactId}
-          contactEmail={contact.primaryEmail}
-          spouseEmail={contact.spouseEmail}
-          contactName={contact.primaryName}
-          onClose={() => setCompose(null)}
-        />
-      )}
-      {compose === "sms" && contact.primaryPhone && (
+      {composingText && contact.primaryPhone && (
         <SMSCompose
           contactId={contactId}
           contactPhone={contact.primaryPhone}
           spousePhone={contact.spousePhone}
           contactName={contact.primaryName}
-          onClose={() => setCompose(null)}
+          onClose={() => setComposingText(false)}
         />
       )}
     </div>

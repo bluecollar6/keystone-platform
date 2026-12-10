@@ -13,6 +13,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 const state = vi.hoisted(() => ({
   role: "agent",
   development: false,
+  off: [] as string[],
   save: vi.fn().mockResolvedValue("note"),
   push: vi.fn(),
   contact: {} as Record<string, unknown>,
@@ -21,7 +22,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/feature-readiness", () => ({
   get developmentFeaturesEnabled() { return state.development; },
-  featureOn: () => state.development,
+  featureOn: (key: string) => state.development && !state.off.includes(key),
 }));
 vi.mock("@clerk/nextjs", () => ({
   useUser: () => ({ user: { id: "member" } }),
@@ -65,6 +66,8 @@ vi.mock("@/hooks/use-authed-query", () => ({
         ...state.contact,
       };
     if (name === "organizations:getCurrent") return { ownerId: "owner" };
+    if (name === "communications:composeDetails")
+      return { ready: true, from: { name: "Pat", address: "noreply@sunnyhomes.test" }, replyTo: "pat@example.test", signature: ["Pat"], copyStopped: false };
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "emailOptOut:forContact") return { unsubscribed: false, since: null, records: [] };
     // No open house visits (A14): the block stays out of these tests.
@@ -83,6 +86,7 @@ afterEach(() => {
   cleanup();
   state.role = "agent";
   state.development = false;
+  state.off = [];
   state.contact = {};
   state.tags = undefined;
   state.notes = [];
@@ -242,7 +246,7 @@ it("reveals the task composer and saves a contact-linked follow-up", async () =>
 
 it("withholds unfinished actions from Jennifer's contact view", () => {
   render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
-  expect(screen.queryByRole("button", { name: "Compose email" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Write an email" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Compose SMS" })).not.toBeInTheDocument();
   expect(screen.queryByRole("tab", { name: "Transactions" })).not.toBeInTheDocument();
   expect(screen.queryByText("Behavioral score")).not.toBeInTheDocument();
@@ -252,10 +256,34 @@ it("withholds unfinished actions from Jennifer's contact view", () => {
 it("restores development-only contact controls when the master switch is enabled", () => {
   state.development = true;
   render(<ContactDetails contactId={"contact" as Id<"contacts">}/>);
-  expect(screen.getByRole("button", {name:"Compose email"})).toBeEnabled();
+  expect(screen.getByRole("button", {name:"Write an email"})).toBeEnabled();
+  expect(screen.getByRole("button", {name:"Compose SMS"})).toBeInTheDocument();
   expect(screen.getByRole("tab", {name:"Timeline"})).toBeInTheDocument();
   expect(screen.getByRole("tab", {name:"Transactions"})).toBeInTheDocument();
   expect(screen.getByText("Verification controls")).toBeInTheDocument();
+  // Logged showings name the other agent, not this contact: no link to them here.
+  expect(document.querySelector('a[href="/dashboard/showings"]')).toBeNull();
+});
+
+it("writing an email can be on while texting is off", () => {
+  state.development = true;
+  state.off = ["contactTexting"];
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(screen.getByRole("button", { name: "Write an email" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Compose SMS" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Texting" })).toBeNull();
+});
+
+it("with the tabs on but transactions off, the two tabs that only lead there are left out", () => {
+  state.development = true;
+  const names = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
+  const { unmount } = render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(names()).toEqual(["Household", "Timeline", "Activity", "Transactions", "Documents"]);
+  unmount();
+  state.off = ["transactions"];
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(names()).toEqual(["Household", "Timeline", "Activity"]);
+  expect(document.querySelector('a[href="/dashboard/transactions"]')).toBeNull();
 });
 
 it("records marketing emails in its own section after Tags, in place of the old development toggle", () => {
