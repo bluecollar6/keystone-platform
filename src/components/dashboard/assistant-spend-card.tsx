@@ -26,7 +26,8 @@ type Summary = {
   altogetherUsd: number;
   importEstimateUsd: number;
   recordedFrom: number | null;
-  deletedKeptFrom: number | null;
+  /** Absent from a server older than this card. */
+  deletedKeptFrom?: number | null;
 };
 
 /**
@@ -100,14 +101,14 @@ function SpendDetails({ summary }: { summary: Summary }) {
             The promo video and messages to its film editor. Their prices show on their buttons and beside the editor&apos;s message
             box.
           </li>
-          <li>A try where the assistant stopped part way without an answer, or posts it was still writing when their property was deleted.</li>
+          <li>A try where the assistant stopped part way or gave an answer that could not be used, or posts it was still writing when their property was deleted.</li>
           {summary.recordedFrom !== null ? (
             <li>
               Listings read on Add property before counting began in{" "}
               {monthName(summary.recordedFrom)}.
             </li>
           ) : null}
-          {summary.deletedKeptFrom !== null ? (
+          {typeof summary.deletedKeptFrom === "number" ? (
             <li>Properties deleted before {PLATFORM_NAME} began keeping what they cost in {monthName(summary.deletedKeptFrom)}.</li>
           ) : null}
           {properties.capped ? (

@@ -124,10 +124,15 @@ describe("what the assistant has cost, in Settings", () => {
   it("always says what is not included, and adds the start of counting and the 500 bound only when they apply", () => {
     const always = [
       "The promo video and messages to its film editor. Their prices show on their buttons and beside the editor's message box.",
-      "A try where the assistant stopped part way without an answer, or posts it was still writing when their property was deleted.",
+      "A try where the assistant stopped part way or gave an answer that could not be used, or posts it was still writing when their property was deleted.",
     ];
     state.summary = summary();
     const view = render(<AssistantSpendCard />);
+    expect(notIncluded()).toEqual(always);
+
+    // A server older than this card does not send the date at all: no line, never "Invalid Date".
+    state.summary = summary({ deletedKeptFrom: undefined });
+    view.rerender(<AssistantSpendCard />);
     expect(notIncluded()).toEqual(always);
 
     state.summary = summary({ recordedFrom: Date.UTC(2026, 11, 8), deletedKeptFrom: Date.UTC(2026, 11, 10), properties: { usd: 5, withSpend: 500, deletedUsd: 0, capped: true } });
