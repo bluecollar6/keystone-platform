@@ -69,7 +69,7 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Does a note count as "contact"?** The bot is making "Last contacted" update on calls, emails and texts. Recommendation: a plain note does not count.
 - **Does Tasks stay in the menu?** The agreed menu was Today / Properties / Contacts.
 - **Plan limits:** are 500 texts and 5,000 emails a month for Solo still right?
-- **Audiences:** keep or remove (it would export client emails and phones for Facebook and Google ads; uploading clients needs their consent).
+- **Audiences: the bot suggests removing it (2026-12-10).** It was meant to make a list of your clients' emails and phones to upload to Facebook or Google for ads. It does not work today (the file it makes is empty), it would include people who asked you to stop, choosing who sees housing ads by tags is a fair housing question, and a lawyer would need to approve it. Newsletters and campaigns already reach the same people and respect opt-outs. Remove it? Recommendation: yes.
 - **Gmail, Outlook and Google Calendar:** connect them or not? Each needs a developer sign-up and a review that takes weeks.
 - **How should an existing client who never filled in a form agree to texts?** Suggested: a link you send them that they open and tick.
 - **Push the `murging` branch to GitHub?** An older copy is on GitHub; the latest work is only on this Mac.
