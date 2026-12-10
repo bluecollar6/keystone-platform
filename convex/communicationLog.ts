@@ -2,7 +2,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { LOG_LIMITS, markContacted } from "./lib/lastContacted";
+import { LOG_LIMITS, countsAsContact, markContacted } from "./lib/lastContacted";
 
 /** How long after logging a call it can be taken back. */
 const UNDO_FOR_MS = 10 * 60 * 1000;
@@ -53,9 +53,26 @@ export const logCall = mutation({
   },
 });
 
+/** At most this many messages are looked through for the newest that counts. */
+const COUNTED_LOOK_MAX = 500;
+
+/** The newest message that counts as being in touch, later than `after` (null: any) and no later than `upTo`. */
+async function newestContact(ctx: MutationCtx, orgId: Id<"organizations">, contactId: Id<"contacts">, after: number | null, upTo: number) {
+  let looked = 0;
+  for await (const message of ctx.db
+    .query("communications")
+    .withIndex("by_contactId_and_createdAt", (q) => q.eq("contactId", contactId).gt("createdAt", after ?? -Infinity).lte("createdAt", upTo))
+    .order("desc")) {
+    if (message.organizationId === orgId && countsAsContact(message)) return message;
+    if (++looked >= COUNTED_LOOK_MAX) return null;
+  }
+  return null;
+}
+
 /**
- * Take back a call logged by mistake: the call goes, and "Last contacted" gets back the date the call replaced, unless
- * something since has moved it on. Only a logged call, and only in the first ten minutes; false when it cannot be.
+ * Take back a call logged by mistake: the call goes, and "Last contacted" goes back to the date the call replaced, or
+ * to anything later that counts, unless something since has moved it on. Only a logged call, and only in the first ten
+ * minutes; false when it cannot be.
  */
 export const undoCall = mutation({
   args: { id: v.id("communications") },
@@ -72,7 +89,15 @@ export const undoCall = mutation({
     const before = call.lastContactedBefore;
     if (before === undefined) return true;
     if (contact.lastContactedAt === call.createdAt) {
-      await ctx.db.patch(contact._id, { lastContactedAt: before ?? undefined });
+      // Never older than the truth: `before` is only what the call replaced when it was logged. Something else up to
+      // the call's time may count by now (the same call logged twice, an email confirmed since).
+      const newest = await newestContact(ctx, org._id, contact._id, before, call.createdAt);
+      await ctx.db.patch(contact._id, { lastContactedAt: newest?.createdAt ?? before ?? undefined });
+      // That one holds the date now. When it is a call, undoing it too goes back to what this one replaced.
+      if (newest?.channel === "call") {
+        const floor = Math.max(newest.lastContactedBefore ?? -Infinity, before ?? -Infinity);
+        await ctx.db.patch(newest._id, { lastContactedBefore: Number.isFinite(floor) ? floor : null });
+      }
       return true;
     }
     // A later call replaced this one's date (the same call logged twice, say): it must not put a date back that came

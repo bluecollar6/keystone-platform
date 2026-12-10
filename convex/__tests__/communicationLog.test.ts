@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { LOG_LIMITS } from "../lib/lastContacted";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
@@ -186,6 +186,53 @@ describe("logging and taking back a call", () => {
       for (const at of order) expect(await asA.mutation(api.communicationLog.undoCall, { id: ids[at] })).toBe(true);
       expect((await contact()).lastContactedAt).toBe(first);
     }
+  });
+
+  it("the same call logged twice in one minute: undoing one leaves the other's date, undoing both brings the first back", async () => {
+    const { t, contactId, asA, contact } = await setup();
+    const at = Date.now() - 3 * MINUTE;
+    for (const before of [undefined, at - 30 * DAY]) {
+      for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) {
+        await t.run((ctx) => ctx.db.patch(contactId, { lastContactedAt: before }));
+        const ids: Id<"communications">[] = [];
+        for (let press = 0; press < 3; press++) ids.push(await asA.mutation(api.communicationLog.logCall, { contactId, direction: "outbound", callDate: at }));
+        for (const [done, which] of order.entries()) {
+          expect(await asA.mutation(api.communicationLog.undoCall, { id: ids[which] })).toBe(true);
+          expect((await contact()).lastContactedAt).toBe(done === 2 ? before : at);
+        }
+      }
+    }
+  });
+
+  it("logged as now, then again as an hour ago: undoing the first leaves the hour ago, undoing both the date before", async () => {
+    const { t, contactId, asA, contact } = await setup();
+    const before = Date.now() - 30 * DAY;
+    await t.run((ctx) => ctx.db.patch(contactId, { lastContactedAt: before }));
+    const wrong = await asA.mutation(api.communicationLog.logCall, { contactId, direction: "outbound" });
+    const anHourAgo = Date.now() - 60 * MINUTE;
+    const right = await asA.mutation(api.communicationLog.logCall, { contactId, direction: "outbound", callDate: anHourAgo });
+    await asA.mutation(api.communicationLog.undoCall, { id: wrong });
+    expect((await contact()).lastContactedAt).toBe(anHourAgo);
+    await asA.mutation(api.communicationLog.undoCall, { id: right });
+    expect((await contact()).lastContactedAt).toBe(before);
+  });
+
+  it("an email sent before the call and confirmed after it keeps its date; a note, a newsletter or one that bounced never does", async () => {
+    const { t, contactId, put, asA, contact } = await setup();
+    const before = Date.now() - 30 * DAY;
+    await t.run((ctx) => ctx.db.patch(contactId, { lastContactedAt: before }));
+    const sentAt = Date.now() - 2 * MINUTE;
+    await put({ channel: "email", status: "queued", externalId: "e1", createdAt: sentAt });
+    await put({ channel: "email", status: "bounced", createdAt: sentAt + 1 });
+    await put({ channel: "note", body: "x", createdAt: sentAt + 2 });
+    // Waiting still: it does not count, so the date before comes back.
+    const first = await asA.mutation(api.communicationLog.logCall, { contactId, direction: "outbound" });
+    await asA.mutation(api.communicationLog.undoCall, { id: first });
+    expect((await contact()).lastContactedAt).toBe(before);
+    const second = await asA.mutation(api.communicationLog.logCall, { contactId, direction: "outbound" });
+    await t.mutation(internal.communications.updateStatus, { externalId: "e1", status: "delivered" });
+    await asA.mutation(api.communicationLog.undoCall, { id: second });
+    expect((await contact()).lastContactedAt).toBe(sentAt);
   });
 
   it("only a logged call, only for ten minutes, only by someone who may edit, only here, never on a deleted contact", async () => {

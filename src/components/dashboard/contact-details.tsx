@@ -674,8 +674,11 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 maxLength={LOG_LIMITS.words}
                 required
               />
-              <p id="household-note-help" className="text-sm text-muted-foreground">
-                {`Up to ${LOG_LIMITS.words.toLocaleString("en-US")} characters.`}
+              {/* A longer paste is cut at the limit, so reaching it is said, and read out. */}
+              <p id="household-note-help" aria-live="polite" className="text-sm text-muted-foreground">
+                {note.length >= LOG_LIMITS.words
+                  ? `That is the most this holds (${LOG_LIMITS.words.toLocaleString("en-US")} characters).`
+                  : `Up to ${LOG_LIMITS.words.toLocaleString("en-US")} characters.`}
               </p>
               <div className="flex gap-2">
                 <Button

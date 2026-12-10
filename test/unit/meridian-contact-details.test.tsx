@@ -198,6 +198,20 @@ it("shows the recent notes; See all notes, only with the tabs on, opens the Time
   expect(await screen.findByText("Timeline on everything")).toBeInTheDocument();
 });
 
+it("a paste longer than a note holds is never cut without a word", () => {
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  const box = screen.getByLabelText("Note") as HTMLTextAreaElement;
+  expect(box.maxLength).toBe(5000);
+  // What a browser leaves in the box after a paste of 6,000.
+  fireEvent.change(box, { target: { value: "x".repeat(6000).slice(0, box.maxLength) } });
+  const said = screen.getByText("That is the most this holds (5,000 characters).");
+  expect(said).toHaveAttribute("aria-live", "polite");
+  expect(box).toHaveAccessibleDescription("That is the most this holds (5,000 characters).");
+  fireEvent.change(box, { target: { value: "x" } });
+  expect(box).toHaveAccessibleDescription("Up to 5,000 characters.");
+});
+
 it("keeps assistants read-only in the household workspace", () => {
   state.role = "assistant";
   render(<ContactDetails contactId={"contact" as Id<"contacts">} />);

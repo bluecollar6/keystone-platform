@@ -177,7 +177,7 @@ function LogCall({ contactId, onClose }: { contactId: Id<"contacts">; onClose: (
           value={about}
           onChange={(event) => setAbout(event.target.value)}
         />
-        <p id="call-about-help" className="mt-1.5 text-sm text-muted-foreground">
+        <p id="call-about-help" aria-live="polite" className="mt-1.5 text-sm text-muted-foreground">
           {about.length >= LOG_LIMITS.words
             ? `That is the most this holds (${LOG_LIMITS.words.toLocaleString("en-US")} characters).`
             : "For example: wants to see homes in January, call back Friday."}
@@ -240,6 +240,8 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
   if (found && found !== last?.found) setLast({ key, found });
   const shown = found ?? (last?.key === key ? last.found : undefined);
   const loading = found === undefined;
+  // Fewer than asked for, yet there are older ones: very large emails fill one read, so another press adds nothing.
+  const readFull = !loading && found.more && found.rows.length < limit;
 
   const list = useRef<HTMLOListElement>(null);
   const older = useRef<HTMLButtonElement>(null);
@@ -375,7 +377,7 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
               })}
             </ol>
           )}
-          {shown.more && (limit < MOST || loading) ? (
+          {shown.more && !readFull && (limit < MOST || loading) ? (
             <Button
               ref={older}
               type="button"
@@ -391,7 +393,7 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
               {loading ? "Loading…" : "Show older"}
             </Button>
           ) : null}
-          {shown.more && limit >= MOST && !loading ? (
+          {shown.more && !loading && (limit >= MOST || readFull) ? (
             <p className="mt-4 text-sm text-muted-foreground">
               {term ? `These are the newest ${shown.rows.length} that match.` : `These are the newest ${shown.rows.length}.`}
             </p>

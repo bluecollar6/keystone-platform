@@ -141,6 +141,13 @@ it("Show older keeps what is here while it loads, up to 100, and then says so", 
   expect(items()[80]).toHaveFocus();
 });
 
+it("very large emails: no Show older that would add nothing, only how many of the newest these are", () => {
+  give(many(7), {}, { more: true });
+  render(ui());
+  expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+  expect(screen.getByText("These are the newest 7.")).toBeInTheDocument();
+});
+
 it("nothing yet, loading, and no box holds grey example words", () => {
   const view = render(ui());
   expect(screen.getByRole("status")).toHaveTextContent("Loading timeline…");
