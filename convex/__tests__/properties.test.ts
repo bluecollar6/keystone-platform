@@ -348,6 +348,61 @@ describe("properties: Today list", () => {
     expect(today.propertySteps[0]).toMatchObject({ address: "1 A St", stageLabel: "Win the listing" });
     expect(today.propertyCount).toBe(1);
   });
+
+  const NOW = 1_800_000_000_000;
+  const DAY = 24 * 60 * 60 * 1000;
+  type Setup = Awaited<ReturnType<typeof twoOrgs>>;
+  /** The tasks as Today chose them before it read by due date: the first 1,000 added, then filtered and sorted. */
+  const asBefore = ({ t, orgA }: Setup) =>
+    t.run(async (ctx) => {
+      const rows = await ctx.db.query("tasks").withIndex("by_organizationId", (q) => q.eq("organizationId", orgA)).take(1000);
+      return rows
+        .filter((row) => row.status !== "completed" && row.dueDate !== undefined && row.dueDate <= NOW + 7 * DAY)
+        .sort((a, b) => (a.dueDate ?? 0) - (b.dueDate ?? 0))
+        .slice(0, 25)
+        .map((row) => row._id);
+    });
+  const asNow = async ({ asA }: Setup) => (await asA.query(api.properties.today, { now: NOW })).tasks.map((task) => task._id);
+
+  it("chooses the same tasks in the same order as before it read by due date", async () => {
+    const s = await twoOrgs();
+    expect(await asNow(s)).toEqual(await asBefore(s));
+    const statuses = ["pending", "in_progress", "completed"] as const;
+    // Many share a due date, across both unfinished statuses; some are undated, right on the week's edge, or another
+    // workspace's. Read again as the list grows, below and above the 25 shown.
+    for (const [from, to] of [[0, 30], [30, 400]]) {
+      await s.t.run(async (ctx) => {
+        for (let n = from; n < to; n++) {
+          const days = ((n * 7) % 23) - 10;
+          await ctx.db.insert("tasks", {
+            organizationId: n % 11 === 0 ? s.orgB : s.orgA,
+            title: `${n}`,
+            status: statuses[(n * 5) % 3],
+            createdAt: NOW,
+            ...(n % 6 === 0 ? {} : { dueDate: NOW + days * DAY + (n % 13 === 0 ? 1 : 0) }),
+          });
+        }
+      });
+      const chosen = await asNow(s);
+      expect(chosen).toEqual(await asBefore(s));
+      // Some, then more than can be shown: both the order and the cut are compared.
+      if (from === 0) expect(chosen.length).toBeGreaterThan(5);
+      else expect(chosen).toHaveLength(25);
+    }
+  });
+
+  it("still finds what is due when more than 1,000 tasks were added before it", async () => {
+    const s = await twoOrgs();
+    await s.t.run(async (ctx) => {
+      const base = { organizationId: s.orgA, createdAt: NOW };
+      for (let n = 0; n < 1001; n++) {
+        await ctx.db.insert("tasks", { ...base, title: `Old ${n}`, status: n % 2 ? "completed" : "pending", dueDate: n % 2 ? NOW - DAY : NOW + 60 * DAY });
+      }
+      await ctx.db.insert("tasks", { ...base, title: "Call Dana", status: "in_progress", dueDate: NOW });
+    });
+    expect(await asBefore(s)).toEqual([]);
+    expect((await s.asA.query(api.properties.today, { now: NOW })).tasks.map((task) => task.title)).toEqual(["Call Dana"]);
+  });
 });
 
 describe("properties: organization isolation", () => {
@@ -393,8 +448,8 @@ describe("properties: organization isolation", () => {
     );
     const asAssistant = t.withIdentity(makeIdentity("org_a", "user_assistant"));
     expect(await asAssistant.query(api.properties.get, { id })).not.toBeNull();
-    await expect(asAssistant.mutation(api.properties.create, { address: "2 B St" })).rejects.toThrow("Forbidden");
-    await expect(asAssistant.mutation(api.properties.setStage, { id, stage: "prep" })).rejects.toThrow("Forbidden");
+    await expect(asAssistant.mutation(api.properties.create, { address: "2 B St" })).rejects.toThrow("but not change it");
+    await expect(asAssistant.mutation(api.properties.setStage, { id, stage: "prep" })).rejects.toThrow("but not change it");
   });
 });
 

@@ -35,6 +35,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "organizations:getCurrent") return { ownerId: "owner" };
     if (name === "users:getCurrent") return { role: "owner" };
     if (name === "tasksCrud:list" || name === "tasksCrud:listUpcoming" || name === "properties:list") return [];
+    if (name === "tasksCrud:board") return { tasks: [], more: { open: false, done: false } };
     if (name === "contacts:pickList") return state.pick;
     if (name === "contacts:setupProgress") return state.setup;
     return undefined;

@@ -3,6 +3,9 @@
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { toast } from "sonner";
 import { featureOn } from "@/lib/feature-readiness";
+import { serverMessage } from "@/lib/server-message";
+import { DEAL_PICK_MAX } from "../../../../../convex/lib/deals";
+import { moreTasksLine } from "../../../../../convex/lib/tasks";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { DUE_FILTERS, matchesDueFilter, type DueFilter } from "@/lib/task-due-filter";
@@ -125,14 +128,17 @@ function TasksScreen() {
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [now] = useState(() => Date.now());
 
-  const allTasks = useAuthedQuery(api.tasksCrud.list, {
+  const board = useAuthedQuery(api.tasksCrud.board, {
     status: statusFilter !== "all" ? statusFilter : undefined,
     priority: priorityFilter !== "all" ? priorityFilter : undefined,
     search: search || undefined,
-  });
-  const tasks: Task[] | undefined = allTasks?.filter((task: Task) =>
+  }) as { tasks: Task[]; more: { open: boolean; done: boolean } } | undefined;
+  const tasks = board?.tasks.filter((task) =>
     matchesDueFilter(task, dueFilter, now),
   );
+  const leftOut = board ? moreTasksLine(board.more) : null;
+  const filtered =
+    Boolean(search) || statusFilter !== "all" || priorityFilter !== "all" || dueFilter !== "all";
 
   const canEdit = useCanEdit();
   const [pending, setPending] = useState(false);
@@ -175,6 +181,8 @@ function TasksScreen() {
         </button>
         <TaskForm
           task={editingTask ?? undefined}
+          // "Add a task" on a deal's page brings the deal along.
+          startDeal={editingTask ? undefined : (params.get("deal") ?? undefined)}
           onSave={() => {
             setShowCreate(false);
             setEditingTask(null);
@@ -276,6 +284,10 @@ function TasksScreen() {
           </div>
         </div>
       </div>
+
+      {leftOut && (
+        <p className="mt-6 text-sm leading-6 text-muted-foreground">{leftOut}</p>
+      )}
 
       {/* Task list */}
       <div className="mt-6 border-t sm:mt-8">
@@ -438,16 +450,16 @@ function TasksScreen() {
               <CheckSquare className="h-6 w-6" strokeWidth={1.25} />
             </span>
             <h3 className="text-2xl">
-              {search || statusFilter !== "all" || priorityFilter !== "all"
+              {filtered
                 ? "Nothing matches"
                 : "No follow-ups yet"}
             </h3>
             <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
-              {search || statusFilter !== "all" || priorityFilter !== "all"
+              {filtered
                 ? "No task matches your search or filters."
                 : "A task is a reminder to call, write, or visit someone. Give it a date and you will see it when it is due."}
             </p>
-            {search || statusFilter !== "all" || priorityFilter !== "all" ? (
+            {filtered ? (
               <Button
                 variant="outline"
                 className="mt-7"
@@ -455,6 +467,7 @@ function TasksScreen() {
                   setSearch("");
                   setStatusFilter("all");
                   setPriorityFilter("all");
+                  setDueFilter("all");
                 }}
               >
                 Clear search and filters
@@ -484,10 +497,13 @@ function TasksScreen() {
 
 function TaskForm({
   task,
+  startDeal,
   onSave,
   onCancel,
 }: {
   task?: Task;
+  /** The deal a new task starts linked to, if it is one of the open deals offered. */
+  startDeal?: string;
   onSave: () => void;
   onCancel: () => void;
 }) {
@@ -497,10 +513,18 @@ function TaskForm({
   const contacts = pickList && found && !pickList.contacts.some((c) => c._id === found._id)
     ? [found, ...pickList.contacts]
     : pickList?.contacts;
-  const transactions = useAuthedQuery(
-    api.transactions.list,
+  const dealList = useAuthedQuery(
+    api.transactions.pickList,
     featureOn("taskLinkTransaction") ? {} : "skip",
-  );
+  ) as { deals: { _id: string; propertyAddress: string }[]; more: boolean } | undefined;
+  // The list holds open deals only. The one this task already has may be closed or canceled, and is kept as a choice.
+  const linkedDeal = task?.linkedTransactionId;
+  const deals = [
+    ...(linkedDeal && !dealList?.deals.some((deal) => deal._id === linkedDeal)
+      ? [{ _id: linkedDeal as string, propertyAddress: task.transactionAddress ?? "A deal that was deleted" }]
+      : []),
+    ...(dealList?.deals ?? []),
+  ];
   const createTask = useMutation(api.tasksCrud.create);
   const updateTask = useMutation(api.tasksCrud.update);
 
@@ -521,13 +545,16 @@ function TaskForm({
   const [linkedContactId, setLinkedContactId] = useState(
     task?.linkedContactId ?? "none",
   );
-  const [linkedTransactionId, setLinkedTransactionId] = useState(
-    task?.linkedTransactionId ?? "none",
-  );
+  // Null until the agent chooses: then it is the task's own deal, or the one the form was opened for once it is listed.
+  const [chosenDeal, setLinkedTransactionId] = useState<string | null>(null);
+  const linkedTransactionId =
+    chosenDeal ?? linkedDeal ?? (startDeal && deals.some((deal) => deal._id === startDeal) ? startDeal : "none");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const isEdit = !!task;
+  // Saving before the list is in would leave the deal off without a word.
+  const waitingForDeal = Boolean(startDeal) && featureOn("taskLinkTransaction") && dealList === undefined;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -562,13 +589,14 @@ function TaskForm({
             : undefined,
           priority,
 
+          // Only a link that was changed here is sent. What an old one points at may have been deleted since.
           linkedContactId:
-            linkedContactId !== "none"
+            linkedContactId !== "none" && linkedContactId !== task.linkedContactId
               ? (linkedContactId as Id<"contacts">)
               : undefined,
 
           linkedTransactionId:
-            linkedTransactionId !== "none"
+            linkedTransactionId !== "none" && linkedTransactionId !== task.linkedTransactionId
               ? (linkedTransactionId as Id<"transactions">)
               : undefined,
         });
@@ -595,10 +623,10 @@ function TaskForm({
       toast.success(isEdit ? "Task updated" : "Task added");
       onSave();
     } catch (err) {
+      // The live service hides the server's own words, so the fallback names the one thing this form cannot check.
+      const linked = featureOn("taskLinkTransaction") ? "contact or deal" : "contact";
       setError(
-        err instanceof Error
-          ? err.message
-          : `Failed to ${isEdit ? "update" : "create"} task`,
+        serverMessage(err, `The task could not be saved. If you linked a ${linked}, check that it is still there, then try again.`),
       );
     } finally {
       setSaving(false);
@@ -747,21 +775,22 @@ function TaskForm({
         {featureOn("taskLinkTransaction") && (
           <div>
             <Label className="mb-2 block">
-              Link Transaction
+              Link Deal
             </Label>
             <Select
               items={[
                 { value: "none", label: "None" },
-                ...(transactions ?? []).map((t: Doc<"transactions">) => ({
-                  value: t._id,
-                  label: t.propertyAddress,
+                ...deals.map((deal) => ({
+                  value: deal._id,
+                  label: deal.propertyAddress,
                 })),
               ]}
               value={linkedTransactionId}
               onValueChange={(v) => v !== null && setLinkedTransactionId(v)}
             >
               <SelectTrigger
-                aria-label="Link transaction"
+                aria-label="Link deal"
+                aria-describedby="task-link-deal-hint"
                 className="w-full"
               >
                 <SelectValue placeholder="None" />
@@ -769,19 +798,26 @@ function TaskForm({
               <SelectContent>
                 <SelectItem value="none">None</SelectItem>
 
-                {transactions?.map((t: Doc<"transactions">) => (
-                  <SelectItem key={t._id} value={t._id}>
-                    {t.propertyAddress}
+                {deals.map((deal) => (
+                  <SelectItem key={deal._id} value={deal._id}>
+                    {deal.propertyAddress}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            <p id="task-link-deal-hint" className="mt-1.5 text-xs text-muted-foreground">
+              {dealList?.more
+                ? `Only your newest open deals are listed here, up to ${DEAL_PICK_MAX} active and ${DEAL_PICK_MAX} pending.`
+                : dealList?.deals.length === 0
+                  ? "You have no open deals to link."
+                  : "Your open deals are listed here."}
+            </p>
           </div>
         )}
       </div>
       <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row">
-        <Button type="submit" disabled={saving}>
-          {saving
+        <Button type="submit" disabled={saving || waitingForDeal}>
+          {waitingForDeal ? "Loading the deal…" : saving
             ? isEdit
               ? "Updating..."
               : "Creating..."

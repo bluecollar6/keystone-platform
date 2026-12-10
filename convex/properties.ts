@@ -237,13 +237,20 @@ export const today = query({
     const { org } = await getAuthenticatedOrg(ctx);
     const weekAhead = args.now + 7 * 24 * 60 * 60 * 1000;
 
-    const taskRows = await ctx.db
-      .query("tasks")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .take(1000);
-    const due = taskRows
-      .filter((t) => t.status !== "completed" && t.dueDate !== undefined && t.dueDate <= weekAhead)
-      .sort((a, b) => (a.dueDate ?? 0) - (b.dueDate ?? 0))
+    // Unfinished tasks only, soonest due first, so however many tasks there are the ones due are always found.
+    const unfinished = await Promise.all(
+      (["pending", "in_progress"] as const).map((status) =>
+        ctx.db
+          .query("tasks")
+          .withIndex("by_organizationId_and_status_and_dueDate", (q) =>
+            q.eq("organizationId", org._id).eq("status", status).gt("dueDate", undefined).lte("dueDate", weekAhead),
+          )
+          .take(25),
+      ),
+    );
+    const due = unfinished
+      .flat()
+      .sort((a, b) => (a.dueDate ?? 0) - (b.dueDate ?? 0) || a._creationTime - b._creationTime)
       .slice(0, 25);
     const tasks = await Promise.all(
       due.map(async (t) => {
