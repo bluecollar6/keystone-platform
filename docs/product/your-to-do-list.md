@@ -174,6 +174,17 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Ask the attorney (email, added 2026-12-08):** (1) after someone unsubscribes, may the agent still send them a one-to-one email through the program, and does it matter if it promotes a listing? The federal opt-out covers commercial email from a sender, not only newsletters, so the bot kept the cautious refusal for now. (2) Is the agent's own record "they told me they want my marketing emails" enough, and what must the note hold? (3) Should agreeing on the open house form need a confirmation email (anyone can type someone else's address)? (4) An agreement agents sign at sign-up saying they read every document the program makes: wording is the attorney's.
 - **A buyer who withdrew and came back:** today nothing records that they ever withdrew. Keep a "was withdrawn on…" note on the offer? Recommendation: yes, on your screen only, never on the seller's page.
 
+- **New on 2026-12-10, early morning (the bot's assumption is in brackets; say if you want otherwise):**
+  - **QR codes screen: do you want it at all?** The flyer already makes a QR code from a pasted address; this screen would only add a count of how often a code was opened. [Not built until you say.]
+  - **Open house sign-in page (public):** your yes to this one page being open to strangers once it is safe, and a free Cloudflare Turnstile account for its bot check. A sign-in will no longer start a campaign by itself; you add visitors to a campaign with "add people by tag". [Built hidden.]
+  - **Your website, preview first:** a one-page site made from Personalize and your own properties, seen only by you until a real web address exists. [Being built.] In a team, whose details does it show? [The owner's.]
+  - **Client accounts and home search on the website:** your older notes parked these (they need MLS access); your later answer said finish every hidden screen. [Neither is started until you say.]
+  - **Two contacts with one email address** get one copy of a newsletter, not two. [One copy.]
+  - **A STOP text belongs to the phone number.** A box ticked later on a public form does not turn texts back on. There is no way back yet (START is not built). "Stop texts" on a couple's contact stops both numbers. For the attorney: is that the right rule, is keeping the stopped number fine, and what should turn texts back on?
+  - **The email address on your campaign emails** is the one in Personalize; if that box is empty, the one you sign in with goes out. The preview says so. [Left like this.]
+  - **Before any real newsletter or campaign:** one live send to a handful of your own addresses, to see the "from" address accepted and one-click unsubscribe working.
+  - **With one real invitation to a second email of yours, also check:** does a person in two workspaces get asked which one; can a plain member see teammates' emails through the sign-in service; can an admin remove the owner there.
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
