@@ -217,3 +217,24 @@ Ask Colin before building: the Social scheduler (on the "only if demand shows up
 | F-7 | Remove the "Commission tracking" claim from the Features page | H16 | ready |
 | F-8 | He wants the project pushed to his personal GitHub. The bot is not allowed to push; he runs the command. Which repository counts as "personal" is asked. | needs Colin | asked |
 
+## Where the bot stopped, 2026-12-09 about 7:35 pm (the owner was losing internet)
+
+Saved on 9 December (newest last): 058b571 Personalize (sign-in email, tab drafts) · bdca90a new contact shows after Create Contact · 32a0480 picture posts on Price change, price history PDF, Today's task links, outline button · 3ce1d4e First open house held ticks itself · ba21d3d Property info records a price change · db56ec6 old Property flyers and debug pages removed · e3ab617 hidden-screens groundwork (one web address constant; a switch per screen, all off).
+
+NOT saved, in the working folder (pick up here):
+
+| Set | Builder | State | Next step |
+|---|---|---|---|
+| A16 net sheet from an offer (+ concessionsFrom.kept) | builder-3 | Passed its third review (no must-fix); S12-S14 fixed; pushed to dev | fix-only check by the same reviewer, then a FRESH newcomer walk (one was started and may have died with the connection: start a new one), B or better, then save: schema.ts, lib/netSheet.ts, netSheets.ts, lib/offers.ts, net-sheet-drafts.ts, property-net-sheet(.tsx/-pdf.tsx), property-offers.tsx, 3 test files |
+| E-f2 tags split on commas | builder-3 | Reviewed: one fix owed (never rewrite tags the agent did not touch; caps 50/60; nits) | fix, fix-only review by reviewer-15, save (tagText.ts, tagChanges.ts, contact-form, contact-details incl. builder-2's four gate lines, contact-import, tests incl. meridian-contact-details) |
+| E-f3 tag suggestions and capitals | builder-3 | in its scratch staging copy only | land after E-f2 is saved |
+| SECURITY: a campaign step could use another workspace's template | builder-2 | Fixed and pushed to dev; 4 files (campaigns.ts, dripProcessor.ts, dripProcessorActions.ts, campaignTemplates.test.ts) | review by reviewer-13 (asked), then save FIRST |
+| H2 Email templates (switch off) | builder-2 | Reviewed NOT safe: editor never showed a version saved elsewhere (M1 done), list returns bodies (S1 in progress; phase2.test.ts had 2 failures mid-change), nits | finish, re-review, save; switch goes on only with Campaigns |
+| H3 Notifications (switch off) | builder-2 | Built, pushed; reviewer-15 mid-review; one fault known: Undo can outlive the delete (toast pauses on hover, the page timer does not) | fix, save |
+| H10 Campaigns | builder-2 | Plan approved (H10a the campaign, H10b the people; send once a day 14:00 UTC; say plainly when the email service is missing; one shared may-we-email check ready for the opt-in rule) | build after H2/H3 |
+
+Queued behind A16: E-k private withdrawn note (staged, tested), F-3 nets side by side (lib function offerNets.ts written, unused), E-f1 real tag rename (schema), email opt-in S1-S3 (staged), S3 (net sheet "old price" line skips a sheet that uses an offer's price).
+Before these switches go on: contactTabs/contactCompose (links to Deals/Showings must be gated; split the compose block); agentWebsite/portal (overlap).
+For Colin still: a read-only member sees the task form from Today (one-line fix, asked); stage names (item 1); sign-in sheet columns (35); weekly email says "on RealPlatform".
+Pretend accounts to remove at the end: every buildbot.pat.* account, including the one walk 10 may have made.
+
