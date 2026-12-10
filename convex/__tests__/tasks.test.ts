@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
@@ -84,6 +84,107 @@ describe("tasks: the Tasks screen's list", () => {
     expect(moreTasksLine({ open: false, done: true })).toBe(
       "Only 200 finished tasks are listed and searched here: those with the latest due dates.",
     );
+  });
+});
+
+// How the lists were chosen and ordered when every task was read (before the limits). Below the limits nothing may
+// differ from this, down to the order of tasks due the same day.
+type Filters = {
+  status?: Doc<"tasks">["status"]; priority?: Doc<"tasks">["priority"]; search?: string;
+  linkedContactId?: Id<"contacts">; linkedTransactionId?: Id<"transactions">;
+};
+async function everyTask(t: ReturnType<typeof createTestConvex>, organizationId: Id<"organizations">) {
+  return await t.run((ctx) => ctx.db.query("tasks").withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId)).collect());
+}
+function listBefore(all: Doc<"tasks">[], args: Filters) {
+  const term = args.search?.toLowerCase();
+  const weight = { high: 0, medium: 1, low: 2 };
+  return all
+    .filter((t) => !args.status || t.status === args.status)
+    .filter((t) => !args.priority || t.priority === args.priority)
+    .filter((t) => !args.linkedTransactionId || t.linkedTransactionId === args.linkedTransactionId)
+    .filter((t) => !args.linkedContactId || t.linkedContactId === args.linkedContactId)
+    .filter((t) => !term || t.title.toLowerCase().includes(term) || (t.description?.toLowerCase().includes(term) ?? false))
+    .sort((a, b) => {
+      if (a.status === "completed" && b.status !== "completed") return 1;
+      if (b.status === "completed" && a.status !== "completed") return -1;
+      if (a.dueDate && b.dueDate) return a.dueDate - b.dueDate;
+      if (a.dueDate) return -1;
+      if (b.dueDate) return 1;
+      return weight[a.priority ?? "medium"] - weight[b.priority ?? "medium"];
+    });
+}
+const upcomingBefore = (all: Doc<"tasks">[], now: number) =>
+  all
+    .filter((t) => t.status !== "completed" && t.dueDate && t.dueDate <= now + 7 * 86_400_000)
+    .sort((a, b) => (a.dueDate ?? 0) - (b.dueDate ?? 0));
+
+describe("tasks: below the limits nothing changed when the limits came in", () => {
+  const NOW = Date.UTC(2026, 11, 10, 15);
+  const DAY = 86_400_000;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps two tasks due the same day in the order they were added, when the first is in progress", async () => {
+    const { a } = await setup();
+    const dueDate = NOW + DAY;
+    const first = await a.mutation(api.tasksCrud.create, { title: "Added first", dueDate });
+    await a.mutation(api.tasksCrud.create, { title: "Added second", dueDate });
+    await a.mutation(api.tasksCrud.update, { id: first, status: "in_progress" });
+    const order = ["Added first", "Added second"];
+    expect(titles(await a.query(api.tasksCrud.listUpcoming, {}))).toEqual(order);
+    expect(titles(await a.query(api.tasksCrud.list, {}))).toEqual(order);
+    expect(titles((await a.query(api.tasksCrud.board, {})).tasks)).toEqual(order);
+  });
+
+  it.each([[1, 12], [2, 40], [3, 90], [4, 250], [5, 480]])("gives the same tasks in the same order (workspace %i, %i tasks)", async (seed, count) => {
+    const { t, orgA, orgB, a, b, add } = await setup();
+    const people = [await createTestContact(t, orgA, { primaryName: "Dana" }), await createTestContact(t, orgA, { primaryName: "Eli" })];
+    const deal = await a.mutation(api.transactions.create, { contactId: people[0], propertyAddress: "1 A St", type: "buyer" });
+    let state = seed;
+    const random = () => (state = (state * 1_664_525 + 1_013_904_223) >>> 0) / 4_294_967_296;
+    const pick = <T,>(from: T[]) => from[Math.floor(random() * from.length)];
+    // Few dates, so many are shared across every status; some sit on the edges of the week; some tasks have none.
+    const dates = [undefined, undefined, NOW - 30 * DAY, NOW - DAY, NOW, NOW + DAY, NOW + DAY, NOW + 7 * DAY, NOW + 7 * DAY + 1, NOW + 60 * DAY, 0];
+    for (const organizationId of [orgA, orgB]) {
+      await add(many(organizationId === orgA ? count : 10, (n) => {
+        const dueDate = pick(dates);
+        const priority = pick([undefined, "low", "medium", "high"] as const);
+        return {
+          title: `${pick(["Call", "Write", "call back"])} ${n}`,
+          status: pick(["pending", "pending", "in_progress", "completed"] as const),
+          ...(random() < 0.3 ? { description: pick(["call the lender", "Urgent"]) } : {}),
+          ...(priority ? { priority } : {}),
+          ...(dueDate === undefined ? {} : { dueDate }),
+          ...(organizationId === orgA && random() < 0.4 ? { linkedContactId: pick(people) } : {}),
+          ...(organizationId === orgA && random() < 0.2 ? { linkedTransactionId: deal } : {}),
+        };
+      }), organizationId);
+    }
+
+    const ids = (tasks: { _id: Id<"tasks"> }[]) => tasks.map((task) => task._id);
+    const filters: Filters[] = [
+      {}, { status: "pending" }, { status: "in_progress" }, { status: "completed" }, { priority: "high" }, { priority: "medium" },
+      { search: "call" }, { search: "URGENT" }, { status: "pending", priority: "low", search: "write" },
+    ];
+    for (const [who, organizationId] of [[a, orgA], [b, orgB]] as const) {
+      const all = await everyTask(t, organizationId);
+      expect(ids(await who.query(api.tasksCrud.listUpcoming, {}))).toEqual(ids(upcomingBefore(all, NOW)));
+      for (const filter of filters) {
+        const before = ids(listBefore(all, filter));
+        expect(ids(await who.query(api.tasksCrud.list, filter)), JSON.stringify(filter)).toEqual(before);
+        const board = await who.query(api.tasksCrud.board, filter);
+        expect(ids(board.tasks), JSON.stringify(filter)).toEqual(before);
+        expect(board.more).toEqual({ open: false, done: false });
+      }
+      for (const filter of [{ linkedContactId: people[0] }, { linkedTransactionId: deal }, { linkedContactId: people[0], linkedTransactionId: deal, status: "pending" as const }]) {
+        expect(ids(await who.query(api.tasksCrud.list, filter)), JSON.stringify(filter)).toEqual(ids(listBefore(all, filter)));
+      }
+    }
   });
 });
 

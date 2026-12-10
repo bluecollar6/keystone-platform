@@ -201,10 +201,15 @@ async function readTasks(
           .take(left),
       ),
     );
+    // Tasks due the same day share one moment, so the first added goes first whichever status it was read under.
     const sign = latest ? -1 : 1;
     const inOrder = found
       .flat()
-      .sort((a, b) => (dated ? sign * ((a.dueDate ?? 0) - (b.dueDate ?? 0)) : b._creationTime - a._creationTime));
+      .sort((a, b) =>
+        dated
+          ? sign * ((a.dueDate ?? 0) - (b.dueDate ?? 0) || a._creationTime - b._creationTime)
+          : b._creationTime - a._creationTime,
+      );
     rows.push(...inOrder.slice(0, left));
   }
   return { tasks: rows.slice(0, most), more: rows.length > most };
