@@ -193,6 +193,20 @@ Still waiting from before (each needs a real listing or real money, so the bot c
   - **A home that sells and later goes back to Live** does not reappear on your website by itself; you tick it again. [Needs a new tick.]
   - **The public Features page** says "capture open house visitors with automated follow-up". After the open house rework a sign-in no longer starts a campaign by itself, so that line needs rewording when that page is done.
 
+- **New on 2026-12-10, evening (the bot's assumption is in brackets):**
+  - **The Privacy and Terms pages are open to anyone today, and parts are untrue.** Privacy says your data goes "only" to a list of companies that leaves out Anthropic (it receives property photos and details) and the video maker; it promises a data export for 30 days and then permanent deletion, and there is no code for either; the support address is on a stand-in web address, so a privacy request reaches nobody. The wording is your attorney's. Want the bot to draft a corrected version for you to approve? [Nothing changed.]
+  - **Prices.** The hidden pricing page shows $49, $490 a year, $99 + $29 a seat, $249 + $19 a seat and "$10/mo" for a web address. They come from the first plan; the bot found no record of you confirming them. It also lists lead routing, API access, shared pipelines, brokerage reporting, white-label and priority support, and none of those exists. [Page stays off.]
+  - **The Features page** claims many things that do not exist (home search, texting, open and click tracking, calendars, lead scoring, commission tracking). The bot can rewrite it around what is finished. Should it go public before a real web address exists? [Stays off.]
+  - **Gmail, Outlook and calendars:** none works; each needs a developer sign-up and a review that takes weeks. Do you want them at all? [The Integrations screen will say "not available yet".]
+  - **A person let in before answering "Your name" at sign-up** had the workspace's name saved as their own, so emails would sign off with the company name. [The bot is making it save an empty name, which the sign-in service then fills in. People already saved that way are not repaired until you say.] Should Today ask for the name once?
+  - **"Marketing" and "More" menus can both be open at once,** overlapping. A one-line change to the live menu bar closes one when the other opens (in recent browsers). Yes or no?
+  - **No "no marketing emails" choice on the New Contact form;** it is only on the contact's page after saving. Add it?
+  - **A couple sharing one phone number** cannot both be marked as agreeing to texts from a form: a tick for a number another contact already holds does not count. [Left like this; asking the agent "who is this?" is a larger piece.]
+  - **Existing contacts have no way to agree to texts** (no START reply, no link). For the attorney, with the STOP rule above.
+  - **Checkout now gives the 14 free days only if the trial date has not passed.** Before, a workspace whose trial ended months ago would get 14 more. Someone who subscribes with days left still gets a fresh 14, not the days left: your pricing call.
+  - **When you open a Stripe account, before the billing page goes on:** "Limit reached — sends blocked" is untrue (nothing blocks sends); the tab is named "Sent this month" but would also hold the plan and payments; the admin screen would read "past due" for an ended unpaid trial; plan buttons show to people who are not the owner.
+  - **Open house sign-in on a visitor's own phone** keeps the thank-you on screen; only the tablet at the door clears itself after 15 seconds. [Built this way.]
+
 ## 3. Sign up or pay for
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
