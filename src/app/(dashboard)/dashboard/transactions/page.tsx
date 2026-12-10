@@ -112,6 +112,7 @@ function OpenDeals({ search, today, canStart }: { search: string; today: string;
   }
   return (
     <div className="space-y-10">
+      {search ? <Searched where="open deals" /> : null}
       <DealSection status="pending" pages={pending} today={today} searching={search !== ""} />
       <DealSection status="active" pages={active} today={today} searching={search !== ""} />
     </div>
@@ -131,7 +132,17 @@ function FinishedDeals({ status, search, today }: { status: "closed" | "canceled
       </Empty>
     );
   }
-  return <DealSection status={status} pages={pages} today={today} searching={search !== ""} />;
+  return (
+    <div className="space-y-10">
+      {search ? <Searched where={`${status} deals`} /> : null}
+      <DealSection status={status} pages={pages} today={today} searching={search !== ""} />
+    </div>
+  );
+}
+
+/** Which list a search is looking through, said while it has something to show too. */
+function Searched({ where }: { where: string }) {
+  return <p className="text-sm text-muted-foreground">Searching your {where} only. Choose another list above to search that one.</p>;
 }
 
 function DealSection({ status, pages, today, searching }: { status: DealStatus; pages: Pages; today: string; searching: boolean }) {

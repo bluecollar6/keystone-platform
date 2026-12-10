@@ -20,14 +20,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { dayOf, daysUntil, dealDate } from "@/lib/deal-words";
+import { dayOf, daysUntil, dealDate, notDone } from "@/lib/deal-words";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CHECKLIST_MAX, DEAL_LIMITS, DEAL_MESSAGES, isLate, shiftProblem } from "../../../convex/lib/deals";
 
 export type ChecklistItem = { id: string; title: string; dueDate?: number; completed: boolean };
 
-const NOT_SAVED = "That was not saved. Try again.";
+const NOT_SAVED = notDone("That was not saved.");
 
 /**
  * A deal's checklist: tick, rename, date, order, add and remove. Every date is the agent's own; nothing here is worked
@@ -152,7 +152,7 @@ export function DealChecklist({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this item?</AlertDialogTitle>
-            <AlertDialogDescription>&ldquo;{removing?.title}&rdquo; goes from this deal&rsquo;s checklist, with its date.</AlertDialogDescription>
+            <AlertDialogDescription className="min-w-0 max-w-full break-words">&ldquo;{removing?.title}&rdquo; goes from this deal&rsquo;s checklist, with its date.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel variant="outline" disabled={busy}>
@@ -164,7 +164,7 @@ export function DealChecklist({
               onClick={(event) => {
                 event.preventDefault();
                 if (!removing) return;
-                void run(() => removeItem({ transactionId: dealId, itemId: removing.id }), "The item was not removed. Try again.").then(() =>
+                void run(() => removeItem({ transactionId: dealId, itemId: removing.id }), notDone("The item was not removed.")).then(() =>
                   setRemoving(null),
                 );
               }}
@@ -344,7 +344,7 @@ export function MoveDatesDialog({
       document.getElementById("deal-move-days")?.focus();
       return;
     }
-    if (await run(() => shift({ transactionId: dealId, shiftDays: days }), "The dates were not moved. Try again.")) {
+    if (await run(() => shift({ transactionId: dealId, shiftDays: days }), notDone("The dates were not moved."))) {
       toast.success("Open dates moved. Check each one.");
       onClose();
     }

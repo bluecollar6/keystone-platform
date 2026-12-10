@@ -32,6 +32,8 @@ export const DEAL_PICK_MAX = 100;
 
 export const DEAL_MESSAGES = {
   notFound: "Deal not found. It may have been deleted.",
+  notFullyDeleted: (address: string) =>
+    `The deal “${address}” was deleted and is off your lists, but after a day of trying some of its records are still stored.`,
   contactGone: "That person is no longer in your contacts. Choose someone else.",
   addressMissing: "Enter the property address.",
   addressLong: `Keep the address to ${DEAL_LIMITS.address} characters.`,

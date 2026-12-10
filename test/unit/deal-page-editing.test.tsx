@@ -24,6 +24,8 @@ type Doc = Record<string, unknown>;
 const state = vi.hoisted(() => ({
   deal: null as unknown,
   documents: [] as Doc[] | undefined,
+  tasks: [] as Doc[],
+  linkTasks: false,
   role: "owner",
   failure: null as Error | null,
   calls: [] as { name: string; args: Record<string, unknown> }[],
@@ -31,6 +33,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
+vi.mock("@/lib/feature-readiness", () => ({ featureOn: (name: string) => name === "taskLinkTransaction" && state.linkTasks }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) }));
@@ -49,6 +52,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "transactions:get") return state.deal;
     if (name === "documents:listByTransaction") return state.documents;
+    if (name === "tasksCrud:list") return state.tasks;
     if (name === "contacts:pickList") return { contacts: [{ _id: "c1", primaryName: "Sam Seller" }, { _id: "c2", primaryName: "Eve" }], more: false };
     return undefined;
   },
@@ -64,7 +68,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
-  Object.assign(state, { deal: null, documents: [], role: "owner", failure: null, calls: [], asked: [] });
+  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, calls: [], asked: [] });
 });
 
 async function open(deal?: Record<string, unknown>) {
@@ -77,6 +81,49 @@ const last = (name: string) => state.calls.filter((call) => call.name === name).
 const click = (name: string | RegExp, within_ = screen as Pick<typeof screen, "getByRole">) => fireEvent.click(within_.getByRole("button", { name }));
 const tab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
 const refused = (message: string) => new Error(`[CONVEX M(transactions:x)] Server Error\nUncaught Error: ${message}\n    at handler (../convex/transactions.ts:1:1)`);
+
+describe("the deal's own tasks", () => {
+  const task = (title: string, more: Doc = {}) => ({ _id: title, title, status: "pending", ...more });
+  // As the task form keeps a date: the end of that day on the agent's clock.
+  const endOf = (date: number) => new Date(2026, 11, date, 23, 59, 59).getTime();
+
+  it("is not asked for or shown while linking tasks to deals is switched off", async () => {
+    await open();
+    expect(screen.queryByRole("heading", { name: "Tasks" })).not.toBeInTheDocument();
+    expect(state.asked.map((call) => call.name)).not.toContain("tasksCrud:list");
+  });
+
+  it("lists the unfinished ones, overdue only after their day, and starts a new one for this deal", async () => {
+    state.linkTasks = true;
+    state.tasks = [
+      task("Call the lender", { dueDate: endOf(9) }),
+      task("Send photos", { dueDate: endOf(10) }),
+      task("Ask about the roof"),
+      task("Already done", { status: "completed" }),
+    ];
+    await open();
+    expect(state.asked.find((call) => call.name === "tasksCrud:list")?.args).toEqual({ linkedTransactionId: "t1" });
+    const list = screen.getByRole("list", { name: "Tasks" });
+    expect(within(list).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "Call the lenderOverdue: Dec 9, 2026", "Send photosDue Dec 10, 2026", "Ask about the roof",
+    ]);
+    expect(screen.getByRole("link", { name: "Add a task" })).toHaveAttribute("href", "/dashboard/tasks?new=true&deal=t1");
+  });
+
+  it("says how many more there are, and offers no new one on a finished deal or to someone who can only look", async () => {
+    state.linkTasks = true;
+    state.tasks = Array.from({ length: 7 }, (_, n) => task(`Task ${n}`));
+    await open({ status: "closed" });
+    expect(screen.getByText("And 2 more, on the Tasks screen.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add a task" })).not.toBeInTheDocument();
+    cleanup();
+    state.role = "assistant";
+    state.tasks = [];
+    await open();
+    expect(screen.getByText("Nothing left to do.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add a task" })).not.toBeInTheDocument();
+  });
+});
 
 describe("the checklist", () => {
   it("renames an item when the agent clicks its name and presses Enter, and not when it is blank or unchanged", async () => {

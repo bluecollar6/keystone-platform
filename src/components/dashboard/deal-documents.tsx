@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { notDone } from "@/lib/deal-words";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { DEAL_LIMITS, DEAL_MESSAGES, dealLink, DOCUMENTS_MAX } from "../../../convex/lib/deals";
@@ -81,7 +82,7 @@ export function DealDocuments({
           category: form.kind,
           externalSignUrl: form.sign.trim() || undefined,
         }),
-      "The link was not saved. Try again.",
+      notDone("The link was not saved."),
     );
     if (saved) setForm(null);
   }
@@ -219,7 +220,7 @@ export function DealDocuments({
       <AlertDialog open={removing !== null} onOpenChange={(open) => (open || busy ? undefined : setRemoving(null))}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete the link to &ldquo;{removing?.name}&rdquo;?</AlertDialogTitle>
+            <AlertDialogTitle className="min-w-0 max-w-full break-words">Delete the link to &ldquo;{removing?.name}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
               {removing?.storageId
                 ? "Its file was uploaded here, so the file is deleted too. This cannot be undone."
@@ -236,7 +237,7 @@ export function DealDocuments({
               onClick={(event) => {
                 event.preventDefault();
                 if (!removing) return;
-                void run(() => removeDocument({ id: removing._id }), "The link was not deleted. Try again.").then(() => setRemoving(null));
+                void run(() => removeDocument({ id: removing._id }), notDone("The link was not deleted.")).then(() => setRemoving(null));
               }}
             >
               {busy ? "Deleting…" : "Delete link"}

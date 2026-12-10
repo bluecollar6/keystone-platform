@@ -373,10 +373,24 @@ describe("deleting a deal", () => {
     const s = await setup();
     const id = await s.deal();
     // What a stopped delete leaves: marked, with things still on it and nothing running.
-    await s.t.run((ctx) => ctx.db.patch(id, { deletingAt: 1 }));
+    await s.t.run((ctx) => ctx.db.patch(id, { deletingAt: Date.now() }));
     await s.t.mutation(internal.transactions.resumeRemoval, { id });
     await settle(s.t);
     expect(await rows(s, id)).toEqual({ deal: false, items: 0, events: 0, documents: 0 });
+    expect(await s.t.run((ctx) => ctx.db.query("alerts").take(5))).toEqual([]);
+  });
+
+  it("gives up after a day of stopping, tells the workspace once, and plans nothing more", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    await s.t.run((ctx) => ctx.db.patch(id, { deletingAt: Date.now() - 24 * 60 * 60 * 1000 }));
+    await s.t.mutation(internal.transactions.resumeRemoval, { id });
+    expect(await s.t.run((ctx) => ctx.db.system.query("_scheduled_functions").take(5))).toEqual([]);
+    const alerts = await s.t.run((ctx) => ctx.db.query("alerts").take(5));
+    expect(alerts).toMatchObject([
+      { organizationId: s.orgA, type: "system", message: "The deal “1 A St” was deleted and is off your lists, but after a day of trying some of its records are still stored." },
+    ]);
+    expect(await s.a.query(api.transactions.get, { id })).toBeNull();
   });
 
   it("arranges that later check as a large delete begins", async () => {

@@ -32,6 +32,10 @@ export function closingWords(
   return { text: `Closing ${date} (${left === 0 ? "today" : left === 1 ? "tomorrow" : `in ${days(left)}`})`, passed: false };
 }
 
+/** A change that was refused without a reason the live service lets through: trying again helps only sometimes. */
+export const notDone = (what: string) =>
+  `${what} Try once more. If it still does not work, reload the page: someone else may have changed or deleted this.`;
+
 /** What each status means, so an agent knows which one to choose. */
 export const STATUS_MEANING: Record<DealStatus, string> = {
   active: "You are working on it, and it is not under contract yet.",

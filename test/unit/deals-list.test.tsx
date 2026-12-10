@@ -124,6 +124,10 @@ describe("the deals list", () => {
     fireEvent.change(box, { target: { value: " palm " } });
     await waitFor(() => expect(state.loads.some((args) => args.search === "palm")).toBe(true));
     expect(screen.queryByText(/None of your open deals/)).not.toBeInTheDocument();
+    // Which list it looks through is said before anything is missing from it.
+    expect(screen.getByText("Searching your open deals only. Choose another list above to search that one.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Closed" }));
+    expect(screen.getByText(/^Searching your closed deals only\./)).toBeInTheDocument();
     cleanup();
     state.serve = () => ({ status: "Exhausted", results: [] });
     render(<DealsPage />);

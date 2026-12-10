@@ -15,11 +15,13 @@ import { DealChecklist, MoveDatesDialog } from "@/components/dashboard/deal-chec
 import { DealDocuments } from "@/components/dashboard/deal-documents";
 import { DealForm, NotesFull } from "@/components/dashboard/deal-form";
 import { DealDelete, DealStatusCard } from "@/components/dashboard/deal-status";
+import { DealTasks } from "@/components/dashboard/deal-tasks";
+import { featureOn } from "@/lib/feature-readiness";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { closingWords, dayOf, daysUntil, dealPrice, timelineLine } from "@/lib/deal-words";
+import { closingWords, dayOf, daysUntil, dealPrice, notDone, timelineLine } from "@/lib/deal-words";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { DEAL_LIMITS, DEAL_TYPE_WORDS, dealProgress, isOpenDeal } from "../../../../../../convex/lib/deals";
@@ -173,6 +175,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
               </>
             )}
           </section>
+          {featureOn("taskLinkTransaction") ? <DealTasks dealId={deal._id} today={today} canAdd={access && open} /> : null}
           {access ? (
             <DealDelete
               deal={deal}
@@ -232,7 +235,7 @@ function DealNotes({ dealId, notes, canEdit }: { dealId: Id<"transactions">; not
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
-        void run(() => update({ id: dealId, notes: typed }), "The notes were not saved. Try again.").then((saved) => {
+        void run(() => update({ id: dealId, notes: typed }), notDone("The notes were not saved.")).then((saved) => {
           if (saved) setTyped(null);
         });
       }}

@@ -15,7 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { STATUS_MEANING } from "@/lib/deal-words";
+import { notDone, STATUS_MEANING } from "@/lib/deal-words";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { DEAL_STATUS_WORDS, isOpenDeal, type DealStatus } from "../../../convex/lib/deals";
@@ -30,7 +30,7 @@ export function DealStatusCard({ deal, notTicked, canEdit }: { deal: Deal; notTi
   const [asking, setAsking] = useState<"closed" | "canceled" | null>(null);
 
   async function go(status: DealStatus, said: string) {
-    if (await run(() => updateStatus({ id: deal._id, status }), "The status was not changed. Try again.")) toast.success(said);
+    if (await run(() => updateStatus({ id: deal._id, status }), notDone("The status was not changed."))) toast.success(said);
     setAsking(null);
   }
 
@@ -126,7 +126,7 @@ export function DealDelete({
 
   async function confirm() {
     onDeleting(true);
-    if (await run(() => remove({ id: deal._id }), "The deal was not deleted. Try again.")) {
+    if (await run(() => remove({ id: deal._id }), notDone("The deal was not deleted."))) {
       onDeleted();
       return;
     }
@@ -157,7 +157,7 @@ export function DealDelete({
       <AlertDialog open={asking} onOpenChange={(open) => (open || busy ? undefined : setAsking(false))}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete &ldquo;{deal.propertyAddress}&rdquo;?</AlertDialogTitle>
+            <AlertDialogTitle className="min-w-0 max-w-full break-words">Delete &ldquo;{deal.propertyAddress}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
               {goes} go with it. This cannot be undone. {instead}
             </AlertDialogDescription>

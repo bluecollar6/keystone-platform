@@ -23,6 +23,7 @@ import {
   statusChangeLine,
   statusProblem,
 } from "./lib/deals";
+import { logger } from "./lib/logger";
 import { isRealDate } from "./lib/openHouseVisits";
 
 // A deal is a "transaction" in the code and the database, and a "deal" everywhere a person reads it.
@@ -36,6 +37,8 @@ const REMOVE_DOCUMENTS = 25;
 const REMOVE_ROWS = 200;
 /** How long after a large delete began it is looked at again, in case it stopped. */
 const REMOVE_CHECK_MS = 60 * 60 * 1000;
+/** How long a delete that keeps stopping is started again before it is given up. */
+const REMOVE_GIVE_UP_MS = 24 * 60 * 60 * 1000;
 /** Deals being deleted that a short list reads past, at most, to fill itself. */
 const GONE_PASSED = 100;
 /** The old whole list, until the new screens replace it. */
@@ -348,7 +351,8 @@ export const remove = mutation({
 
 /**
  * An hour after a large delete began: if it stopped part way, start its batches again, and look again in an hour.
- * Nobody can press Delete a second time, because the deal is already out of sight.
+ * Nobody can press Delete a second time, because the deal is already out of sight. After a day of that it stops, and
+ * the workspace is told once.
  */
 export const resumeRemoval = internalMutation({
   args: { id: v.id("transactions") },
@@ -356,6 +360,21 @@ export const resumeRemoval = internalMutation({
   handler: async (ctx, args) => {
     const deal = await ctx.db.get(args.id);
     if (!deal || !isDealGone(deal)) return null;
+    const now = Date.now();
+    if (now - (deal.deletingAt ?? now) >= REMOVE_GIVE_UP_MS) {
+      logger.error("A deal's delete kept stopping and was given up; the workspace has been alerted", {
+        transactionId: deal._id,
+        organizationId: deal.organizationId,
+      });
+      await ctx.db.insert("alerts", {
+        organizationId: deal.organizationId,
+        type: "system",
+        message: DEAL_MESSAGES.notFullyDeleted(deal.propertyAddress),
+        isRead: false,
+        createdAt: now,
+      });
+      return null;
+    }
     await ctx.scheduler.runAfter(0, internal.transactions.removeInBatches, args);
     await ctx.scheduler.runAfter(REMOVE_CHECK_MS, internal.transactions.resumeRemoval, args);
     return null;
