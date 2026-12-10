@@ -6,6 +6,9 @@
 import { formatOfferDate, isRealDate } from "./offers";
 
 export const SHOWINGS_MAX = 300;
+/** The Showings screen (all properties): the most it lists, and the most it reads of each half (ticked to get back to, or not). */
+export const ALL_SHOWINGS_SHOWN = 100;
+export const ALL_SHOWINGS_READ = 300;
 export const SHOWING_LIMITS = { showingAgent: 60, brokerage: 60, feedback: 1000 } as const;
 
 export type Interest = "interested" | "notInterested";

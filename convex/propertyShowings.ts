@@ -2,7 +2,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { SHOWINGS_MAX, cleanShowing, dayAfter, newestFirst, showingProblem, type ShowingTerms } from "./lib/showings";
+import { ALL_SHOWINGS_READ, ALL_SHOWINGS_SHOWN, SHOWINGS_MAX, cleanShowing, dayAfter, newestFirst, showingProblem, type ShowingTerms } from "./lib/showings";
 
 /**
  * The showings logged on a property and what the showing agents said. Anyone in the workspace may read them and make
@@ -78,6 +78,54 @@ export const ids = query({
     await propertyIn(ctx, org._id, args.propertyId);
     const showings = await showingsOf(ctx, args.propertyId);
     return showings.filter((showing) => showing.organizationId === org._id).map((showing) => showing._id);
+  },
+});
+
+/**
+ * The newest showings on every property in use (not archived), for the Showings screen: all of them, or only those
+ * still to get back to. `older`: the list stops before the end, so there may be older ones on the properties.
+ */
+export const acrossProperties = query({
+  args: { toGetBackTo: v.boolean() },
+  returns: v.object({
+    showings: v.array(v.object({ _id: v.id("propertyShowings"), propertyId: v.id("properties"), address: v.string(), ...terms })),
+    older: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    // The workspace's index is split by the tick, so "all" is the newest of each half, put together.
+    const halves = await Promise.all(
+      (args.toGetBackTo ? [true] : [true, false]).map((followUp) =>
+        ctx.db
+          .query("propertyShowings")
+          .withIndex("by_organizationId_and_followUp_and_date_and_time", (q) => q.eq("organizationId", org._id).eq("followUp", followUp))
+          .order("desc")
+          .take(ALL_SHOWINGS_READ + 1),
+      ),
+    );
+    const at = (showing: Doc<"propertyShowings">) => `${showing.date} ${showing.time}`;
+    // Where a half that was cut short ends: past it that half's showings are not known, so the list stops there too.
+    const ends = halves.filter((half) => half.length > ALL_SHOWINGS_READ).map((half) => at(half[ALL_SHOWINGS_READ]));
+    const knownTo = ends.sort().pop();
+
+    const houses = new Map<Id<"properties">, Doc<"properties"> | null>();
+    const showings = [];
+    let older = false;
+    for (const showing of halves.flat().sort(newestFirst)) {
+      if (knownTo !== undefined && at(showing) <= knownTo) {
+        older = true;
+        break;
+      }
+      if (!houses.has(showing.propertyId)) houses.set(showing.propertyId, await ctx.db.get(showing.propertyId));
+      const house = houses.get(showing.propertyId);
+      if (!house || house.organizationId !== org._id || house.archivedAt !== undefined) continue;
+      if (showings.length >= ALL_SHOWINGS_SHOWN) {
+        older = true;
+        break;
+      }
+      showings.push({ _id: showing._id, propertyId: house._id, address: house.address, ...cleanShowing(showing) });
+    }
+    return { showings, older };
   },
 });
 
