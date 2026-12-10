@@ -92,3 +92,21 @@ it("stops at the newest 100 and says so", () => {
   expect(screen.queryByRole("button")).toBeNull();
   expect(screen.getByText("These are the newest 100.")).toBeInTheDocument();
 });
+
+it("the last press says it is loading until the newest 100 are here; nothing on screen is not an answer", () => {
+  for (const limit of [20, 40, 60, 80]) state.byLimit[limit] = found(limit, true);
+  const view = render(ui());
+  for (let press = 0; press < 4; press++) fireEvent.click(screen.getByRole("button", { name: "Show older" }));
+  // 100 asked for and not here yet: the 80 stay, the button says why nothing has changed, and nothing claims 100.
+  expect(state.asked.at(-1)).toMatchObject({ limit: 100 });
+  expect(rows()).toHaveLength(80);
+  const button = screen.getByRole("button", { name: "Loading…" });
+  fireEvent.click(button);
+  expect(state.asked.at(-1)).toMatchObject({ limit: 100 });
+  expect(screen.queryByText(/These are the newest/)).toBeNull();
+  state.byLimit[100] = found(100, true);
+  view.rerender(ui());
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByText("These are the newest 100.")).toBeInTheDocument();
+  expect(rows()[80]).toHaveFocus();
+});

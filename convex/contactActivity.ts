@@ -16,31 +16,92 @@ const activityTypeValidator = v.union(
 
 // ─── Portal client mutations (activity logging) ─────────────────────────────
 
+/** The kinds a visitor's own browser may report. Scans, sign-ins and opened emails are written by the server alone. */
+const portalActivityType = v.union(
+  v.literal("listing_view"),
+  v.literal("search"),
+  v.literal("favorite"),
+  v.literal("showing_request"),
+  v.literal("page_view"),
+);
+
+/** What the search page sends with a search (src/app/(portal)/portal/search). */
+const searchCriteria = v.object({
+  minPrice: v.optional(v.number()),
+  maxPrice: v.optional(v.number()),
+  minBeds: v.optional(v.number()),
+  minBaths: v.optional(v.number()),
+  minSqft: v.optional(v.number()),
+  maxSqft: v.optional(v.number()),
+  propertyTypes: v.optional(v.array(v.string())),
+  keywords: v.optional(v.string()),
+  isNewConstruction: v.optional(v.boolean()),
+  sort: v.optional(v.string()),
+  page: v.optional(v.number()),
+  pageSize: v.optional(v.number()),
+});
+
+const KEYWORDS_MAX = 200;
+const SHORT_MAX = 60;
+const TYPES_MAX = 20;
+
 /**
- * Log a portal activity from the client side.
- * Called asynchronously so it doesn't slow down page loads.
+ * Log what a signed-in visitor did on the website, from their browser. Anyone signed in can call this with anything,
+ * so only the website's own kinds and typed, short fields are taken, and a home's address and price are read from
+ * this workspace's own listing: nothing here lets a visitor write words the agent reads.
  */
 export const logPortalActivity = mutation({
   args: {
-    activityType: activityTypeValidator,
-    sessionId: v.optional(v.string()),
-    metadata: v.optional(v.any()),
+    activityType: portalActivityType,
+    metadata: v.optional(
+      v.object({
+        listingId: v.optional(v.id("listings")),
+        action: v.optional(v.union(v.literal("add"), v.literal("remove"))),
+        requestedDate: v.optional(v.string()),
+        criteria: v.optional(searchCriteria),
+        resultCount: v.optional(v.number()),
+      }),
+    ),
   },
+  returns: v.null(),
   handler: async (ctx, args) => {
-    try {
-      const { contact, org } = await getAuthenticatedPortalClient(ctx);
+    const client = await getAuthenticatedPortalClient(ctx).catch(() => null);
+    if (!client) return null; // Not signed in: nothing to log, and the page goes on.
+    const { contact, org } = client;
 
-      await ctx.db.insert("contactActivity", {
-        organizationId: org._id,
-        contactId: contact._id,
-        activityType: args.activityType,
-        timestamp: Date.now(),
-        sessionId: args.sessionId,
-        metadata: args.metadata,
-      });
-    } catch {
-      // Silently fail if not authenticated — don't block the UI
+    const sent = args.metadata ?? {};
+    let metadata: Record<string, unknown> | undefined;
+    if (args.activityType === "search") {
+      const { criteria, resultCount } = sent;
+      if (
+        (criteria?.keywords?.length ?? 0) > KEYWORDS_MAX ||
+        (criteria?.sort?.length ?? 0) > SHORT_MAX ||
+        (criteria?.propertyTypes?.length ?? 0) > TYPES_MAX ||
+        criteria?.propertyTypes?.some((type) => type.length > SHORT_MAX)
+      ) {
+        throw new Error("Search details are too long");
+      }
+      metadata = { criteria, resultCount };
+    } else if (args.activityType !== "page_view") {
+      const listing = sent.listingId ? await ctx.db.get(sent.listingId) : null;
+      if (!listing || listing.organizationId !== org._id) throw new Error("Listing not found");
+      const home = { listingId: listing._id, address: listing.address };
+      if (args.activityType === "listing_view") metadata = { ...home, price: listing.price };
+      else if (args.activityType === "favorite") metadata = { ...home, action: sent.action ?? "add" };
+      else {
+        if (sent.requestedDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(sent.requestedDate)) throw new Error("Invalid date");
+        metadata = { ...home, requestedDate: sent.requestedDate };
+      }
     }
+
+    await ctx.db.insert("contactActivity", {
+      organizationId: org._id,
+      contactId: contact._id,
+      activityType: args.activityType,
+      timestamp: Date.now(),
+      metadata,
+    });
+    return null;
   },
 });
 
@@ -84,8 +145,9 @@ const ACTIVITY_AT_FIRST = 20;
 const ACTIVITY_MAX = 100;
 
 /**
- * One event in words. `address` is the home as this workspace's own listing has it, never the text a visitor's
- * browser sent; without it the sentence says "a home".
+ * One event in words, never a visitor's own. `address` is the home as this workspace's own listing has it, and without
+ * it the sentence says "a home". An open house's is the one kept at the sign-in, which the server took from the sign-in
+ * link's own listing (http.ts, /public/open-house); no browser can write that kind (logPortalActivity).
  */
 function activityWords(kind: ShownKind, address: string | null, removed: boolean): string {
   const home = address ?? "a home";
@@ -101,7 +163,8 @@ function activityWords(kind: ShownKind, address: string | null, removed: boolean
     case "page_view":
       return "Opened a page on your website";
     case "qr_scan":
-      return "Scanned one of your QR codes";
+      // Anyone can scan it: the code is linked to this person, the scan is not known to be theirs.
+      return "The QR code linked to this person was scanned";
     case "open_house_visit":
       return address ? `Signed in online at your open house at ${address}` : "Signed in online at your open house";
   }

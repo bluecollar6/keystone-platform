@@ -436,8 +436,9 @@ export const addFromPaper = mutation({
       enteredBy: identity.subject,
       createdAt: now,
     });
-    // On the contact's activity, dated the open house day. Its own kind, which scoring gives no weight, and dated
-    // outside the scoring job's look-back: a typed-in sheet never changes a score and never raises an alert.
+    // For the dashboard's recent activity, dated the open house day (the contact page says the visit from its Open houses
+    // list, not its Activity). Its own kind, which scoring gives no weight, and dated outside the scoring job's
+    // look-back: a typed-in sheet never changes a score and never raises an alert.
     await ctx.db.insert("contactActivity", {
       organizationId: org._id,
       contactId,

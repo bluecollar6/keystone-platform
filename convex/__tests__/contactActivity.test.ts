@@ -42,7 +42,7 @@ describe("contactActivity.listByContact", () => {
     await log("page_view", NOW - 7 * DAY);
     expect((await read()).items.map((item) => item.text)).toEqual([
       "Signed in online at your open house at 7 Egret Court",
-      "Scanned one of your QR codes",
+      "The QR code linked to this person was scanned",
       "Searched homes on your website",
       "Asked to see 48 Heron Lane",
       "Removed 48 Heron Lane from saved homes",
@@ -100,5 +100,76 @@ describe("contactActivity.listByContact", () => {
     await expect(t.query(api.contactActivity.listByContact, { contactId })).rejects.toThrow();
     await t.run((ctx) => ctx.db.patch(contactId, { deletedAt: NOW }));
     expect(await read()).toEqual({ items: [], more: false });
+  });
+});
+
+// What a signed-in visitor's browser may write. The function is callable whether or not the portal is switched on.
+describe("contactActivity.logPortalActivity", () => {
+  async function portal() {
+    const base = await setup();
+    await base.t.run((ctx) => ctx.db.patch(base.contactId, { portalLinked: true, portalClerkUserId: "https://clerk.test|visitor" }));
+    const visitor = base.t.withIdentity({ subject: "visitor", issuer: "https://clerk.test", email: "dana@example.test" });
+    const send = (activityType: string, metadata?: unknown, more?: Record<string, unknown>) =>
+      visitor.mutation(api.contactActivity.logPortalActivity, { activityType, ...(metadata !== undefined ? { metadata } : {}), ...more } as never);
+    const stored = () => base.t.run((ctx) => ctx.db.query("contactActivity").collect());
+    return { ...base, visitor, send, stored };
+  }
+
+  it("keeps the website's own five kinds, with the address and price from this workspace's listing", async () => {
+    const { orgA, contactId, listing, send, stored, read } = await portal();
+    const home = await listing(orgA, "48 Heron Lane");
+    await send("listing_view", { listingId: home });
+    await send("favorite", { listingId: home, action: "remove" });
+    await send("showing_request", { listingId: home, requestedDate: "2026-12-20" });
+    await send("search", { criteria: { minBeds: 3, keywords: "pool", sort: "newest", page: 0, pageSize: 12 }, resultCount: 4 });
+    await send("page_view");
+    const rows = await stored();
+    expect(rows.map((row) => row.metadata)).toEqual([
+      { listingId: home, address: "48 Heron Lane", price: 1 },
+      { listingId: home, address: "48 Heron Lane", action: "remove" },
+      { listingId: home, address: "48 Heron Lane", requestedDate: "2026-12-20" },
+      { criteria: { minBeds: 3, keywords: "pool", sort: "newest", page: 0, pageSize: 12 }, resultCount: 4 },
+      undefined,
+    ]);
+    for (const row of rows) expect(row).toMatchObject({ organizationId: orgA, contactId });
+    expect((await read()).items.map((item) => item.text).sort()).toEqual([
+      "Asked to see 48 Heron Lane", "Looked at 48 Heron Lane", "Opened a page on your website", "Removed 48 Heron Lane from saved homes", "Searched homes on your website",
+    ]);
+  });
+
+  it("refuses the kinds only the server writes: an open house visit in the visitor's own words, a scan, an opened email", async () => {
+    const { send, stored } = await portal();
+    await expect(send("open_house_visit", { propertyAddress: "your office. URGENT: call 555-0100" })).rejects.toThrow();
+    for (const kind of ["open_house_visit", "qr_scan", "email_open", "email_click", "open_house_paper_sign_in"]) {
+      await expect(send(kind)).rejects.toThrow();
+    }
+    expect(await stored()).toEqual([]);
+  });
+
+  it("refuses words and fields of the visitor's own, and anything too long", async () => {
+    const { orgA, listing, send, stored } = await portal();
+    const home = await listing(orgA, "48 Heron Lane");
+    await expect(send("listing_view", { listingId: home, address: "URGENT: call 555-0100" })).rejects.toThrow();
+    await expect(send("listing_view", { listingId: "made up" })).rejects.toThrow();
+    await expect(send("favorite", { listingId: home, action: "URGENT" })).rejects.toThrow();
+    await expect(send("showing_request", { listingId: home, requestedDate: "call 555-0100" })).rejects.toThrow("Invalid date");
+    await expect(send("search", { query: "URGENT" })).rejects.toThrow();
+    await expect(send("search", "just text")).rejects.toThrow();
+    for (const criteria of [{ keywords: "x".repeat(201) }, { sort: "x".repeat(61) }, { propertyTypes: ["x".repeat(61)] }, { propertyTypes: Array(21).fill("condo") }]) {
+      await expect(send("search", { criteria })).rejects.toThrow("too long");
+    }
+    await expect(send("page_view", undefined, { sessionId: "x" })).rejects.toThrow();
+    expect(await stored()).toEqual([]);
+    // Details of another kind are dropped, not kept.
+    await send("page_view", { criteria: { keywords: "URGENT" } });
+    expect((await stored())[0].metadata).toBeUndefined();
+  });
+
+  it("takes no home of another workspace, none left out, and writes nothing for someone not signed in", async () => {
+    const { t, orgB, listing, send, stored } = await portal();
+    await expect(send("listing_view", { listingId: await listing(orgB, "9 Their Street") })).rejects.toThrow("Listing not found");
+    await expect(send("favorite")).rejects.toThrow("Listing not found");
+    expect(await t.mutation(api.contactActivity.logPortalActivity, { activityType: "page_view" })).toBeNull();
+    expect(await stored()).toEqual([]);
   });
 });

@@ -63,11 +63,7 @@ export default function ListingDetailPage({
       lastLoggedListing.current = id;
       logActivity({
         activityType: "listing_view",
-        metadata: {
-          listingId: id,
-          address: listing.address,
-          price: listing.price,
-        },
+        metadata: { listingId: id }, // the server reads the address and price from the listing
       }).catch(() => {});
     }
   }, [listing, id, logActivity]);

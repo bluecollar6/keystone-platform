@@ -72,7 +72,7 @@ export function ContactActivity({ contactId }: { contactId: Id<"contacts"> }) {
           </li>
         ))}
       </ol>
-      {shown.more && limit < MOST ? (
+      {shown.more && (limit < MOST || loading) ? (
         <Button
           ref={button}
           type="button"
