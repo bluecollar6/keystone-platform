@@ -56,8 +56,10 @@ async function setup() {
   const orgB = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
   await t.run(async (ctx) => {
     await ctx.db.insert("users", {
-      organizationId: orgA, clerkUserId: "user_test_default", role: "owner", name: "Sam Agent", email: "sam@example.test", createdAt: 1,
+      organizationId: orgA, clerkUserId: "user_test_default", role: "owner", name: "Sam Agent", email: "sam-signs-in@example.test", createdAt: 1,
     });
+    // The email the owner chose to print (Personalize), which is not the one they sign in with.
+    await ctx.db.insert("agentStyles", { organizationId: orgA, clerkUserId: "user_test_default", email: "sam@example.test", updatedAt: 1 });
   });
   const dana = await createTestContact(t, orgA, { primaryName: "Dana Seller", primaryEmail: "dana@example.com" });
   // The same person entered twice: the stop belongs to the address.
@@ -157,6 +159,28 @@ describe("the unsubscribe page", () => {
     expect((await oneClick(t, token, oneClickForm())).status).toBe(200);
     expect(await allRows(t)).toEqual([]);
     expect(await flag(t, dana)).toBe(false);
+  });
+
+  it("offers only the email the owner saved in Personalize: never a sign-in email, another member's, or another workspace's", async () => {
+    const { t, orgA, orgB, dana, asA } = await setup();
+    const token = await tokenFor(dana);
+    await asA.mutation(api.emailOptOut.stop, { contactId: dana });
+    const offered = async () => {
+      const page = await t.query(api.unsubscribe.lookup, { token });
+      return "contactEmail" in page ? page.contactEmail : "not offered here";
+    };
+    expect(await offered()).toBe("sam@example.test");
+    await t.run(async (ctx) => {
+      const saved = await ctx.db.query("agentStyles").first();
+      await ctx.db.patch(saved!._id, { email: undefined });
+      await ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_two", role: "agent", name: "Two", email: "two@example.test", createdAt: 1 });
+      await ctx.db.insert("agentStyles", { organizationId: orgA, clerkUserId: "user_two", email: "two-prints@example.test", updatedAt: 1 });
+      await ctx.db.insert("agentStyles", { organizationId: orgB, clerkUserId: "user_test_default", email: "elsewhere@example.test", updatedAt: 1 });
+    });
+    expect(await offered()).toBeNull();
+    // The same on the other dead end: the contact's address has changed since.
+    await t.run((ctx) => ctx.db.patch(dana, { primaryEmail: "new@example.com" }));
+    expect(await offered()).toBeNull();
   });
 
   it("forged, other-secret and malformed links get the same answer, with nothing read or written", async () => {

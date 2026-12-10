@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc } from "./_generated/dataModel";
 import { incrementUsage } from "./communications";
+import { styleOf } from "./personalize";
 import {
   agentMayAsk,
   cleanAddress,
@@ -38,8 +39,6 @@ import { logger } from "./lib/logger";
 
 /** Bound on the contact's sent emails read to find which address an older link went to. */
 const SENT_ROWS_READ = 50;
-/** Bound on the members read to find the workspace's own contact email. */
-const MEMBERS_READ = 50;
 
 const nullableEmail = v.union(v.string(), v.null());
 const pageState = v.union(
@@ -61,14 +60,13 @@ const pageState = v.union(
   v.object({ state: v.literal("spam"), orgName: v.string(), address: v.string(), fromThisAddress: v.boolean() }),
 );
 
-/** The workspace's own contact email (the owner's, as {{agentEmail}}), offered on dead ends; null when none is on file. */
-async function workspaceEmail(ctx: QueryCtx, organizationId: Id<"organizations">): Promise<string | null> {
-  const members = await ctx.db
-    .query("users")
-    .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))
-    .take(MEMBERS_READ);
-  const owner = members.find((member) => member.role === "owner") ?? members[0];
-  const email = owner?.email?.trim();
+/**
+ * The email to write to, offered on dead ends: only the one the owner saved in Personalize, which is what they print
+ * on their flyers. Never the address anyone signs in with: this page is open to whoever holds the link. Null when the
+ * owner saved none.
+ */
+async function workspaceEmail(ctx: QueryCtx, org: Doc<"organizations">): Promise<string | null> {
+  const email = (await styleOf(ctx, org._id, org.ownerId))?.email?.trim();
   return email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
 }
 
@@ -119,7 +117,7 @@ async function addressState(ctx: QueryCtx, org: Doc<"organizations">, address: s
   if (!read?.stopped) return { state: "subscribed" as const, orgName, address: masked };
   if (read.personHold === "spam") return { state: "spam" as const, orgName, address: masked, fromThisAddress: true };
   if (read.personHold === "link") return { state: "unsubscribed" as const, orgName, address: masked, canAskAgain: false, againWorks: againWorks() };
-  return { state: "agent" as const, orgName, address: masked, linkOnTop: false, contactEmail: await workspaceEmail(ctx, org._id) };
+  return { state: "agent" as const, orgName, address: masked, linkOnTop: false, contactEmail: await workspaceEmail(ctx, org) };
 }
 
 /** What the page shows for this contact now, and who can change it. */
@@ -140,7 +138,7 @@ async function stateFor(ctx: QueryCtx, contact: Doc<"contacts">, org: Doc<"organ
     orgName,
     address,
     linkOnTop: state.lock === "link",
-    contactEmail: await workspaceEmail(ctx, org._id),
+    contactEmail: await workspaceEmail(ctx, org),
   };
 }
 
@@ -155,7 +153,7 @@ export const lookup = query({
     if (!found.matches) {
       const address = await sentAddress(ctx, found.contact, found.claim);
       if (address) return await addressState(ctx, found.org, address);
-      return { state: "moved" as const, orgName: found.org.name, contactEmail: await workspaceEmail(ctx, found.org._id) };
+      return { state: "moved" as const, orgName: found.org.name, contactEmail: await workspaceEmail(ctx, found.org) };
     }
     return await stateFor(ctx, found.contact, found.org);
   },
