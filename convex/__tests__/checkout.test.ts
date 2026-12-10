@@ -30,3 +30,35 @@ it("directs an existing subscriber to the billing portal", async () => {
   expect(result.url).toBe("https://billing.example.test");
   expect(mocks.create).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["still running", 86_400_000, 14],
+  ["that ran out", -86_400_000, undefined],
+])("a trial %s: checkout gives a free trial only to the first", async (_, fromNow, days) => {
+  vi.stubEnv("STRIPE_SECRET_KEY", "test");
+  vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.example.test");
+  vi.stubEnv("STRIPE_PRICE_SOLO_MONTHLY", "price_solo");
+  mocks.create.mockResolvedValue({ url: "https://checkout.stripe.test/session" });
+  const t = createTestConvex();
+  const org = await createTestOrg(t, { clerkOrgId: "trial" });
+  await t.run((ctx) => ctx.db.patch(org, { status: "trialing", trialEndsAt: Date.now() + fromNow, stripeCustomerId: undefined }));
+  await t.withIdentity(makeIdentity("trial")).action(api.stripeActions.createCheckoutSession, { tier: "solo" });
+  expect(mocks.create.mock.calls[0][0].subscription_data.trial_period_days).toBe(days);
+});
+
+it.each(["createCheckoutSession", "createPortalSession", "ensureStripeCustomer"] as const)(
+  "with no payment account on the server, %s refuses in plain words and changes nothing", async (name) => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
+    const t = createTestConvex();
+    const org = await createTestOrg(t, { clerkOrgId: "none" });
+    const row = () => t.run((ctx) => ctx.db.get(org));
+    const before = await row();
+    const user = t.withIdentity(makeIdentity("none"));
+    const call = name === "createCheckoutSession" ? user.action(api.stripeActions[name], { tier: "solo" }) : user.action(api.stripeActions[name], {});
+    const problem = await call.then(() => "", (error: Error) => error.message);
+    expect(problem).toContain("You are not being charged");
+    expect(problem).not.toMatch(/STRIPE|\$/);
+    expect(await row()).toEqual(before);
+    expect(mocks.create).not.toHaveBeenCalled();
+  },
+);

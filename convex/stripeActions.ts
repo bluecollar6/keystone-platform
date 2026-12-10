@@ -2,7 +2,7 @@
 
 import { action } from "./_generated/server";
 import { internal as _internal } from "./_generated/api";
-import { checkoutSelection } from "./lib/billingCatalog";
+import { BILLING_NOT_SET_UP, billingSetUp, checkoutSelection, trialPassed } from "./lib/billingCatalog";
 import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
 
@@ -22,6 +22,7 @@ export const createCheckoutSession = action({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!billingSetUp()) throw new Error(BILLING_NOT_SET_UP);
 
     const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
@@ -34,7 +35,7 @@ export const createCheckoutSession = action({
 
     const Stripe = (await import("stripe")).default;
     const secretKey = process.env.STRIPE_SECRET_KEY;
-    if (!secretKey) throw new Error("STRIPE_SECRET_KEY not set");
+    if (!secretKey) throw new Error(BILLING_NOT_SET_UP);
 
     const stripe = new Stripe(secretKey);
 
@@ -52,7 +53,8 @@ export const createCheckoutSession = action({
     }
     const selection = checkoutSelection(args);
 
-    const isEligibleForTrial = !org.stripeCustomerId && org.status === "trialing";
+    // A trial that has run out is not given again at checkout.
+    const isEligibleForTrial = !org.stripeCustomerId && org.status === "trialing" && !trialPassed(org);
 
     const expires: number = await ctx.runMutation(internal.stripe.reserveCheckout, {
       organizationId: org._id, selection: JSON.stringify(selection.lineItems),
@@ -125,6 +127,7 @@ export const ensureStripeCustomer = action({
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!billingSetUp()) throw new Error(BILLING_NOT_SET_UP);
 
     const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) return { status: "no_org" as const };
@@ -147,12 +150,8 @@ export const ensureStripeCustomer = action({
     });
 
     try {
-      // Check if Stripe is configured — if no secret key, use bypass mode
       const secretKey = process.env.STRIPE_SECRET_KEY;
-      if (!secretKey) {
-        await ctx.runMutation(internal.stripe.setStripeSetupInProgress, { organizationId: org._id, inProgress: false });
-        return { status: "not_configured" as const };
-      }
+      if (!secretKey) throw new Error(BILLING_NOT_SET_UP);
 
       const Stripe = (await import("stripe")).default;
       const stripe = new Stripe(secretKey);
@@ -193,6 +192,7 @@ export const createPortalSession = action({
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!billingSetUp()) throw new Error(BILLING_NOT_SET_UP);
 
     const clerkOrgId = getClerkClaims(identity).orgId;
     if (!clerkOrgId) throw new Error("No organization selected");
@@ -209,7 +209,7 @@ export const createPortalSession = action({
 
     const Stripe = (await import("stripe")).default;
     const secretKey = process.env.STRIPE_SECRET_KEY;
-    if (!secretKey) throw new Error("STRIPE_SECRET_KEY not set");
+    if (!secretKey) throw new Error(BILLING_NOT_SET_UP);
 
     const stripe = new Stripe(secretKey);
     const baseUrl =

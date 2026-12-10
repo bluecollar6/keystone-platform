@@ -8,6 +8,7 @@ import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { toast } from "sonner";
+import { standingWords } from "@/lib/trial-words";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -119,7 +120,7 @@ export default function OrgDetailPage({
         <span
           className={`inline-flex h-5 items-center rounded-sm px-2 text-xs font-medium ${statusColors[org.status] ?? "bg-muted text-muted-foreground"}`}
         >
-          {org.status}
+          {standingWords(org)}
         </span>
       </div>
 
@@ -141,7 +142,7 @@ export default function OrgDetailPage({
               <span className="capitalize font-medium">{org.tier}</span>
             }
           />
-          <DetailRow label="Status" value={org.status} />
+          <DetailRow label="Status" value={standingWords(org)} />
           <DetailRow label="Subdomain" value={org.subdomain} />
           <DetailRow
             label="Custom Domain"
@@ -173,7 +174,7 @@ export default function OrgDetailPage({
             value={org.stripeSubscriptionId ?? "—"}
           />
           <DetailRow
-            label="Trial Ends"
+            label="Last day of trial"
             value={formatDate(org.trialEndsAt)}
           />
           <DetailRow label="Created" value={formatDate(org.createdAt)} />

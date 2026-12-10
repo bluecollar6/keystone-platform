@@ -30,9 +30,8 @@ const api = _api as any;
 
 const SETTINGS_SECTIONS = [
   {
-    title: "Billing & Usage",
-    description:
-      "Manage your subscription, view usage, and update payment methods.",
+    title: "What you have sent this month",
+    description: "How many emails and texts have gone to your clients.",
     href: "/dashboard/settings/billing",
     icon: CreditCard,
   },

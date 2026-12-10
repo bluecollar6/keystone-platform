@@ -9,6 +9,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Input } from "@/components/ui/input"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
+import { standingWords } from "@/lib/trial-words";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -38,7 +39,7 @@ export default function OrganizationsPage() {
 
   const formatDate = (ts: number) => new Date(ts).toLocaleDateString();
 
-  const statusBadge = (status: string) => {
+  const statusBadge = (org: { status: string; trialEndsAt?: number }) => {
     const colors: Record<string, string> = {
       active: "bg-success-container text-success",
       trialing: "bg-info-container text-info",
@@ -46,8 +47,8 @@ export default function OrganizationsPage() {
       canceled: "bg-error-container text-error",
     };
     return (
-      <Badge className={`rounded-sm ${colors[status] ?? "bg-muted text-muted-foreground"}`}>
-        {status}
+      <Badge className={`rounded-sm ${colors[org.status] ?? "bg-muted text-muted-foreground"}`}>
+        {standingWords(org)}
       </Badge>
     );
   };
@@ -98,7 +99,7 @@ export default function OrganizationsPage() {
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
             <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="trialing">Trialing</SelectItem>
+            <SelectItem value="trialing">On trial, or trial ended</SelectItem>
             <SelectItem value="past_due">Past Due</SelectItem>
             <SelectItem value="canceled">Canceled</SelectItem>
           </SelectContent>
@@ -154,7 +155,7 @@ export default function OrganizationsPage() {
                   {org.subdomain}
                 </TableCell>
                 <TableCell>{tierBadge(org.tier)}</TableCell>
-                <TableCell>{statusBadge(org.status)}</TableCell>
+                <TableCell>{statusBadge(org)}</TableCell>
                 <TableCell className="text-muted-foreground">
                   {org.customDomain ?? "—"}
                   {org.customDomain && org.customDomainVerified && (

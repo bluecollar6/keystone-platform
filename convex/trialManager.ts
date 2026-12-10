@@ -2,7 +2,7 @@ import { internalAction, internalMutation } from "./_generated/server";
 import { internal as _internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { billingSetUp } from "./lib/billingCatalog";
+import { billingSetUp, endedUnpaid } from "./lib/billingCatalog";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
@@ -47,8 +47,7 @@ export const expireTrials = internalMutation({
 });
 
 /** Past due only because the trial ran out: every other way there (a payment that failed) leaves a Stripe customer. */
-const onlyTrialEnded = (org: Doc<"organizations">) =>
-  org.status === "past_due" && !org.stripeCustomerId && !org.stripeSubscriptionId && org.trialEndsAt !== undefined && org.trialEndsAt < Date.now();
+const onlyTrialEnded = (org: Doc<"organizations">) => org.status === "past_due" && endedUnpaid(org);
 
 /** Workspaces looked through in one go. */
 const WORKSPACES_PER_RUN = 100;
