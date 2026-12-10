@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { serverMessage } from "@/lib/server-message";
-import { unknownMergeFields } from "../../../../../convex/lib/mergeFields";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
 import { type Id } from "../../../../../convex/_generated/dataModel";
@@ -39,7 +38,7 @@ type Step = {
   channel: "email" | "sms";
 };
 
-type TemplateSummary = { _id: Id<"emailTemplates">; name: string; subject: string; body: string };
+type TemplateSummary = { _id: Id<"emailTemplates">; name: string; subject: string; cannotFill: string[] };
 
 /** "{{a}}", "{{a}} and {{b}}", "{{a}}, {{b}} and {{c}}". */
 function listFields(fields: string[]): string {
@@ -53,7 +52,7 @@ function listFields(fields: string[]): string {
  */
 function WaitingTemplateNote({ template }: { template: TemplateSummary | undefined }) {
   if (!template) return null;
-  const unknown = unknownMergeFields(template.subject, template.body);
+  const unknown = template.cannotFill;
   if (unknown.length === 0) return null;
   return (
     <p className="text-xs text-error">
@@ -67,7 +66,7 @@ function WaitingTemplateNote({ template }: { template: TemplateSummary | undefin
 
 export default function CampaignsPage() {
   const campaigns = useAuthedQuery(api.campaigns.list);
-  const templates = useAuthedQuery(api.templates.list, {});
+  const templates = (useAuthedQuery(api.templates.list, {}) as { templates: TemplateSummary[] } | undefined)?.templates;
   const createCampaign = useMutation(api.campaigns.create);
   const toggleActive = useMutation(api.campaigns.toggleActive);
 
@@ -97,7 +96,7 @@ export default function CampaignsPage() {
   };
 
   const templateById = (id: Id<"emailTemplates">) =>
-    (templates as TemplateSummary[] | undefined)?.find((template) => template._id === id);
+    templates?.find((template) => template._id === id);
 
   const handleCreate = async () => {
     if (!name.trim() || steps.length === 0) return;
@@ -174,8 +173,7 @@ export default function CampaignsPage() {
                   <Select value={step.templateId} onValueChange={(v) => updateStep(index, { templateId: v as Id<"emailTemplates"> })}>
                     <SelectTrigger className="flex-1" aria-label={`Template for step ${index + 1}`}><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                      {templates?.map((t: any) => <SelectItem key={t._id} value={t._id}>{t.name}</SelectItem>)}
+                      {templates?.map((t) => <SelectItem key={t._id} value={t._id}>{t.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
 

@@ -329,7 +329,7 @@ describe("Phase 2: templates CRUD", () => {
     expect(updated!.body).toBe("<p>Hello {{firstName}}, welcome aboard.</p>");
 
     // List
-    const templates = await asOrgA.query(api.templates.list, {});
+    const { templates } = await asOrgA.query(api.templates.list, {});
     expect(templates).toHaveLength(1);
   });
 
@@ -346,7 +346,7 @@ describe("Phase 2: templates CRUD", () => {
 
     await asOrgA.mutation(api.templates.remove, { id: templateId });
 
-    const templates = await asOrgA.query(api.templates.list, {});
+    const { templates } = await asOrgA.query(api.templates.list, {});
     expect(templates).toHaveLength(0);
   });
 
@@ -373,7 +373,7 @@ describe("Phase 2: templates CRUD", () => {
     // Should block deletion
     await expect(
       asOrgA.mutation(api.templates.remove, { id: templateId })
-    ).rejects.toThrow("Template is used in active campaign");
+    ).rejects.toThrow('This template is used in the campaign "Buyer Drip". Choose another template there first, then delete it.');
   });
 });
 
@@ -575,11 +575,11 @@ describe("Phase 2: Multi-tenant isolation", () => {
       body: "B",
     });
 
-    const aTemplates = await asOrgA.query(api.templates.list, {});
+    const aTemplates = (await asOrgA.query(api.templates.list, {})).templates;
     expect(aTemplates).toHaveLength(1);
     expect(aTemplates[0].name).toBe("A Template");
 
-    const bTemplates = await asOrgB.query(api.templates.list, {});
+    const bTemplates = (await asOrgB.query(api.templates.list, {})).templates;
     expect(bTemplates).toHaveLength(1);
     expect(bTemplates[0].name).toBe("B Template");
   });

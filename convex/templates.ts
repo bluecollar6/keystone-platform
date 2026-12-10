@@ -1,7 +1,20 @@
-import { query, mutation } from "./_generated/server";
+import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { fillMergeFields, MERGE_FIELD_SAMPLES, refuseUnknownMergeFields } from "./lib/mergeFields";
+import { fillMergeFields, MERGE_FIELD_SAMPLES, refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
+import {
+  CAMPAIGNS_READ,
+  TEMPLATE_CHANGED_WHILE_SAVING,
+  TEMPLATES_MAX,
+  templateProblem,
+  templateVersion,
+  usedInWords,
+} from "./lib/templateText";
+
+// With bodies capped at 50,000 bytes, reading all TEMPLATES_MAX (100) templates is at most about 5 MB (Convex allows
+// 16 MiB a call).
+export { CAMPAIGNS_READ, TEMPLATES_MAX };
 
 /**
  * Supported template variables and their sample values for preview (the one
@@ -45,7 +58,39 @@ export function substituteVariables(
 }
 
 /**
- * List email templates for the org, optionally filtered by category.
+ * The campaigns using each template, by name, from one bounded read of the workspace's campaigns (at most 501 small
+ * rows). `complete` is false when the workspace has more campaigns than were read.
+ */
+async function campaignsByTemplate(ctx: QueryCtx | MutationCtx, organizationId: Id<"organizations">) {
+  const campaigns = await ctx.db
+    .query("dripCampaigns")
+    .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))
+    .take(CAMPAIGNS_READ + 1);
+  const used = new Map<string, string[]>();
+  for (const campaign of campaigns.slice(0, CAMPAIGNS_READ)) {
+    for (const templateId of new Set(campaign.steps.map((step) => step.templateId))) {
+      used.set(templateId, [...(used.get(templateId) ?? []), campaign.name]);
+    }
+  }
+  return { used, complete: campaigns.length <= CAMPAIGNS_READ };
+}
+
+/** The campaigns that use one template, every one of them (a delete must never miss one). */
+async function campaignsUsing(ctx: MutationCtx, organizationId: Id<"organizations">, templateId: Id<"emailTemplates">) {
+  const names: string[] = [];
+  for await (const campaign of ctx.db
+    .query("dripCampaigns")
+    .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))) {
+    if (campaign.steps.some((step) => step.templateId === templateId)) names.push(campaign.name);
+  }
+  return names;
+}
+
+/**
+ * The workspace's email templates, newest first, without their bodies (no list shows them): each with the names of
+ * the campaigns that use it (so the screen can say why one cannot be deleted before anyone tries) and the merge
+ * fields it uses that cannot be filled in (so Campaigns can say which steps wait). `full` says no more can be added;
+ * `usedInComplete` is false when there were more campaigns than were read. `category` still filters, for older callers.
  */
 export const list = query({
   args: {
@@ -61,18 +106,29 @@ export const list = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    let templates = await ctx.db
+    const kept = await ctx.db
       .query("emailTemplates")
       .withIndex("by_organizationId", (q) =>
         q.eq("organizationId", org._id)
       )
-      .collect();
+      .order("desc")
+      .take(TEMPLATES_MAX);
+    const templates = args.category ? kept.filter((t) => t.category === args.category) : kept;
 
-    if (args.category) {
-      templates = templates.filter((t) => t.category === args.category);
-    }
-
-    return templates;
+    const { used, complete } = await campaignsByTemplate(ctx, org._id);
+    return {
+      templates: templates.map((template) => ({
+        _id: template._id,
+        _creationTime: template._creationTime,
+        name: template.name,
+        subject: template.subject,
+        createdAt: template.createdAt,
+        usedIn: used.get(template._id) ?? [],
+        cannotFill: unknownMergeFields(template.subject, template.body),
+      })),
+      full: kept.length >= TEMPLATES_MAX,
+      usedInComplete: complete,
+    };
   },
 });
 
@@ -109,13 +165,19 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
+    refuseProblems({ name: args.name, subject: args.subject, body: args.body });
     // A field nothing can fill would stop every drip step that uses this template, so it is refused here.
     refuseUnknownMergeFields(args.subject, args.body);
+    const kept = await ctx.db
+      .query("emailTemplates")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .take(TEMPLATES_MAX);
+    if (kept.length >= TEMPLATES_MAX) throw new Error(`You have ${TEMPLATES_MAX} templates, the most there can be. Delete one you no longer use first.`);
 
     return await ctx.db.insert("emailTemplates", {
       organizationId: org._id,
-      name: args.name,
-      subject: args.subject,
+      name: args.name.trim(),
+      subject: args.subject.trim(),
       body: args.body,
       category: args.category,
       variables: args.variables,
@@ -142,6 +204,8 @@ export const update = mutation({
       )
     ),
     variables: v.optional(v.array(v.string())),
+    /** templateVersion of the saved template the change was made on: refused if it has been saved since. */
+    basedOn: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
@@ -149,21 +213,28 @@ export const update = mutation({
     if (!template || template.organizationId !== org._id) {
       throw new Error("Template not found");
     }
+    if (args.basedOn !== undefined && args.basedOn !== templateVersion(template)) {
+      throw new Error(TEMPLATE_CHANGED_WHILE_SAVING);
+    }
+    refuseProblems({ name: args.name, subject: args.subject, body: args.body });
     refuseUnknownMergeFields(args.subject ?? "", args.body ?? "");
 
-    const { id: _id, ...updates } = args;
+    const { id: _id, basedOn: _basedOn, ...updates } = args;
     // Filter out undefined values
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
     }
+    if (args.name !== undefined) patch.name = args.name.trim();
+    if (args.subject !== undefined) patch.subject = args.subject.trim();
 
     await ctx.db.patch(args.id, patch);
   },
 });
 
 /**
- * Delete an email template (with safety check for active campaigns).
+ * Delete an email template. Never one a campaign uses, running or paused: its step would point at nothing and that
+ * campaign would stop there without a word.
  */
 export const remove = mutation({
   args: { id: v.id("emailTemplates") },
@@ -174,24 +245,23 @@ export const remove = mutation({
       throw new Error("Template not found");
     }
 
-    // Check if used in any active campaign
-    const campaigns = await ctx.db
-      .query("dripCampaigns")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
-      .collect();
-
-    const usedInCampaign = campaigns.find(
-      (c) => c.isActive && c.steps.some((s) => s.templateId === args.id)
-    );
-
-    if (usedInCampaign) {
+    const usedIn = await campaignsUsing(ctx, org._id, args.id);
+    if (usedIn.length > 0) {
       throw new Error(
-        `Template is used in active campaign "${usedInCampaign.name}". Deactivate the campaign first.`
+        `This template is used in ${usedIn.length === 1 ? "the campaign" : "the campaigns"} ${usedInWords(usedIn.map((name) => `"${name}"`))}. Choose another template there first, then delete it.`
       );
     }
 
     await ctx.db.delete(args.id);
   },
 });
+
+/** Each given field's problem, refused in plain words (a field not given is left as it is). */
+function refuseProblems(fields: { name?: string; subject?: string; body?: string }) {
+  for (const field of ["name", "subject", "body"] as const) {
+    const value = fields[field];
+    if (value === undefined) continue;
+    const problem = templateProblem(field, value);
+    if (problem) throw new Error(problem);
+  }
+}

@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import { api } from "../_generated/api";
+import { TEMPLATES_MAX } from "../templates";
+import {
+  byteSize,
+  CAMPAIGNS_READ,
+  TEMPLATE_CHANGED_WHILE_SAVING,
+  TEMPLATE_LIMITS,
+  templateProblem,
+  templateVersion,
+  usedInWords,
+} from "../lib/templateText";
+import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+
+async function setup() {
+  const t = createTestConvex();
+  const orgA = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
+  await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+  await t.run(async (ctx) => {
+    await ctx.db.insert("users", {
+      organizationId: orgA, clerkUserId: "user_helper", role: "assistant", name: "Helper", email: "h@example.test", createdAt: 1,
+    });
+  });
+  return {
+    t,
+    orgA,
+    owner: t.withIdentity(makeIdentity("org_a")),
+    helper: t.withIdentity(makeIdentity("org_a", "user_helper")),
+    stranger: t.withIdentity(makeIdentity("org_b", "user_b")),
+  };
+}
+const write = { name: "Welcome", subject: "Hi {{firstName}}", body: "<p>Hello</p>" };
+const long = (n: number) => "a".repeat(n);
+
+describe("H2: email templates", () => {
+  it("names and subjects are saved trimmed; empty or over-long ones are refused in plain words, on create and on edit", async () => {
+    const { t, owner } = await setup();
+    const id = await owner.mutation(api.templates.create, { ...write, name: "  Welcome  ", subject: " Hi {{firstName}} " });
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ name: "Welcome", subject: "Hi {{firstName}}" });
+    await expect(owner.mutation(api.templates.create, { ...write, name: "   " })).rejects.toThrow("Give the template a name.");
+    await expect(owner.mutation(api.templates.create, { ...write, subject: "" })).rejects.toThrow("Write the subject line.");
+    await expect(owner.mutation(api.templates.create, { ...write, body: "<p> </p>" })).rejects.toThrow("Write the email.");
+    await expect(owner.mutation(api.templates.create, { ...write, name: long(TEMPLATE_LIMITS.name + 1) })).rejects.toThrow("Keep the name to 100 characters.");
+    await expect(owner.mutation(api.templates.create, { ...write, subject: long(TEMPLATE_LIMITS.subject + 1) })).rejects.toThrow("Keep the subject to 200 characters.");
+    // The body's cap is on the stored HTML.
+    const html = (n: number) => `<p>${long(n - 7)}</p>`;
+    await owner.mutation(api.templates.create, { ...write, body: html(TEMPLATE_LIMITS.body) });
+    await expect(owner.mutation(api.templates.create, { ...write, body: html(TEMPLATE_LIMITS.body + 1) })).rejects.toThrow("The email is too long.");
+    // On edit too: an emptied name is refused, and a name given is trimmed; what is not given stays.
+    await expect(owner.mutation(api.templates.update, { id, name: "" })).rejects.toThrow("Give the template a name.");
+    await owner.mutation(api.templates.update, { id, name: " Welcome back " });
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ name: "Welcome back", subject: "Hi {{firstName}}", body: "<p>Hello</p>" });
+  });
+
+  it("a template in a campaign cannot be deleted, running or paused; the list names the campaigns first", async () => {
+    const { t, owner } = await setup();
+    const id = await owner.mutation(api.templates.create, write);
+    const spare = await owner.mutation(api.templates.create, { ...write, name: "Spare" });
+    const paused = await owner.mutation(api.campaigns.create, { name: "Buyer drip", steps: [{ delayDays: 1, templateId: id, channel: "email" }] });
+    // Paused (never switched on): still refused.
+    await expect(owner.mutation(api.templates.remove, { id })).rejects.toThrow(
+      'This template is used in the campaign "Buyer drip". Choose another template there first, then delete it.',
+    );
+    for (const name of ["Seller drip", "Past clients", "Sphere", "Open house"]) {
+      await owner.mutation(api.campaigns.create, { name, steps: [{ delayDays: 1, templateId: id, channel: "email" }, { delayDays: 2, templateId: id, channel: "email" }] });
+    }
+    await owner.mutation(api.campaigns.toggleActive, { id: paused });
+    await expect(owner.mutation(api.templates.remove, { id })).rejects.toThrow(
+      'This template is used in the campaigns "Buyer drip", "Seller drip" and 3 more. Choose another template there first, then delete it.',
+    );
+    const listed = (await owner.query(api.templates.list, {})).templates;
+    // Newest first; each campaign named once, however many of its steps use it.
+    expect(listed.map((row) => [row.name, row.usedIn])).toEqual([
+      ["Spare", []],
+      ["Welcome", ["Buyer drip", "Seller drip", "Past clients", "Sphere", "Open house"]],
+    ]);
+    await owner.mutation(api.templates.remove, { id: spare });
+    expect(await t.run((ctx) => ctx.db.get(spare))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(id))).not.toBeNull();
+  });
+
+  it("someone who may not edit can read but not change; another workspace sees and changes nothing", async () => {
+    const { owner, helper, stranger } = await setup();
+    const id = await owner.mutation(api.templates.create, write);
+    expect((await helper.query(api.templates.list, {})).templates.map((row) => row.name)).toEqual(["Welcome"]);
+    expect(await helper.query(api.templates.get, { id })).toMatchObject({ name: "Welcome" });
+    await expect(helper.mutation(api.templates.create, write)).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.templates.update, { id, name: "X" })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.templates.remove, { id })).rejects.toThrow("insufficient");
+    expect((await stranger.query(api.templates.list, {})).templates).toEqual([]);
+    expect(await stranger.query(api.templates.get, { id })).toBeNull();
+    await expect(stranger.mutation(api.templates.update, { id, name: "X" })).rejects.toThrow("Template not found");
+    await expect(stranger.mutation(api.templates.remove, { id })).rejects.toThrow("Template not found");
+  });
+
+  it(`at ${TEMPLATES_MAX} templates a new one is refused, so the list always shows every one`, async () => {
+    const { t, orgA, owner } = await setup();
+    await t.run(async (ctx) => {
+      for (let at = 0; at < TEMPLATES_MAX; at++) {
+        await ctx.db.insert("emailTemplates", { organizationId: orgA, ...write, name: `T${at}`, createdAt: at });
+      }
+    });
+    await expect(owner.mutation(api.templates.create, write)).rejects.toThrow(`You have ${TEMPLATES_MAX} templates`);
+    const listed = await owner.query(api.templates.list, {});
+    expect(listed.templates).toHaveLength(TEMPLATES_MAX);
+    expect(listed.full).toBe(true);
+  });
+
+  it("a save based on an older version is refused and changes nothing; one based on the version now saved goes through", async () => {
+    const { t, owner } = await setup();
+    const id = await owner.mutation(api.templates.create, write);
+    const seen = templateVersion((await t.run((ctx) => ctx.db.get(id)))!);
+    // Saved elsewhere in the meantime.
+    await owner.mutation(api.templates.update, { id, body: "<p>From the other tab</p>", basedOn: seen });
+    await expect(owner.mutation(api.templates.update, { id, body: "<p>Mine</p>", basedOn: seen })).rejects.toThrow(TEMPLATE_CHANGED_WHILE_SAVING);
+    const now = (await t.run((ctx) => ctx.db.get(id)))!;
+    expect(now.body).toBe("<p>From the other tab</p>");
+    expect(now).not.toHaveProperty("basedOn");
+    await owner.mutation(api.templates.update, { id, body: "<p>Mine</p>", basedOn: templateVersion(now) });
+    expect((await t.run((ctx) => ctx.db.get(id)))!.body).toBe("<p>Mine</p>");
+  });
+
+  it("the email's cap is in stored bytes: multi-byte text reaches it in fewer characters", async () => {
+    const { owner } = await setup();
+    // "é" is 2 bytes: 25,000 of them, wrapped, is over 50,000 bytes though under 50,000 characters.
+    const accents = (n: number) => `<p>${"é".repeat(n)}</p>`;
+    expect(accents(25_000).length).toBeLessThan(TEMPLATE_LIMITS.body);
+    await expect(owner.mutation(api.templates.create, { ...write, body: accents(25_000) })).rejects.toThrow("The email is too long.");
+    await owner.mutation(api.templates.create, { ...write, body: accents(24_996) });
+    expect(byteSize(accents(24_996))).toBe(TEMPLATE_LIMITS.body - 1);
+  });
+
+  it("the list carries no bodies, says when it is full, and when there are more campaigns than were read", async () => {
+    const { t, orgA, owner } = await setup();
+    const id = await owner.mutation(api.templates.create, write);
+    const first = await owner.query(api.templates.list, {});
+    expect(first.templates[0]).not.toHaveProperty("body");
+    expect(first).toMatchObject({ full: false, usedInComplete: true });
+    await t.run(async (ctx) => {
+      for (let at = 0; at < CAMPAIGNS_READ; at++) {
+        await ctx.db.insert("dripCampaigns", { organizationId: orgA, name: `C${at}`, steps: [], isActive: false, createdAt: at });
+      }
+    });
+    expect((await owner.query(api.templates.list, {})).usedInComplete).toBe(true);
+    // One more, past the ones read, uses the template: the list says it may be incomplete; delete still refuses.
+    await t.run((ctx) =>
+      ctx.db.insert("dripCampaigns", {
+        organizationId: orgA, name: "Late", isActive: true, createdAt: 9_999, steps: [{ delayDays: 0, templateId: id, channel: "email" }],
+      }),
+    );
+    const late = await owner.query(api.templates.list, {});
+    expect(late.usedInComplete).toBe(false);
+    expect(late.templates[0].usedIn).toEqual([]);
+    await expect(owner.mutation(api.templates.remove, { id })).rejects.toThrow('the campaign "Late"');
+  });
+
+  it("the list names fields a step cannot fill, without sending the body", async () => {
+    const { t, orgA, owner } = await setup();
+    await t.run((ctx) =>
+      ctx.db.insert("emailTemplates", { organizationId: orgA, name: "Old", subject: "At {{propertyAddress}}", body: "<p>{{city}}</p>", createdAt: 1 }),
+    );
+    expect((await owner.query(api.templates.list, {})).templates[0].cannotFill).toEqual(["{{propertyAddress}}", "{{city}}"]);
+  });
+
+  it("the words: problems and the campaign list", () => {
+    expect(templateProblem("name", " ok ")).toBeNull();
+    expect(templateProblem("body", "<p>&nbsp;</p><p><br></p>")).toBe("Write the email.");
+    expect(usedInWords(["A"])).toBe("A");
+    expect(usedInWords(["A", "B"])).toBe("A and B");
+    expect(usedInWords(["A", "B", "C"])).toBe("A, B and C");
+    expect(usedInWords(["A", "B", "C", "D"])).toBe("A, B and 2 more");
+  });
+});
