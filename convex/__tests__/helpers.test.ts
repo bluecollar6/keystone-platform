@@ -3,6 +3,7 @@ import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../schema";
+import { internal } from "../_generated/api";
 import { type Doc, type Id } from "../_generated/dataModel";
 import { nextPeople } from "../newsletters";
 import { contactMatchKeys } from "../lib/contactMatchKeys";
@@ -83,6 +84,29 @@ export async function createTestContact(
     });
   });
   return contactId;
+}
+
+/** A property with an open house today, and its sign-in code: the workspace's own one for today, unless `code` names another. */
+export async function openHouseToday(t: ReturnType<typeof createTestConvex>, organizationId: Id<"organizations">, code?: string): Promise<string> {
+  const openHouseOn = new Date(Date.now()).toISOString().slice(0, 10);
+  const wanted = code ?? `${organizationId}:${openHouseOn}`;
+  await t.run(async (ctx) => {
+    if (await ctx.db.query("qrCodes").withIndex("by_code", (q) => q.eq("code", wanted)).first()) return;
+    const propertyId = await ctx.db.insert("properties", {
+      organizationId, address: "7 Egret Court", stage: "live", stageChangedAt: 1, photoCount: 0, photosReadCount: 0, createdAt: 1,
+    } as never);
+    await ctx.db.insert("qrCodes", { organizationId, code: wanted, type: "openHouse", destinationUrl: "", scanCount: 0, propertyId, openHouseOn, createdAt: 1 });
+  });
+  return wanted;
+}
+
+/** Sign someone in on the online page of the workspace's open house today. */
+export async function signInOnline(
+  t: ReturnType<typeof createTestConvex>,
+  organizationId: Id<"organizations">,
+  visitor: { name: string; email?: string; phone?: string; emailTick?: boolean; smsTick?: boolean; pageUrl?: string; userAgent?: string },
+) {
+  return await t.mutation(internal.openHouseSignIn.store, { email: "", phone: "", ...visitor, code: await openHouseToday(t, organizationId) });
 }
 
 /**
