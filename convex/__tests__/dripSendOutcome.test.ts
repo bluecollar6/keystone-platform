@@ -463,6 +463,34 @@ describe("a run that stopped, and two runs at once", () => {
     },
   );
 
+  it.each([[1, "taken out"], [6, "taken out"], [1, "deleted"]] as const)(
+    "its %i-hour retry is on its way when they are %s: recorded as sent once the answer comes, and no false alarm",
+    async (hour, how) => {
+      const s = await campaign();
+      const mail = service("dropped");
+      await s.runAt("2026-12-08T14:00:00Z");
+      await s.pass(hour - 0.5);
+      mail.now("ok");
+      mail.on.request = async () => {
+        mail.on.request = async () => {};
+        if (how === "deleted") await s.a.mutation(api.campaigns.remove, { id: s.campaignId, takeOut: true });
+        else await s.a.mutation(api.enrollments.cancel, { id: s.enrollmentId });
+        // What closing them schedules gets its turn before the answer does.
+        vi.advanceTimersByTime(5);
+        for (let turn = 0; turn < 20; turn++) await tick();
+      };
+      await s.pass(8);
+      expect(mail.subjects()).toEqual(["Email 1"]);
+      expect((await s.rows()).map((row) => row.status)).toEqual(["sent"]);
+      expect(await s.counted()).toBe(1);
+      expect(await s.alerts()).toEqual([]);
+      if (how === "deleted") return;
+      const after = await s.person();
+      expect(after).toMatchObject({ status: "completed", endedAs: "taken_out", currentStep: 0 });
+      expect([after.retrying, after.unconfirmedSteps]).toEqual([undefined, undefined]);
+    },
+  );
+
   it("a second run started while one is going stops at once (P2)", async () => {
     const s = await campaign([0, 3, 3]);
     const mail = service("ok");

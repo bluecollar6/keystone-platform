@@ -397,10 +397,14 @@ export const finishDripSend = internalMutation({
       await ctx.db.patch(args.rowId, { status: "sent", externalId: args.externalId, createdAt: at });
       await markContacted(ctx, row.organizationId, row.contactId, at);
       await incrementUsage(ctx.db, row.organizationId, "email");
-      const enrollment = row.status === "unconfirmed" ? await ctx.db.get(args.enrollmentId) : null;
+      const enrollment = await ctx.db.get(args.enrollmentId);
       if (enrollment) {
         const left = (enrollment.unconfirmedSteps ?? []).filter((step) => step !== args.step);
-        await ctx.db.patch(enrollment._id, { unconfirmedSteps: left.length ? left : undefined });
+        await ctx.db.patch(enrollment._id, {
+          unconfirmedSteps: left.length ? left : undefined,
+          // Here and not only in advance, which leaves someone taken out meanwhile as they are.
+          ...(enrollment.retrying?.rowId === args.rowId ? { retrying: undefined } : {}),
+        });
       }
     }
     await advance(ctx, args.enrollmentId, args.step, args.runStartedAt);
@@ -504,6 +508,8 @@ export const endRetry = internalMutation({
  * A record is being closed (taken out, unsubscribed, finished early): the daily run will not come to it again, so an
  * email left marked by a run that died is settled from here, as unconfirmed, once it can no longer be going out this
  * minute. Not sooner: its answer, or its refusal, may still be on the way, and then there is nothing to settle.
+ * Nothing for an email being tried again: a try may be on its way this second, and the next one, or the end of the
+ * tries (holdForRetry schedules both), settles it.
  */
 export async function settleAfterClosing(ctx: MutationCtx, record: Doc<"dripEnrollments">) {
   const step = record.currentStep;
@@ -511,7 +517,7 @@ export async function settleAfterClosing(ctx: MutationCtx, record: Doc<"dripEnro
     .query("communications")
     .withIndex("by_externalId", (q) => q.eq("externalId", sendMark(record._id, step)))
     .first();
-  if (!row) return;
+  if (!row || record.retrying?.rowId === row._id) return;
   await ctx.scheduler.runAt(Math.max(Date.now(), row.createdAt + MARK_FRESH_MS), internal.dripProcessor.endRetry, {
     enrollmentId: record._id, step, rowId: row._id, runStartedAt: row.createdAt,
   });
