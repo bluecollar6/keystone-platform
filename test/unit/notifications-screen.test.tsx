@@ -77,7 +77,7 @@ describe("the notifications page", () => {
     state.unread = { count: 2, more: false };
     rerender(<AlertsPage />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Notifications2 unread");
-    expect(screen.getByText("Things that need you, newest first: new texts, showing requests, emails that could not be sent, and more.")).toBeInTheDocument();
+    expect(screen.getByText("Things that need you, newest first, such as a campaign email that could not be sent. Ones you have read stay in this list. Ones you remove are gone for good.")).toBeInTheDocument();
     expect(messages()).toEqual(["New text from Ann: hello", "Bob looked at 4 homes today", "The drip email to Cy could not be sent"]);
     expect(screen.getByText("5 min ago")).toBeInTheDocument();
     expect(screen.getByText("3 hours ago")).toBeInTheDocument();
@@ -98,7 +98,7 @@ describe("the notifications page", () => {
     state.unread = { count: 0, more: false };
     render(<AlertsPage />);
     expect(screen.getByText("Nothing new")).toBeInTheDocument();
-    expect(screen.getByText("When something needs you, such as a new text or a showing request, it shows here.")).toBeInTheDocument();
+    expect(screen.getByText("When something needs you, such as a campaign email that could not be sent, it shows here.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark all as read" })).toBeNull();
   });
 

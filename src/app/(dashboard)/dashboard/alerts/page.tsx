@@ -141,7 +141,8 @@ export default function AlertsPage() {
             ) : null}
           </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Things that need you, newest first: new texts, showing requests, emails that could not be sent, and more.
+            Things that need you, newest first, such as a campaign email that could not be sent. Ones you have read stay in this
+            list. Ones you remove are gone for good.
           </p>
         </div>
         {access && unreadWords ? (
@@ -163,7 +164,7 @@ export default function AlertsPage() {
           </div>
           <h2 className="font-display text-xl font-normal">Nothing new</h2>
           <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
-            When something needs you, such as a new text or a showing request, it shows here.
+            When something needs you, such as a campaign email that could not be sent, it shows here.
           </p>
         </div>
       ) : (
