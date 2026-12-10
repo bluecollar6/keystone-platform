@@ -1,5 +1,5 @@
 "use client";
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { oldPageShown } from "@/lib/feature-readiness";
 import { TestWorkspaceHome } from "@/components/dashboard/test-workspace-home";
 
 import Link from "next/link";
@@ -573,7 +573,7 @@ function FullDashboardPage() {
 }
 
 export default function DashboardPage() {
-  return developmentFeaturesEnabled ? (
+  return oldPageShown("today") ? (
     <FullDashboardPage />
   ) : (
     <TestWorkspaceHome />

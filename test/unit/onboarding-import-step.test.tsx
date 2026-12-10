@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import OnboardingPage from "@/app/(dashboard)/dashboard/onboarding/page";
 
 // The full setup (development features on), resumed at the "Import Contacts" step.
-vi.mock("@/lib/feature-readiness", () => ({ developmentFeaturesEnabled: true, isFeatureRouteAvailable: () => true }));
+vi.mock("@/lib/feature-readiness", () => ({ developmentFeaturesEnabled: true, isFeatureRouteAvailable: () => true, oldPageShown: () => true }));
 vi.mock("@clerk/nextjs", () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: null }),
   useOrganization: () => ({ organization: { name: "Pat's Real Estate" }, isLoaded: true }),

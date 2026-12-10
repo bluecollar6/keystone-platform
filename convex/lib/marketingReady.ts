@@ -1,5 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
 import { linkSecretReady } from "./unsubscribeToken";
+import { PLATFORM_DOMAIN } from "./platformDomain";
 
 /**
  * Whether a workspace may send marketing email (newsletters and follow-ups)
@@ -58,7 +59,7 @@ export function marketingProblem(
  * the host, so a later subdomain change does not break them either.
  */
 export function linkBaseUrl(org: Pick<Doc<"organizations">, "subdomain">): string {
-  return `https://${org.subdomain}.realplatform.com`;
+  return `https://${org.subdomain}.${PLATFORM_DOMAIN}`;
 }
 
 /** The one-click endpoint the List-Unsubscribe header points at (RFC 8058), on the server's own public address. */

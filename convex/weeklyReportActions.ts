@@ -8,6 +8,7 @@ import { sendWithRetry } from "./lib/resendSend";
 import { logger } from "./lib/logger";
 import { countInPages, reportCount } from "./lib/reportCounts";
 import { escapeHtml } from "./lib/mergeFields";
+import { PLATFORM_DOMAIN } from "./lib/platformDomain";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
@@ -107,7 +108,7 @@ export const sendWeeklyReports = internalAction({
         }
 
         // Build from address
-        const from = `${org.name} <${org.subdomain}@mail.realplatform.com>`;
+        const from = `${org.name} <${org.subdomain}@mail.${PLATFORM_DOMAIN}>`;
 
         // Send via Resend
         const { Resend } = await import("resend");
@@ -253,7 +254,7 @@ export function buildWeeklyReportHtml(orgName: string, stats: WeeklyStats): stri
     }
 
     <div style="margin-top:32px;text-align:center">
-      <a href="https://app.realplatform.com/dashboard" style="display:inline-block;background:#1a1a2e;color:white;padding:12px 32px;border-radius:24px;text-decoration:none;font-weight:600;font-size:14px">View Dashboard</a>
+      <a href="https://app.${PLATFORM_DOMAIN}/dashboard" style="display:inline-block;background:#1a1a2e;color:white;padding:12px 32px;border-radius:24px;text-decoration:none;font-weight:600;font-size:14px">View Dashboard</a>
     </div>
   </div>
 

@@ -2,7 +2,7 @@
 
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { toast } from "sonner";
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { featureOn } from "@/lib/feature-readiness";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { DUE_FILTERS, matchesDueFilter, type DueFilter } from "@/lib/task-due-filter";
@@ -499,7 +499,7 @@ function TaskForm({
     : pickList?.contacts;
   const transactions = useAuthedQuery(
     api.transactions.list,
-    developmentFeaturesEnabled ? {} : "skip",
+    featureOn("taskLinkTransaction") ? {} : "skip",
   );
   const createTask = useMutation(api.tasksCrud.create);
   const updateTask = useMutation(api.tasksCrud.update);
@@ -744,7 +744,7 @@ function TaskForm({
             ) : null}
           </div>
         )}
-        {developmentFeaturesEnabled && (
+        {featureOn("taskLinkTransaction") && (
           <div>
             <Label className="mb-2 block">
               Link Transaction

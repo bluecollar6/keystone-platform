@@ -5,7 +5,7 @@ import { ConvexClientProvider } from "@/components/providers/convex-client-provi
 import { MobileNavigation } from "@/components/dashboard/mobile-navigation";
 import { WorkspaceNavigation } from "@/components/dashboard/workspace-navigation";
 import { DashboardGuard } from "@/components/dashboard/dashboard-guard";
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { featureOn, oldPageShown } from "@/lib/feature-readiness";
 import { Brand } from "@/components/shared/brand";
 
 export default function DashboardLayout({
@@ -24,7 +24,7 @@ export default function DashboardLayout({
             </div>
             <WorkspaceNavigation />
             <div className="flex shrink-0 items-center gap-1 sm:gap-3">
-              {developmentFeaturesEnabled && (
+              {featureOn("alerts") && (
                 <Link
                   href="/dashboard/alerts"
                   aria-label="Notifications"
@@ -33,8 +33,8 @@ export default function DashboardLayout({
                   <Bell className="h-5 w-5" strokeWidth={1.5} />
                 </Link>
               )}
-              {/* In the focused scope Settings is already in the main navigation. */}
-              {developmentFeaturesEnabled && (
+              {/* In the focused scope Settings is already in the main navigation; the icon goes with the old Settings overview. */}
+              {oldPageShown("settingsOverview") && (
                 <Link
                   href="/dashboard/settings"
                   aria-label="Settings"

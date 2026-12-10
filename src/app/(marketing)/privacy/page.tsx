@@ -1,4 +1,4 @@
-import { PLATFORM_NAME } from "@/lib/constants";
+import { PLATFORM_DOMAIN, PLATFORM_NAME } from "@/lib/constants";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -106,14 +106,14 @@ export default function PrivacyPolicyPage() {
           <h2 className="text-2xl leading-8 text-foreground">10. Your Rights</h2>
           <p className="mt-4">
             You may request access to, correction of, or deletion of your personal data by contacting
-            us at support@realplatform.com. We will respond within 30 days.
+            us at support@{PLATFORM_DOMAIN}. We will respond within 30 days.
           </p>
         </section>
 
         <section className="border-t pt-10">
           <h2 className="text-2xl leading-8 text-foreground">11. Contact</h2>
           <p className="mt-4">
-            For privacy-related inquiries, contact us at support@realplatform.com.
+            For privacy-related inquiries, contact us at support@{PLATFORM_DOMAIN}.
           </p>
         </section>
 
@@ -121,7 +121,7 @@ export default function PrivacyPolicyPage() {
           <p className="text-sm leading-6">
             {/* TODO: Replace with final legal-reviewed privacy policy before launch */}
             This privacy policy is a placeholder and should be reviewed by legal counsel before
-            production launch. Contact support@realplatform.com with questions.
+            production launch. Contact support@{PLATFORM_DOMAIN} with questions.
           </p>
         </div>
       </div>

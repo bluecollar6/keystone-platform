@@ -1,6 +1,6 @@
 "use client";
 
-import { PLATFORM_NAME } from "@/lib/constants";
+import { PLATFORM_DOMAIN, PLATFORM_NAME } from "@/lib/constants";
 import { logger } from "@/lib/logger";
 import { useState } from "react";
 import { FileText, Loader2 } from "lucide-react";
@@ -43,7 +43,7 @@ export function QRPrintableButton({
       const base =
         orgCustomDomain && orgCustomDomainVerified
           ? `https://${orgCustomDomain}`
-          : `https://${orgSubdomain}.realplatform.com`;
+          : `https://${orgSubdomain}.${PLATFORM_DOMAIN}`;
       const scanUrl =
         qrType === "openHouse"
           ? `${base}/qr/oh/${code}`

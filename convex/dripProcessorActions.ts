@@ -15,6 +15,7 @@ import { unknownMergeFields } from "./lib/mergeFields";
 import { marketingProblem } from "./lib/marketingReady";
 import { MAX_EMAIL_BYTES, prepareMarketingEmail, tooLongForGmail } from "./lib/marketingEmail";
 import { linkKeysFromEnv } from "./lib/unsubscribeToken";
+import { PLATFORM_DOMAIN } from "./lib/platformDomain";
 
 /**
  * Process all due drip enrollments.
@@ -143,7 +144,7 @@ export const processDueEnrollments = internalAction({
             continue;
           }
           const resend = new Resend(apiKey);
-          let from = `${data.org.name} <${data.org.subdomain}@mail.realplatform.com>`;
+          let from = `${data.org.name} <${data.org.subdomain}@mail.${PLATFORM_DOMAIN}>`;
           if (verifiedEmail(data.org) && data.org.customDomain) {
             from = `${data.org.name} <noreply@${data.org.customDomain}>`;
           }

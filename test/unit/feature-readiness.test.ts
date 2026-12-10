@@ -1,5 +1,14 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { isFeatureRouteAvailable } from "@/lib/feature-readiness";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  OLD_PAGES,
+  SCREEN_ADDRESSES,
+  SWITCHES,
+  featureOn,
+  isFeatureRouteAvailable,
+  oldPageShown,
+  screenOf,
+  type SwitchKey,
+} from "@/lib/feature-readiness";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -57,6 +66,54 @@ it.each(withheld)(
     expect(isFeatureRouteAvailable(path, true)).toBe(true);
   },
 );
+describe("H0 (a): a switch per hidden screen and piece", () => {
+  const keys = Object.keys(SWITCHES) as SwitchKey[];
+  const allOff = Object.fromEntries(keys.map((key) => [key, false])) as Record<SwitchKey, boolean>;
+  const screens = Object.entries(SCREEN_ADDRESSES) as [SwitchKey, string[]][];
+
+  it("every switch is off, so nothing shows that did not show before", () => {
+    expect(SWITCHES).toEqual(allOff);
+    for (const key of keys) expect(featureOn(key, SWITCHES, false)).toBe(false);
+    for (const [, roots] of screens) {
+      for (const root of roots) {
+        expect(isFeatureRouteAvailable(root, false)).toBe(false);
+        expect(isFeatureRouteAvailable(`${root}/sample`, false)).toBe(false);
+      }
+    }
+    for (const page of OLD_PAGES) expect(oldPageShown(page, false)).toBe(false);
+  });
+
+  it("every hidden address has a screen switch", () => {
+    for (const path of withheld) expect(screenOf(path.replace(/\/+$/, ""))).not.toBeNull();
+  });
+
+  it("for developers everything is on, as before: every switch, address and old page", () => {
+    for (const key of keys) expect(featureOn(key, allOff, true)).toBe(true);
+    for (const [, roots] of screens) for (const root of roots) expect(isFeatureRouteAvailable(root, true, allOff)).toBe(true);
+    for (const page of OLD_PAGES) expect(oldPageShown(page, true)).toBe(true);
+  });
+
+  it("one screen switched on opens exactly its own addresses and nothing else", () => {
+    for (const [key, roots] of screens) {
+      const one = { ...allOff, [key]: true };
+      for (const root of roots) expect(isFeatureRouteAvailable(`${root}/sample`, false, one)).toBe(true);
+      for (const [other, otherRoots] of screens) {
+        if (other === key) continue;
+        for (const root of otherRoots) expect(isFeatureRouteAvailable(root, false, one)).toBe(false);
+      }
+      for (const path of ready) expect(isFeatureRouteAvailable(path, false, one)).toBe(true);
+      expect(isFeatureRouteAvailable("/dashboard/future-feature", false, one)).toBe(false);
+    }
+  });
+
+  it("no switch shows an old page: the old pages are not switches", () => {
+    for (const page of OLD_PAGES) expect(keys).not.toContain(page);
+    // Settings: the finished page owns its address; no screen switch does.
+    expect(screenOf("/dashboard/settings")).toBeNull();
+    expect(screenOf("/dashboard")).toBeNull();
+  });
+});
+
 it("defaults new dashboard routes to withheld and preserves auth/legal", () => {
   expect(isFeatureRouteAvailable("/dashboard/future-feature", false)).toBe(
     false,

@@ -1,5 +1,5 @@
 import { CONTACT_SEARCH_MAX } from "../../convex/lib/contactPaging";
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { featureOn } from "@/lib/feature-readiness";
 
 /**
  * Where the Contacts list keeps its search, filters, order and page, so Back,
@@ -84,7 +84,7 @@ export function cleanContactList(raw: unknown): ContactListState {
     source: CONTACT_SOURCES.some(([known]) => known === source) ? source : "all",
     tag: tag && tag.length <= MAX_TAG ? tag : "all",
     reach: value.reach === "unsubscribed" ? "unsubscribed" : "all",
-    sort: (sort === "createdAt" || sort === "lastContactedAt" || (developmentFeaturesEnabled && sort === "behavioralScore")
+    sort: (sort === "createdAt" || sort === "lastContactedAt" || (featureOn("behaviouralScore") && sort === "behavioralScore")
       ? sort
       : "name") as ContactSort,
     descending: value.descending === true,

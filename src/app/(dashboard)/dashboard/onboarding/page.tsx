@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { PLATFORM_NAME } from "@/lib/constants";
+import { PLATFORM_DOMAIN, PLATFORM_NAME } from "@/lib/constants";
 import { UserPlus, Search, Mail, Paintbrush, CheckCircle } from "lucide-react";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
 import { TextingSetup } from "@/components/dashboard/texting-setup";
@@ -24,9 +24,12 @@ import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "../../../../../convex/_generated/api";
 
 import {
-  developmentFeaturesEnabled,
   isFeatureRouteAvailable,
+  oldPageShown,
 } from "@/lib/feature-readiness";
+
+// The older, longer sign-up steps: shown only to developers, never by a switch (see OLD_PAGES).
+const oldOnboarding = oldPageShown("onboarding");
 
 const FULL_STEPS = [
   { key: "welcome", title: "Welcome", description: "Tell us about yourself" },
@@ -60,7 +63,7 @@ const FULL_STEPS = [
   { key: "website", title: "Website Content", description: "Set up your site" },
 ] as const;
 
-const STEPS = developmentFeaturesEnabled
+const STEPS = oldOnboarding
   ? FULL_STEPS
   : FULL_STEPS.filter((step) => step.key === "welcome");
 type StepKey = (typeof FULL_STEPS)[number]["key"];
@@ -133,7 +136,7 @@ function WelcomeStep({
         <span aria-hidden="true" className="gold-rule mx-auto mb-6" />
         <h2 className="text-display-lg">Welcome to {PLATFORM_NAME}!</h2>
         <p className="mx-auto mt-4 max-w-md text-sm leading-6 text-muted-foreground">
-          {developmentFeaturesEnabled
+          {oldOnboarding
             ? "Tell us who you are. Only your name is needed; the rest can wait."
             : "One quick question and your workspace is ready."}
         </p>
@@ -160,7 +163,7 @@ function WelcomeStep({
             </p>
           )}
         </div>
-        {developmentFeaturesEnabled && (
+        {oldOnboarding && (
           <>
             <div>
               <Label htmlFor="onboarding-license">License number (optional)</Label>
@@ -270,7 +273,7 @@ function SubdomainStep({
             className="w-full rounded-r-none"
           />
           <span className="flex h-10 shrink-0 items-center rounded-r-lg border border-l-0 border-input bg-muted px-3 text-sm text-muted-foreground">
-            .realplatform.com
+            .{PLATFORM_DOMAIN}
           </span>
         </div>
         {subdomain && (
@@ -278,7 +281,7 @@ function SubdomainStep({
             className={`mt-2 text-xs ${isValid ? "text-success" : "text-destructive"}`}
           >
             {isValid
-              ? `Your site will be at https://${subdomain}.realplatform.com`
+              ? `Your site will be at https://${subdomain}.${PLATFORM_DOMAIN}`
               : "Use only lowercase letters, numbers, and hyphens (2-32 characters)."}
           </p>
         )}
@@ -822,7 +825,7 @@ export default function OnboardingPage() {
         setCurrentStep(currentStep + 1);
       } else {
         await markComplete({});
-        if (developmentFeaturesEnabled) {
+        if (oldOnboarding) {
           setIsComplete(true);
         } else {
           // One question asked: go straight to the workspace, where the first step is waiting.
@@ -916,13 +919,13 @@ export default function OnboardingPage() {
 
   return (
     <div className="mx-auto max-w-3xl py-6 sm:py-12">
-      {developmentFeaturesEnabled && (
+      {oldOnboarding && (
         <ProgressBar currentStep={currentStep} totalSteps={STEPS.length} />
       )}
 
       <div
         className={
-          developmentFeaturesEnabled ? "mt-12 min-h-[400px]" : "sm:mt-8"
+          oldOnboarding ? "mt-12 min-h-[400px]" : "sm:mt-8"
         }
       >
         {renderStep()}
@@ -930,13 +933,13 @@ export default function OnboardingPage() {
 
       <div
         className={
-          developmentFeaturesEnabled
+          oldOnboarding
             ? "mt-8 flex flex-wrap items-center justify-between gap-3 border-t pt-6"
             : "mx-auto mt-8 max-w-sm"
         }
       >
         <div className="flex gap-2 empty:hidden">
-          {developmentFeaturesEnabled && (
+          {oldOnboarding && (
             <Button
               variant="ghost"
               size="sm"
@@ -962,13 +965,13 @@ export default function OnboardingPage() {
           <Button
             onClick={handleNext}
             disabled={busy}
-            size={developmentFeaturesEnabled ? "default" : "lg"}
-            className={developmentFeaturesEnabled ? undefined : "w-full"}
+            size={oldOnboarding ? "default" : "lg"}
+            className={oldOnboarding ? undefined : "w-full"}
           >
             {busy
               ? "Saving..."
               : currentStep === STEPS.length - 1
-                ? developmentFeaturesEnabled
+                ? oldOnboarding
                   ? "Finish Setup"
                   : "Open my workspace"
                 : "Continue"}

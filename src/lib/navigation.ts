@@ -1,7 +1,10 @@
 import {
-  developmentFeaturesEnabled,
   isFeatureRouteAvailable,
+  oldPageShown,
 } from "./feature-readiness";
+
+// Where Settings sits goes with the old Settings overview: the main row today, the More group with the old page.
+const oldSettings = oldPageShown("settingsOverview");
 
 export const CORE_NAVIGATION = [
   { href: "/dashboard", label: "Today" },
@@ -11,7 +14,7 @@ export const CORE_NAVIGATION = [
   { href: "/dashboard/tasks", label: "Tasks" },
   { href: "/dashboard/personalize", label: "Personalize" },
   { href: "/dashboard/transactions", label: "Transactions" },
-  ...(!developmentFeaturesEnabled
+  ...(!oldSettings
     ? [{ href: "/dashboard/settings", label: "Settings" }]
     : []),
 ].filter((item) => isFeatureRouteAvailable(item.href));
@@ -42,7 +45,7 @@ export const NAVIGATION_GROUPS = [
     links: group.links.filter(
       (item) =>
         isFeatureRouteAvailable(item.href) &&
-        (developmentFeaturesEnabled || item.href !== "/dashboard/settings"),
+        (oldSettings || item.href !== "/dashboard/settings"),
     ),
   }))
   .filter((group) => group.links.length > 0);

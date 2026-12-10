@@ -1,4 +1,5 @@
 import QRCode from "qrcode";
+import { PLATFORM_DOMAIN } from "@/lib/constants";
 
 /**
  * Generate a QR code as a data URL (PNG).
@@ -45,7 +46,7 @@ export function getBaseUrl(org: {
   if (org.customDomain && org.customDomainVerified) {
     return `https://${org.customDomain}`;
   }
-  return `https://${org.subdomain}.realplatform.com`;
+  return `https://${org.subdomain}.${PLATFORM_DOMAIN}`;
 }
 
 /**

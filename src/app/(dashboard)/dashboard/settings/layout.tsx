@@ -1,5 +1,5 @@
 import { SettingsNav } from "@/components/dashboard/settings-nav";
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { oldPageShown } from "@/lib/feature-readiness";
 
 export default function SettingsLayout({
   children,
@@ -14,7 +14,7 @@ export default function SettingsLayout({
           Settings
         </h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {developmentFeaturesEnabled
+          {oldPageShown("settingsOverview")
             ? "Manage your account, integrations, and preferences."
             : "Your account, your contact tags and what the assistant has cost."}
         </p>

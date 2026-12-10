@@ -1,4 +1,6 @@
 import { Resend } from "resend";
+// Relative, not "@/": the backend imports this file and has no "@/" paths.
+import { PLATFORM_DOMAIN } from "../../convex/lib/platformDomain";
 
 let resendClient: Resend | null = null;
 
@@ -27,5 +29,5 @@ export function getFromAddress(org: {
   if (org.resendDomainVerified && org.emailVerificationSource === "resend" && org.customDomain) {
     return `${org.name} <noreply@${org.customDomain}>`;
   }
-  return `${org.name} <${org.subdomain}@mail.realplatform.com>`;
+  return `${org.name} <${org.subdomain}@mail.${PLATFORM_DOMAIN}>`;
 }

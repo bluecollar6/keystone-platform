@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
+import { PLATFORM_DOMAIN } from "@/lib/constants"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -17,5 +18,5 @@ export function getBaseUrl(org: {
   if (org.customDomain && org.customDomainVerified) {
     return `https://${org.customDomain}`;
   }
-  return `https://${org.subdomain}.realplatform.com`;
+  return `https://${org.subdomain}.${PLATFORM_DOMAIN}`;
 }

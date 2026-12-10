@@ -1,4 +1,4 @@
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { oldPageShown } from "@/lib/feature-readiness";
 import Link from "next/link";
 import { PLATFORM_NAME, SUBSCRIPTION_TIERS } from "@/lib/constants";
 import {
@@ -595,7 +595,7 @@ const KEPT_TOGETHER = [
 ];
 
 export default function MarketingHome() {
-  return developmentFeaturesEnabled ? (
+  return oldPageShown("marketingHome") ? (
     <FullMarketingHome />
   ) : (
     <div>

@@ -10,6 +10,7 @@ import { logger } from "./lib/logger";
 import { escapeHtml } from "./lib/mergeFields";
 import { AGAIN_NOT_SENT_MESSAGE, linkBaseUrl } from "./lib/marketingReady";
 import { verifyPublicChallenge } from "./lib/publicForms";
+import { PLATFORM_DOMAIN } from "./lib/platformDomain";
 
 /**
  * The one confirmation email that can switch marketing emails back on after
@@ -46,7 +47,7 @@ async function sendAgainEmailNow(
     args.askedBy === "person"
       ? `<p>You asked to get emails from ${name} again.</p><p>${link}, then press Email me again. The link works for one day.</p><p>If you did not ask, ignore this email: nothing changes.</p>`
       : `<p>${name} asked whether you would like to get their emails again. You unsubscribed earlier.</p><p>${link}. The link works for seven days.</p><p>If you do nothing, you stay unsubscribed.</p>`;
-  let from = `${org.name} <${org.subdomain}@mail.realplatform.com>`;
+  let from = `${org.name} <${org.subdomain}@mail.${PLATFORM_DOMAIN}>`;
   if (verifiedEmail(org) && org.customDomain) from = `${org.name} <noreply@${org.customDomain}>`;
   const { Resend } = await import("resend");
   const resend = new Resend(apiKey);

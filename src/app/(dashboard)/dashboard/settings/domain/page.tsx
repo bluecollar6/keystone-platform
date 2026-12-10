@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
+import { PLATFORM_DOMAIN } from "@/lib/constants"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -195,7 +196,7 @@ export default function DomainSettingsPage() {
           Connect your own domain to serve your agent website (e.g.
           www.yourdomain.com). Your site is always accessible at{" "}
           <span className="font-mono text-[0.8125rem] text-foreground">
-            {domainSettings.subdomain}.realplatform.com
+            {domainSettings.subdomain}.{PLATFORM_DOMAIN}
           </span>
           .
         </p>
@@ -269,7 +270,7 @@ export default function DomainSettingsPage() {
         </div>
         <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
           Configure a custom email sending domain so emails come from your
-          brand instead of realplatform.com. Requires a custom domain to be
+          brand instead of {PLATFORM_DOMAIN}. Requires a custom domain to be
           set first.
         </p>
 

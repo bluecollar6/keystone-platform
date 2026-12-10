@@ -11,6 +11,7 @@ vi.mock("@/lib/feature-readiness", () => ({
   get developmentFeaturesEnabled() {
     return state.development;
   },
+  featureOn: () => state.development,
 }));
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));

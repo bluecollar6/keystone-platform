@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
 }));
 
 // The development switch is OFF: the card is for every agent, not a hidden tool.
-vi.mock("@/lib/feature-readiness", () => ({ developmentFeaturesEnabled: false }));
+vi.mock("@/lib/feature-readiness", () => ({ developmentFeaturesEnabled: false, featureOn: () => false }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {

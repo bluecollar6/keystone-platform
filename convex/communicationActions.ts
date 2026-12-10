@@ -9,6 +9,7 @@ import { emailNotSentMessage, sendWithRetry } from "./lib/resendSend";
 import { bounceFor, bounceRefusal } from "./lib/emailBounce";
 import { COMPOSE_EMAIL_SERVICE_REFUSAL, emailServiceReady } from "./lib/marketingReady";
 import { logger } from "./lib/logger";
+import { PLATFORM_DOMAIN } from "./lib/platformDomain";
 
 /**
  * Send an email via Resend and log it as a communication.
@@ -64,7 +65,7 @@ export const sendEmail = action({
     }
 
     // Build from address
-    let from = `${org.name} <${org.subdomain}@mail.realplatform.com>`;
+    let from = `${org.name} <${org.subdomain}@mail.${PLATFORM_DOMAIN}>`;
     if (verifiedEmail(org) && org.customDomain) {
       from = `${org.name} <noreply@${org.customDomain}>`;
     }

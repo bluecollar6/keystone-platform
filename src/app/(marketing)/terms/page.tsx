@@ -1,4 +1,4 @@
-import { PLATFORM_NAME } from "@/lib/constants";
+import { PLATFORM_DOMAIN, PLATFORM_NAME } from "@/lib/constants";
 
 export default function TermsOfServicePage() {
   return (
@@ -99,7 +99,7 @@ export default function TermsOfServicePage() {
           <p className="text-sm leading-6">
             {/* TODO: Replace with final legal-reviewed terms before launch */}
             These terms are a placeholder and should be reviewed by legal counsel before production launch.
-            Contact support@realplatform.com with questions.
+            Contact support@{PLATFORM_DOMAIN} with questions.
           </p>
         </div>
       </div>

@@ -4,7 +4,7 @@ import { api } from "../../../convex/_generated/api";
 import { PortalTenantProvider } from "@/components/providers/portal-tenant-provider";
 import { ConvexClientProvider } from "@/components/providers/convex-client-provider";
 import Link from "next/link";
-import { PLATFORM_NAME } from "@/lib/constants";
+import { PLATFORM_DOMAIN, PLATFORM_NAME } from "@/lib/constants";
 import { Brand } from "@/components/shared/brand";
 
 export default async function PortalLayout({
@@ -13,7 +13,7 @@ export default async function PortalLayout({
   children: React.ReactNode;
 }) {
   const hostname = (await headers()).get("host")?.split(":")[0].toLowerCase() ?? "";
-  const platform = process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? "realplatform.com";
+  const platform = process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? PLATFORM_DOMAIN;
   const subdomain = hostname.endsWith(`.${platform}`) ? hostname.slice(0, -(platform.length + 1)) : null;
   const previewSubdomain = process.env.NODE_ENV !== "production" ? process.env.PORTAL_PREVIEW_SUBDOMAIN : undefined;
   let org = null;

@@ -3,12 +3,13 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import {
-  developmentFeaturesEnabled,
+  featureOn,
   isFeatureRouteAvailable,
 } from "@/lib/feature-readiness";
 import { agentSiteRoute } from "@/lib/agent-site-routing";
+import { PLATFORM_DOMAIN as STAND_IN_DOMAIN } from "@/lib/constants";
 
-const PLATFORM_DOMAIN = process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? "realplatform.com";
+const PLATFORM_DOMAIN = process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? STAND_IN_DOMAIN;
 
 // Routes that require authentication
 const isDashboardRoute = createRouteMatcher(["/dashboard(.*)"]);
@@ -22,9 +23,9 @@ const isAuthRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
  * Priority:
  * 1. Known custom domain → agent site / portal
  * 2. Subdomain (not www/app/admin/api) → agent site / portal
- * 3. app.realplatform.com → dashboard (Clerk auth)
- * 4. admin.realplatform.com → admin panel (Clerk auth, admin role)
- * 5. www.realplatform.com / realplatform.com → marketing site
+ * 3. app.{platform domain} → dashboard (Clerk auth)
+ * 4. admin.{platform domain} → admin panel (Clerk auth, admin role)
+ * 5. www.{platform domain} / {platform domain} → marketing site
  * 6. Otherwise → 404
  */
 function getRouteType(
@@ -94,7 +95,7 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
 
   // Withheld features are unavailable by direct URL as well as navigation. On an agent's site the
   // development switch withholds everything but the API and the unsubscribe pages (lib/agent-site-routing).
-  const agentRoute = routeType === "agent-site" ? agentSiteRoute(request.nextUrl.pathname, developmentFeaturesEnabled) : null;
+  const agentRoute = routeType === "agent-site" ? agentSiteRoute(request.nextUrl.pathname, featureOn("agentWebsite")) : null;
   if (!isFeatureRouteAvailable(request.nextUrl.pathname) || agentRoute === "not_found") {
     return new NextResponse("Not found", { status: 404 });
   }

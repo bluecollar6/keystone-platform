@@ -1,7 +1,10 @@
 import Link from "next/link";
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { featureOn, oldPageShown } from "@/lib/feature-readiness";
 import { Brand } from "@/components/shared/brand";
-import { PLATFORM_NAME } from "@/lib/constants";
+import { PLATFORM_DOMAIN, PLATFORM_NAME } from "@/lib/constants";
+
+// "Start free trial" and the FAQ link go with the old home page (see OLD_PAGES).
+const oldHome = oldPageShown("marketingHome");
 
 const footerTitle =
   "text-[0.6875rem] font-semibold uppercase leading-4 tracking-[0.22em] text-gold-bright";
@@ -18,29 +21,36 @@ export default function MarketingLayout({
       <header className="sticky top-0 z-30 border-b border-border/80 bg-background/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-3 px-4 py-4 sm:gap-x-10 sm:px-8 sm:py-5">
           <Brand />
-          {developmentFeaturesEnabled && (
+          {(featureOn("features") || featureOn("pricing") || oldHome) && (
             <nav
               aria-label="Main navigation"
               className="order-3 flex w-full items-center gap-8 text-sm text-muted-foreground sm:order-2 sm:ml-auto sm:w-auto"
             >
-              <Link
-                href="/features"
-                className="rounded-sm py-1 transition-colors hover:text-primary"
-              >
-                Features
-              </Link>
-              <Link
-                href="/pricing"
-                className="rounded-sm py-1 transition-colors hover:text-primary"
-              >
-                Pricing
-              </Link>
-              <Link
-                href="/#faq"
-                className="rounded-sm py-1 transition-colors hover:text-primary"
-              >
-                FAQ
-              </Link>
+              {featureOn("features") && (
+                <Link
+                  href="/features"
+                  className="rounded-sm py-1 transition-colors hover:text-primary"
+                >
+                  Features
+                </Link>
+              )}
+              {featureOn("pricing") && (
+                <Link
+                  href="/pricing"
+                  className="rounded-sm py-1 transition-colors hover:text-primary"
+                >
+                  Pricing
+                </Link>
+              )}
+              {/* The questions are on the old home page. */}
+              {oldHome && (
+                <Link
+                  href="/#faq"
+                  className="rounded-sm py-1 transition-colors hover:text-primary"
+                >
+                  FAQ
+                </Link>
+              )}
             </nav>
           )}
           <div className="order-2 flex items-center gap-3 sm:order-3 sm:gap-7">
@@ -54,7 +64,7 @@ export default function MarketingLayout({
               href="/sign-up"
               className="inline-flex min-h-10 items-center rounded-md bg-primary px-3.5 text-sm sm:px-5 font-medium text-primary-foreground shadow-soft transition-colors hover:bg-forest-soft"
             >
-              {developmentFeaturesEnabled
+              {oldHome
                 ? "Start free trial"
                 : "Create account"}
             </Link>
@@ -78,15 +88,15 @@ export default function MarketingLayout({
           <div>
             <h2 className={footerTitle}>Platform</h2>
             <div className="mt-5 flex flex-col gap-3 text-sm">
-              {developmentFeaturesEnabled && (
-                <>
-                  <Link href="/features" className={footerLink}>
-                    Features
-                  </Link>
-                  <Link href="/pricing" className={footerLink}>
-                    Pricing
-                  </Link>
-                </>
+              {featureOn("features") && (
+                <Link href="/features" className={footerLink}>
+                  Features
+                </Link>
+              )}
+              {featureOn("pricing") && (
+                <Link href="/pricing" className={footerLink}>
+                  Pricing
+                </Link>
               )}
               <Link href="/dashboard" className={footerLink}>
                 Workspace
@@ -107,10 +117,10 @@ export default function MarketingLayout({
           <div>
             <h2 className={footerTitle}>Support</h2>
             <a
-              href="mailto:support@realplatform.com"
+              href={`mailto:support@${PLATFORM_DOMAIN}`}
               className={`mt-5 inline-block break-all text-sm ${footerLink}`}
             >
-              support@realplatform.com
+              support@{PLATFORM_DOMAIN}
             </a>
           </div>
         </div>

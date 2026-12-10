@@ -12,7 +12,7 @@ import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useContactPages } from "@/hooks/use-contact-pages";
 import { CONTACT_COUNT_CEILING, contactSearchText } from "../../../convex/lib/contactPaging";
 import { NativeSelect } from "@/components/ui/native-select";
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { featureOn } from "@/lib/feature-readiness";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ContactDetails } from "./contact-details";
@@ -477,7 +477,7 @@ export function ContactWorkspace({
                 <option value="name">Name</option>
                 <option value="createdAt">Date added</option>
                 <option value="lastContactedAt">Last contact</option>
-                {developmentFeaturesEnabled && (
+                {featureOn("behaviouralScore") && (
                   <option value="behavioralScore">Score</option>
                 )}
               </NativeSelect>

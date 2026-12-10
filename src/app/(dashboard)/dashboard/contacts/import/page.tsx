@@ -24,7 +24,7 @@ import { verifyContactImportBackend, contactImportFailureMessage } from "@/lib/c
 import { Input } from "@/components/ui/input";
 import { CONTACT_FIELDS, autoMapHeaders, contactForSaving, mapContactRow, prepareImportRows, unmatchedHeaders, unrecognisedSources } from "@/lib/contact-import";
 import { contactSourceFromText } from "../../../../../../convex/lib/contactSource";
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { featureOn } from "@/lib/feature-readiness";
 import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -413,7 +413,7 @@ export default function ImportContactsPage() {
 
           {/* Insights Card */}
           {/* Its numbers cover at most 4,000 contacts; past that the card is left out rather than undercount. */}
-          {insights && insights.complete && (insights.birthdaysThisWeek > 0 || developmentFeaturesEnabled) && (
+          {insights && insights.complete && (insights.birthdaysThisWeek > 0 || featureOn("importInsights")) && (
             <div className="space-y-4 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
               <h3 className="text-lg">
                 Quick Insights
@@ -429,7 +429,7 @@ export default function ImportContactsPage() {
                     </span>
                   </div>
                 )}
-                {developmentFeaturesEnabled && insights.notContactedIn90Days > 0 && (
+                {featureOn("importInsights") && insights.notContactedIn90Days > 0 && (
                   <div className="flex items-center gap-3 text-sm">
                     <AlertCircle className="h-5 w-5 text-warning" strokeWidth={1.5} />
                     <span>
@@ -439,7 +439,7 @@ export default function ImportContactsPage() {
                     </span>
                   </div>
                 )}
-                {developmentFeaturesEnabled && insights.topScoredContact && (
+                {featureOn("behaviouralScore") && insights.topScoredContact && (
                   <div className="flex items-center gap-3 text-sm">
                     <TrendingUp className="h-5 w-5 text-primary" strokeWidth={1.5} />
                     <span>

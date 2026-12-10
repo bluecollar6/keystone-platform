@@ -5,6 +5,7 @@ import { v } from "convex/values";
 import { getWritableOrg } from "./auth";
 import { contactNameFields } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
+import { PLATFORM_DOMAIN } from "./lib/platformDomain";
 
 /**
  * The seeded email templates. They use only the merge fields drips and
@@ -622,9 +623,9 @@ async function seedHandler(ctx: MutationCtx, args: { organizationId: Id<"organiz
     // ═══════════════════════════════════════════════════════
     // 13. QR CODES
     // ═══════════════════════════════════════════════════════
-    await ctx.db.insert("qrCodes", { organizationId: orgId, code: "OH-WIL124", type: "openHouse", destinationUrl: "https://demo.realplatform.com/portal/open-house/willow-lane", scanCount: 47, associatedListingId: listingIds[5], createdAt: now - 7 * day });
-    await ctx.db.insert("qrCodes", { organizationId: orgId, code: "NC-WATER450", type: "newConstruction", destinationUrl: "https://demo.realplatform.com/portal/listings/waterfront-ave", scanCount: 23, associatedListingId: listingIds[7], createdAt: now - 14 * day });
-    await ctx.db.insert("qrCodes", { organizationId: orgId, code: "CT-ELEANOR", type: "contact", destinationUrl: "https://demo.realplatform.com/portal/contact", scanCount: 12, associatedContactId: contactIds[0], createdAt: now - 30 * day });
+    await ctx.db.insert("qrCodes", { organizationId: orgId, code: "OH-WIL124", type: "openHouse", destinationUrl: `https://demo.${PLATFORM_DOMAIN}/portal/open-house/willow-lane`, scanCount: 47, associatedListingId: listingIds[5], createdAt: now - 7 * day });
+    await ctx.db.insert("qrCodes", { organizationId: orgId, code: "NC-WATER450", type: "newConstruction", destinationUrl: `https://demo.${PLATFORM_DOMAIN}/portal/listings/waterfront-ave`, scanCount: 23, associatedListingId: listingIds[7], createdAt: now - 14 * day });
+    await ctx.db.insert("qrCodes", { organizationId: orgId, code: "CT-ELEANOR", type: "contact", destinationUrl: `https://demo.${PLATFORM_DOMAIN}/portal/contact`, scanCount: 12, associatedContactId: contactIds[0], createdAt: now - 30 * day });
 
     // ═══════════════════════════════════════════════════════
     // 14. BLOG POSTS

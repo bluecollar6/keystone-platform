@@ -23,6 +23,7 @@ import {
   Eye,
 } from "lucide-react";
 import { QRPrintableButton } from "@/components/dashboard/qr-printable";
+import { PLATFORM_DOMAIN } from "@/lib/constants";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
@@ -66,7 +67,7 @@ export default function QRCodesPage() {
     async (code: string, qrType: QRType) => {
       if (qrPreview[code]) return;
       if (!org) return;
-      const base = org.customDomain && org.customDomainVerified ? `https://${org.customDomain}` : `https://${org.subdomain}.realplatform.com`;
+      const base = org.customDomain && org.customDomainVerified ? `https://${org.customDomain}` : `https://${org.subdomain}.${PLATFORM_DOMAIN}`;
       const scanUrl = qrType === "openHouse" ? `${base}/qr/oh/${code}` : qrType === "newConstruction" ? `${base}/qr/nc/${code}` : `${base}/qr/${code}`;
       try {
         const QRCode = (await import("qrcode")).default;
@@ -79,7 +80,7 @@ export default function QRCodesPage() {
 
   const downloadQR = async (code: string, qrType: QRType, format: "png" | "svg") => {
     if (!org) return;
-    const base = org.customDomain && org.customDomainVerified ? `https://${org.customDomain}` : `https://${org.subdomain}.realplatform.com`;
+    const base = org.customDomain && org.customDomainVerified ? `https://${org.customDomain}` : `https://${org.subdomain}.${PLATFORM_DOMAIN}`;
     const scanUrl = qrType === "openHouse" ? `${base}/qr/oh/${code}` : qrType === "newConstruction" ? `${base}/qr/nc/${code}` : `${base}/qr/${code}`;
     try {
       const QRCode = (await import("qrcode")).default;

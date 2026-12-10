@@ -2,7 +2,7 @@
  * Subdomain validation + reserved list.
  *
  * Tenant subdomains live alongside platform subdomains under
- * `*.realplatform.com`. The platform reserves a handful of names for
+ * `*.{PLATFORM_DOMAIN}` (lib/platformDomain.ts). The platform reserves a handful of names for
  * routing (see `src/proxy.ts`) and operational use (mail, status,
  * docs). A tenant claiming any of these would silently lose their
  * site — the middleware would route the hostname elsewhere before

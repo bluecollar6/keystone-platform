@@ -3,6 +3,7 @@ import type { Doc } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { smsRegistrationFields } from "./schema";
 import { normalizeUsPhone, smsConsentDisclosure } from "../src/lib/sms-consent";
+import { PLATFORM_DOMAIN } from "./lib/platformDomain";
 
 /**
  * Texting signup: the details the phone carriers require about a business
@@ -68,7 +69,7 @@ export function registrationProblems(fields: RegistrationFields): string[] {
 
 function siteUrl(org: Doc<"organizations">): string {
   if (org.customDomain && org.customDomainVerified) return `https://${org.customDomain}`;
-  return `https://${org.subdomain}.realplatform.com`;
+  return `https://${org.subdomain}.${PLATFORM_DOMAIN}`;
 }
 
 /** Overall state, in the order an agent moves through it. */

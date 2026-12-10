@@ -12,6 +12,7 @@ import { unknownMergeFields } from "./lib/mergeFields";
 import { marketingProblem } from "./lib/marketingReady";
 import { MAX_EMAIL_BYTES, prepareMarketingEmail, tooLongForGmail } from "./lib/marketingEmail";
 import { linkKeysFromEnv } from "./lib/unsubscribeToken";
+import { PLATFORM_DOMAIN } from "./lib/platformDomain";
 
 /**
  * Send a newsletter to all recipients via Resend.
@@ -163,8 +164,8 @@ export const sendNewsletter = internalAction({
       const { Resend } = await import("resend");
       const resend = new Resend(process.env.RESEND_API_KEY);
       const fromEmail = verifiedEmail(org)
-        ? `${org.name} <newsletter@${org.customDomain ?? org.subdomain + ".realplatform.com"}>`
-        : `${org.name} <newsletter@realplatform.com>`;
+        ? `${org.name} <newsletter@${org.customDomain ?? org.subdomain + "." + PLATFORM_DOMAIN}>`
+        : `${org.name} <newsletter@${PLATFORM_DOMAIN}>`;
 
       for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
         const batch = recipients.slice(i, i + BATCH_SIZE);

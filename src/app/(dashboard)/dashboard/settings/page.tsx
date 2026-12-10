@@ -1,6 +1,6 @@
 "use client";
 
-import { developmentFeaturesEnabled } from "@/lib/feature-readiness";
+import { oldPageShown } from "@/lib/feature-readiness";
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
@@ -255,7 +255,7 @@ function AccountRow() {
 }
 
 export default function SettingsPage() {
-  return developmentFeaturesEnabled ? (
+  return oldPageShown("settingsOverview") ? (
     <FullSettingsPage />
   ) : (
     <div className="max-w-3xl space-y-10">

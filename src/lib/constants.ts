@@ -1,4 +1,6 @@
 export const PLATFORM_NAME = "Estate Vision";
+/** The platform's own web address, kept in one place with the backend's copy. */
+export { PLATFORM_DOMAIN } from "../../convex/lib/platformDomain";
 
 export const SUBSCRIPTION_TIERS = {
   solo: {
