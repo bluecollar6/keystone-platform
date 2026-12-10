@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import type { FunctionReturnType } from "convex/server";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestConvex, createTestOrg, makeIdentity, signInOnline } from "./helpers.test";
 import { contactNameDesc, contactNameKey } from "../lib/contactPaging";
 
 /** These tests seed hundreds or thousands of rows: on a loaded machine they can take longer than the 5 s default. */
@@ -263,7 +263,7 @@ describe("nameKey is kept wherever a name is written, and backfilled for older c
     await asA.mutation(api.contactImport.importBatch, { duplicateAction: "overwrite", contacts: [{ primaryName: "Renamed Iris", primaryEmail: "iris@example.com" }] });
     expect((await byEmail("iris@example.com")).nameKey).toBe("renamed iris");
 
-    await t.mutation(internal.openHouse.storeRegistration, { organizationId: org, name: "Ópen House", email: "visitor@example.com", phone: "239-555-0100" });
+    await signInOnline(t, org, { name: "Ópen House", email: "visitor@example.com", phone: "239-555-0100" });
     expect((await byEmail("visitor@example.com")).nameKey).toBe("open house");
     await t.mutation(internal.portalData.storeContactForm, { organizationId: org, name: "Web Lead", email: "lead@example.com" });
     expect((await byEmail("lead@example.com")).nameKey).toBe("web lead");

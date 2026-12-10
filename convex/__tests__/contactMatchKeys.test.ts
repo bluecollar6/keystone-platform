@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { createTestConvex, createTestOrg, createTestContact, makeIdentity } from "./helpers.test";
+import { createTestConvex, createTestOrg, createTestContact, makeIdentity, signInOnline } from "./helpers.test";
 import { MAILING_KEY_MAX, contactMailingKey, contactMatchKeys, contactPhoneKey } from "../lib/contactMatchKeys";
 
 type T = ReturnType<typeof createTestConvex>;
@@ -118,9 +118,7 @@ describe("every way a contact is saved stores its match keys", () => {
 
   it("the open house sign-in and the website contact form", async () => {
     const { t, org } = await workspace();
-    await t.mutation(internal.openHouse.storeRegistration, {
-      organizationId: org, name: "Olive Guest", email: "olive@example.test", phone: "(239) 555-0130",
-    });
+    await signInOnline(t, org, { name: "Olive Guest", email: "olive@example.test", phone: "(239) 555-0130" });
     expect((await byEmail(t, "olive@example.test"))?.phoneKey).toBe("2395550130");
     await t.mutation(internal.portalData.storeContactForm, {
       organizationId: org, name: "Wes Site", email: "wes@example.test", phone: "+1 239-555-0140",
@@ -128,16 +126,15 @@ describe("every way a contact is saved stores its match keys", () => {
     expect((await byEmail(t, "wes@example.test"))?.phoneKey).toBe("2395550140");
   });
 
-  it("ticking the texting box fills the number on a contact who had none, and its key", async () => {
+  it("a number typed on a public form is never added to someone already in the contacts", async () => {
     const { t, org } = await workspace();
     const id = await createTestContact(t, org, { primaryEmail: "empty@example.test" });
-    expect((await get(t, id))?.phoneKey).toBeUndefined();
+    const before = await get(t, id);
     await t.mutation(internal.portalData.storeContactForm, {
       organizationId: org, name: "Empty", email: "empty@example.test", phone: "239-555-0121", smsConsent: true,
     });
-    const filled = await get(t, id);
-    expect(filled?.primaryPhone).toBe("239-555-0121");
-    expect(filled?.phoneKey).toBe("2395550121");
+    expect(await get(t, id)).toEqual(before);
+    expect(before?.phoneKey).toBeUndefined();
   });
 
   it("the tests' own contacts are stored like real ones", async () => {

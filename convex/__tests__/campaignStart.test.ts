@@ -4,7 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import { TAG_STARTS } from "../lib/campaignStart";
 import { writeAddress } from "../lib/emailOptOut";
 import { sendMark } from "../dripProcessor";
-import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity, signInOnline } from "./helpers.test";
 
 /** A campaign's starting tag. It is switched off in the product for now (TAG_STARTS): these tests switch it on. */
 beforeEach(() => {
@@ -231,17 +231,13 @@ describe("the tag taken off again", () => {
   });
 });
 
-it("open house sign-ins go on as before, with the starting tag on or off", async () => {
+it("an online open house sign-in starts no campaign, even one that starts from its tag, with the starting tag on or off", async () => {
   for (const on of [true, false]) {
     TAG_STARTS.on = on;
     const s = await setup();
-    const campaign = await s.make(s.a, "After the open house", "Open House");
-    const sign = (name: string, marketingConsent: boolean) =>
-      s.t.mutation(internal.openHouse.storeRegistration, {
-        organizationId: s.orgA, name, email: `${name.toLowerCase()}@example.test`, phone: "239-555-0100", marketingConsent,
-      } as never);
-    await sign("Agreed", true);
-    await sign("Didnot", false);
-    expect((await s.records()).map((record) => [record.campaignId, record.startedByTag])).toEqual([[campaign, undefined]]);
+    await s.make(s.a, "After the open house", "Open House");
+    expect(await signInOnline(s.t, s.orgA, { name: "Someone New", email: "new@example.test", phone: "239-555-0100", emailTick: true })).toEqual({ ok: true });
+    await signInOnline(s.t, s.orgA, { name: "Ana Ruiz", email: "ana@example.test", emailTick: true });
+    expect(await s.records()).toEqual([]);
   }
 });

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { api, internal } from "../_generated/api";
+import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { OPEN_HOUSE_EMAIL_WORDING, agreedFor, marketingEmailBlock, recordEmailAgreement } from "../lib/emailConsent";
-import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { EMAIL_TICKED_AFTER_STOP, OPEN_HOUSE_EMAIL_WORDING, agreedFor, marketingEmailBlock, recordEmailAgreement } from "../lib/emailConsent";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity, signInOnline } from "./helpers.test";
 
 type Checked = Parameters<typeof marketingEmailBlock>[0];
 const person = (extra: Partial<Doc<"contacts">> = {}): Checked => ({
@@ -45,12 +45,11 @@ describe("marketing emails: recording an agreement", () => {
 
   it("the open house box, ticked: a new visitor is recorded as agreed, with the box's words and their browser's report", async () => {
     const { t, org } = await setup();
-    await t.mutation(internal.openHouse.storeRegistration, {
-      organizationId: org,
+    await signInOnline(t, org, {
       name: "Jane Visitor",
       email: "Jane@Example.com",
       phone: "555-123-4567",
-      marketingConsent: true,
+      emailTick: true,
       pageUrl: "https://a.realplatform.com/portal/open-house/x",
       userAgent: "Test browser",
     });
@@ -71,7 +70,7 @@ describe("marketing emails: recording an agreement", () => {
 
   it("the box not ticked: nothing recorded, and the visitor has not agreed", async () => {
     const { t, org } = await setup();
-    await t.mutation(internal.openHouse.storeRegistration, { organizationId: org, name: "Jane Visitor", email: "jane@example.com", phone: "555-123-4567" });
+    await signInOnline(t, org, { name: "Jane Visitor", email: "jane@example.com", phone: "555-123-4567" });
     const contact = (await t.run((ctx) => ctx.db.query("contacts").collect()))[0];
     expect(agreedFor(contact)).toBe(false);
     expect(await records(t, contact._id)).toEqual([]);
@@ -81,10 +80,22 @@ describe("marketing emails: recording an agreement", () => {
     const { t, org } = await setup();
     const contactId = await createTestContact(t, org, { primaryName: "Ana Ruiz", primaryEmail: "ana@example.com" });
     await t.withIdentity(makeIdentity("org_a")).mutation(api.emailOptOut.stop, { contactId });
-    await t.mutation(internal.openHouse.storeRegistration, { organizationId: org, name: "Ana Ruiz", email: "ana@example.com", phone: "555-123-4567", marketingConsent: true });
+    await signInOnline(t, org, { name: "Ana Ruiz", email: "ana@example.com", phone: "555-123-4567", emailTick: true });
     const contact = (await t.run((ctx) => ctx.db.get(contactId)))!;
     expect(contact.unsubscribed).toBe(true);
     expect(marketingEmailBlock(contact, none)).toBe("stopped");
+    // Nor does it wait to count: lifting the stop one day does not find an agreement nobody can vouch for.
+    expect(contact.emailAgreedAt).toBeUndefined();
+    expect(await records(t, contactId)).toEqual([]);
+  });
+
+  it("a box ticked on a form at a stopped address is recorded as not counting, and marks nothing", async () => {
+    const { t, org } = await setup();
+    const contactId = await createTestContact(t, org, { primaryEmail: "ana@example.com" });
+    await t.run((ctx) => ctx.db.patch(contactId, { unsubscribed: true }));
+    expect(await t.run((ctx) => recordEmailAgreement(ctx, { organizationId: org, contactId, address: "ana@example.com", source: "open_house_form" }))).toBe(true);
+    expect((await records(t, contactId)).map((record) => record.note)).toEqual([EMAIL_TICKED_AFTER_STOP]);
+    expect((await t.run((ctx) => ctx.db.get(contactId)))?.emailAgreedAt).toBeUndefined();
   });
 
   it("an address other than the main email is recorded but does not mark the contact; another workspace's or a deleted contact gets nothing", async () => {

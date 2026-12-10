@@ -81,9 +81,8 @@ export const followUps = query({
       });
     }
 
-    // Open houses of the last two weeks, read newest first: who came, per house and day.
-    // WHEN THE ONLINE SIGN-IN PAGE IS SWITCHED ON: count its sign-ins here too. They write no openHouseVisits row
-    // (convex/openHouse.ts), so today only visitors typed in from the paper sheet are counted.
+    // Open houses of the last two weeks, read newest first: who came, per house and day, typed in from the paper
+    // sheet or signed in online (both are openHouseVisits rows).
     const visits = await ctx.db
       .query("openHouseVisits")
       .withIndex("by_organizationId_and_visitedOn", (q) => q.eq("organizationId", org._id).gte("visitedOn", firstOpenHouseDay(today)).lte("visitedOn", today))

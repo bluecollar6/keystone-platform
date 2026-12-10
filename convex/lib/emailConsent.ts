@@ -11,6 +11,9 @@ import { cleanAddress } from "./emailOptOut";
 /** The words beside the box on the open house online sign-in page, stored with each agreement made there. */
 export const OPEN_HOUSE_EMAIL_WORDING = "I agree to receive follow-up marketing emails from this agent.";
 
+/** On the record of a tick that did not count: the address had already asked for no marketing emails. */
+export const EMAIL_TICKED_AFTER_STOP = "This address had already stopped marketing emails, so this did not count.";
+
 /** The longest note an agent may keep on how they were told. */
 export const EMAIL_AGREE_NOTE_MAX = 300;
 
@@ -50,6 +53,8 @@ const clip = (value: string | undefined, max: number) => {
 /**
  * Records that a person agreed to marketing emails for `address`, and marks the contact when that is its main
  * email. A different address (a household one, or one changed since) is recorded and does not mark the contact.
+ * A box ticked on a public form by someone whose emails are stopped is recorded as not counting and marks nothing, so
+ * it cannot begin to count if the stop is ever lifted: anyone can type another person's address there.
  * Returns false, recording nothing, for a contact outside the workspace or deleted, or with no address given.
  */
 export async function recordEmailAgreement(
@@ -71,6 +76,7 @@ export async function recordEmailAgreement(
   const address = cleanAddress(args.address);
   if (!contact || contact.organizationId !== args.organizationId || contact.deletedAt || !address) return false;
   const now = Date.now();
+  const didNotCount = args.source === "open_house_form" && contact.unsubscribed === true;
   await ctx.db.insert("emailConsentRecords", {
     organizationId: args.organizationId,
     contactId: args.contactId,
@@ -78,13 +84,13 @@ export async function recordEmailAgreement(
     source: args.source,
     clerkUserId: args.clerkUserId,
     byName: clip(args.byName ?? undefined, 200),
-    note: clip(args.note, EMAIL_AGREE_NOTE_MAX),
+    note: didNotCount ? EMAIL_TICKED_AFTER_STOP : clip(args.note, EMAIL_AGREE_NOTE_MAX),
     wording: args.wording,
     pageUrl: clip(args.pageUrl, 500),
     userAgent: clip(args.userAgent, 500),
     createdAt: now,
   });
-  if (cleanAddress(contact.primaryEmail) === address) {
+  if (!didNotCount && cleanAddress(contact.primaryEmail) === address) {
     await ctx.db.patch(args.contactId, { emailAgreedAt: now, emailAgreedAddress: address });
   }
   return true;

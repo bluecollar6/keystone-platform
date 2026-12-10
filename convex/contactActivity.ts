@@ -147,7 +147,7 @@ const ACTIVITY_MAX = 100;
 /**
  * One event in words, never a visitor's own. `address` is the home as this workspace's own listing has it, and without
  * it the sentence says "a home". An open house's is the one kept at the sign-in, which the server took from the sign-in
- * link's own listing (http.ts, /public/open-house); no browser can write that kind (logPortalActivity).
+ * code's own property (openHouseSignIn.ts); no browser can write that kind (logPortalActivity).
  */
 function activityWords(kind: ShownKind, address: string | null, removed: boolean): string {
   const home = address ?? "a home";

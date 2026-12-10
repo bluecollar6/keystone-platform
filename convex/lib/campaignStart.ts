@@ -39,13 +39,14 @@ export async function campaignStartingFrom(
 /**
  * What saving one contact's tags did in the campaigns that start from a tag. Called only where an agent saves one
  * contact by hand (contacts.create, update, updateTags), after the contact is saved: never from an import, a rename
- * or merge of tags, an open house sign-in (which has its own rule), or a change to a campaign, so nobody is ever put
- * in a campaign in bulk. It never refuses: the tags are saved whatever a campaign makes of them.
+ * or merge of tags, an open house sign-in (nothing typed on a public page starts a campaign), or a change to a
+ * campaign, so nobody is ever put in a campaign in bulk. It never refuses: the tags are saved whatever a campaign makes of them.
  *
  * - A tag new on this contact puts them in the campaign that starts from it, if it is on and the shared check lets
  *   them in. Someone who was ever in it before (finished, taken out, unsubscribed) is not started again.
  * - The tag taken off before their first email was started takes them out again, as if it had never been there.
- * "Open House" is left to the sign-in page, which asks for their agreement.
+ * "Open House" starts nothing, here or anywhere: open house visitors get it without having asked for anything. To be
+ * decided, and said on the screen, when starting by tag is switched on.
  */
 export async function tagsSaved(
   ctx: MutationCtx,

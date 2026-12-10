@@ -1,7 +1,7 @@
 import { tierForPrice } from "./lib/billingCatalog";
 import { httpRouter } from "convex/server";
 import { httpAction, type ActionCtx } from "./_generated/server";
-import { api, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { callerIp } from "./lib/callerIp";
 import { SIMILAR_LISTINGS_MAX } from "./listings";
 import {
@@ -599,31 +599,29 @@ http.route({
     const code = text(body?.code)?.slice(0, 200);
     if (!body || !code) return answer(400, { ok: false, message: OPEN_HOUSE_UNAVAILABLE_MESSAGE });
     // The workspace and the open house come from the link's code, never from the page.
-    const context = await ctx.runQuery(api.openHouse.getRegistrationContext, { code });
-    if (!context) return answer(404, { ok: false, message: OPEN_HOUSE_UNAVAILABLE_MESSAGE });
+    const organizationId = await ctx.runQuery(internal.openHouseSignIn.workspaceOf, { code });
+    if (!organizationId) return answer(404, { ok: false, message: OPEN_HOUSE_UNAVAILABLE_MESSAGE });
     const ip = callerIp(request);
-    const here = await limited(ctx, "openHouseIp", `${context.organizationId}:${code}:${ip}`);
-    if (!here || !(await limited(ctx, "openHouseIpAllCodes", `${context.organizationId}:${ip}`))) {
+    const here = await limited(ctx, "openHouseIp", `${organizationId}:${code}:${ip}`);
+    if (!here || !(await limited(ctx, "openHouseIpAllCodes", `${organizationId}:${ip}`))) {
       return answer(429, { ok: false, message: OPEN_HOUSE_LIMIT_MESSAGE });
     }
     if (text(body.honeypot)) return answer(200, { ok: true });
     try {
-      await ctx.runAction(internal.openHouse.register, {
-        organizationId: context.organizationId,
-        qrCodeId: context.qrCodeId,
-        propertyAddress: context.propertyAddress,
+      const result = await ctx.runAction(internal.openHouseSignIn.signIn, {
+        code,
         name: text(body.name) ?? "",
         email: text(body.email) ?? "",
         phone: text(body.phone) ?? "",
-        buyingTimeline: text(body.buyingTimeline),
-        marketingConsent: yes(body.marketingConsent),
-        smsConsent: yes(body.smsConsent),
+        timeline: text(body.buyingTimeline),
+        preApproved: yes(body.preApproved),
+        emailTick: yes(body.marketingConsent),
+        smsTick: yes(body.smsConsent),
         pageUrl: text(body.pageUrl),
         userAgent: text(body.userAgent),
-        preApproved: yes(body.preApproved),
         challengeToken: text(body.challengeToken),
       });
-      return answer(200, { ok: true });
+      return answer(result.ok ? 200 : 400, result);
     } catch (error) {
       return answer(400, { ok: false, message: publicRefusal(error) });
     }

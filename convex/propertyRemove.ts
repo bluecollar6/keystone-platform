@@ -77,8 +77,16 @@ export const remove = mutation({
       .take(MAX_SHOWINGS);
     for (const showing of showings) await ctx.db.delete(showing._id);
 
-    // The list of who came to its open houses (at most 500), in batches. The visitors stay in the contacts. An
-    // online sign-in stays on their Activity; a paper one was on the contact page only through this list, so it goes.
+    // The sign-in codes of its open houses (one a day at most), so a sign left up says the link is unavailable.
+    const codes = await ctx.db
+      .query("qrCodes")
+      .withIndex("by_propertyId_and_openHouseOn", (q) => q.eq("propertyId", property._id))
+      .take(OPEN_HOUSE_VISITS_MAX);
+    for (const code of codes) await ctx.db.delete(code._id);
+
+    // The list of who came to its open houses (at most 500), in batches. The visitors stay in the contacts. Someone
+    // new who signed in online keeps that on their Activity; any other visit was on the contact page only through this
+    // list, so it goes.
     for (let batch = 0; batch < OPEN_HOUSE_BATCHES; batch++) {
       const visits = await ctx.db
         .query("openHouseVisits")

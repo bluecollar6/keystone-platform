@@ -18,13 +18,15 @@ export const list = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    let codes = await ctx.db
+    const all = await ctx.db
       .query("qrCodes")
       .withIndex("by_organizationId", (q) =>
         q.eq("organizationId", org._id)
       )
       .order("desc")
       .collect();
+    // The sign-in codes of open houses are kept on their property's own screen (openHouseSignIn.ts).
+    let codes = all.filter((c) => !c.propertyId);
 
     if (args.type) {
       codes = codes.filter((c) => c.type === args.type);
@@ -145,7 +147,9 @@ export const getByCode = internalMutation({
       .withIndex("by_code", (q) => q.eq("code", args.code))
       .unique();
 
-    if (!qr) return null;
+    // An open house's sign-in code is on its sign as the page's own address (openHouseSignIn.ts): it leads nowhere
+    // from here, and a visitor never makes a notification by scanning it.
+    if (!qr || qr.propertyId) return null;
 
     // Increment scan count
     await ctx.db.patch(qr._id, { scanCount: qr.scanCount + 1 });
@@ -178,7 +182,7 @@ export const getByCode = internalMutation({
   },
 });
 
-function generateShortCode(): string {
+export function generateShortCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
   let code = "";
   for (let i = 0; i < 8; i++) {

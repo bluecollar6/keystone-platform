@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { REPLIES_TO, createTestContact, createTestConvex, createTestOrg, makeIdentity, readyToEmail, newsletterReaches } from "./helpers.test";
+import { REPLIES_TO, createTestContact, createTestConvex, createTestOrg, makeIdentity, readyToEmail, newsletterReaches, signInOnline } from "./helpers.test";
 
 type T = ReturnType<typeof createTestConvex>;
 
@@ -281,18 +281,10 @@ describe("marketing emails: a stop stays with the address", () => {
     expect((await rowsOf(t, contact!._id))[0].byName).toBeUndefined();
   });
 
-  it("carries over at an open house sign-in, so no campaign starts", async () => {
+  it("carries over at an online open house sign-in, whatever they tick", async () => {
     const { t, orgA } = await stoppedThenDeleted();
-    // An active campaign that would enrol an open house visitor who agreed to marketing.
-    await t.run((ctx) =>
-      ctx.db.insert("dripCampaigns", { organizationId: orgA, name: "Open house follow-up", triggerTag: "Open House", steps: [], isActive: true, createdAt: 1 }),
-    );
-    await t.mutation(internal.openHouse.storeRegistration, {
-      organizationId: orgA, name: "Dana Seller", email: "dana@example.com", phone: "239-555-0100", marketingConsent: true,
-    } as never);
-    const contact = await expectCarried(t, orgA, "dana@example.com", { clerkUserId: "system" });
-    const enrolments = await t.run((ctx) => ctx.db.query("dripEnrollments").collect());
-    expect(enrolments.filter((row) => row.contactId === contact._id)).toHaveLength(0);
+    await signInOnline(t, orgA, { name: "Dana Seller", email: "dana@example.com", phone: "239-555-0100", emailTick: true });
+    await expectCarried(t, orgA, "dana@example.com", { clerkUserId: "system" });
   });
 
   it("does not carry a stop from another workspace, nor touch an address that never asked", async () => {

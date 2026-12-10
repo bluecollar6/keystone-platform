@@ -42,8 +42,6 @@ const PUBLIC_REFUSALS = [
   "Complete the verification and try again",
   "Verification failed. Please try again.",
   "Too many submissions. Please try again later.",
-  "Invalid registration details",
-  "Invalid open house link",
 ];
 
 export function publicRefusal(error: unknown): string {

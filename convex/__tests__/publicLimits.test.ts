@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "../_generated/dataModel";
-import { createTestConvex, createTestOrg } from "./helpers.test";
-import * as openHouseModule from "../openHouse";
+import { createTestConvex, createTestOrg, openHouseToday } from "./helpers.test";
+import * as openHouseModule from "../openHouseSignIn";
+import { SIGN_IN_CLOSED, SIGN_IN_MESSAGES } from "../lib/openHouseSignIn";
 import * as portalDataModule from "../portalData";
 import * as listingsModule from "../listings";
 import {
@@ -49,14 +50,10 @@ type T = ReturnType<typeof createTestConvex>;
 const post = (t: Pick<T, "fetch">, path: string, body: unknown, ip = "203.0.113.7") =>
   t.fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify(body) });
 
-async function openHouse(t: T, org: Id<"organizations">, code: string) {
-  await t.run((ctx) =>
-    ctx.db.insert("qrCodes", { organizationId: org, code, type: "openHouse", destinationUrl: `https://example.test/portal/open-house/${code}`, scanCount: 0, createdAt: Date.now() }),
-  );
-}
+const openHouse = (t: T, org: Id<"organizations">, code: string) => openHouseToday(t, org, code);
 
 const signIn = (n: number, extra: Record<string, unknown> = {}) => ({
-  name: `Visitor ${n}`, email: `visitor${n}@example.test`, phone: "555-0100", challengeToken: "open-house", ...extra,
+  name: `Visitor ${n}`, email: `visitor${n}@example.test`, phone: `239-555-${1000 + n}`, challengeToken: "open-house", ...extra,
 });
 const message = (n: number, organizationId: string, extra: Record<string, unknown> = {}) => ({
   organizationId, name: `Visitor ${n}`, email: `visitor${n}@example.test`, message: "Hello", challengeToken: "contact", ...extra,
@@ -220,7 +217,9 @@ it("the old public functions cannot be called directly around the limits: they a
   // The deployment refuses a client call to an internal function ("Could not find public function"); convex-test
   // runs any function by name, so what is checked here is how each one is registered.
   for (const fn of [
-    openHouseModule.register,
+    openHouseModule.signIn,
+    openHouseModule.store,
+    openHouseModule.workspaceOf,
     portalDataModule.submitContactForm,
     listingsModule.portalSearch,
     listingsModule.getSimilar,
@@ -231,7 +230,25 @@ it("the old public functions cannot be called directly around the limits: they a
     expect(registered.isPublic).toBeFalsy();
   }
   // The check tells the two apart: the open-house page's lookup by code stays public.
-  expect((openHouseModule.getRegistrationContext as unknown as { isPublic?: boolean }).isPublic).toBe(true);
+  expect((openHouseModule.page as unknown as { isPublic?: boolean }).isPublic).toBe(true);
+});
+
+it("open house: what is refused is said in the visitor's words, and the answer never says who is known", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  await openHouse(t, org, "oh-1");
+  const send = async (extra: Record<string, unknown>) => {
+    const response = await post(t, "/public/open-house", { code: "oh-1", ...signIn(1, extra) });
+    return [response.status, await response.json()];
+  };
+  expect(await send({ email: "", phone: "" })).toEqual([400, { ok: false, message: SIGN_IN_MESSAGES.neither }]);
+  const first = await send({ phone: "" });
+  expect(first).toEqual([200, { ok: true }]);
+  // The same person again, and their email under another name: word for word the same answer.
+  expect(await send({ phone: "" })).toEqual(first);
+  expect(await send({ phone: "", name: "Someone Else" })).toEqual(first);
+  vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+  expect(await send({ email: "late@example.test" })).toEqual([400, { ok: false, message: SIGN_IN_CLOSED }]);
 });
 
 it("agent sites on other domains may call the routes: the preflight is answered", async () => {

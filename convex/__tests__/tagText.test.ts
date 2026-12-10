@@ -14,7 +14,7 @@ import {
   tagsToStore,
   withTags,
 } from "../lib/tagText";
-import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestConvex, createTestOrg, makeIdentity, signInOnline } from "./helpers.test";
 
 // Tags typed with commas are separate tags, read one way everywhere (E-f2).
 
@@ -103,10 +103,10 @@ describe("the reviewer's fix: a contact's own tags are left exactly as stored; o
     expect(await tagsNow()).toEqual(OLD);
   });
 
-  it("an open house sign-in that matches the contact adds its tag and leaves the rest", async () => {
+  it("an open house sign-in that matches the contact leaves their tags byte for byte", async () => {
     const { t, orgId, tagsNow } = await withOldTags();
-    await t.mutation(internal.openHouse.storeRegistration, { organizationId: orgId, name: "Ann Old", email: "ann@example.test", phone: "239-555-0100" });
-    expect(await tagsNow()).toEqual([...OLD, "Open House"]);
+    expect(await signInOnline(t, orgId, { name: "Ann Old", email: "ann@example.test", phone: "239-555-0100" })).toEqual({ ok: true });
+    expect(await tagsNow()).toEqual(OLD);
   });
 
   it("an import merge adds the file's tags, cleaned, and leaves the contact's own", async () => {
@@ -134,13 +134,13 @@ describe("the reviewer's fix: a contact's own tags are left exactly as stored; o
     await expect(user.mutation(api.contacts.create, { primaryName: "Bo", tags: Array.from({ length: 51 }, (_, at) => `T${at}`) })).rejects.toThrow(
       TAG_LIMITS.tooMany,
     );
-    // A contact already over the cap (an older import) still saves its phone, and a sign-in still adds its tag.
+    // A contact already over the cap (an older import) still saves its phone, and can still sign in at an open house.
     const many = Array.from({ length: 55 }, (_, at) => `Old ${at}`);
     const old = await withOldTags(many);
     await old.user.mutation(api.contacts.update, { id: old.id, primaryPhone: "239-555-0101", tags: many });
     await expect(old.user.mutation(api.contacts.updateTags, { id: old.id, tags: [...many, "One more"] })).rejects.toThrow(TAG_LIMITS.tooMany);
-    await old.t.mutation(internal.openHouse.storeRegistration, { organizationId: old.orgId, name: "Ann Old", email: "ann@example.test", phone: "239-555-0100" });
-    expect(await old.tagsNow()).toEqual([...many, "Open House"]);
+    expect(await signInOnline(old.t, old.orgId, { name: "Ann Old", email: "ann@example.test", phone: "239-555-0100" })).toEqual({ ok: true });
+    expect(await old.tagsNow()).toEqual(many);
     // An imported row over the caps is not imported, and the row's message says why.
     const result = await old.user.mutation(api.contactImport.importBatch, {
       duplicateAction: "merge",

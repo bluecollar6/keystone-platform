@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestConvex, createTestOrg, makeIdentity, signInOnline } from "./helpers.test";
 import publicFormsSource from "../lib/publicForms.ts?raw";
 
 async function workspace() {
@@ -11,7 +11,7 @@ async function workspace() {
   const other = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
   const asA = t.withIdentity(makeIdentity("org_a"));
   const openHouse = (organizationId: Id<"organizations">, name: string, email: string) =>
-    t.mutation(internal.openHouse.storeRegistration, { organizationId, name, email, phone: "239-555-0100" });
+    signInOnline(t, organizationId, { name, email, phone: "239-555-0100" });
   const contactForm = (organizationId: Id<"organizations">, name: string, email: string) =>
     t.mutation(internal.portalData.storeContactForm, { organizationId, name, email, message: "Hello" });
   const contactsIn = (organizationId: Id<"organizations">) =>
@@ -23,14 +23,15 @@ describe("public forms find a returning visitor by email, through the index only
   it("matches the same email in any capitals or spacing, from the open house and the contact form", async () => {
     const { org, asA, openHouse, contactForm, contactsIn } = await workspace();
     const jane = await asA.mutation(api.contacts.create, { primaryName: "Jane Existing", primaryEmail: "jane@example.com" });
-    // The open house refuses an email with spaces around it before looking anyone up, so only the form gets them.
-    await openHouse(org, "Jane Visitor", "Jane@Example.com");
+    const [before] = await contactsIn(org);
+    await openHouse(org, "Jane Visitor", " Jane@Example.com ");
+    // The open house only puts the visit with her: she is as she was.
+    expect(await contactsIn(org)).toEqual([before]);
     await contactForm(org, "Jane Again", " JANE@EXAMPLE.COM ");
     const all = await contactsIn(org);
     expect(all).toHaveLength(1);
     expect(all[0]._id).toBe(jane);
     expect(all[0].primaryName).toBe("Jane Existing");
-    expect(all[0].tags).toContain("Open House");
   });
 
   it("never matches a deleted contact, and the new contact still carries the stop the deleted one held", async () => {

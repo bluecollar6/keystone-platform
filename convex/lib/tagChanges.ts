@@ -31,8 +31,8 @@ export function aimedTags(tags: string[] | undefined, change: TagChange, finishe
 
 /**
  * The tag a campaign starts from, after the change; null when the change does not touch it. "Open House" is left out
- * both ways: open house sign-ins always tag visitors with that name, so a campaign renamed away from it would stop
- * starting without a word, and one renamed to it would begin emailing them.
+ * both ways: open house visitors are always given that name, whatever it was renamed to, and it starts no campaign
+ * (lib/campaignStart), so a campaign is never moved onto it or off it by a rename.
  */
 export function startingTagAfter(tag: string | undefined, change: TagChange): { tag: string | undefined } | null {
   if (tag === undefined || tag !== change.from || change.from === OPEN_HOUSE_TAG || change.to === OPEN_HOUSE_TAG) return null;

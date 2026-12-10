@@ -145,52 +145,6 @@ describe("H10b: who can be added (the one shared check)", () => {
   });
 });
 
-describe("an open house sign-in adds people through the same check", () => {
-  it("agreed and reachable: added once, due as anyone is; never a bounced or stopped address, someone paused in it, or someone who had it", async () => {
-    const s = await setup();
-    await on(s);
-    await s.t.run((ctx) => ctx.db.patch(s.campaignA, { triggerTag: "Open House" }));
-    // Each sign-in is at another open house, a day later, so the sign-in's own limits are not what is tested.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const signIn = async (name: string, email: string, marketingConsent = true) => {
-      vi.setSystemTime(Date.now() + DAY);
-      await s.t.mutation(internal.openHouse.storeRegistration, { organizationId: s.orgA, name, email, phone: "239-555-0100", marketingConsent } as never);
-    };
-    const records = async (contactId: Id<"contacts">) =>
-      (await s.t.run((ctx) => ctx.db.query("dripEnrollments").withIndex("by_contactId", (q) => q.eq("contactId", contactId)).collect())).map((row) => row.status);
-
-    const before = Date.now();
-    await signIn("Ana Ruiz", "ana@example.test");
-    await signIn("Ana Ruiz", "ana@example.test");
-    expect(await records(s.ana)).toEqual(["active"]);
-    const [added] = await s.t.run((ctx) => ctx.db.query("dripEnrollments").collect());
-    expect(added).toMatchObject({ campaignId: s.campaignA, currentStep: 0 });
-    expect(added.nextActionAt).toBeGreaterThanOrEqual(before);
-    // Paused by the agent: signing in again is not a second record that starts the emails over.
-    await s.a.mutation(api.enrollments.pause, { id: added._id });
-    await signIn("Ana Ruiz", "ana@example.test");
-    expect(await records(s.ana)).toEqual(["paused"]);
-    await s.a.mutation(api.enrollments.cancel, { id: added._id });
-    await signIn("Ana Ruiz", "ana@example.test");
-    expect(await records(s.ana)).toEqual(["completed"]);
-    // Nor someone past the end of a campaign made shorter: they have had every email.
-    const past = await contact(s, "Past End");
-    const pastRecord = await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: past });
-    await s.t.run((ctx) => ctx.db.patch(pastRecord, { currentStep: 99 }));
-    await signIn("Past End", "past.end@example.test");
-    expect(await records(past)).toEqual(["active"]);
-
-    const bounced = await contact(s, "Bounced Bill", { emailBounces: [{ address: "bounced.bill@example.test", at: 1, type: "permanent" }] });
-    await signIn("Bounced Bill", "bounced.bill@example.test");
-    const stopped = await contact(s, "Stop Sam");
-    await s.t.run((ctx) => writeAddress(ctx, s.orgA, "stop.sam@example.test", { decision: "stopped", source: "agent" }, { createdAt: 1 }));
-    await signIn("Stop Sam", "stop.sam@example.test");
-    const noConsent = await contact(s, "Not Agreed");
-    await signIn("Not Agreed", "not.agreed@example.test", false);
-    for (const id of [bounced, stopped, noConsent]) expect(await records(id)).toEqual([]);
-  });
-});
-
 describe("H10b: every function checks the campaign's workspace and the contact's", () => {
   it("adding refuses another workspace's campaign or contact, one at a time or several, and adds nothing", async () => {
     const s = await setup();
