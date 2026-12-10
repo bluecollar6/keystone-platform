@@ -1,5 +1,5 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { SMS_CONSENT_VERSION, normalizeUsPhone, smsConsentDisclosure } from "../../src/lib/sms-consent";
 import { contactPhoneKey } from "./contactMatchKeys";
 
@@ -10,9 +10,158 @@ const clip = (value: string | undefined, max: number) => {
   return trimmed ? trimmed.slice(0, max) : undefined;
 };
 
+/*
+ * THE RULE ON STOPS. A stop belongs to the phone number, in the whole workspace, not to one contact: it holds for a
+ * contact made later, for one deleted and restored, and for a number no contact has (smsStops). A tick on a public
+ * form never undoes it, whenever it comes, because anyone can type another person's number into a public form. Only
+ * that number could, by texting START; nothing here acts on a START yet, so for now a stopped number stays stopped.
+ */
+
+/** On the record of a tick that did not count: the contact had already asked for no texts. */
+export const TICKED_AFTER_STOP = "They had already asked not to be texted, so this did not turn texts on.";
+/** On the record of a tick that did not count: the number typed had already asked for no texts. */
+export const TICKED_STOPPED_NUMBER = "This number had already asked to stop texts, so this did not turn texts on.";
+
+/**
+ * The phone on file is the number that texted with more after it, such as an
+ * extension ("239-555-0101 x12", "1-239-555-0101 ext 4", "239.555.0101#12"),
+ * with or without a leading 1. Only for a US number (10 digits), and only ever
+ * used to stop texts, never to file a message. Extra digits count when a marker
+ * follows the ten digits (x, ext, extension, #, or a dialling pause "," or ";"),
+ * or when the number is written as a US one; a number written with "+" and
+ * another country code ("+44 7700 900123") is someone else, whatever its digits.
+ */
+export function isExtensionOf(sender: string, phone?: string): boolean {
+  if (!phone || sender.length !== 10) return false;
+  const digits = normalizeUsPhone(phone);
+  const leading = digits.length > 10 && digits.startsWith(sender) ? 0 : digits.length > 11 && digits.startsWith(`1${sender}`) ? 1 : -1;
+  if (leading < 0) return false;
+  // Where the ten digits (and a leading 1) end in the text as typed.
+  let end = 0;
+  for (let counted = 0; end < phone.length && counted < leading + 10; end++) {
+    if (phone[end] >= "0" && phone[end] <= "9") counted++;
+  }
+  if (/^\s*(?:x|ext|extension|#|,|;)/i.test(phone.slice(end))) return true;
+  return !/^\s*\+\s*[02-9]/.test(phone);
+}
+
+/** The number a stop is kept under: as texting compares numbers, without an extension. Empty when it has no digits. */
+function stopKey(phone: string): string {
+  const digits = normalizeUsPhone(phone);
+  // A US number never begins with 1, so with more than ten digits a leading 1 is the country code.
+  const base = digits.startsWith("1") ? digits.slice(1, 11) : digits.slice(0, 10);
+  return isExtensionOf(base, phone) ? base : digits;
+}
+
+/** Keep that this number asked for no texts, once; a later stop of the same number changes nothing. */
+export async function recordNumberStop(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  phone: string,
+  source: Doc<"smsStops">["source"],
+  at: number,
+) {
+  const phoneKey = stopKey(phone);
+  if (!phoneKey) return;
+  const kept = await ctx.db
+    .query("smsStops")
+    .withIndex("by_organizationId_and_phoneKey", (q) => q.eq("organizationId", organizationId).eq("phoneKey", phoneKey))
+    .first();
+  if (!kept) await ctx.db.insert("smsStops", { organizationId, phoneKey, stoppedAt: at, source });
+}
+
+/** The most contacts per phone index, and records of each, looked at for a stop from before smsStops. */
+const OLDER_HOLDERS = 25;
+const OLDER_RECORDS = 25;
+
+/**
+ * When this number asked for no texts in this workspace, or null. From smsStops; for a stop from before that table,
+ * from the living contacts on the number that are stopped. One of those stopped by a STOP from its other number is
+ * not this number's stop.
+ */
+async function numberStoppedAt(ctx: QueryCtx, organizationId: Id<"organizations">, phone: string): Promise<number | null> {
+  const key = stopKey(phone);
+  if (!key) return null;
+  const kept = await ctx.db
+    .query("smsStops")
+    .withIndex("by_organizationId_and_phoneKey", (q) => q.eq("organizationId", organizationId).eq("phoneKey", key))
+    .first();
+  if (kept) return kept.stoppedAt;
+
+  const byPhone = await ctx.db
+    .query("contacts")
+    .withIndex("by_organizationId_and_deletedAt_and_phoneKey", (q) =>
+      q.eq("organizationId", organizationId).eq("deletedAt", undefined).eq("phoneKey", key),
+    )
+    .take(OLDER_HOLDERS);
+  const bySpouse = await ctx.db
+    .query("contacts")
+    .withIndex("by_organizationId_and_deletedAt_and_spousePhoneKey", (q) =>
+      q.eq("organizationId", organizationId).eq("deletedAt", undefined).eq("spousePhoneKey", key),
+    )
+    .take(OLDER_HOLDERS);
+  for (const holder of [...byPhone, ...bySpouse]) {
+    if (holder.smsConsent !== "revoked") continue;
+    // A stale key never matches: the phone on file decides.
+    if (![holder.primaryPhone, holder.spousePhone].some((one) => one && stopKey(one) === key)) continue;
+    const records = await ctx.db
+      .query("consentRecords")
+      .withIndex("by_contactId", (q) => q.eq("contactId", holder._id))
+      .order("desc")
+      .take(OLDER_RECORDS);
+    const stops = records.filter((record) => record.action === "revoked");
+    // With no phone on the record, the agent stopped the contact: both its numbers.
+    if (stops.length === 0 || stops.some((record) => !record.phone || stopKey(record.phone) === key)) {
+      return holder.smsConsentAt ?? holder.createdAt;
+    }
+  }
+  return null;
+}
+
+/** The phones on a contact that asked for no texts. */
+export type StoppedNumbers = {
+  /** As they are saved on the contact. */
+  numbers: string[];
+  since: number;
+  /** Every phone on the contact is among them. */
+  all: boolean;
+  /** The contact was stopped itself (a STOP, or the agent), not only its number somewhere else. */
+  own: boolean;
+};
+
+export async function stoppedNumbers(
+  ctx: QueryCtx,
+  contact: Pick<Doc<"contacts">, "_id" | "organizationId" | "primaryPhone" | "spousePhone" | "smsConsent">,
+): Promise<StoppedNumbers | null> {
+  const phones = [contact.primaryPhone, contact.spousePhone].filter((phone): phone is string => !!phone && stopKey(phone) !== "");
+  const numbers: string[] = [];
+  const dates: number[] = [];
+  for (const phone of phones) {
+    const at = await numberStoppedAt(ctx, contact.organizationId, phone);
+    if (at === null) continue;
+    numbers.push(phone);
+    dates.push(at);
+  }
+  if (numbers.length === 0) return null;
+  const records = await ctx.db
+    .query("consentRecords")
+    .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+    .order("desc")
+    .take(OLDER_RECORDS);
+  return {
+    numbers,
+    since: Math.min(...dates),
+    all: numbers.length === phones.length,
+    own: contact.smsConsent === "revoked" && records.some((record) => record.action === "revoked"),
+  };
+}
+
 /**
  * Record that a person ticked the texting box on a public form.
  * Stores the exact words they were shown, then marks the contact as textable.
+ *
+ * Never for a contact or a number that asked for no texts (the rule on stops, above): the tick is kept, saying it did
+ * not count, and the contact is stopped since the day of the stop. The visitor is told nothing of it.
  */
 export async function recordSmsConsent(
   ctx: MutationCtx,
@@ -31,6 +180,9 @@ export async function recordSmsConsent(
   if (given.length < 10) return;
 
   const now = Date.now();
+  const contactStopped = contact.smsConsent === "revoked";
+  const numberStopped = await numberStoppedAt(ctx, args.org._id, args.phone);
+  const detail = numberStopped !== null ? TICKED_STOPPED_NUMBER : contactStopped ? TICKED_AFTER_STOP : null;
   await ctx.db.insert("consentRecords", {
     organizationId: args.org._id,
     contactId: args.contactId,
@@ -42,8 +194,14 @@ export async function recordSmsConsent(
     disclosureVersion: SMS_CONSENT_VERSION,
     pageUrl: clip(args.pageUrl, 500),
     userAgent: clip(args.userAgent, 500),
+    ...(detail ? { detail } : {}),
     createdAt: now,
   });
+  const answer = contactStopped
+    ? {}
+    : numberStopped !== null
+      ? { smsConsent: "revoked" as const, smsConsentAt: numberStopped }
+      : { smsConsent: "granted" as const, smsConsentAt: now };
 
   // Consent covers the number the person typed. Only mark the contact as
   // textable when that is the number on file (or there was none on file):
@@ -55,17 +213,18 @@ export async function recordSmsConsent(
     await ctx.db.patch(args.contactId, {
       primaryPhone: args.phone,
       phoneKey: contactPhoneKey(args.phone),
-      smsConsent: "granted",
-      smsConsentAt: now,
+      ...answer,
     });
   } else if (onFile.includes(given)) {
-    await ctx.db.patch(args.contactId, { smsConsent: "granted", smsConsentAt: now });
+    await ctx.db.patch(args.contactId, answer);
   }
 }
 
 /**
  * Record that a person withdrew consent (a STOP reply, or the agent removing
- * it on their behalf) and mark the contact as not textable.
+ * it on their behalf) and mark the contact as not textable. The agent does not
+ * say which phone it is about, so both of the contact's numbers are stopped; a
+ * STOP stops the number it came from (sms.handleInboundSMS keeps that).
  */
 export async function revokeSmsConsent(
   ctx: MutationCtx,
@@ -90,13 +249,22 @@ export async function revokeSmsConsent(
     createdAt: now,
   });
   await ctx.db.patch(args.contact._id, { smsConsent: "revoked", smsConsentAt: now });
+  if (args.source === "agent_removed") {
+    for (const phone of [args.contact.primaryPhone, args.contact.spousePhone]) {
+      if (phone) await recordNumberStop(ctx, args.contact.organizationId, phone, "agent_removed", now);
+    }
+  }
 }
 
-/** Why a text to this contact is not allowed, or null when it is. */
+/** Why a text to this contact is not allowed, or null when it is. `stopped` is what stoppedNumbers found. */
 export function smsBlockReason(
   org: Pick<Doc<"organizations">, "twilio10dlcStatus">,
   contact: Pick<Doc<"contacts">, "smsConsent" | "unsubscribed">,
+  stopped: Pick<StoppedNumbers, "own"> | null,
 ): string | null {
+  if (stopped && !stopped.own) {
+    return "This number asked to stop texts.";
+  }
   if (contact.smsConsent === "revoked") {
     return "This contact asked not to be texted.";
   }
@@ -108,7 +276,7 @@ export function smsBlockReason(
     return "This contact has not agreed to receive texts yet. They can agree by ticking the texting box on your contact form or open house sign-in.";
   }
   if (org.twilio10dlcStatus !== "approved") {
-    return "Texting is not switched on yet. Finish the texting setup in Settings and wait for carrier approval.";
+    return "Texting is not available yet.";
   }
   return null;
 }

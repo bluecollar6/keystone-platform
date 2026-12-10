@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { logger } from "./lib/logger";
 import type { Doc, Id } from "./_generated/dataModel";
-import { revokeSmsConsent } from "./lib/smsConsent";
+import { isExtensionOf, recordNumberStop, revokeSmsConsent, stoppedNumbers } from "./lib/smsConsent";
 import { markContacted } from "./lib/lastContacted";
 import { acceptWebhook } from "./lib/webhookReceipt";
 import { isStopMessage, normalizeUsPhone } from "../src/lib/sms-consent";
@@ -17,6 +17,15 @@ export const getOrgPhoneNumber = internalQuery({
     // One number per org for now, stored on the org when it is purchased.
     const org = await ctx.db.get(args.organizationId);
     return org?.twilioPhoneNumber ?? null;
+  },
+});
+
+/** For the send: the contact's phones that asked for no texts, wherever in the workspace they asked it. */
+export const stoppedOnContact = internalQuery({
+  args: { contactId: v.id("contacts") },
+  handler: async (ctx, args) => {
+    const contact = await ctx.db.get(args.contactId);
+    return contact ? await stoppedNumbers(ctx, contact) : null;
   },
 });
 
@@ -71,29 +80,6 @@ type InboundText = { from: string; body: string; twilioSid: string; receivedAt: 
 /** The phone on file is the number that texted, as texting compares numbers. */
 function isSameNumber(sender: string, phone?: string): boolean {
   return !!phone && normalizeUsPhone(phone) === sender;
-}
-
-/**
- * The phone on file is the number that texted with more after it, such as an
- * extension ("239-555-0101 x12", "1-239-555-0101 ext 4", "239.555.0101#12"),
- * with or without a leading 1. Only for a US number (10 digits), and only ever
- * used to stop texts, never to file a message. Extra digits count when a marker
- * follows the ten digits (x, ext, extension, #, or a dialling pause "," or ";"),
- * or when the number is written as a US one; a number written with "+" and
- * another country code ("+44 7700 900123") is someone else, whatever its digits.
- */
-function isExtensionOf(sender: string, phone?: string): boolean {
-  if (!phone || sender.length !== 10) return false;
-  const digits = normalizeUsPhone(phone);
-  const leading = digits.length > 10 && digits.startsWith(sender) ? 0 : digits.length > 11 && digits.startsWith(`1${sender}`) ? 1 : -1;
-  if (leading < 0) return false;
-  // Where the ten digits (and a leading 1) end in the text as typed.
-  let end = 0;
-  for (let counted = 0; end < phone.length && counted < leading + 10; end++) {
-    if (phone[end] >= "0" && phone[end] <= "9") counted++;
-  }
-  if (/^\s*(?:x|ext|extension|#|,|;)/i.test(phone.slice(end))) return true;
-  return !/^\s*\+\s*[02-9]/.test(phone);
 }
 
 const oldestFirst = (contacts: Doc<"contacts">[]) =>
@@ -192,7 +178,8 @@ async function startScan(
 /**
  * Handle inbound SMS: match to contact, create record, alert agent.
  *
- * A STOP turns texting off for every living contact in the workspace with that
+ * A STOP is kept for the number itself (smsStops), even when no contact has it, and
+ * turns texting off for every living contact in the workspace with that
  * number (main or spouse phone, or that number with an extension), each with its
  * own consent record. Contacts are found at once by their stored match keys; a
  * background scan then looks through every contact as well, so one whose keys are
@@ -244,6 +231,8 @@ export const handleInboundSMS = internalMutation({
     const { exact, extension } = await contactsByKey(ctx, org._id, sender, stop);
 
     if (stop) {
+      // Kept for the number itself first, whether or not a contact has it: no later form turns it back on.
+      await recordNumberStop(ctx, org._id, args.from, "stop_reply", text.receivedAt);
       // A STOP reply withdraws texting consent, and is kept as a record.
       for (const contact of [...exact, ...extension]) {
         await revokeSmsConsent(ctx, { contact, source: "stop_reply", phone: args.from, detail: args.body });
@@ -299,9 +288,8 @@ export const continueTextScan = internalMutation({
         return null;
       }
       const extension = !exact && (isExtensionOf(scan.sender, contact.primaryPhone) || isExtensionOf(scan.sender, contact.spousePhone));
-      // Someone who agreed to texts after the STOP arrived has said yes since: their newer answer stands.
-      const agreedSince = contact.smsConsent === "granted" && (contact.smsConsentAt ?? 0) > scan.receivedAt;
-      if ((exact || extension) && contact.smsConsent !== "revoked" && !agreedSince) {
+      // Someone marked as agreed after the STOP arrived is stopped too (the rule on stops, lib/smsConsent).
+      if ((exact || extension) && contact.smsConsent !== "revoked") {
         // Recorded at the time the STOP arrived, not when the scan reached this contact.
         await revokeSmsConsent(ctx, { contact, source: "stop_reply", phone: scan.from, detail: scan.body, at: scan.receivedAt });
         revokedByScan++;

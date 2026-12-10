@@ -23,8 +23,21 @@ export type TextingConsent = {
   status: "none" | "granted" | "revoked";
   since: number | null;
   blockedReason: string | null;
+  /** The contact's phones that asked for no texts, on this contact or anywhere else in the workspace. */
+  stopped?: { numbers: string[]; since: number; all: boolean; own: boolean } | null;
   records: ConsentRecord[];
 };
+
+/** Which phones are stopped, and that there is no way back here yet: nothing that reads like a button to look for. */
+function stoppedLine(stopped: NonNullable<TextingConsent["stopped"]>): string {
+  const [first, second] = stopped.numbers;
+  const which = second
+    ? `Texts stay off for both numbers, ${first} and ${second}.`
+    : stopped.all
+      ? `Texts stay off for ${first}.`
+      : `The number that was stopped is ${first}. Texts stay off for this whole contact.`;
+  return `${which} Only a text saying START from ${second ? "those numbers" : "that number"} could turn them back on, and that does not work here yet.`;
+}
 
 const SOURCE_LABELS: Record<ConsentRecord["source"], string> = {
   contact_form: "ticked the texting box on your contact form",
@@ -70,8 +83,10 @@ export function ContactTextingConsent({
 
   if (!consent) return null;
 
-  const headline =
-    consent.status === "granted"
+  const stopped = consent.stopped ?? null;
+  const headline = stopped && !stopped.own
+    ? `${stopped.numbers.length > 1 ? "These numbers" : "This number"} asked to stop texts on ${when(stopped.since)}`
+    : consent.status === "granted"
       ? `Agreed to texts${consent.since ? ` on ${when(consent.since)}` : ""}`
       : consent.status === "revoked"
         ? `Asked not to be texted${consent.since ? ` on ${when(consent.since)}` : ""}`
@@ -92,16 +107,18 @@ export function ContactTextingConsent({
   return (
     <div className="rounded-lg border bg-card px-3.5 py-3 text-sm" data-testid="texting-consent">
       <p className="font-medium">{headline}</p>
-      {consent.blockedReason && consent.status !== "revoked" && (
+      {stopped ? (
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">{stoppedLine(stopped)}</p>
+      ) : consent.blockedReason && consent.status !== "revoked" ? (
         <p className="mt-1 text-xs leading-5 text-muted-foreground">{consent.blockedReason}</p>
-      )}
+      ) : null}
       <div className="mt-2 flex flex-wrap gap-2">
         {consent.records.length > 0 && (
           <Button variant="ghost" size="sm" onClick={() => setShowHistory((open) => !open)}>
             {showHistory ? "Hide record" : "Show record"}
           </Button>
         )}
-        {canEdit && consent.status === "granted" && (
+        {canEdit && consent.status === "granted" && !stopped && (
           <Button variant="outline" size="sm" disabled={stopping} onClick={stop}>
             {stopping ? "Stopping…" : "Stop texts"}
           </Button>
@@ -114,7 +131,8 @@ export function ContactTextingConsent({
               <p>
                 <span className="font-medium">{when(record.createdAt)}</span>
                 {" · "}
-                {record.action === "granted" ? "Agreed" : "Stopped"}: {SOURCE_LABELS[record.source]}
+                {/* A tick carries a note only when it did not count (lib/smsConsent). */}
+                {record.action === "revoked" ? "Stopped" : record.detail ? "Did not count" : "Agreed"}: {SOURCE_LABELS[record.source]}
                 {record.phone ? ` (${record.phone})` : ""}
               </p>
               {record.disclosure && (

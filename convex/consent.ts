@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { revokeSmsConsent, smsBlockReason } from "./lib/smsConsent";
+import { revokeSmsConsent, smsBlockReason, stoppedNumbers } from "./lib/smsConsent";
 import { smsConsentDisclosure } from "../src/lib/sms-consent";
 
 /**
@@ -35,11 +35,14 @@ export const forContact = query({
       .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
       .order("desc")
       .take(25);
+    const stopped = await stoppedNumbers(ctx, contact);
 
     return {
       status: contact.smsConsent ?? ("none" as const),
       since: contact.smsConsentAt ?? null,
-      blockedReason: smsBlockReason(org, contact),
+      blockedReason: smsBlockReason(org, contact, stopped),
+      /** The contact's phones that asked for no texts, on this contact or anywhere else in the workspace. */
+      stopped,
       records: records
         .filter((record) => record.organizationId === org._id)
         .map((record) => ({
@@ -58,8 +61,10 @@ export const forContact = query({
 
 /**
  * The agent stops texts to a contact who asked them to (in person, by email,
- * on a call). An agent can only ever take consent away here: giving consent
- * has to come from the person themselves, through a form.
+ * on a call). Both phones on the contact are stopped, anywhere in the
+ * workspace, since the agent does not say which one. An agent can only ever
+ * take consent away here: giving consent has to come from the person
+ * themselves, through a form.
  */
 export const stopTexting = mutation({
   args: { contactId: v.id("contacts"), reason: v.optional(v.string()) },

@@ -120,21 +120,37 @@ describe("a STOP reply stops every contact on that number", () => {
     expect((await get(t, hash))?.smsConsent).toBe("revoked");
   });
 
-  it("the scan leaves alone someone who agreed to texts after the STOP, and dates its records when the STOP came", async () => {
+  it("the scan stops someone marked as agreed after the STOP too, and dates its records when the STOP came", async () => {
     const { t, unkeyed, text, settle } = await workspaces();
     const stopped = await unkeyed({ primaryName: "Old Stop", primaryPhone: "239-555-1111" });
     const agreedAgain = await unkeyed({ primaryName: "Said Yes", primaryPhone: "239-555-1111" });
     const arrived = Date.now();
     await text("+12395551111", "STOP", "SM1");
-    // The scan is late; meanwhile one of them ticks the texting box on a form.
+    // The scan is late; meanwhile one of them is marked as agreed. Anyone can tick a box for that number.
     vi.setSystemTime(arrived + 60_000);
     await t.run((ctx) => ctx.db.patch(agreedAgain, { smsConsent: "granted", smsConsentAt: Date.now() }));
     await settle();
-    expect((await get(t, agreedAgain))?.smsConsent).toBe("granted");
-    expect(await revocations(t, agreedAgain)).toHaveLength(0);
-    const [record] = await revocations(t, stopped);
-    expect(record.createdAt).toBe(arrived);
-    expect((await get(t, stopped))?.smsConsentAt).toBe(arrived);
+    for (const id of [stopped, agreedAgain]) {
+      const [record] = await revocations(t, id);
+      expect(record.createdAt).toBe(arrived);
+      expect(await get(t, id)).toMatchObject({ smsConsent: "revoked", smsConsentAt: arrived });
+    }
+  });
+
+  it("a STOP is kept for the number, once, in that workspace only, even when no contact has it", async () => {
+    const { t, orgA, orgB, text, settle } = await workspaces();
+    const arrived = Date.now();
+    await text("+12395550909", "STOP", "SM1");
+    await settle();
+    vi.setSystemTime(arrived + 60_000);
+    await text("+12395550909", "Stop", "SM2");
+    await settle();
+    await text("+12395550909", "Hello", "SM3", NUMBER_B);
+    await settle();
+    const kept = await t.run((ctx) => ctx.db.query("smsStops").collect());
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ organizationId: orgA, phoneKey: "2395550909", stoppedAt: arrived, source: "stop_reply" });
+    expect(kept[0].organizationId).not.toBe(orgB);
   });
 
   it("leaves a deleted contact and another workspace's contact as they were", async () => {

@@ -1,6 +1,6 @@
 "use node";
 
-import { action } from "./_generated/server";
+import { action, internalAction } from "./_generated/server";
 import { api, internal as _internal } from "./_generated/api";
 import { getClerkClaims } from "./auth";
 import { v } from "convex/values";
@@ -37,8 +37,8 @@ export const sendSMS = action({
     if (!recipient || ![contact.primaryPhone, contact.spousePhone].some(phone => phone && normalizePhone(phone) === recipient)) {
       throw new Error("Choose a phone number on this contact");
     }
-    // No text leaves without recorded consent and an approved carrier registration.
-    const blocked = smsBlockReason(org, contact);
+    // No text leaves without recorded consent and an approved carrier registration, nor to a number that asked to stop.
+    const blocked = smsBlockReason(org, contact, await ctx.runQuery(internal.sms.stoppedOnContact, { contactId: args.contactId }));
     if (blocked) throw new Error(blocked);
 
     if (!org.twilioSubAccountSid) {
@@ -86,8 +86,11 @@ export const sendSMS = action({
 
 /**
  * Provision a Twilio sub-account for an organization.
+ *
+ * This and the two below are internal: they open accounts and buy numbers on the platform's own Twilio account, so
+ * no browser may call them. A screen that offers a number, with its price, comes first.
  */
-export const provisionSubAccount = action({
+export const provisionSubAccount = internalAction({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
@@ -129,7 +132,7 @@ export const provisionSubAccount = action({
 /**
  * Search available phone numbers by area code.
  */
-export const searchNumbers = action({
+export const searchNumbers = internalAction({
   args: { areaCode: v.string() },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
@@ -165,7 +168,7 @@ export const searchNumbers = action({
 /**
  * Purchase a phone number for an org.
  */
-export const purchaseNumber = action({
+export const purchaseNumber = internalAction({
   args: { phoneNumber: v.string() },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();

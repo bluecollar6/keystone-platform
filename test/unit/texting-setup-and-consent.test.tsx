@@ -1,17 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import { toast } from "sonner";
 import { TextingSetup, splitAddress } from "@/components/dashboard/texting-setup";
 import { SmsConsentCheckbox } from "@/components/portal/sms-consent-checkbox";
-import { ContactTextingConsent } from "@/components/dashboard/contact-texting-consent";
+import { ContactTextingConsent, type TextingConsent } from "@/components/dashboard/contact-texting-consent";
 import type { Id } from "../../convex/_generated/dataModel";
 
 const baseSetup = {
   stage: "not_started",
   canEdit: true,
   rejectionReason: null,
-  submittedAt: null,
-  carrierConnected: false,
+  ownWebsite: null as string | null,
   fields: {
     businessType: "sole_proprietor",
     legalName: "",
@@ -20,7 +20,7 @@ const baseSetup = {
     city: "",
     state: "FL",
     zip: "",
-    website: "https://palm.realplatform.com",
+    website: "",
     contactFirstName: "Jennifer",
     contactLastName: "Ruiz",
     contactEmail: "jennifer@example.test",
@@ -76,7 +76,10 @@ it("starts the signup filled in with what is already known", () => {
   expect(screen.getByLabelText("City")).toHaveValue("Cape Coral");
   expect(screen.getByLabelText("ZIP code")).toHaveValue("33904");
   expect(screen.getByLabelText("First name")).toHaveValue("Jennifer");
-  expect(screen.getByLabelText("Website")).toHaveValue("https://palm.realplatform.com");
+  expect(screen.getByLabelText("Website")).toHaveValue("");
+  expect(screen.getByLabelText("Website")).toHaveAccessibleDescription(
+    "Your site here does not have its own web address yet. If you have another website, enter it starting with https://, or leave this empty.",
+  );
   // No tax ID question for someone working under their own name.
   expect(screen.queryByLabelText("Business tax ID (EIN)")).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText(/Yes, I have an EIN/));
@@ -98,12 +101,109 @@ it("A2: every box has a name you can see above it and no grey text; examples are
   expect(said(screen.getByLabelText("State"))).toBe("State as two letters, for example: FL");
 });
 
-it("sends the answers, and shows what is missing in plain words when the check fails", async () => {
+const full = {
+  ...baseSetup,
+  stage: "draft",
+  fields: { ...baseSetup.fields, legalName: "Jennifer Ruiz", street: "12 Palm Way", city: "Cape Coral", zip: "33904", contactPhone: "239-555-0100" },
+};
+// A new element each time: React skips drawing one it has already seen.
+const page = () => <TextingSetup />;
+
+it("says texting is not available, what is missing and who does each part, and offers nothing that sends or costs", () => {
+  state.setup = full;
+  const { container } = render(page());
+  expect(screen.getByText("Texting is not available yet, and no texts are sent.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "What is still missing" })).toBeInTheDocument();
+  const missing = screen.getAllByRole("listitem").map((item) => item.textContent);
+  expect(missing).toEqual([
+    "The phone carriers' approval. They check who is texting before they deliver anything. Your part is the details below. Sending them to the carriers is our part, and it is not ready yet.",
+    "A phone number to text from. We set this up, after the approval.",
+    "Each person's own yes. Only the person can agree, by ticking the texting box on your contact form or open house sign-in. You cannot agree for them.",
+  ]);
+  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["See what we wrote", "Save my details"]);
+  const words = container.textContent ?? "";
+  expect(words).not.toMatch(/\$|per month|buy|purchase/i);
+  expect(words).not.toMatch(/has been sent|is with the phone carriers|handle the rest|nothing more is needed/i);
+});
+
+it("saves a part-filled form, says it went nowhere, and marks what is missing by its box", async () => {
+  state.setup = baseSetup;
+  state.saveDraft.mockResolvedValue(null);
+  const view = render(page());
+  // Not told off before starting.
+  expect(view.container.querySelectorAll("[aria-invalid]")).toHaveLength(0);
+  expect(screen.getByRole("status")).toHaveTextContent("Saving keeps your details here. It does not send them to anyone.");
+
+  fireEvent.change(screen.getByLabelText("Your full legal name"), { target: { value: "Jennifer Ruiz" } });
+  expect(screen.getByRole("status")).toHaveTextContent("You have changes that are not saved yet.");
+  fireEvent.click(screen.getByRole("button", { name: "Save my details" }));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Your details are saved. They have not been sent to anyone."));
+  expect(state.saveDraft.mock.calls[0][0]).toMatchObject({ legalName: "Jennifer Ruiz", street: "12 Palm Way", contactPhone: "" });
+  expect(state.submit).not.toHaveBeenCalled();
+
+  state.setup = { ...full, fields: { ...full.fields, zip: "", contactPhone: "" } };
+  view.rerender(page());
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Your details are saved. They have not been sent to anyone. You can change them at any time. 2 answers still need attention: each is marked by its box.",
+  );
+  expect(screen.getByLabelText("ZIP code")).toBeInvalid();
+  expect(screen.getByLabelText("ZIP code")).toHaveAccessibleDescription("Add a 5-digit ZIP code.");
+  expect(screen.getByLabelText("Mobile number")).toHaveAccessibleDescription(/they text a code .* Add a 10-digit mobile number for the contact person\.$/);
+  // It goes as soon as the box is right.
+  fireEvent.change(screen.getByLabelText("ZIP code"), { target: { value: "33904" } });
+  expect(screen.getByLabelText("ZIP code")).toBeValid();
+  expect(screen.queryByText("Add a 5-digit ZIP code.")).not.toBeInTheDocument();
+});
+
+it("saved details stay open to change, and an emptied address is not filled in again", () => {
+  state.setup = { ...full, fields: { ...full.fields, street: "", city: "", zip: "" } };
+  render(page());
+  expect(screen.getByLabelText("Street address")).toBeEnabled();
+  expect(screen.getByLabelText("Street address")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Save my details" })).toBeEnabled();
+});
+
+it("what is typed while a save is under way is kept, and still counts as not saved", async () => {
+  state.setup = full;
+  let finish = () => {};
+  state.saveDraft.mockReturnValue(new Promise<null>((resolve) => { finish = () => resolve(null); }));
+  render(page());
+  fireEvent.change(screen.getByLabelText("City"), { target: { value: "Naples" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save my details" }));
+  fireEvent.change(screen.getByLabelText("City"), { target: { value: "Estero" } });
+  finish();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save my details" })).toBeEnabled());
+  expect(screen.getByLabelText("City")).toHaveValue("Estero");
+  expect(screen.getByRole("status")).toHaveTextContent("You have changes that are not saved yet.");
+});
+
+it("a save that fails says so and keeps what was typed", async () => {
+  state.setup = full;
+  state.saveDraft.mockRejectedValueOnce(new Error("[CONVEX M(smsRegistration:saveDraft)] [Request ID: x] Server Error"));
+  render(page());
+  fireEvent.change(screen.getByLabelText("City"), { target: { value: "Naples" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save my details" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Your details could not be saved. Please try again.");
+  expect(screen.getByLabelText("City")).toHaveValue("Naples");
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it("names the workspace's own web address when it has one", () => {
+  state.setup = { ...baseSetup, ownWebsite: "https://palmrealty.test", fields: { ...baseSetup.fields, website: "https://palmrealty.test" } };
+  render(page());
+  expect(screen.getByLabelText("Website")).toHaveValue("https://palmrealty.test");
+  expect(screen.getByLabelText("Website")).toHaveAccessibleDescription(/^Your site here is https:\/\/palmrealty\.test\./);
+});
+
+it("sign-up keeps its own two buttons and says what is missing in plain words when the check fails", async () => {
   state.setup = baseSetup;
   state.submit.mockRejectedValueOnce(
     new Error("[CONVEX M(smsRegistration:submit)] Uncaught Error: Add your full legal name.\n    at handler (../convex/smsRegistration.ts:1:1)"),
   );
-  render(<TextingSetup />);
+  render(<TextingSetup signup />);
+  expect(screen.getByRole("button", { name: "Save and finish later" })).toBeInTheDocument();
+  expect(screen.queryByText("What is still missing")).not.toBeInTheDocument();
+  expect(screen.getByText("Until you are approved, texting stays off and no texts are sent.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Check and finish" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Add your full legal name.");
   expect(screen.getByRole("alert")).not.toHaveTextContent("CONVEX");
@@ -120,28 +220,35 @@ it("sends the answers, and shows what is missing in plain words when the check f
     state: "FL",
     ein: undefined,
   });
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Your details are saved. They have not been sent to anyone."));
 });
 
-it("locks the form while the application is waiting, and says honestly that carriers are not connected yet", () => {
-  state.setup = { ...baseSetup, stage: "waiting" };
-  render(<TextingSetup />);
-  expect(screen.getByRole("status")).toHaveTextContent("as soon as texting opens on this platform");
+it("shows the reason when the carriers refuse the details, and lets them be corrected", () => {
+  state.setup = { ...full, stage: "rejected", rejectionReason: "Name does not match tax records" };
+  render(page());
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The carriers did not approve these details: Name does not match tax records. Correct them below and save them.",
+  );
+  expect(screen.getByRole("button", { name: "Save my details" })).toBeEnabled();
+});
+
+it("once texting is approved, says so, drops what is missing, and closes the form", () => {
+  state.setup = { ...full, stage: "approved" };
+  render(page());
+  expect(screen.getByRole("status")).toHaveTextContent("Texting is approved.");
+  expect(screen.queryByText("What is still missing")).not.toBeInTheDocument();
   expect(screen.getByLabelText("Street address")).toBeDisabled();
-  expect(screen.queryByRole("button", { name: "Check and finish" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save my details" })).not.toBeInTheDocument();
 });
 
-it("shows the reason when the carriers reject an application, and lets it be corrected", () => {
-  state.setup = { ...baseSetup, stage: "rejected", rejectionReason: "Name does not match tax records" };
+it("shows no details and no form to someone who is not an owner or admin, and says who can see them", () => {
+  state.setup = { ...baseSetup, canEdit: false, fields: null, knownAddress: null };
   render(<TextingSetup />);
-  expect(screen.getByRole("alert")).toHaveTextContent("Name does not match tax records");
-  expect(screen.getByRole("button", { name: "Check and finish" })).toBeEnabled();
-});
-
-it("keeps the form read-only for someone who is not an owner or admin", () => {
-  state.setup = { ...baseSetup, canEdit: false };
-  render(<TextingSetup />);
-  expect(screen.getByText(/Only the account owner or an admin/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Check and finish" })).not.toBeInTheDocument();
+  expect(screen.getByText("Only the workspace's owner or an admin can see or fill in these details.")).toBeInTheDocument();
+  expect(screen.getByText("Texting is not available yet, and no texts are sent.")).toBeInTheDocument();
+  expect(screen.getByText(/The workspace's owner or an admin fills in the details\./)).toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
 
 it("shows the texting box unticked with the full wording, and nothing until the wording has loaded", () => {
@@ -180,6 +287,49 @@ it("shows a contact's consent record and lets the agent stop texts, but never gr
   expect(screen.queryByRole("button", { name: /agree|allow|grant/i })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Stop texts" }));
   await waitFor(() => expect(state.stopTexting).toHaveBeenCalledWith({ contactId: "contact" }));
+});
+
+it("a stopped number: says which, that texts stay off, and that there is no way back here yet; a later tick did not count", () => {
+  const since = Date.UTC(2026, 11, 1, 15, 0);
+  const note = "This number had already asked to stop texts, so this did not turn texts on.";
+  const show = (consent: Partial<TextingConsent>) =>
+    render(
+      <ContactTextingConsent
+        contactId={"contact" as Id<"contacts">}
+        consent={{ status: "revoked", since, blockedReason: "This number asked to stop texts.", records: [], ...consent }}
+        canEdit
+      />,
+    );
+  const line = (text: string) => expect(screen.getByTestId("texting-consent")).toHaveTextContent(text);
+
+  const tick = show({
+    stopped: { numbers: ["239-555-0101"], since, all: true, own: false },
+    records: [
+      { _id: "r1", action: "granted", source: "contact_form", phone: "239-555-0101", disclosure: "I agree.", pageUrl: null, detail: note, createdAt: since + 1 },
+    ],
+  });
+  line("This number asked to stop texts on");
+  line("Texts stay off for 239-555-0101. Only a text saying START from that number could turn them back on, and that does not work here yet.");
+  fireEvent.click(screen.getByRole("button", { name: "Show record" }));
+  line("Did not count: ticked the texting box on your contact form (239-555-0101)");
+  line(`Note: ${note}`);
+  expect(screen.queryByText(/Agreed/)).not.toBeInTheDocument();
+  tick.unmount();
+
+  // Marked as agreed before its number was stopped on another contact: never shown as agreed, and nothing to press.
+  const other = show({ status: "granted", stopped: { numbers: ["239-555-0101"], since, all: true, own: false } });
+  line("This number asked to stop texts on");
+  expect(screen.queryByText(/Agreed/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  other.unmount();
+
+  const both = show({ blockedReason: "This contact asked not to be texted.", stopped: { numbers: ["239-555-0101", "239-555-0102"], since, all: true, own: true } });
+  line("Asked not to be texted on");
+  line("Texts stay off for both numbers, 239-555-0101 and 239-555-0102. Only a text saying START from those numbers could turn them back on, and that does not work here yet.");
+  both.unmount();
+
+  show({ stopped: { numbers: ["239-555-0102"], since, all: false, own: true } });
+  line("The number that was stopped is 239-555-0102. Texts stay off for this whole contact.");
 });
 
 it("explains why a contact cannot be texted yet, with no way to tick consent for them", () => {

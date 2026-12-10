@@ -433,6 +433,16 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_updatedAt", ["updatedAt"]),
 
+  // ─── Phone numbers that asked to stop texts (lib/smsConsent) ─────
+  // One row per number per workspace, kept apart from contacts: a STOP belongs to the number, so it holds for a
+  // contact made later, one deleted and restored, and a number no contact has.
+  smsStops: defineTable({
+    organizationId: v.id("organizations"),
+    phoneKey: v.string(), // the number as compared, without an extension (stopKey)
+    stoppedAt: v.number(), // the first time it was stopped
+    source: v.union(v.literal("stop_reply"), v.literal("agent_removed")),
+  }).index("by_organizationId_and_phoneKey", ["organizationId", "phoneKey"]),
+
   // ─── A text still being matched (sms.ts) ─────
   // A STOP, or a reply whose number no contact has as a match key, is matched by
   // looking through the workspace's contacts a page at a time in the background.
@@ -608,7 +618,8 @@ export default defineSchema({
     .index("by_contactId_and_createdAt", ["contactId", "createdAt"]) // the contact's Timeline, newest first
     .index("by_contactId_and_channel_and_createdAt", ["contactId", "channel", "createdAt"]) // one kind of it
     .index("by_externalId", ["externalId"])
-    .index("by_newsletterId_and_contactId", ["newsletterId", "contactId"]), // one person's copy of a newsletter
+    .index("by_newsletterId_and_contactId", ["newsletterId", "contactId"]) // one person's copy of a newsletter
+    .index("by_newsletterId_and_toEmail", ["newsletterId", "toEmail"]), // one mailbox's copy of a newsletter
 
   // ─── Listings (MLS property data) ──────────────────────────────────
   listings: defineTable({
