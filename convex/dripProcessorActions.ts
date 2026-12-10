@@ -45,6 +45,16 @@ export const processDueEnrollments = internalAction({
           skipped++;
           continue;
         }
+        // The step's template is not this workspace's (or is gone): never sent; it waits, and the agent is told.
+        if ("refused" in data) {
+          logger.warn(`Drip step for enrollment ${enrollment._id} was not sent: its template is not in the enrollment's workspace`);
+          await ctx.runMutation(internal.dripProcessor.alertStepTemplateMissing, {
+            organizationId: data.organizationId,
+            campaignName: data.campaignName,
+          });
+          skipped++;
+          continue;
+        }
 
         // Skip unsubscribed contacts
         if (data.contact.unsubscribed) {

@@ -28,11 +28,13 @@ export const getEnrollmentData = internalQuery({
     const enrollment = await ctx.db.get(args.enrollmentId);
     if (!enrollment) return null;
 
+    // Everything an email is made from must be the enrollment's own workspace's: a second guard behind the checks
+    // made when a campaign is saved, so no workspace's words ever go out under another's name.
     const campaign = await ctx.db.get(enrollment.campaignId);
-    if (!campaign) return null;
+    if (!campaign || campaign.organizationId !== enrollment.organizationId) return null;
 
     const contact = await ctx.db.get(enrollment.contactId);
-    if (!contact) return null;
+    if (!contact || contact.organizationId !== enrollment.organizationId) return null;
 
     const org = await ctx.db.get(enrollment.organizationId);
     if (!org) return null;
@@ -41,7 +43,9 @@ export const getEnrollmentData = internalQuery({
     if (!step) return null;
 
     const template = await ctx.db.get(step.templateId);
-    if (!template) return null;
+    if (!template || template.organizationId !== enrollment.organizationId) {
+      return { refused: "template_not_here" as const, organizationId: enrollment.organizationId, campaignName: campaign.name };
+    }
 
     // Get the agent (org owner) for variable substitution
     const users = await ctx.db
@@ -222,6 +226,21 @@ export async function alertOnceADay(
   }
   await ctx.db.insert("alerts", { organizationId, contactId, type: "system", message, isRead: false, createdAt: Date.now() });
 }
+
+/** The alert when a campaign step's template is not in the workspace (deleted, or never this workspace's). */
+export function stepTemplateMissingAlert(campaignName: string): string {
+  return `Emails in the campaign "${campaignName}" are waiting and have not been sent: one of its steps uses a template that is not in this workspace (it may have been deleted). Choose another template for that step.`;
+}
+
+/** A step's template is not the workspace's: nothing is sent, and the agent is told once a day per campaign. */
+export const alertStepTemplateMissing = internalMutation({
+  args: { organizationId: v.id("organizations"), campaignName: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await alertOnceADay(ctx, args.organizationId, stepTemplateMissingAlert(args.campaignName));
+    return null;
+  },
+});
 
 export const DRIP_EMAIL_SERVICE_ALERT = "Follow-up emails are waiting and have not been sent: the email service is not set up on the server.";
 
