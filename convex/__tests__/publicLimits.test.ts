@@ -7,6 +7,7 @@ import * as listingsModule from "../listings";
 import {
   CONTACT_LIMIT_MESSAGE,
   OPEN_HOUSE_LIMIT_MESSAGE,
+  OPEN_HOUSE_SIGN_INS_ACROSS_PER_MINUTE,
   OPEN_HOUSE_SIGN_INS_PER_MINUTE,
   PUBLIC_TOO_LARGE_MESSAGE,
   SEARCH_LIMIT_MESSAGE,
@@ -14,6 +15,8 @@ import {
   SITE_NOT_SET_UP_MESSAGE,
   submissionLimits,
 } from "../lib/publicForms";
+// What the public sign-in page imports for its own count (the page cannot load the rate limiter itself).
+import { OPEN_HOUSE_LIMIT_MESSAGE as PAGE_LIMIT_MESSAGE, OPEN_HOUSE_SIGN_INS_PER_MINUTE as PAGE_SIGN_INS_PER_MINUTE } from "../lib/openHouseLimits";
 import { limitKeyAddress } from "../lib/callerIp";
 import { publicListing } from "../lib/publicListing";
 import { api, internal } from "../_generated/api";
@@ -84,7 +87,7 @@ it("open house: one address is capped at 60 sign-ins a minute across all of a wo
   const t = createTestConvex();
   const org = await createTestOrg(t);
   const perCode = OPEN_HOUSE_SIGN_INS_PER_MINUTE;
-  const codes = Math.ceil(60 / perCode) + 1;
+  const codes = Math.ceil(OPEN_HOUSE_SIGN_INS_ACROSS_PER_MINUTE / perCode) + 1;
   for (let c = 0; c < codes; c++) await openHouse(t, org, `oh-${c}`);
   let accepted = 0;
   let refusedAt = -1;
@@ -100,6 +103,13 @@ it("open house: one address is capped at 60 sign-ins a minute across all of a wo
     }
   }
   expect(refusedAt).toBe(60);
+});
+
+it("A18: the owner's numbers, 20 sign-ins a minute per open house and 60 across, are the ones the limiter and the page use", () => {
+  expect(OPEN_HOUSE_SIGN_INS_PER_MINUTE).toBe(20);
+  expect(OPEN_HOUSE_SIGN_INS_ACROSS_PER_MINUTE).toBe(60);
+  expect(OPEN_HOUSE_SIGN_INS_PER_MINUTE).toBe(PAGE_SIGN_INS_PER_MINUTE);
+  expect(OPEN_HOUSE_LIMIT_MESSAGE).toBe(PAGE_LIMIT_MESSAGE);
 });
 
 it("open house: the workspace comes from the link's code, never from what the page sends", async () => {

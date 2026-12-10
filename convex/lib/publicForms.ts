@@ -3,6 +3,9 @@ import type { Id } from "../_generated/dataModel";
 import { RateLimiter, MINUTE, HOUR } from "@convex-dev/rate-limiter";
 import { components } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
+import { OPEN_HOUSE_LIMIT_MESSAGE, OPEN_HOUSE_SIGN_INS_ACROSS_PER_MINUTE, OPEN_HOUSE_SIGN_INS_PER_MINUTE } from "./openHouseLimits";
+
+export { OPEN_HOUSE_LIMIT_MESSAGE, OPEN_HOUSE_SIGN_INS_ACROSS_PER_MINUTE, OPEN_HOUSE_SIGN_INS_PER_MINUTE };
 
 export function validatePublicContact(args: { name: string; email: string; phone?: string; message?: string }) {
   if (!args.name.trim() || args.name.length > 200) throw new Error("Enter a name of at most 200 characters");
@@ -22,7 +25,6 @@ export async function verifyPublicChallenge(token: string | undefined, action: s
 }
 
 /** What the public pages say when a per-IP limit is reached (CLAUDE.md rule 5); what was typed stays on the page. */
-export const OPEN_HOUSE_LIMIT_MESSAGE = "A lot of people just signed in from this device. Please wait a minute and try again.";
 export const CONTACT_LIMIT_MESSAGE = "Too many messages from this connection just now. Please wait a minute and try again.";
 export const SEARCH_LIMIT_MESSAGE = "Too many searches just now. Please wait a minute and try again.";
 export const OPEN_HOUSE_UNAVAILABLE_MESSAGE = "This open house link is unavailable.";
@@ -49,13 +51,6 @@ export function publicRefusal(error: unknown): string {
   return PUBLIC_REFUSALS.find((known) => message.includes(known)) ?? PUBLIC_TRY_AGAIN_MESSAGE;
 }
 
-/**
- * Open-house sign-ins a minute from one IP address, for one open house of one workspace (CLAUDE.md rule 5's
- * number). A known problem, put to the owner: at an open house twenty people may sign in on the agent's one
- * tablet (one address), a family arrives together, and visitors on one phone network can share an address, so
- * the sixth sign-in in a minute is refused. The proposal is 20.
- */
-export const OPEN_HOUSE_SIGN_INS_PER_MINUTE = 5;
 
 export const submissionLimits = new RateLimiter(components.rateLimiter, {
   qrScan: { kind: "fixed window", rate: 30, period: MINUTE },
@@ -63,7 +58,7 @@ export const submissionLimits = new RateLimiter(components.rateLimiter, {
   // Open house: key `${organizationId}:${code}:${ip}`; and across all of one workspace's open houses,
   // `${organizationId}:${ip}`, so one address cannot flood every open house.
   openHouseIp: { kind: "fixed window", rate: OPEN_HOUSE_SIGN_INS_PER_MINUTE, period: MINUTE },
-  openHouseIpAllCodes: { kind: "fixed window", rate: 60, period: MINUTE },
+  openHouseIpAllCodes: { kind: "fixed window", rate: OPEN_HOUSE_SIGN_INS_ACROSS_PER_MINUTE, period: MINUTE },
   // Contact form and portal search: key `${organizationId}:${ip}`.
   contactIp: { kind: "fixed window", rate: 3, period: MINUTE },
   searchIp: { kind: "fixed window", rate: 60, period: MINUTE },

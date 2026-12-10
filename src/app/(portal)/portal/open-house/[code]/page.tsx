@@ -3,6 +3,7 @@
 import { useState, use } from "react";
 import { useQuery } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
+import { OPEN_HOUSE_LIMIT_MESSAGE, OPEN_HOUSE_SIGN_INS_PER_MINUTE } from "../../../../../../convex/lib/openHouseLimits";
 import { BotChallenge } from "@/components/shared/bot-challenge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,7 +41,7 @@ export default function OpenHouseRegistrationPage({
   const [honeypot, setHoneypot] = useState("");
 
 
-  // Simple rate limiting on client side (5 submissions per minute)
+  // The same number a minute as the server holds one device to at one open house (A18), said in the same words.
   const [submissionTimestamps, setSubmissionTimestamps] = useState<number[]>(
     []
   );
@@ -48,7 +49,7 @@ export default function OpenHouseRegistrationPage({
   const isRateLimited = () => {
     const oneMinuteAgo = Date.now() - 60_000;
     const recent = submissionTimestamps.filter((t) => t > oneMinuteAgo);
-    return recent.length >= 5;
+    return recent.length >= OPEN_HOUSE_SIGN_INS_PER_MINUTE;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -56,7 +57,7 @@ export default function OpenHouseRegistrationPage({
     setError("");
 
     if (isRateLimited()) {
-      setError("Too many submissions. Please try again in a minute.");
+      setError(OPEN_HOUSE_LIMIT_MESSAGE);
       return;
     }
 
