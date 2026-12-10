@@ -5,6 +5,9 @@ import { writeAddress } from "../lib/emailOptOut";
 import type * as OptOut from "../lib/emailOptOut";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
+// The product's own web address is set up, so its unsubscribe links are real (lib/marketingReady).
+vi.mock("../lib/platformDomain", async (original) => ({ ...(await original<object>()), PLATFORM_DOMAIN: "platform.test" }));
+
 // The carry a send runs when it finds a contact whose address reads stopped, made to fail or to stop nobody, so
 // the send's own handling of that can be seen.
 const carry = vi.hoisted(() => ({ mode: "real" as "real" | "throws" | "stops_nobody" }));

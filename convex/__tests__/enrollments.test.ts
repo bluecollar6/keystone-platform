@@ -1,12 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { CAMPAIGN_NOT_FOUND, CONTACT_NOT_FOUND, RECORD_NOT_FOUND } from "../enrollments";
+import { BEFORE_RECORDS_MAX, CAMPAIGN_NOT_FOUND, CONTACT_NOT_FOUND, RECORD_NOT_FOUND } from "../enrollments";
 import { ADD_TOO_MANY, PEOPLE_ADD_MAX, PEOPLE_COUNT_MAX, PEOPLE_SHOWN } from "../lib/campaignText";
 import { writeAddress } from "../lib/emailOptOut";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
+// The product's own web address, set up (a test may put the stand-in back): without it no campaign email goes.
+const platform = vi.hoisted(() => ({ domain: "platform.test" }));
+vi.mock("../lib/platformDomain", async (original) => ({
+  ...(await original<object>()),
+  get PLATFORM_DOMAIN() {
+    return platform.domain;
+  },
+}));
+
 afterEach(() => {
+  platform.domain = "platform.test";
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -215,10 +225,10 @@ describe("H10b: every function checks the campaign's workspace and the contact's
   it("someone who may not edit can see the people but cannot add, pause, let go on or take out", async () => {
     const s = await setup();
     const id = await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana });
-    await expect(s.helper.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana })).rejects.toThrow("insufficient");
-    await expect(s.helper.mutation(api.enrollments.enrollMany, { campaignId: s.campaignA, contactIds: [s.ana] })).rejects.toThrow("insufficient");
+    await expect(s.helper.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana })).rejects.toThrow("but not change it");
+    await expect(s.helper.mutation(api.enrollments.enrollMany, { campaignId: s.campaignA, contactIds: [s.ana] })).rejects.toThrow("but not change it");
     for (const name of ["pause", "resume", "cancel"] as const) {
-      await expect(s.helper.mutation(api.enrollments[name], { id })).rejects.toThrow("insufficient");
+      await expect(s.helper.mutation(api.enrollments[name], { id })).rejects.toThrow("but not change it");
     }
     expect((await s.helper.query(api.enrollments.people, { campaignId: s.campaignA }))?.rows).toHaveLength(1);
   });
@@ -365,6 +375,84 @@ describe("H10b: a campaign's people", () => {
     ]);
   });
 
+  it("counts and lists people, not records: someone taken out and added again is one person, where they stand now", async () => {
+    const s = await setup();
+    const add = () => s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana });
+    await s.a.mutation(api.enrollments.cancel, { id: await add() });
+    await s.a.mutation(api.enrollments.cancel, { id: await add() });
+    const read = async () => (await s.a.query(api.enrollments.people, { campaignId: s.campaignA }))!;
+    expect((await read()).counts).toEqual({ in: 0, paused: 0, finished: 0, taken_out: 1, unsubscribed: 0 });
+    const now = await add();
+    expect((await read()).counts).toEqual({ in: 1, paused: 0, finished: 0, taken_out: 0, unsubscribed: 0 });
+    expect((await read()).rows.map((row) => row._id)).toEqual([now]);
+    // Old data with an older record still running behind a newer closed one: the running one is never hidden.
+    await s.a.mutation(api.enrollments.cancel, { id: now });
+    const [oldest] = await s.t.run((ctx) => ctx.db.query("dripEnrollments").collect());
+    await s.t.run((ctx) => ctx.db.patch(oldest._id, { status: "active", endedAs: undefined }));
+    expect((await read()).rows.map((row) => [row._id, row.state])).toEqual([[oldest._id, "in"]]);
+  });
+
+  it("finding people to add: by name, by tag or both; those in it are left out, those who were are marked, and the check says who cannot", async () => {
+    const s = await setup();
+    const buyers = await Promise.all(["Bea Buyer", "Cal Buyer", "Dot Buyer", "Eli Buyer"].map((name) => contact(s, name, { tags: ["Buyer"] })));
+    await s.t.run(async (ctx) => {
+      await writeAddress(ctx, s.orgA, "eli.buyer@example.test", { decision: "stopped", source: "agent" }, { createdAt: 1 });
+    });
+    await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: buyers[0] });
+    await s.a.mutation(api.enrollments.cancel, {
+      id: await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: buyers[1] }),
+    });
+    const find = async (fields: { search?: string; tag?: string }) => {
+      const found = await s.a.query(api.enrollments.toAdd, { campaignId: s.campaignA, ...fields });
+      return { people: found!.people.map((one) => [one.name, one.problem, one.before]), more: found!.more };
+    };
+    expect(await find({ tag: "Buyer" })).toEqual({
+      people: [["Cal Buyer", null, true], ["Dot Buyer", null, false], ["Eli Buyer", "stopped", false]], more: false,
+    });
+    expect((await find({ tag: "Buyer", search: " dot " })).people).toEqual([["Dot Buyer", null, false]]);
+    expect((await find({ search: "ana@" })).people).toEqual([["Ana Ruiz", null, false]]);
+    // Nothing asked for is nobody, not everybody.
+    expect(await find({})).toEqual({ people: [], more: false });
+    expect(await find({ search: "  " })).toEqual({ people: [], more: false });
+    // Another workspace finds nobody of ours, in its campaign or in this one.
+    expect(await s.b.query(api.enrollments.toAdd, { campaignId: s.campaignA, tag: "Buyer" })).toBeNull();
+    expect(await s.b.query(api.enrollments.toAdd, { campaignId: s.campaignB, tag: "Buyer" })).toEqual({ people: [], more: false });
+  });
+
+  it(`finding people lists at most ${PEOPLE_ADD_MAX}, and once they are added the next ones come up`, async () => {
+    const s = await setup();
+    for (let at = 0; at < PEOPLE_ADD_MAX + 2; at++) await contact(s, `Buyer ${String(at).padStart(2, "0")}`, { tags: ["Buyer"] });
+    const find = async () => (await s.a.query(api.enrollments.toAdd, { campaignId: s.campaignA, tag: "Buyer" }))!;
+    const first = await find();
+    expect([first.people.length, first.more]).toEqual([PEOPLE_ADD_MAX, true]);
+    await s.a.mutation(api.enrollments.enrollMany, { campaignId: s.campaignA, contactIds: first.people.map((one) => one._id) });
+    const rest = await find();
+    expect([rest.people.map((one) => one.name), rest.more]).toEqual([["Buyer 50", "Buyer 51"], false]);
+  });
+
+  it("past the records that are read, someone who was in it long ago is still marked, and someone still in it still left out", { timeout: 120_000 }, async () => {
+    const s = await setup();
+    const was = await contact(s, "Cal Buyer", { tags: ["Buyer"] });
+    const still = await contact(s, "Dot Buyer", { tags: ["Buyer"] });
+    await contact(s, "Eli Buyer", { tags: ["Buyer"] });
+    await s.a.mutation(api.enrollments.cancel, { id: await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: was }) });
+    await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: still });
+    const find = async () => (await s.a.query(api.enrollments.toAdd, { campaignId: s.campaignA, tag: "Buyer" }))!;
+    const found = [["Cal Buyer", true], ["Eli Buyer", false]];
+    expect((await find()).people.map((one) => [one.name, one.before])).toEqual(found);
+    // Newer records than are read, all one old person's, push those two out of the ones read.
+    const filler = await contact(s, "Zed Other");
+    await s.t.run(async (ctx) => {
+      for (let at = 0; at <= BEFORE_RECORDS_MAX; at++) {
+        await ctx.db.insert("dripEnrollments", {
+          organizationId: s.orgA, campaignId: s.campaignA, contactId: filler, status: "completed", endedAs: "finished", currentStep: 2, enrolledAt: at,
+        });
+      }
+    });
+    const after = await find();
+    expect([after.people.map((one) => [one.name, one.before]), after.more]).toEqual([found, false]);
+  });
+
   it("each row says what would stop the next email, from the check the daily send makes: everything it waits for shows", async () => {
     const s = await setup();
     await on(s);
@@ -387,6 +475,9 @@ describe("H10b: a campaign's people", () => {
     vi.stubEnv("RESEND_API_KEY", "");
     await check("email_not_set_up", fetch);
     vi.stubEnv("RESEND_API_KEY", "re_test_key");
+    platform.domain = "realplatform.com";
+    await check("web_address_not_set_up", fetch);
+    platform.domain = "platform.test";
     const address = (await s.t.run((ctx) => ctx.db.get(s.orgA)))!.physicalAddress;
     await s.t.run((ctx) => ctx.db.patch(s.orgA, { physicalAddress: undefined }));
     await check("no_mailing_address", fetch);
@@ -503,7 +594,7 @@ describe("H10b: a campaign's people", () => {
     // Made longer again, they are in it once.
     await s.a.mutation(api.campaigns.update, { id: s.campaignA, steps });
     const rows = (await s.a.query(api.enrollments.people, { campaignId: s.campaignA }))!.rows;
-    expect(rows.map((row) => row.state)).toEqual(["in", "finished"]);
+    expect(rows.map((row) => [row._id, row.state])).toEqual([[fresh, "in"]]);
     await expect(s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana })).rejects.toThrow("already in this campaign");
   });
 
@@ -520,7 +611,8 @@ describe("H10b: a campaign's people", () => {
     const s = await setup();
     await s.t.run(async (ctx) => {
       for (let at = 0; at <= PEOPLE_COUNT_MAX; at++) {
-        await ctx.db.insert("dripEnrollments", { organizationId: s.orgA, campaignId: s.campaignA, contactId: s.ana, status: "completed", currentStep: 2, enrolledAt: at });
+        const contactId = await ctx.db.insert("contacts", { organizationId: s.orgA, primaryName: `P${at}`, createdAt: at });
+        await ctx.db.insert("dripEnrollments", { organizationId: s.orgA, campaignId: s.campaignA, contactId, status: "completed", currentStep: 2, enrolledAt: at });
       }
     });
     const people = await s.a.query(api.enrollments.people, { campaignId: s.campaignA });

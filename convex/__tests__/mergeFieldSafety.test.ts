@@ -5,6 +5,9 @@ import { fillMergeFields, refuseUnknownMergeFields, unknownMergeFields, unknownM
 import { SEED_TEMPLATES } from "../seedTestData";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv, emailBody } from "./helpers.test";
 
+// The product's own web address, set up: while it is the stand-in, no marketing email goes.
+vi.mock("../lib/platformDomain", async (original) => ({ ...(await original<object>()), PLATFORM_DOMAIN: "platform.test" }));
+
 // The email service is a stubbed fetch: nothing is sent to anyone.
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -23,7 +26,7 @@ function stubResend() {
   const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
     const payload = JSON.parse(String(init?.body)) as Email | Email[];
     const emails = Array.isArray(payload) ? payload : [payload];
-    sent.push(...emails);
+    sent.push(...emails.map((email) => ({ ...email, to: [email.to].flat()[0] })));
     const body = Array.isArray(payload) ? { data: emails.map((_, i) => ({ id: `re_${sent.length}_${i}` })) } : { id: `re_${sent.length}` };
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   });
@@ -143,13 +146,43 @@ describe("drips", () => {
   }
   const run = (t: T) => t.action(internal.dripProcessorActions.processDueEnrollments, {});
 
+  it("name, phone and email are the owner's from Personalize first, then their team record's, and the preview shows what goes", async () => {
+    const samRecord = { agentName: "Sam Agent", agentPhone: "555-0100", agentEmail: "sam@example.test", companyName: "Test Org" };
+    const { t, orgA, fieldy, linky, asA } = await setup();
+    const words = { subject: "Welcome", body: "<p>{{agentName}} {{agentPhone}} {{agentEmail}}</p>" };
+    const { sent } = stubResend();
+    await drip(t, orgA, fieldy, words);
+    await run(t);
+    expect(emailBody(sent[0].html)).toBe("<p>Sam Agent 555-0100 sam@example.test</p>");
+    expect(await asA.query(api.templates.previewAgent, {})).toMatchObject(samRecord);
+    const other = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b" });
+    const ownStyle = await t.run(async (ctx) => {
+      const save = (organizationId: Id<"organizations">, clerkUserId: string, saved: { name?: string; phone?: string; email?: string }) =>
+        ctx.db.insert("agentStyles", { organizationId, clerkUserId, updatedAt: 1, ...saved });
+      // A teammate's details, and the owner's own in another workspace, are never used.
+      await save(orgA, "user_helper", { name: "Helper", phone: "555-0300", email: "helper@example.test" });
+      await save(other, "user_test_default", { name: "Other", phone: "555-0400", email: "other@example.test" });
+      return await save(orgA, "user_test_default", { name: "Samantha Agent", phone: "555-0200", email: "samantha@example.test" });
+    });
+    await drip(t, orgA, linky, words);
+    await run(t);
+    expect(sent).toHaveLength(2);
+    expect(emailBody(sent[1].html)).toBe("<p>Samantha Agent 555-0200 samantha@example.test</p>");
+    expect(await asA.query(api.templates.previewAgent, {})).toMatchObject({
+      agentName: "Samantha Agent", agentPhone: "555-0200", agentEmail: "samantha@example.test", companyName: "Test Org",
+    });
+    // Each on its own: one not saved in Personalize, or not an email address, is the team record's.
+    await t.run((ctx) => ctx.db.patch(ownStyle, { name: undefined, email: "sam at home" }));
+    expect(await asA.query(api.templates.previewAgent, {})).toMatchObject({ ...samRecord, agentPhone: "555-0200" });
+  });
+
   it("escapes a name in the email body and never reads it as a field", async () => {
     const { t, orgA, linky, fieldy } = await setup();
     await drip(t, orgA, linky, { subject: "Welcome {{firstName}}", body: "<p>Hi {{firstName}}</p>" });
     await drip(t, orgA, fieldy, { subject: "Welcome {{firstName}}", body: "<p>Hi {{firstName}}</p>" });
     const { sent } = stubResend();
     await run(t);
-    const to = (address: string) => sent.find((email) => (email.to as string[])[0] === address);
+    const to = (address: string) => sent.find((email) => email.to === address);
     expect(emailBody(to("linky@example.com")?.html ?? "")).toBe(`<p>Hi ${LINK_SENT}</p>`);
     expect(emailBody(to("fieldy@example.com")?.html ?? "")).toBe("<p>Hi {{agentPhone}}</p>");
     expect(to("fieldy@example.com")?.subject).toBe("Welcome {{agentPhone}}");

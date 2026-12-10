@@ -1,10 +1,12 @@
-import { internalMutation, internalQuery } from "./_generated/server";
+import { internalMutation, internalQuery, query, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
-import { getWritableOrg, getClerkClaims } from "./auth";
-import { type Id } from "./_generated/dataModel";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg, getClerkClaims } from "./auth";
+import { type Doc, type Id } from "./_generated/dataModel";
 import { logger } from "./lib/logger";
 import { countsAsContact, markContacted, wentThrough } from "./lib/lastContacted";
-import { recordSpamComplaint } from "./lib/emailOptOut";
+import { addressStopped, recordSpamComplaint } from "./lib/emailOptOut";
+import { oneToOneReady, senderAddress } from "./lib/marketingReady";
+import { styleOf } from "./personalize";
 import { acceptWebhook } from "./lib/webhookReceipt";
 import { recordBounce } from "./lib/emailBounce";
 
@@ -18,6 +20,135 @@ export const getOrgByClerkId = internalQuery({
     const { identity, org } = await getWritableOrg(ctx, args.minimum ?? "agent");
     if (getClerkClaims(identity).orgId !== args.clerkOrgId) throw new Error("Forbidden");
     return org;
+  },
+});
+
+const EMAIL_SHAPE = /^[^\s@<>()[\],;:\\"]+@[^\s@<>()[\],;:\\"]+\.[^\s@<>()[\],;:\\"]+$/;
+
+/** A subject as one plain line: no line breaks or other control characters. */
+export const oneLine = (text: string): string => text.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+
+/** A name as it may stand in front of an email address: without the characters that mean something there. */
+export function headerName(name: string | undefined): string {
+  const plain = (name ?? "").replace(/[\u0000-\u001f\u007f<>()[\]:;@\\,"]+/g, " ").replace(/\s+/g, " ").trim();
+  return [...plain].slice(0, 80).join("").trim();
+}
+
+/**
+ * An agent as their emails name them: what they saved in Personalize, else the team's record, else what they sign in
+ * with (`signIn`, when they are the one asking). `email` is only ever an email address. `brokerage` is only one they
+ * typed: where there is none, other screens fall back on the workspace's name, which is not one.
+ */
+export async function agentDetails(
+  ctx: QueryCtx,
+  org: Doc<"organizations">,
+  clerkUserId: string,
+  signIn: { name?: string; email?: string } = {},
+): Promise<{ name?: string; phone?: string; email?: string; brokerage?: string }> {
+  const style = await styleOf(ctx, org._id, clerkUserId);
+  const me = await getOrgUser(ctx, org._id, clerkUserId);
+  const brokerage = (style?.brokerageName ?? me?.brokerageName)?.trim();
+  return {
+    name: [style?.name, me?.name, signIn.name].map((one) => one?.trim()).find(Boolean),
+    phone: (style?.phone ?? me?.phone)?.trim() || undefined,
+    email: [style?.email, me?.email, signIn.email].map((one) => one?.trim()).find((one) => one && EMAIL_SHAPE.test(one)),
+    brokerage: brokerage && brokerage !== org.name.trim() ? brokerage : undefined,
+  };
+}
+
+/**
+ * What the contact page's email window shows before anything is written, and what the send then uses: whether sending
+ * is set up, who the email is from, where replies go, and the agent's own lines for the bottom of it. Null for a
+ * contact that is not this workspace's or is deleted.
+ */
+export const composeDetails = query({
+  args: { contactId: v.id("contacts") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      ready: v.boolean(),
+      from: v.object({ name: v.string(), address: v.string() }),
+      /** The email in Personalize, else the one they sign in with. Null: neither is an email address. */
+      replyTo: v.union(v.string(), v.null()),
+      signature: v.array(v.string()),
+      /** The household address asked not to get emails, so it cannot be copied in. */
+      copyStopped: v.boolean(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.contactId);
+    if (!contact || contact.organizationId !== org._id || contact.deletedAt) return null;
+    const { name, phone, email, brokerage } = await agentDetails(ctx, org, identity.subject, identity);
+    return {
+      ready: oneToOneReady(org),
+      from: { name: headerName(name) || headerName(org.name), address: senderAddress(org) },
+      replyTo: email ?? null,
+      signature: [name, phone, brokerage].filter((line): line is string => Boolean(line)),
+      copyStopped: await addressStopped(ctx, org._id, contact.spouseEmail),
+    };
+  },
+});
+
+/** The contact's newest emails looked through for the one being sent again: Send is pressed again within minutes. */
+const WRITTEN_READ = 50;
+
+/**
+ * What became of an email written on a contact's page. One press and its repeats (the same key) keep one record: once
+ * sent it stays so, whatever a repeat is told; one nobody could confirm is recorded as unconfirmed, a later yes makes
+ * it sent, and a later no does not make it failed, because it says nothing about the first try. Returns how it stands.
+ */
+export const recordWritten = internalMutation({
+  args: {
+    contactId: v.id("contacts"),
+    key: v.string(),
+    outcome: v.union(v.literal("sent"), v.literal("failed"), v.literal("unconfirmed")),
+    externalId: v.optional(v.string()),
+    subject: v.string(),
+    body: v.string(),
+    toEmail: v.string(),
+    ccEmail: v.optional(v.string()),
+  },
+  returns: v.union(v.literal("sent"), v.literal("failed"), v.literal("unconfirmed")),
+  handler: async (ctx, args) => {
+    const contact = await ctx.db.get(args.contactId);
+    if (!contact) throw new Error("Contact not found");
+    const newest = await ctx.db
+      .query("communications")
+      .withIndex("by_contactId_and_channel_and_createdAt", (q) => q.eq("contactId", args.contactId).eq("channel", "email"))
+      .order("desc")
+      .take(WRITTEN_READ);
+    const before = newest.find((row) => row.writtenKey === args.key);
+    // Already recorded as sent (or delivered, bounced and so on since): its answer was lost on the way to the screen.
+    if (before && before.status !== "unconfirmed" && before.status !== "failed") return "sent";
+    const outcome = before?.status === "unconfirmed" && args.outcome === "failed" ? "unconfirmed" : args.outcome;
+    const now = Date.now();
+    const state = {
+      status: outcome,
+      externalId: outcome === "sent" ? args.externalId : undefined,
+      createdAt: now,
+    };
+    if (before) {
+      await ctx.db.patch(before._id, state);
+    } else {
+      await ctx.db.insert("communications", {
+        organizationId: contact.organizationId,
+        contactId: args.contactId,
+        channel: "email",
+        direction: "outbound",
+        subject: args.subject,
+        body: args.body,
+        toEmail: args.toEmail.trim().toLowerCase(),
+        writtenKey: args.key,
+        ...(args.ccEmail?.trim() ? { ccEmails: [args.ccEmail.trim().toLowerCase()] } : {}),
+        ...state,
+      });
+    }
+    if (outcome === "sent") {
+      await markContacted(ctx, contact.organizationId, args.contactId, now);
+      await incrementUsage(ctx.db, contact.organizationId, "email");
+    }
+    return outcome;
   },
 });
 

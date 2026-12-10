@@ -2,10 +2,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { INK_ALLOWANCE_MAX, MAX_EMAIL_BYTES, cleanMarketingBody, cutMarks, inkAllowance, prepareMarketingEmail } from "../lib/marketingEmail";
-import { SEND_CHECK_MAX, writeAddress } from "../lib/emailOptOut";
-import { EMAIL_SERVICE_NOT_SET_UP_MESSAGE, LINK_NOT_SET_UP_MESSAGE, NO_MAILING_ADDRESS_MESSAGE } from "../lib/marketingReady";
+import { writeAddress } from "../lib/emailOptOut";
+import {
+  EMAIL_SERVICE_NOT_SET_UP_MESSAGE,
+  LINK_NOT_SET_UP_MESSAGE,
+  NO_MAILING_ADDRESS_MESSAGE,
+  NO_WEB_ADDRESS_MESSAGE,
+  marketingProblems,
+} from "../lib/marketingReady";
 import { linkKeysFromEnv } from "../lib/unsubscribeToken";
-import { DRIP_EMAIL_SERVICE_ALERT, MAILING_ADDRESS_ALERT, dripTooLongAlert } from "../dripProcessor";
+import { DRIP_EMAIL_SERVICE_ALERT, DRIP_WEB_ADDRESS_ALERT, MAILING_ADDRESS_ALERT, dripTooLongAlert } from "../dripProcessor";
 import {
   TEST_LINK_SECRET,
   TEST_MAILING_ADDRESS,
@@ -18,10 +24,20 @@ import {
   stubMarketingEnv,
 } from "./helpers.test";
 
+// The product's own web address, set up: while it is the stand-in, no marketing email goes (tested below).
+const platform = vi.hoisted(() => ({ domain: "platform.test" }));
+vi.mock("../lib/platformDomain", async (original) => ({
+  ...(await original<object>()),
+  get PLATFORM_DOMAIN() {
+    return platform.domain;
+  },
+}));
+
 type T = ReturnType<typeof createTestConvex>;
 type Email = { to: string | string[]; subject: string; html: string; headers?: Record<string, string> };
 
 afterEach(() => {
+  platform.domain = "platform.test";
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -80,7 +96,7 @@ async function expectUnsubscribable(t: T, email: Email | undefined, contactId: I
   const html = email!.html;
   const footer = html.slice(html.indexOf('data-part="footer"'));
   expect(footer).toContain(`Sunrise Realty · ${TEST_MAILING_ADDRESS}`);
-  const pageLink = /href="https:\/\/sunrise\.realplatform\.com\/unsubscribe\/([A-Za-z0-9._-]+)"/.exec(footer);
+  const pageLink = /href="https:\/\/sunrise\.platform\.test\/unsubscribe\/([A-Za-z0-9._-]+)"/.exec(footer);
   expect(pageLink).not.toBeNull();
   const token = pageLink![1];
   expect(email!.headers).toEqual({
@@ -194,50 +210,6 @@ describe("a backstop at send time: a main address that reads stopped is never se
     expect(await t.run((ctx) => ctx.db.get(enrollment))).toMatchObject({ status: "unsubscribed", currentStep: 0 });
   });
 
-  /**
-   * Many stopped addresses, fast: the send check reads only the current-state rows, so those are written straight
-   * (one insert each, in one transaction) rather than through writeAddress (a decision, two reads and a write each).
-   */
-  const stoppedStates = (t: T, orgA: Id<"organizations">, count: number) =>
-    t.run(async (ctx) => {
-      for (let i = 0; i < count; i++) {
-        await ctx.db.insert("emailAddressStates", { organizationId: orgA, address: `s${i}@example.com`, stopped: true, source: "agent", at: 1 });
-      }
-    });
-
-  it("reads only the stopped addresses: any number switched back on, and exactly SEND_CHECK_MAX stopped, still send", async () => {
-    vi.useFakeTimers();
-    stubMarketingEnv();
-    const { t, orgA, asA } = await setup();
-    await stoppedStates(t, orgA, SEND_CHECK_MAX);
-    await t.run(async (ctx) => {
-      for (let i = 0; i < 50; i++) {
-        await writeAddress(ctx, orgA, `o${i}@example.com`, { decision: "stopped", source: "agent" }, { createdAt: 1 });
-        await writeAddress(ctx, orgA, `o${i}@example.com`, { decision: "on", lift: "agent" }, { createdAt: 2 });
-      }
-    });
-    const id = await newsletter(t, orgA);
-    const { sent } = stubResend();
-    await asA.mutation(api.newsletters.schedule, { id });
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(await t.run((ctx) => ctx.db.query("emailAddressStates").withIndex("by_organizationId_stopped", (q) => q.eq("organizationId", orgA).eq("stopped", true)).collect())).toHaveLength(SEND_CHECK_MAX);
-    expect(sent.map((email) => email.to).flat()).toEqual(["dana@example.com"]);
-    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ status: "sent" });
-  }, 300_000);
-
-  it("one stopped address more than one send can check: the newsletter ends failed with a plain reason, nothing sent", async () => {
-    vi.useFakeTimers();
-    stubMarketingEnv();
-    const { t, orgA, asA } = await setup();
-    await stoppedStates(t, orgA, SEND_CHECK_MAX + 1);
-    const id = await newsletter(t, orgA);
-    const { fetch } = stubResend();
-    await asA.mutation(api.newsletters.schedule, { id });
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(fetch).not.toHaveBeenCalled();
-    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ status: "failed", failedReason: "too_many_stops" });
-  }, 300_000);
-
   it("keeps one current-state row per address, set from its newest decision even when an older one is written later", async () => {
     const { t, orgA } = await setup();
     const state = () => t.run((ctx) => ctx.db.query("emailAddressStates").collect());
@@ -247,6 +219,66 @@ describe("a backstop at send time: a main address that reads stopped is never se
     // A backfilled decision from before does not overwrite the newer one.
     await t.run((ctx) => writeAddress(ctx, orgA, "x@example.com", { decision: "stopped", source: "agent" }, { createdAt: 5 }));
     expect(await state()).toEqual([expect.objectContaining({ address: "x@example.com", stopped: false, lift: "person", at: 20 })]);
+  });
+});
+
+describe("while the product's own web address is the stand-in, the unsubscribe link would not work, so nothing goes", () => {
+  it("neither a newsletter nor a follow-up, even from a workspace with its own sending address; the agent is told once a day, and it goes once the address is real", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    stubMarketingEnv();
+    const { t, orgA, dana, asA } = await setup();
+    await t.run((ctx) => ctx.db.patch(orgA, { customDomain: "sunrise.test", resendDomainVerified: true, emailVerificationSource: "resend" }));
+    const enrollment = await drip(t, orgA, dana);
+    const id = await newsletter(t, orgA);
+    const { fetch, sent } = stubResend();
+    platform.domain = "realplatform.com";
+    await expect(asA.mutation(api.newsletters.schedule, { id })).rejects.toThrow(NO_WEB_ADDRESS_MESSAGE);
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ status: "draft" });
+    await runDrips(t);
+    await t.run((ctx) => ctx.db.patch(enrollment, { nextActionAt: Date.now() - 1 }));
+    await runDrips(t);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await t.run((ctx) => ctx.db.get(enrollment))).toMatchObject({ status: "active", currentStep: 0 });
+    expect((await t.run((ctx) => ctx.db.query("alerts").collect())).map((alert) => alert.message)).toEqual([DRIP_WEB_ADDRESS_ALERT]);
+    platform.domain = "platform.test";
+    await t.run((ctx) => ctx.db.patch(enrollment, { nextActionAt: Date.now() - 1 }));
+    await runDrips(t);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("every blocker is listed, not only the first", () => {
+    platform.domain = "realplatform.com";
+    expect(marketingProblems({ subdomain: "a" }, {})).toEqual([
+      "link_not_set_up", "email_not_set_up", "web_address_not_set_up", "no_mailing_address",
+    ]);
+    platform.domain = "platform.test";
+    expect(marketingProblems({ subdomain: "a", physicalAddress: " " }, { RESEND_API_KEY: "re", CONVEX_SITE_URL: TEST_SITE_URL, UNSUBSCRIBE_LINK_SECRET: TEST_LINK_SECRET })).toEqual(["no_mailing_address"]);
+  });
+
+  it("a follow-up's sender name has none of the characters that mean something in a sender line", async () => {
+    stubMarketingEnv();
+    const { t, orgA, dana } = await setup();
+    await t.run((ctx) => ctx.db.patch(orgA, { name: 'Smith, Jones "Gulf" <Realty>' }));
+    await drip(t, orgA, dana);
+    const { sent } = stubResend();
+    await runDrips(t);
+    expect((sent[0] as Email & { from: string }).from).toBe("Smith Jones Gulf Realty <sunrise@mail.platform.test>");
+  });
+
+  it("a workspace name made only of those: the agent's name instead, and with none the address alone, never an empty name", async () => {
+    stubMarketingEnv();
+    const { t, orgA, dana } = await setup();
+    const other = await createTestContact(t, orgA, { primaryName: "Bo Lee", primaryEmail: "bo@example.com" });
+    await t.run((ctx) => ctx.db.patch(orgA, { name: '<"@">' }));
+    const { sent } = stubResend();
+    await drip(t, orgA, dana);
+    await runDrips(t);
+    await t.run(async (ctx) => ctx.db.patch((await ctx.db.query("users").first())!._id, { name: " " }));
+    await drip(t, orgA, other);
+    await runDrips(t);
+    expect(sent.map((email) => (email as Email & { from: string }).from)).toEqual([
+      "Sam Agent <sunrise@mail.platform.test>", "sunrise@mail.platform.test",
+    ]);
   });
 });
 
@@ -302,19 +334,20 @@ describe("an email too long for Gmail to show whole is not sent", () => {
     return body;
   }
 
-  it("a newsletter: exactly the limit is sent; one byte over ends failed, too long, nothing sent", async () => {
+  it("a newsletter from before the limit on its words: exactly Gmail's limit is sent; one byte over ends failed, too long, nothing sent", async () => {
     vi.useFakeTimers();
     stubMarketingEnv();
     const { t, orgA, dana, asA } = await setup();
     const atLimit = await newsletter(t, orgA, await bodyOfSize(t, orgA, dana, MAX_EMAIL_BYTES));
     const over = await newsletter(t, orgA, await bodyOfSize(t, orgA, dana, MAX_EMAIL_BYTES + 1));
     const { sent } = stubResend();
-    await asA.mutation(api.newsletters.schedule, { id: atLimit });
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(sent).toHaveLength(1);
-    await asA.mutation(api.newsletters.schedule, { id: over });
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(sent).toHaveLength(1);
+    await expect(asA.mutation(api.newsletters.schedule, { id: atLimit })).rejects.toThrow("The email is too long. Shorten it.");
+    for (const id of [atLimit, over]) {
+      await t.run((ctx) => ctx.db.patch(id, { status: "sending", sendStartedAt: Date.now(), sentBy: "user_test_default" }));
+      await t.action(internal.newsletterActions.sendNewsletter, { newsletterId: id });
+      expect(sent).toHaveLength(1);
+    }
+    expect(await t.run((ctx) => ctx.db.get(atLimit))).toMatchObject({ status: "sent" });
     expect(await t.run((ctx) => ctx.db.get(over))).toMatchObject({ status: "failed", failedReason: "too_long" });
   });
 
@@ -362,7 +395,7 @@ describe("the agent's own HTML cannot hide the footer", () => {
     expect(own).not.toBeNull();
     expect(own).not.toContain("<!--");
     expect(own).not.toMatch(/display:\s*none|<style|-\s*[\d.]|url\(/i);
-    expect(html).toMatch(/<a href="https:\/\/sunrise\.realplatform\.com\/unsubscribe\/[^"]+"[^>]*>Unsubscribe<\/a> from these emails\.<\/td><\/tr><\/table>$/);
+    expect(html).toMatch(/<a href="https:\/\/sunrise\.platform\.test\/unsubscribe\/[^"]+"[^>]*>Unsubscribe<\/a> from these emails\.<\/td><\/tr><\/table>$/);
   });
 
   it("keeps what an ordinary email layout uses (the reviewer's sample), and drops only what could hide or move content", () => {
@@ -715,12 +748,12 @@ describe("one helper for every marketing sender", () => {
     "weeklyReportActions.ts", // the agent's own weekly report
     "unsubscribeActions.ts", // the "email me again" confirmation
   ]);
-  // convex/ and convex/lib/: anything that sends through the email service's SDK or calls its API directly.
+  // convex/ and convex/lib/: anything that sends through the email service's SDK, calls its API directly, or hands over (handOver).
   const sources = {
     ...import.meta.glob("../*.ts", { query: "?raw", import: "default", eager: true }),
     ...import.meta.glob("../lib/*.ts", { query: "?raw", import: "default", eager: true }),
   } as Record<string, string>;
-  const SENDS = /\.(emails|batch)\.send\(|api\.resend\.com/;
+  const SENDS = /\.(emails|batch)\.send\(|api\.resend\.com|\bhandOver\(/;
   const senders = Object.entries(sources).filter(([, text]) => SENDS.test(text));
 
   it("finds the senders", () => {

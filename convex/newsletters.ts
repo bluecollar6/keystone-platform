@@ -1,14 +1,17 @@
-import { query, mutation, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
+import { query, mutation, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { bounceFor } from "./lib/emailBounce";
-import { stoppedAddresses } from "./lib/emailOptOut";
-import { incrementUsage } from "./communications";
+import { addressStopped } from "./lib/emailOptOut";
+import { agentDetails, headerName, incrementUsage, oneLine } from "./communications";
 import { logger } from "./lib/logger";
-import { refuseUnknownMergeFields } from "./lib/mergeFields";
-import { marketingProblem, marketingProblemMessage } from "./lib/marketingReady";
+import { refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
+import { composeProblem, marketingProblem, marketingProblemMessage, senderAddress } from "./lib/marketingReady";
+import { sendEndedAlert, type EndReason } from "./lib/newsletterText";
+import { TEMPLATE_LIMITS, byteSize, characterCount } from "./lib/templateText";
+import { mergeFields, substituteVariables } from "./templates";
 import { TAG_COUNT_CAP } from "./lib/contactPaging";
 import { contactsInOrder } from "./contacts";
 
@@ -42,6 +45,38 @@ async function namedRecipients(ctx: QueryCtx, organizationId: Id<"organizations"
   return recipients;
 }
 
+/** Who a newsletter was saved to go to. */
+type Choice = Pick<Doc<"newsletters">, "recipientFilter" | "recipientTags" | "recipientContactIds">;
+
+/** Whether a contact is in the group chosen. Only "all" is everyone: no choice saved, or "tags" with none, is nobody. */
+const inChoice = (contact: Doc<"contacts">, choice: Choice): boolean =>
+  choice.recipientFilter === "all" ||
+  (choice.recipientFilter === "tags" && Boolean(contact.tags?.some((tag) => choice.recipientTags?.includes(tag))));
+
+/** What is missing from the choice of who gets it, or null. */
+function choiceProblem(choice: Choice): string | null {
+  if (!choice.recipientFilter) return "Choose who gets this newsletter first.";
+  if (choice.recipientFilter === "tags" && !choice.recipientTags?.length) return "Choose at least one tag first, or choose All contacts.";
+  if (choice.recipientFilter === "manual" && !choice.recipientContactIds?.length) return "Choose at least one person first.";
+  return null;
+}
+
+/** People named one by one, each once: they must be this workspace's own, and must not have asked to stop getting emails. */
+async function checkedNames(ctx: QueryCtx, organizationId: Id<"organizations">, named: Id<"contacts">[]) {
+  const ids = [...new Set(named)];
+  if (ids.length > MAX_NAMED_RECIPIENTS) {
+    throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
+  }
+  for (const id of ids) {
+    const contact = await ownContact(ctx, organizationId, id);
+    if (!contact) throw new Error("Some of those people are not in your contacts. Reload and choose again.");
+    if (contact.unsubscribed) {
+      throw new Error(`${contact.primaryName} asked not to get emails, so they cannot be added.`);
+    }
+  }
+  return ids;
+}
+
 const blockValidator = v.object({
   type: v.string(),
   content: v.optional(v.any()),
@@ -59,8 +94,18 @@ const recipientFilterValidator = v.optional(
   v.union(v.literal("all"), v.literal("tags"), v.literal("manual"))
 );
 
+/** The most newsletters the list shows, newest first (with bodies capped at 50,000 bytes, at most about 5 MB read). */
+export const NEWSLETTERS_SHOWN = 100;
+
+/** Words longer than a newsletter keeps are refused when saved. What is missing is only asked for when it is sent. */
+function refuseTooLong(words: { name?: string; subject?: string; body?: string }) {
+  if (characterCount(words.name ?? "") > TEMPLATE_LIMITS.name) throw new Error(`Keep the name to ${TEMPLATE_LIMITS.name} characters.`);
+  if (characterCount(words.subject ?? "") > TEMPLATE_LIMITS.subject) throw new Error(`Keep the subject to ${TEMPLATE_LIMITS.subject} characters.`);
+  if (byteSize(words.body ?? "") > TEMPLATE_LIMITS.body) throw new Error("The newsletter is too long. Shorten it.");
+}
+
 /**
- * List newsletters for the org.
+ * The workspace's newest newsletters, or the newest with one status.
  */
 export const list = query({
   args: {
@@ -69,19 +114,11 @@ export const list = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
 
-    let newsletters = await ctx.db
-      .query("newsletters")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
-      .order("desc")
-      .collect();
-
-    if (args.status) {
-      newsletters = newsletters.filter((n) => n.status === args.status);
-    }
-
-    return newsletters;
+    const { status } = args;
+    const newsletters = status
+      ? ctx.db.query("newsletters").withIndex("by_organizationId_and_status", (q) => q.eq("organizationId", org._id).eq("status", status))
+      : ctx.db.query("newsletters").withIndex("by_organizationId", (q) => q.eq("organizationId", org._id));
+    return await newsletters.order("desc").take(NEWSLETTERS_SHOWN);
   },
 });
 
@@ -99,7 +136,8 @@ export const get = query({
 });
 
 /**
- * Create a new newsletter (draft).
+ * Create a new newsletter (draft), with who it goes to as chosen on the form. Left out, nobody is chosen yet, and it
+ * cannot be sent until someone is.
  */
 export const create = mutation({
   args: {
@@ -107,9 +145,13 @@ export const create = mutation({
     subject: v.string(),
     body: v.optional(v.string()),
     blocks: v.optional(v.array(blockValidator)),
+    recipientFilter: recipientFilterValidator,
+    recipientTags: v.optional(v.array(v.string())),
+    recipientContactIds: v.optional(v.array(v.id("contacts"))),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
+    refuseTooLong(args);
 
     return await ctx.db.insert("newsletters", {
       organizationId: org._id,
@@ -117,6 +159,9 @@ export const create = mutation({
       subject: args.subject,
       body: args.body ?? "",
       blocks: args.blocks,
+      recipientFilter: args.recipientFilter,
+      recipientTags: args.recipientTags,
+      recipientContactIds: args.recipientContactIds && (await checkedNames(ctx, org._id, args.recipientContactIds)),
       status: "draft",
       createdAt: Date.now(),
     });
@@ -147,33 +192,55 @@ export const update = mutation({
       throw new Error("Cannot edit a newsletter that is not in draft status");
     }
 
+    refuseTooLong(args);
+
     const { id: _id, ...updates } = args;
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) patch[key] = value;
     }
-    // People named one by one must be this workspace's own, and must not have asked to stop getting emails.
     if (args.recipientContactIds !== undefined) {
-      const ids = [...new Set(args.recipientContactIds)];
-      if (ids.length > MAX_NAMED_RECIPIENTS) {
-        throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
-      }
-      for (const id of ids) {
-        const contact = await ownContact(ctx, org._id, id);
-        if (!contact) throw new Error("Some of those people are not in your contacts. Reload and choose again.");
-        if (contact.unsubscribed) {
-          throw new Error(`${contact.primaryName} asked not to get emails, so they cannot be added.`);
-        }
-      }
-      patch.recipientContactIds = ids;
+      patch.recipientContactIds = await checkedNames(ctx, org._id, args.recipientContactIds);
     }
 
     await ctx.db.patch(args.id, patch);
   },
 });
 
+/** A newsletter of this workspace, for someone who may change it. */
+async function ownNewsletter(ctx: MutationCtx, id: Id<"newsletters">) {
+  const found = await getWritableOrg(ctx);
+  const newsletter = await ctx.db.get(id);
+  if (!newsletter || newsletter.organizationId !== found.org._id) throw new Error("Newsletter not found");
+  return { ...found, newsletter };
+}
+
+/** Refuses when a marketing email could not go now: the unsubscribe link, the email service, the mailing address. */
+function refuseNotReady(org: Doc<"organizations">) {
+  const problem = marketingProblem(org);
+  if (!problem) return;
+  // Only the mailing address is the agent's to fill in.
+  if (problem !== "no_mailing_address") logger.error(`Newsletter refused: ${problem}`);
+  throw new Error(marketingProblemMessage(problem));
+}
+
+/** Marks a newsletter as sending from its first person, and starts it (only if this saves). */
+async function startSending(ctx: MutationCtx, id: Id<"newsletters">) {
+  const now = Date.now();
+  await ctx.db.patch(id, {
+    status: "sending" as const,
+    sendStartedAt: now,
+    lastPageAt: now,
+    sendAfter: undefined,
+    stats: { sent: 0, opens: 0, clicks: 0, bounces: 0 },
+    refused: 0,
+    unconfirmed: 0,
+  });
+  await ctx.scheduler.runAfter(0, internal.newsletterActions.sendNewsletter, { newsletterId: id });
+}
+
 /**
- * Schedule a newsletter for sending.
+ * Send a draft now, or at `scheduledAt`. Everything that would stop it is refused here, with why.
  */
 export const schedule = mutation({
   args: {
@@ -181,77 +248,75 @@ export const schedule = mutation({
     scheduledAt: v.optional(v.number()), // If undefined, send now
   },
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
-    const newsletter = await ctx.db.get(args.id);
-    if (!newsletter || newsletter.organizationId !== org._id) {
-      throw new Error("Newsletter not found");
-    }
+    const { org, identity, newsletter } = await ownNewsletter(ctx, args.id);
     if (newsletter.status !== "draft") {
       throw new Error("Newsletter is not in draft status");
     }
+    const problem = choiceProblem(newsletter) ?? composeProblem(newsletter.subject, newsletter.body);
+    if (problem) throw new Error(problem);
     // A {{field}} nothing can fill is refused, never sent as typed or quietly taken out.
     refuseUnknownMergeFields(newsletter.subject, newsletter.body);
-    // Every newsletter carries an unsubscribe link and the workspace's mailing address, or it is not sent.
-    const problem = marketingProblem(org);
-    if (problem) {
-      if (problem === "link_not_set_up") logger.error("Newsletter refused: the unsubscribe link is not set up (UNSUBSCRIBE_LINK_SECRET or CONVEX_SITE_URL)");
-      if (problem === "email_not_set_up") logger.error("Newsletter refused: the email service is not set up (RESEND_API_KEY)");
-      throw new Error(marketingProblemMessage(problem));
-    }
+    refuseNotReady(org);
+    if (args.scheduledAt !== undefined && !(args.scheduledAt > Date.now())) throw new Error("Choose a time that has not passed yet.");
+    const agent = await agentDetails(ctx, org, identity.subject, identity);
+    if (!agent.email) throw new Error("Add your email address in Personalize first, so their replies reach you.");
+    const { count, more } = await countRecipients(ctx, org._id, newsletter);
+    if (count === 0 && !more) throw new Error("No one chosen can get an email right now, so there is nobody to send it to.");
 
-    // Calculate recipient count
-    let recipientCount = 0;
-    if (
-      newsletter.recipientFilter === "manual" &&
-      newsletter.recipientContactIds
-    ) {
-      recipientCount = (await namedRecipients(ctx, org._id, newsletter.recipientContactIds)).length;
-    } else if (newsletter.recipientFilter === "tags" && newsletter.recipientTags) {
-      const recipientTags = newsletter.recipientTags;
-      const contacts = await ctx.db
-        .query("contacts")
-        .withIndex("by_organizationId", (q) =>
-          q.eq("organizationId", org._id)
-        )
-        .collect();
-      recipientCount = contacts.filter(
-        (c) =>
-          !c.deletedAt &&
-          !c.unsubscribed &&
-          !bounceFor(c, c.primaryEmail) &&
-          c.primaryEmail &&
-          c.tags?.some((t) => recipientTags.includes(t))
-      ).length;
-    } else {
-      const contacts = await ctx.db
-        .query("contacts")
-        .withIndex("by_organizationId", (q) =>
-          q.eq("organizationId", org._id)
-        )
-        .collect();
-      recipientCount = contacts.filter(
-        (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail && !bounceFor(c, c.primaryEmail)
-      ).length;
-    }
+    await ctx.db.patch(args.id, {
+      recipientCount: count,
+      sentBy: identity.subject,
+      replyTo: agent.email,
+      ...(args.scheduledAt === undefined ? {} : { status: "scheduled" as const, scheduledAt: args.scheduledAt }),
+    });
+    if (args.scheduledAt === undefined) await startSending(ctx, args.id);
+    // `more`: the count stopped at the most it reads, so there are at least that many.
+    return { recipientCount: count, ...(more ? { more: true as const } : {}) };
+  },
+});
 
-    if (args.scheduledAt) {
-      await ctx.db.patch(args.id, {
-        status: "scheduled" as const,
-        scheduledAt: args.scheduledAt,
-        recipientCount,
-      });
-    } else {
-      // Send now: marked as sending and the send started together (the scheduled send only runs if this saves).
-      await ctx.db.patch(args.id, {
-        status: "sending" as const,
-        recipientCount,
-        sendStartedAt: Date.now(),
-        stats: { sent: 0, opens: 0, clicks: 0, bounces: 0 },
-      });
-      await ctx.scheduler.runAfter(0, internal.newsletterActions.sendNewsletter, { newsletterId: args.id });
-    }
+/** Take a scheduled newsletter back before its time: a draft again, so it can be changed, sent or deleted. */
+export const unschedule = mutation({
+  args: { id: v.id("newsletters") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { newsletter } = await ownNewsletter(ctx, args.id);
+    if (newsletter.status !== "scheduled") throw new Error("This newsletter is not waiting to be sent any more. Reload to see where it stands.");
+    await ctx.db.patch(args.id, { status: "draft" as const, scheduledAt: undefined });
+    return null;
+  },
+});
 
-    return { recipientCount };
+/** Stop a newsletter that is sending. The few emails already in hand (one page at most) may still go. */
+export const stop = mutation({
+  args: { id: v.id("newsletters") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { newsletter } = await ownNewsletter(ctx, args.id);
+    if (newsletter.status !== "sending") throw new Error("This newsletter is not sending any more.");
+    await endSend(ctx, newsletter, "stopped");
+    return null;
+  },
+});
+
+/**
+ * Carry on a newsletter that stopped part-way, with the same words: everyone is gone through again, and whoever got
+ * it, or may have got it, is left out (claimPage).
+ */
+export const carryOn = mutation({
+  args: { id: v.id("newsletters") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org, newsletter } = await ownNewsletter(ctx, args.id);
+    if (newsletter.status !== "sent" || !newsletter.stoppedEarly || !newsletter.stopReason) {
+      throw new Error("Only a newsletter that stopped part-way can carry on.");
+    }
+    refuseNotReady(org);
+    await ctx.db.patch(args.id, {
+      status: "sending" as const, lastPageAt: Date.now(), sendAfter: undefined, sentAt: undefined, stoppedEarly: undefined, stopReason: undefined,
+    });
+    await ctx.scheduler.runAfter(0, internal.newsletterActions.sendNewsletter, { newsletterId: args.id });
+    return null;
   },
 });
 
@@ -287,11 +352,12 @@ type RecipientCount = { count: number; more: boolean };
 async function countRecipients(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
-  recipientFilter: "all" | "tags" | "manual",
-  recipientTags: string[] | undefined,
-  recipientContactIds: Id<"contacts">[] | undefined,
+  choice: Choice,
 ): Promise<RecipientCount> {
-  if (recipientFilter === "manual" && recipientContactIds) {
+  // Nothing chosen is nobody: no contact is read.
+  if (choiceProblem(choice)) return { count: 0, more: false };
+  if (choice.recipientFilter === "manual") {
+    const recipientContactIds = choice.recipientContactIds ?? [];
     if (recipientContactIds.length > MAX_NAMED_RECIPIENTS) {
       throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
     }
@@ -299,10 +365,7 @@ async function countRecipients(
   }
   const read = await contactsInOrder(ctx, organizationId, "name").take(RECIPIENT_COUNT_CAP + 1);
   const more = read.length > RECIPIENT_COUNT_CAP;
-  const tags = recipientFilter === "tags" ? recipientTags : undefined;
-  const count = read
-    .slice(0, RECIPIENT_COUNT_CAP)
-    .filter((c) => canEmail(c) && (!tags || Boolean(c.tags?.some((t) => tags.includes(t))))).length;
+  const count = read.slice(0, RECIPIENT_COUNT_CAP).filter((c) => canEmail(c) && inChoice(c, choice)).length;
   return { count, more };
 }
 
@@ -322,7 +385,7 @@ export const getRecipientCount = query({
   returns: v.object({ count: v.number(), more: v.boolean() }),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    return await countRecipients(ctx, org._id, args.recipientFilter, args.recipientTags, args.recipientContactIds);
+    return await countRecipients(ctx, org._id, args);
   },
 });
 
@@ -337,94 +400,7 @@ export const getSendCount = query({
     const { org } = await getAuthenticatedOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
     if (!newsletter || newsletter.organizationId !== org._id) throw new Error("Newsletter not found");
-    return await countRecipients(
-      ctx, org._id, newsletter.recipientFilter ?? "all", newsletter.recipientTags, newsletter.recipientContactIds,
-    );
-  },
-});
-
-/**
- * Mark newsletter as sent (internal, called after sending completes).
- */
-export const markSent = internalMutation({
-  args: {
-    id: v.id("newsletters"),
-    sentCount: v.number(),
-    recipientCount: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    await ctx.db.patch(args.id, {
-      status: "sent" as const,
-      sentAt: Date.now(),
-      ...(args.recipientCount !== undefined ? { recipientCount: args.recipientCount } : {}),
-      stats: {
-        sent: args.sentCount,
-        opens: 0,
-        clicks: 0,
-        bounces: 0,
-      },
-    });
-  },
-});
-
-/**
- * Mark newsletter as failed (internal). If some batches had already gone out,
- * it is not "failed": it is closed as sent part-way, with how many went.
- */
-export const markFailed = internalMutation({
-  args: {
-    id: v.id("newsletters"),
-    reason: v.optional(
-      v.union(
-        v.literal("no_recipients"),
-        v.literal("not_sent"),
-        v.literal("link_not_set_up"),
-        v.literal("no_mailing_address"),
-        v.literal("too_many_stops"),
-        v.literal("too_long"),
-        v.literal("email_not_set_up"),
-      ),
-    ),
-  },
-  handler: async (ctx, args) => {
-    const newsletter = await ctx.db.get(args.id);
-    if (!newsletter) return;
-    if ((newsletter.stats?.sent ?? 0) > 0) {
-      await ctx.db.patch(args.id, { status: "sent" as const, sentAt: Date.now(), stoppedEarly: true });
-      return;
-    }
-    await ctx.db.patch(args.id, { status: "failed" as const, failedReason: args.reason ?? "not_sent" });
-  },
-});
-
-/** A send still "sending" this long after it began has stopped: an action cannot run past 10 minutes. */
-export const STALLED_AFTER_MS = 30 * 60 * 1000;
-
-/**
- * Close newsletters left in "sending" because their send stopped (or, from
- * before Send now started a send, never began): sent part-way when some went
- * out, failed when none did. Run at the start of the 5-minute newsletter job.
- */
-export const closeStalledSends = internalMutation({
-  args: {},
-  returns: v.number(),
-  handler: async (ctx) => {
-    const now = Date.now();
-    const sending = await ctx.db
-      .query("newsletters")
-      .withIndex("by_status", (q) => q.eq("status", "sending"))
-      .take(50);
-    let closed = 0;
-    for (const newsletter of sending) {
-      if (newsletter.sendStartedAt !== undefined && now - newsletter.sendStartedAt < STALLED_AFTER_MS) continue;
-      if ((newsletter.stats?.sent ?? 0) > 0) {
-        await ctx.db.patch(newsletter._id, { status: "sent" as const, sentAt: now, stoppedEarly: true });
-      } else {
-        await ctx.db.patch(newsletter._id, { status: "failed" as const, failedReason: "not_sent" as const });
-      }
-      closed++;
-    }
-    return closed;
+    return await countRecipients(ctx, org._id, newsletter);
   },
 });
 
@@ -439,7 +415,7 @@ export const reopen = mutation({
     const { org } = await getWritableOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
     if (!newsletter || newsletter.organizationId !== org._id) throw new Error("Newsletter not found");
-    if (newsletter.status !== "failed" || (newsletter.stats?.sent ?? 0) > 0) {
+    if (newsletter.status !== "failed" || (newsletter.stats?.sent ?? 0) + (newsletter.unconfirmed ?? 0) > 0) {
       throw new Error("Only a newsletter that sent nothing can be opened again");
     }
     await ctx.db.patch(args.id, {
@@ -447,217 +423,291 @@ export const reopen = mutation({
       failedReason: undefined,
       sendStartedAt: undefined,
       stoppedEarly: undefined,
+      stopReason: undefined,
+      scheduledAt: undefined,
+      refused: undefined,
+      unconfirmed: undefined,
       stats: undefined,
     });
     return null;
   },
 });
 
-/**
- * Mark newsletter as sending (internal).
- */
-export const markSending = internalMutation({
-  args: {
-    id: v.id("newsletters"),
-  },
-  handler: async (ctx, args) => {
-    await ctx.db.patch(args.id, {
-      status: "sending" as const,
-      sendStartedAt: Date.now(),
-      stats: { sent: 0, opens: 0, clicks: 0, bounces: 0 },
-    });
-  },
-});
+// ─── Sending ────────────────────────────────────────────────────────────────
+//
+// claimPage takes the next few people and, in the same step, writes each one's record as "unconfirmed": from then on
+// nobody else takes them, and if the sender dies the record is already true (it may have gone). settle then says what
+// became of each. So nobody can be sent it twice, and a send that died can simply go on (startDue).
 
-// ─── Internal queries for newsletter actions ────────────────────────────────
+/** People taken at a time. The sender hands them over a few at once (and must have time for them all: RUN_MS there). */
+export const PAGE_PEOPLE = 20;
+/** Contacts looked through at a time for them, so each step reads little however few are chosen. */
+const PAGE_READ = 200;
 
-/**
- * Get a newsletter by ID (no auth check, internal only).
- */
-export const getInternal = internalQuery({
-  args: { id: v.id("newsletters") },
-  handler: async (ctx, args) => {
-    return await ctx.db.get(args.id);
-  },
-});
+/** A sender that has taken nobody for this long is dead: an action lives 10 minutes at most. */
+export const SENDER_DEAD_MS = 11 * 60 * 1000;
+/** A send nothing has moved for this long is closed, not gone on with by itself: the agent may no longer expect it. */
+export const SEND_GIVEN_UP_MS = 2 * 60 * 60 * 1000;
 
-/**
- * Get an org by ID (internal only).
- */
-/** The workspace owner, whose details fill the agent merge fields (as for drips). */
-export const getAgentInternal = internalQuery({
-  args: { organizationId: v.id("organizations") },
-  handler: async (ctx, args) => {
-    const users = await ctx.db
-      .query("users")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", args.organizationId))
-      .take(100);
-    return users.find((u) => u.role === "owner") ?? users[0] ?? null;
-  },
-});
+/** End a send: everyone reached (no reason), or why not. Part-way it is "sent" and can carry on; with nothing gone it failed. */
+async function endSend(ctx: MutationCtx, newsletter: Doc<"newsletters">, reason?: EndReason) {
+  const refused = newsletter.refused ?? 0;
+  const gone = (newsletter.stats?.sent ?? 0) + (newsletter.unconfirmed ?? 0);
+  // Everyone was gone through and the service refused every one of them.
+  const why: EndReason | undefined = reason ?? (gone === 0 && refused > 0 ? "refused" : undefined);
+  const over = { sendAfter: undefined, lastPageAt: undefined };
+  let ended: Partial<Doc<"newsletters">>;
+  if (gone > 0) {
+    ended = { status: "sent", sentAt: Date.now(), ...(why ? { stoppedEarly: true, stopReason: stopReasonOf(why) } : { recipientCount: gone + refused }) };
+  } else if (!why) {
+    ended = { status: "failed", failedReason: "no_recipients" };
+  } else {
+    const stopped = stopReasonOf(why);
+    ended = stopped === "not_ready" && why !== "not_sent"
+      ? { status: "failed", failedReason: why as Doc<"newsletters">["failedReason"] }
+      : { status: "failed", failedReason: "not_sent", ...(stopped === "not_ready" ? {} : { stopReason: stopped }) };
+  }
+  await ctx.db.patch(newsletter._id, { ...over, ...ended });
+  // Nobody may be watching. Not for a stop by hand, nor when everyone was gone through and some certainly got it.
+  if (why === "stopped" || (!why && (newsletter.stats?.sent ?? 0) > 0)) return;
+  await ctx.db.insert("alerts", {
+    organizationId: newsletter.organizationId,
+    type: "system",
+    message: sendEndedAlert(newsletter.name, { ...newsletter, ...ended }),
+    isRead: false,
+    createdAt: Date.now(),
+  });
+}
 
-export const getOrgInternal = internalQuery({
-  args: { organizationId: v.id("organizations") },
-  handler: async (ctx, args) => {
-    return await ctx.db.get(args.organizationId);
-  },
-});
-
-/** Most sends recorded at once: one batch, as the email service takes them. */
-const MAX_SENDS_RECORDED = 100;
+const STOPS = ["stopped", "busy", "not_set_up", "refused", "no_answer", "interrupted"] as const;
+/** The reason kept on a send that stopped part-way: what every marketing email needs is one reason there. */
+const stopReasonOf = (why: EndReason): NonNullable<Doc<"newsletters">["stopReason"]> => STOPS.find((one) => one === why) ?? "not_ready";
 
 /**
- * Record one accepted batch of a newsletter: one outbound email row per
- * recipient, with the email service's id and the address it went to, so a
- * later delivery, open, complaint or bounce finds that person. No body (it is
- * on the newsletter). The accepted emails count toward the month's email use.
- * A recipient copy never moves "Last contacted" (lib/lastContacted). Only the
- * newsletter's own workspace's contacts are recorded.
+ * The next people a newsletter goes to, from the place `after` (a contact's creation time, or a place in the list of
+ * names), at most PAGE_PEOPLE. Who may get it is checked here, just before they are sent it: a stop, a bounce or a
+ * deletion since Send was pressed counts. Someone who already has a record of this newsletter is left out, unless the
+ * service refused their email. `done`: there is nobody after these.
  */
-export const recordSends = internalMutation({
-  args: {
-    newsletterId: v.id("newsletters"),
-    accepted: v.number(),
-    sends: v.array(
-      v.object({ contactId: v.id("contacts"), toEmail: v.string(), externalId: v.string(), subject: v.optional(v.string()) }),
-    ),
-  },
-  returns: v.number(),
-  handler: async (ctx, args) => {
+export async function nextPeople(
+  ctx: QueryCtx,
+  newsletter: Pick<Doc<"newsletters">, "organizationId" | "sendStartedAt"> & Choice & { _id?: Id<"newsletters"> },
+  after: number,
+) {
+  const { organizationId } = newsletter;
+  let read: { contact: Doc<"contacts"> | null; place: number }[] = [];
+  if (choiceProblem(newsletter)) {
+    // No choice saved, or one with nothing in it, is nobody, never everyone.
+  } else if (newsletter.recipientFilter === "manual") {
+    const ids = (newsletter.recipientContactIds ?? []).slice(after, after + PAGE_READ);
+    read = await Promise.all(ids.map(async (id, at) => ({ contact: await ownContact(ctx, organizationId, id), place: after + at + 1 })));
+  } else {
+    // Creation times have fractions of a millisecond: up to the end of the one it started in.
+    const until = (newsletter.sendStartedAt ?? Date.now()) + 1;
+    const contacts = await ctx.db
+      .query("contacts")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId).gt("_creationTime", after).lt("_creationTime", until))
+      .take(PAGE_READ);
+    read = contacts.map((contact) => ({ contact, place: contact._creationTime }));
+  }
+
+  const people: { contact: Doc<"contacts">; address: string; refusedBefore?: Id<"communications"> }[] = [];
+  const stoppedButOn: Id<"contacts">[] = [];
+  let sendAfter = after;
+  let lookedAt = 0;
+  for (const { contact, place } of read) {
+    if (people.length >= PAGE_PEOPLE) break;
+    lookedAt++;
+    sendAfter = place;
+    const address = contact?.primaryEmail?.trim();
+    if (!contact || contact.deletedAt || !address || !canEmail(contact)) continue;
+    if (newsletter.recipientFilter !== "manual" && !inChoice(contact, newsletter)) continue;
+    // Named twice in an older newsletter: once is enough.
+    if (people.some((one) => one.contact._id === contact._id)) continue;
+    // A backstop to the flag: whose main address reads stopped is never sent to, even if its flag says otherwise.
+    if (await addressStopped(ctx, organizationId, address)) {
+      stoppedButOn.push(contact._id);
+      continue;
+    }
+    const earlier = newsletter._id
+      ? await ctx.db
+          .query("communications")
+          .withIndex("by_newsletterId_and_contactId", (q) => q.eq("newsletterId", newsletter._id).eq("contactId", contact._id))
+          .first()
+      : null;
+    if (earlier && earlier.status !== "failed") continue;
+    people.push({ contact, address, ...(earlier ? { refusedBefore: earlier._id } : {}) });
+  }
+  return { people, stoppedButOn, sendAfter, done: lookedAt === read.length && read.length < PAGE_READ };
+}
+
+/** One person a page took, with what their email needs. */
+type Taken = { rowId: Id<"communications">; contactId: Id<"contacts">; address: string; subject: string; fields: Record<string, string> };
+export type Page =
+  | { is: "over"; stoppedButOn: Id<"contacts">[] }
+  | {
+      is: "page";
+      people: Taken[];
+      /** Nobody before them was sent this newsletter. */
+      first: boolean;
+      from: string;
+      replyTo: string;
+      body: string;
+      org: Pick<Doc<"organizations">, "name" | "subdomain" | "physicalAddress">;
+      /** Left out because their address reads stopped while their contact says they get emails. */
+      stoppedButOn: Id<"contacts">[];
+    };
+
+/** Take the next people to send a newsletter to (nextPeople), or end it when there are none left. */
+export const claimPage = internalMutation({
+  args: { newsletterId: v.id("newsletters") },
+  handler: async (ctx, args): Promise<Page> => {
+    const stoppedButOn: Id<"contacts">[] = [];
     const newsletter = await ctx.db.get(args.newsletterId);
-    if (!newsletter) return 0;
-    const createdAt = Date.now();
-    let recorded = 0;
-    for (const send of args.sends.slice(0, MAX_SENDS_RECORDED)) {
-      const contact = await ctx.db.get(send.contactId);
-      if (!contact || contact.organizationId !== newsletter.organizationId) {
-        logger.warn("Newsletter send for a contact outside its workspace was not recorded", {
-          newsletterId: args.newsletterId, contactId: send.contactId,
-        });
-        continue;
-      }
-      await ctx.db.insert("communications", {
-        organizationId: newsletter.organizationId,
+    // Stopped, over, or never started: a stray run sends nothing.
+    if (!newsletter || newsletter.status !== "sending") return { is: "over", stoppedButOn };
+    const org = await ctx.db.get(newsletter.organizationId);
+    if (!org) return { is: "over", stoppedButOn };
+    // Checked when Send was pressed; checked again, as it may have been scheduled long before.
+    const unknown = unknownMergeFields(newsletter.subject, newsletter.body);
+    const problem: EndReason | null = marketingProblem(org) ?? (unknown.length > 0 ? "not_sent" : null);
+    if (problem) {
+      logger.error(`Newsletter ${newsletter._id} was not sent: ${unknown.length > 0 ? `it uses ${unknown.join(", ")}` : problem}`);
+      await endSend(ctx, newsletter, problem);
+      return { is: "over", stoppedButOn };
+    }
+    // Whoever pressed Send signs it; one from before that was kept is the owner's.
+    const agent = await agentDetails(ctx, org, newsletter.sentBy ?? org.ownerId);
+    const replyTo = newsletter.replyTo ?? agent.email;
+    if (!replyTo) {
+      logger.error(`Newsletter ${newsletter._id} was not sent: there is no address for replies`);
+      await endSend(ctx, newsletter, "not_sent");
+      return { is: "over", stoppedButOn };
+    }
+
+    const next = await nextPeople(ctx, newsletter, newsletter.sendAfter ?? 0);
+    stoppedButOn.push(...next.stoppedButOn);
+    // Those the service refused before are tried again, so they are no longer counted as refused.
+    const refused = Math.max(0, (newsletter.refused ?? 0) - next.people.filter((one) => one.refusedBefore).length);
+    if (next.people.length === 0 && next.done) {
+      await endSend(ctx, newsletter);
+      return { is: "over", stoppedButOn };
+    }
+    const people: Taken[] = [];
+    for (const { contact, address, refusedBefore } of next.people) {
+      if (refusedBefore) await ctx.db.delete(refusedBefore);
+      const fields = mergeFields(contact, { ...agent, email: replyTo }, org);
+      const subject = oneLine(substituteVariables(newsletter.subject, fields, "text"));
+      // No body (it is on the newsletter), and it never moves "Last contacted" (lib/lastContacted).
+      const rowId = await ctx.db.insert("communications", {
+        organizationId: org._id,
         contactId: contact._id,
         channel: "email",
         direction: "outbound",
-        subject: send.subject ?? newsletter.subject,
-        status: "sent",
-        externalId: send.externalId,
-        toEmail: send.toEmail.trim().toLowerCase(),
+        subject,
+        status: "unconfirmed",
+        toEmail: address.toLowerCase(),
         newsletterId: newsletter._id,
-        createdAt,
+        createdAt: Date.now(),
       });
-      recorded++;
+      people.push({ rowId, contactId: contact._id, address, subject, fields });
     }
-    const accepted = Math.min(Math.max(0, Math.floor(args.accepted)), MAX_SENDS_RECORDED);
-    if (accepted > 0) {
-      await incrementUsage(ctx.db, newsletter.organizationId, "email", accepted);
-      // Progress, so the screen can say how many have gone while it sends.
-      const stats = newsletter.stats ?? { sent: 0, opens: 0, clicks: 0, bounces: 0 };
-      await ctx.db.patch(newsletter._id, { stats: { ...stats, sent: stats.sent + accepted } });
+    const unconfirmed = newsletter.unconfirmed ?? 0;
+    await ctx.db.patch(newsletter._id, { sendAfter: next.sendAfter, lastPageAt: Date.now(), refused, unconfirmed: unconfirmed + people.length });
+    return {
+      is: "page",
+      people,
+      first: (newsletter.stats?.sent ?? 0) + unconfirmed === 0,
+      from: `${headerName(org.name)} <${senderAddress(org)}>`,
+      replyTo,
+      body: newsletter.body,
+      org: { name: org.name, subdomain: org.subdomain, physicalAddress: org.physicalAddress },
+      stoppedButOn,
+    };
+  },
+});
+
+/** What became of one email: "unsure" leaves its record as it is, and "not_tried" (it certainly did not go) removes it. */
+export const settled = v.object({
+  rowId: v.id("communications"),
+  is: v.union(v.literal("sent"), v.literal("refused"), v.literal("unsure"), v.literal("not_tried")),
+  externalId: v.optional(v.string()),
+});
+
+/** Record what became of people a page took, count the ones that went toward the month, and keep the newsletter's tally. */
+export const settle = internalMutation({
+  args: { newsletterId: v.id("newsletters"), results: v.array(settled) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const newsletter = await ctx.db.get(args.newsletterId);
+    if (!newsletter) return null;
+    const tally = { sent: 0, refused: 0, not_tried: 0 };
+    for (const result of args.results) {
+      const row = await ctx.db.get(result.rowId);
+      if (result.is === "unsure" || !row || row.newsletterId !== newsletter._id || row.status !== "unconfirmed") continue;
+      tally[result.is]++;
+      if (result.is === "not_tried") await ctx.db.delete(row._id);
+      else if (result.is === "refused") await ctx.db.patch(row._id, { status: "failed" });
+      else await ctx.db.patch(row._id, { status: "sent", externalId: result.externalId });
     }
-    return recorded;
-  },
-});
-
-/**
- * Get recipients for a newsletter (internal only).
- */
-export const getRecipients = internalQuery({
-  args: {
-    organizationId: v.id("organizations"),
-    recipientFilter: v.union(
-      v.literal("all"),
-      v.literal("tags"),
-      v.literal("manual")
-    ),
-    recipientTags: v.optional(v.array(v.string())),
-    recipientContactIds: v.optional(v.array(v.id("contacts"))),
-  },
-  handler: async (ctx, args) => (await sendList(ctx, args)).recipients,
-});
-
-/**
- * The send's list (getRecipients), and the contacts it left out because their main address reads stopped while
- * their flag says they get emails: the send carries those (emailOptOut.carryStopsFoundAtSend).
- */
-export const getSendList = internalQuery({
-  args: {
-    organizationId: v.id("organizations"),
-    recipientFilter: v.union(v.literal("all"), v.literal("tags"), v.literal("manual")),
-    recipientTags: v.optional(v.array(v.string())),
-    recipientContactIds: v.optional(v.array(v.id("contacts"))),
-  },
-  handler: async (ctx, args) => await sendList(ctx, args),
-});
-
-async function sendList(
-  ctx: QueryCtx,
-  args: {
-    organizationId: Id<"organizations">;
-    recipientFilter: "all" | "tags" | "manual";
-    recipientTags?: string[];
-    recipientContactIds?: Id<"contacts">[];
-  },
-): Promise<{ recipients: Doc<"contacts">[]; stoppedButOn: Id<"contacts">[] }> {
-  // A backstop to the flag: whose main address reads stopped is never sent to, even if its flag says otherwise.
-  // One range read of the workspace's stopped addresses, not one read per recipient; past SEND_CHECK_MAX of them
-  // the newsletter is refused (ConvexError "too_many_stops"), never sent unchecked.
-  const stopped = await stoppedAddresses(ctx, args.organizationId);
-  if (!stopped) throw new ConvexError("too_many_stops");
-  const stoppedButOn: Id<"contacts">[] = [];
-  const notStopped = (list: Doc<"contacts">[]) => {
-    const kept = list.filter((c) => {
-      if (!stopped.has(c.primaryEmail?.trim().toLowerCase() ?? "")) return true;
-      stoppedButOn.push(c._id);
-      return false;
+    if (tally.sent > 0) await incrementUsage(ctx.db, newsletter.organizationId, "email", tally.sent);
+    const stats = newsletter.stats ?? { sent: 0, opens: 0, clicks: 0, bounces: 0 };
+    await ctx.db.patch(newsletter._id, {
+      stats: { ...stats, sent: stats.sent + tally.sent },
+      refused: (newsletter.refused ?? 0) + tally.refused,
+      unconfirmed: Math.max(0, (newsletter.unconfirmed ?? 0) - tally.sent - tally.refused - tally.not_tried),
     });
-    if (kept.length < list.length) {
-      logger.warn(`Newsletter recipients: ${list.length - kept.length} left out because their address reads stopped while the contact did not`);
-    }
-    return kept;
-  };
+    return null;
+  },
+});
 
-  if (args.recipientFilter === "manual" && args.recipientContactIds) {
-    // Checked again at send time: only this newsletter's own workspace, never a deleted or unsubscribed person.
-    const recipients = notStopped(await namedRecipients(ctx, args.organizationId, args.recipientContactIds));
-    return { recipients, stoppedButOn };
-  }
+/** The sender met something that stops everyone: end the send, unless it ended meanwhile. */
+export const giveUp = internalMutation({
+  args: {
+    newsletterId: v.id("newsletters"),
+    reason: v.union(v.literal("busy"), v.literal("not_set_up"), v.literal("refused"), v.literal("no_answer"), v.literal("too_long")),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const newsletter = await ctx.db.get(args.newsletterId);
+    if (newsletter?.status === "sending") await endSend(ctx, newsletter, args.reason);
+    return null;
+  },
+});
 
-  const allContacts = await ctx.db
-    .query("contacts")
-    .withIndex("by_organizationId", (q) =>
-      q.eq("organizationId", args.organizationId)
-    )
-    .collect();
-
-  const eligible = notStopped(allContacts.filter(
-    (c) => !c.deletedAt && !c.unsubscribed && c.primaryEmail && !bounceFor(c, c.primaryEmail)
-  ));
-
-  if (args.recipientFilter === "tags" && args.recipientTags) {
-    const recipientTags = args.recipientTags;
-    return { recipients: eligible.filter((c) => c.tags?.some((t) => recipientTags.includes(t))), stoppedButOn };
-  }
-
-  return { recipients: eligible, stoppedButOn };
-}
+/** Newsletters one run starts or goes on with. */
+const RUN_MAX = 50;
 
 /**
- * Get newsletters that are scheduled and due to send.
+ * Every 5 minutes: start the scheduled newsletters whose time has come, and go on with any whose sender died (it goes
+ * on from where it got to; whoever was in hand stays "unconfirmed"). One that nothing has moved for two hours is ended.
  */
-export const getDueNewsletters = internalQuery({
+export const startDue = internalMutation({
   args: {},
+  returns: v.null(),
   handler: async (ctx) => {
     const now = Date.now();
-    const scheduled = await ctx.db
+    const due = await ctx.db
       .query("newsletters")
-      .withIndex("by_status", (q) => q.eq("status", "scheduled"))
-      .collect();
+      .withIndex("by_status_and_scheduledAt", (q) => q.eq("status", "scheduled").gt("scheduledAt", 0).lte("scheduledAt", now))
+      .take(RUN_MAX);
+    for (const newsletter of due) await startSending(ctx, newsletter._id);
 
-    return scheduled.filter(
-      (n) => n.scheduledAt && n.scheduledAt <= now
-    );
+    const sending = await ctx.db
+      .query("newsletters")
+      .withIndex("by_status", (q) => q.eq("status", "sending"))
+      .take(RUN_MAX);
+    for (const newsletter of sending) {
+      const still = now - (newsletter.lastPageAt ?? newsletter.sendStartedAt ?? 0);
+      if (still < SENDER_DEAD_MS) continue;
+      if (still > SEND_GIVEN_UP_MS) {
+        logger.error(`Newsletter ${newsletter._id} was ended: nothing moved it for two hours`);
+        await endSend(ctx, newsletter, "interrupted");
+        continue;
+      }
+      logger.error(`Newsletter ${newsletter._id}: its sender stopped; going on from where it got to`);
+      await ctx.scheduler.runAfter(0, internal.newsletterActions.sendNewsletter, { newsletterId: newsletter._id });
+    }
+    return null;
   },
 });

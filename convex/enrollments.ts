@@ -2,7 +2,7 @@ import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/s
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { sendMark } from "./dripProcessor";
+import { sendMark, settleAfterClosing } from "./dripProcessor";
 import {
   backInDueList,
   dueAt,
@@ -13,8 +13,11 @@ import {
   joinProblem,
   outOfDueList,
   pastTheEnd,
+  stillIn,
   waitingProblem,
 } from "./lib/campaignEligibility";
+import { contactsInOrder } from "./contacts";
+import { TAG_COUNT_CAP, contactMatches, contactSearchText } from "./lib/contactPaging";
 import {
   ADD_TOO_MANY,
   PEOPLE_ADD_MAX,
@@ -25,6 +28,7 @@ import {
   type JoinProblem,
   type PersonRow,
   type PersonState,
+  type PersonToAdd,
   type WaitingProblem,
 } from "./lib/campaignText";
 
@@ -67,14 +71,22 @@ async function ourRecord(ctx: QueryCtx, org: Org, id: Id<"dripEnrollments">) {
 /**
  * Put a contact in a campaign, from its first email; the caller has checked joinProblem. The first email is due its
  * wait after now and goes at the first morning's send at or after that; in a campaign that is off, not until it is on.
+ * `startedByTag`: the starting tag that put them in (lib/campaignStart), when it was not the agent by hand.
  */
-async function insertRecord(ctx: MutationCtx, org: Org, campaign: Doc<"dripCampaigns">, contactId: Id<"contacts">) {
+export async function insertRecord(
+  ctx: MutationCtx,
+  org: Org,
+  campaign: Doc<"dripCampaigns">,
+  contactId: Id<"contacts">,
+  startedByTag?: string,
+) {
   const now = Date.now();
   // Their record from before the campaign was made shorter, past its end, is closed as what it reads as: finished. So
   // if the campaign is made longer again, they are never in it twice.
   for await (const record of ctx.db.query("dripEnrollments").withIndex("by_contactId", (q) => q.eq("contactId", contactId))) {
     if (record.campaignId !== campaign._id || (record.status !== "active" && record.status !== "paused")) continue;
     await ctx.db.patch(record._id, { status: "completed", endedAs: "finished", nextActionAt: undefined, waitLeftMs: undefined, held: undefined });
+    await settleAfterClosing(ctx, record);
   }
   return await ctx.db.insert("dripEnrollments", {
     organizationId: org._id,
@@ -83,6 +95,7 @@ async function insertRecord(ctx: MutationCtx, org: Org, campaign: Doc<"dripCampa
     status: "active",
     currentStep: 0,
     nextActionAt: dueAt(campaign, 0, now),
+    ...(startedByTag !== undefined ? { startedByTag } : {}),
     enrolledAt: now,
   });
 }
@@ -190,14 +203,29 @@ function stateOf(record: Doc<"dripEnrollments">, campaign: Doc<"dripCampaigns">)
   return record.status === "active" ? "in" : "paused";
 }
 
+/**
+ * One record for each person, newest first: someone taken out and added again is one person, where they stand now. A
+ * record still running is never left out (old data may hold two for one person, and both would send).
+ */
+function onePerPerson(records: Doc<"dripEnrollments">[], campaign: Doc<"dripCampaigns">): Doc<"dripEnrollments">[] {
+  const running = new Set(records.filter((record) => stillIn(campaign, record)).map((record) => record.contactId));
+  const seen = new Set<Id<"contacts">>();
+  return records.filter((record) => {
+    if (stillIn(campaign, record)) return true;
+    if (running.has(record.contactId) || seen.has(record.contactId)) return false;
+    seen.add(record.contactId);
+    return true;
+  });
+}
+
 /** Whether the email this person is on was started and never settled: its history row still carries the send's mark. */
-async function unsettled(ctx: QueryCtx, record: Doc<"dripEnrollments">): Promise<boolean> {
+export async function unsettled(ctx: QueryCtx, record: Doc<"dripEnrollments">): Promise<boolean> {
   const mark = sendMark(record._id, record.currentStep);
   return (await ctx.db.query("communications").withIndex("by_externalId", (q) => q.eq("externalId", mark)).first()) !== null;
 }
 
 /**
- * A campaign's people for its page: the newest PEOPLE_SHOWN added, each with where they stand and, for those still
+ * A campaign's people for its page (each person once): the newest PEOPLE_SHOWN added, with where they stand and, for those still
  * in it, anything that would stop their next email (the check the daily send makes, so a row never promises a morning
  * on which nothing would go); those still running counted by it over the rows shown, the whole workspace's problems
  * left to the notice; and counts by state over the newest PEOPLE_COUNT_MAX records (complete is false past that).
@@ -215,7 +243,7 @@ export const people = query({
       .withIndex("by_campaignId", (q) => q.eq("campaignId", args.campaignId))
       .order("desc")
       .take(PEOPLE_COUNT_MAX + 1);
-    const counted = records.slice(0, PEOPLE_COUNT_MAX);
+    const counted = onePerPerson(records.slice(0, PEOPLE_COUNT_MAX), campaign);
     const counts: Record<PersonState, number> = { in: 0, paused: 0, finished: 0, taken_out: 0, unsubscribed: 0 };
     for (const record of counted) counts[stateOf(record, campaign)]++;
 
@@ -262,6 +290,75 @@ export const people = query({
       waiting[problem] = (waiting[problem] ?? 0) + 1;
     }
     return { rows, counts, waiting, complete: records.length <= PEOPLE_COUNT_MAX, more: counted.length > PEOPLE_SHOWN };
+  },
+});
+
+/** The most of a campaign's records read to leave out the people in it and mark those who were. */
+export const BEFORE_RECORDS_MAX = 4000;
+/** In a campaign with more records than that, the most people looked up one by one instead, in one search. */
+const ASKED_ONE_BY_ONE_MAX = 500;
+
+/** Whether one contact is in the campaign now, or was before, from that contact's own records. */
+async function standing(ctx: QueryCtx, campaign: Doc<"dripCampaigns">, contactId: Id<"contacts">): Promise<"in" | "before" | null> {
+  let was = false;
+  for await (const record of ctx.db.query("dripEnrollments").withIndex("by_contactId", (q) => q.eq("contactId", contactId))) {
+    if (record.campaignId !== campaign._id) continue;
+    if (stillIn(campaign, record)) return "in";
+    was = true;
+  }
+  return was ? "before" : null;
+}
+
+/**
+ * The people "Add people" finds, by name or email, by tag, or both: at most PEOPLE_ADD_MAX, by name, each with why
+ * they cannot be added (the shared check) and whether they were in the campaign before. People in it now are left
+ * out, so the next ones come up once these are added. Looks through the first TAG_COUNT_CAP contacts by name; `more`
+ * when there are others past those listed. Adding makes every check again. However many records the campaign has,
+ * someone who was in it before is always marked: past BEFORE_RECORDS_MAX, each person found is looked up.
+ */
+export const toAdd = query({
+  args: { campaignId: v.id("dripCampaigns"), search: v.optional(v.string()), tag: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<{ people: PersonToAdd[]; more: boolean } | null> => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const campaign = await ctx.db.get(args.campaignId);
+    if (!campaign || campaign.organizationId !== org._id || isGone(campaign)) return null;
+    const search = contactSearchText(args.search ?? "");
+    if (!search?.trim() && !args.tag) return { people: [], more: false };
+
+    const inIt = new Set<Id<"contacts">>();
+    const before = new Set<Id<"contacts">>();
+    const records = await ctx.db
+      .query("dripEnrollments")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaign._id))
+      .order("desc")
+      .take(BEFORE_RECORDS_MAX + 1);
+    const allRead = records.length <= BEFORE_RECORDS_MAX;
+    for (const record of records) (stillIn(campaign, record) ? inIt : before).add(record.contactId);
+
+    const people: PersonToAdd[] = [];
+    let read = 0;
+    let asked = 0;
+    for await (const contact of contactsInOrder(ctx, org._id, "name")) {
+      if (read >= TAG_COUNT_CAP) return { people, more: true };
+      read++;
+      if (inIt.has(contact._id) || !contactMatches(contact, { search, tag: args.tag })) continue;
+      if (!allRead) {
+        if (asked >= ASKED_ONE_BY_ONE_MAX) return { people, more: true };
+        asked++;
+        const stands = await standing(ctx, campaign, contact._id);
+        if (stands === "in") continue;
+        if (stands === "before") before.add(contact._id);
+      }
+      if (people.length >= PEOPLE_ADD_MAX) return { people, more: true };
+      people.push({
+        _id: contact._id,
+        name: contact.primaryName,
+        email: contact.primaryEmail?.trim() || null,
+        problem: await emailProblem(ctx, org._id, contact),
+        before: before.has(contact._id),
+      });
+    }
+    return { people, more: false };
   },
 });
 
@@ -314,5 +411,6 @@ export const cancel = mutation({
       failedSends: undefined,
       held: undefined,
     });
+    await settleAfterClosing(ctx, record);
   },
 });

@@ -2,8 +2,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Webhook } from "svix";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
+import type { SendAnswer } from "../communicationActions";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity, readyToEmail, stubMarketingEnv, REPLIES_TO, newsletterReaches } from "./helpers.test";
 import { dropStaleBounces } from "../lib/emailBounce";
+
+// The product's own web address, set up: while it is the stand-in, no marketing email goes.
+vi.mock("../lib/platformDomain", async (original) => ({ ...(await original<object>()), PLATFORM_DOMAIN: "platform.test" }));
+
+/** What the window sends with each written email. */
+const written = () => ({ repliesTo: REPLIES_TO, key: crypto.randomUUID() });
+/** The service's id of an email that went. */
+const idOf = (answer: SendAnswer): string => {
+  if (!answer.ok || !answer.messageId) throw new Error("The email did not go");
+  return answer.messageId;
+};
 
 // The same stand-in the other webhook tests use: events signed with a test secret, sent to the real route.
 // The email service itself is a stubbed fetch: nothing is sent to anyone.
@@ -60,11 +72,12 @@ async function setup() {
       }),
     );
   await sent(orgA, dana, "email_a1", "dana@example.com");
+  await readyToEmail(t, orgA);
   return { t, orgA, orgB, dana, danaB, sent, asA: t.withIdentity(makeIdentity("org_a")) };
 }
 const contact = (t: T, id: Id<"contacts">) => t.run((ctx) => ctx.db.get(id));
 const recipients = async (t: T, organizationId: Id<"organizations">) =>
-  (await t.query(internal.newsletters.getRecipients, { organizationId, recipientFilter: "all" })).map(
+  (await newsletterReaches(t, { organizationId, recipientFilter: "all" })).recipients.map(
     (r: { primaryEmail?: string }) => r.primaryEmail,
   );
 
@@ -126,9 +139,9 @@ describe("a hard bounce reported by the email service", () => {
     expect(await recipients(t, orgA)).toContain("dana@example.com");
     const fetch = stubResend();
     expect(
-      await asA.action(api.communicationActions.sendEmail, { contactId: dana, to: "dana@example.com", cc: "alex@example.com", subject: "Hi", body: "<p>Hi</p>" }),
+      await asA.action(api.communicationActions.sendEmail, { contactId: dana, to: "dana@example.com", cc: "alex@example.com", subject: "Hi", body: "<p>Hi</p>", ...written() }),
     ).toEqual({ ok: false, message: expect.stringMatching(REFUSAL), bouncedAt: expect.any(Number) });
-    expect(await asA.action(api.communicationActions.sendEmail, { contactId: dana, to: "dana@example.com", subject: "Hi", body: "<p>Hi</p>" })).toMatchObject({ ok: true });
+    expect(await asA.action(api.communicationActions.sendEmail, { contactId: dana, to: "dana@example.com", subject: "Hi", body: "<p>Hi</p>", ...written() })).toMatchObject({ ok: true });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
@@ -138,11 +151,11 @@ describe("sending to a hard-bounced address", () => {
     const { t, orgA, asA } = await setup();
     const maria = await createTestContact(t, orgA, { primaryName: "Maria", primaryEmail: "maria@example.test" });
     const fetch = stubResend();
-    const email = { contactId: maria, to: "Maria@Example.test ", subject: "Hi", body: "<p>Hi</p>" };
+    const email = { contactId: maria, to: "Maria@Example.test ", subject: "Hi", body: "<p>Hi</p>", ...written() };
     const result = await asA.action(api.communicationActions.sendEmail, email);
-    const row = await t.run((ctx) => ctx.db.query("communications").withIndex("by_externalId", (q) => q.eq("externalId", result.messageId)).first());
+    const row = await t.run((ctx) => ctx.db.query("communications").withIndex("by_externalId", (q) => q.eq("externalId", idOf(result))).first());
     expect(row?.toEmail).toBe("maria@example.test");
-    await post(t, hard(result.messageId as string));
+    await post(t, hard(idOf(result)));
     // Refused before anything is sent, with the bounce's time so the screen can give the date itself.
     const at = (await contact(t, maria))?.emailBounces?.[0].at;
     expect(await asA.action(api.communicationActions.sendEmail, email)).toEqual({
@@ -156,16 +169,16 @@ describe("sending to a hard-bounced address", () => {
     const { t, orgA, dana, asA } = await setup();
     const fetch = stubResend();
     const result = await asA.action(api.communicationActions.sendEmail, {
-      contactId: dana, to: "dana@example.com", cc: "Alex@Example.com", subject: "Hi", body: "<p>Hi</p>",
+      contactId: dana, to: "dana@example.com", cc: "Alex@Example.com", subject: "Hi", body: "<p>Hi</p>", ...written(),
     });
-    const row = await t.run((ctx) => ctx.db.query("communications").withIndex("by_externalId", (q) => q.eq("externalId", result.messageId)).first());
+    const row = await t.run((ctx) => ctx.db.query("communications").withIndex("by_externalId", (q) => q.eq("externalId", idOf(result))).first());
     expect(row).toMatchObject({ toEmail: "dana@example.com", ccEmails: ["alex@example.com"] });
-    await post(t, hard(result.messageId as string, { to: ["dana@example.com", "alex@example.com"] }));
+    await post(t, hard(idOf(result), { to: ["dana@example.com", "alex@example.com"] }));
     expect((await t.run((ctx) => ctx.db.get(row!._id)))?.status).toBe("bounced");
     expect((await contact(t, dana))?.emailBounces).toBeUndefined();
     // Dana is still emailable.
     expect(await recipients(t, orgA)).toContain("dana@example.com");
-    expect(await asA.action(api.communicationActions.sendEmail, { contactId: dana, to: "dana@example.com", subject: "Hi", body: "<p>Hi</p>" })).toMatchObject({ ok: true });
+    expect(await asA.action(api.communicationActions.sendEmail, { contactId: dana, to: "dana@example.com", subject: "Hi", body: "<p>Hi</p>", ...written() })).toMatchObject({ ok: true });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -233,7 +246,7 @@ describe("sending to a hard-bounced address", () => {
     expect(await recipients(t, orgA)).toContain("dana.seller@example.com");
     const fetch = stubResend();
     expect(
-      await asA.action(api.communicationActions.sendEmail, { contactId: dana, to: "dana.seller@example.com", subject: "Hi", body: "<p>Hi</p>" }),
+      await asA.action(api.communicationActions.sendEmail, { contactId: dana, to: "dana.seller@example.com", subject: "Hi", body: "<p>Hi</p>", ...written() }),
     ).toMatchObject({ ok: true });
     expect(fetch).toHaveBeenCalledTimes(1);
   });

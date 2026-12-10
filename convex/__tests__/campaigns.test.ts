@@ -6,7 +6,17 @@ import { DUE_PAGE_SIZE, sendMark } from "../dripProcessor";
 import { CAMPAIGN_CHANGED_WHILE_SAVING, CAMPAIGNS_MAX, TEXT_STEP_ALERT, campaignVersion } from "../lib/campaignText";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
+// The product's own web address, set up (a test may put the stand-in back): without it no campaign email goes.
+const platform = vi.hoisted(() => ({ domain: "platform.test" }));
+vi.mock("../lib/platformDomain", async (original) => ({
+  ...(await original<object>()),
+  get PLATFORM_DOMAIN() {
+    return platform.domain;
+  },
+}));
+
 afterEach(() => {
+  platform.domain = "platform.test";
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -179,9 +189,10 @@ describe("H10a: a campaign's name and emails", () => {
   it("delete: refused while anyone is in it (running or paused); then removes it with the finished records", async () => {
     const { t, orgA, a, tpl } = await setup();
     const id = await a.mutation(api.campaigns.create, { name: "Drip", steps: [email(tpl)] });
-    const contactId = await createTestContact(t, orgA, { primaryName: "Ana", primaryEmail: "ana@example.test" });
-    const record = (status: "active" | "paused" | "completed" | "unsubscribed") =>
-      t.run((ctx) => ctx.db.insert("dripEnrollments", { organizationId: orgA, campaignId: id, contactId, status, currentStep: 0, enrolledAt: 1 }));
+    const record = async (status: "active" | "paused" | "completed" | "unsubscribed") => {
+      const contactId = await createTestContact(t, orgA, { primaryName: status, primaryEmail: `${status}@example.test` });
+      return await t.run((ctx) => ctx.db.insert("dripEnrollments", { organizationId: orgA, campaignId: id, contactId, status, currentStep: 0, enrolledAt: 1 }));
+    };
     const [one, two] = [await record("active"), await record("paused")];
     await record("completed");
     await record("unsubscribed");
@@ -192,6 +203,37 @@ describe("H10a: a campaign's name and emails", () => {
     expect(await a.mutation(api.campaigns.remove, { id })).toEqual({ done: true });
     expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
     expect(await t.run((ctx) => ctx.db.query("dripEnrollments").collect())).toEqual([]);
+  });
+
+  it("take everyone out and delete: goes with people still in it, at once or in batches; an email left without an answer is still settled", async () => {
+    const { t, orgA, a, tpl } = await setup();
+    const contactId = await createTestContact(t, orgA, { primaryName: "Ana", primaryEmail: "ana@example.test" });
+    const person = (campaignId: Id<"dripCampaigns">) =>
+      t.run((ctx) => ctx.db.insert("dripEnrollments", { organizationId: orgA, campaignId, contactId, status: "active", currentStep: 0, enrolledAt: 1 }));
+    const small = await a.mutation(api.campaigns.create, { name: "Small", steps: [email(tpl)] });
+    const record = await person(small);
+    const row = await t.run((ctx) =>
+      ctx.db.insert("communications", {
+        organizationId: orgA, contactId, channel: "email", direction: "outbound", body: "x", status: "queued",
+        externalId: sendMark(record, 0), createdAt: Date.now() - 24 * 60 * 60 * 1000,
+      }),
+    );
+    expect(await a.mutation(api.campaigns.remove, { id: small, takeOut: true })).toEqual({ done: true });
+    await settle(t);
+    expect((await t.run((ctx) => ctx.db.get(row)))?.status).toBe("unconfirmed");
+
+    const big = await a.mutation(api.campaigns.create, { name: "Big", steps: [email(tpl)] });
+    await t.run(async (ctx) => {
+      for (let at = 0; at <= REMOVE_RECORDS_MAX; at++) {
+        await ctx.db.insert("dripEnrollments", { organizationId: orgA, campaignId: big, contactId, status: "active", currentStep: 0, enrolledAt: at });
+      }
+    });
+    expect(await a.mutation(api.campaigns.remove, { id: big, takeOut: true })).toEqual({ done: false });
+    expect(await a.query(api.campaigns.get, { id: big })).toBeNull();
+    await settle(t);
+    expect(await t.run((ctx) => ctx.db.get(big))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.query("dripEnrollments").collect())).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("alerts").collect())).toEqual([]);
   });
 
   it(`delete with records for more than ${REMOVE_RECORDS_MAX} people goes in batches; one finding someone still in it stops and says so`, async () => {
@@ -286,8 +328,8 @@ describe("H10a: a campaign's name and emails", () => {
       await expect(attempt).rejects.toThrow("Campaign not found");
     }
     expect(await helper.query(api.campaigns.get, { id })).toMatchObject({ name: "Drip" });
-    await expect(helper.mutation(api.campaigns.toggleActive, { id, on: true })).rejects.toThrow("insufficient");
-    await expect(helper.mutation(api.campaigns.remove, { id })).rejects.toThrow("insufficient");
+    await expect(helper.mutation(api.campaigns.toggleActive, { id, on: true })).rejects.toThrow("but not change it");
+    await expect(helper.mutation(api.campaigns.remove, { id })).rejects.toThrow("but not change it");
   });
 
   it("says plainly when nothing can be sent yet, and why", async () => {
@@ -299,6 +341,10 @@ describe("H10a: a campaign's name and emails", () => {
     expect(await a.query(api.campaigns.sendingProblem, {})).toBeNull();
     await t.run((ctx) => ctx.db.patch(orgA, { physicalAddress: undefined }));
     expect(await a.query(api.campaigns.sendingProblem, {})).toBe("no_mailing_address");
+    // And everything at once, for the notice.
+    platform.domain = "realplatform.com";
+    vi.stubEnv("RESEND_API_KEY", "");
+    expect(await a.query(api.campaigns.sendingProblems, {})).toEqual(["email_not_set_up", "web_address_not_set_up", "no_mailing_address"]);
   });
 });
 

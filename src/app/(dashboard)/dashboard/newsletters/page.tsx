@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useConvex, useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../../../convex/_generated/api";
-import { type Id } from "../../../../../convex/_generated/dataModel";
+import { type Doc, type Id } from "../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { newsletterRecipientsLabel } from "@/lib/newsletter-recipients";
+import { sendingLine } from "../../../../../convex/lib/newsletterText";
 import { MergeFieldHints, mergeFieldHintIds } from "@/components/dashboard/merge-field-hints";
 import { serverMessage } from "@/lib/server-message";
 import {
@@ -29,56 +30,11 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = _api as any;
 
-type Newsletter = {
-  _id: Id<"newsletters">;
-  name: string;
-  subject: string;
-  body: string;
-  status: "draft" | "scheduled" | "sending" | "sent" | "failed";
-  recipientFilter?: "all" | "tags" | "manual";
-  recipientTags?: string[];
-  recipientCount?: number;
-  scheduledAt?: number;
-  sentAt?: number;
-  stats?: { sent: number; opens: number; clicks: number; bounces: number };
-  stoppedEarly?: boolean;
-  failedReason?: "no_recipients" | "not_sent" | "link_not_set_up" | "no_mailing_address" | "too_many_stops" | "too_long" | "email_not_set_up";
-  createdAt: number;
-};
+type Newsletter = Doc<"newsletters">;
 
 /** A count from the server: "12", or "4,000+" when there were more contacts than it reads. */
 function recipientCountLabel({ count, more }: { count: number; more: boolean }): string {
   return more ? `${count.toLocaleString("en-US")}+` : String(count);
-}
-
-/** What happened to a newsletter that is sending, went out only in part, or sent nothing. Null otherwise. */
-function sendingLine(nl: Newsletter): string | null {
-  const sent = nl.stats?.sent ?? 0;
-  const total = nl.recipientCount ?? 0;
-  if (nl.status === "sending") return `Sending: ${sent} of ${total}.`;
-  if (nl.status === "sent" && (nl.stoppedEarly || sent < total)) return `${sent} of ${total} were sent. The rest were not sent.`;
-  if (nl.status === "failed") {
-    if (nl.failedReason === "no_recipients") {
-      return "Nothing was sent: no one chosen can get it (no email address, asked to stop, or their address bounced).";
-    }
-    if (nl.failedReason === "link_not_set_up") {
-      return "Nothing was sent: the unsubscribe link every email must carry is not set up on the server yet.";
-    }
-    if (nl.failedReason === "too_many_stops") {
-      return "This workspace has too many stop records to check in one go. Nothing was sent.";
-    }
-    if (nl.failedReason === "email_not_set_up") {
-      return "The email service is not set up on the server, so nothing was sent.";
-    }
-    if (nl.failedReason === "too_long") {
-      return "This newsletter is too long for Gmail to show whole, so its unsubscribe link could be cut off. Shorten it and send again. Nothing was sent.";
-    }
-    if (nl.failedReason === "no_mailing_address") {
-      return "Nothing was sent: add your mailing address in Settings → Mailing address for your emails first.";
-    }
-    return "Nothing was sent.";
-  }
-  return null;
 }
 
 type View = "list" | "create" | "edit";
@@ -101,7 +57,7 @@ export default function NewslettersPage() {
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
-  const [recipientFilter, setRecipientFilter] = useState<"all" | "tags" | "manual">("all");
+  const [recipientFilter, setRecipientFilter] = useState<"all" | "tags" | "manual" | null>("all");
   const [recipientTags, setRecipientTags] = useState("");
   const [scheduleDate, setScheduleDate] = useState("");
   const [scheduleTime, setScheduleTime] = useState("");
@@ -121,9 +77,16 @@ export default function NewslettersPage() {
   // The server's own count for the form as it is: the same people a send would reach (no email, asked to
   // stop or bounced are left out). Only while the form is open.
   const chosenTags = recipientFilter === "tags" ? recipientTags.split(",").map((t) => t.trim()).filter(Boolean) : undefined;
+  // What is saved with the newsletter. A draft with no choice saved stays without one until the agent picks.
+  const choice = recipientFilter ? { recipientFilter, ...(chosenTags ? { recipientTags: chosenTags } : {}) } : {};
+  const unchosen = recipientFilter === null
+    ? "Choose who gets this newsletter first."
+    : chosenTags?.length === 0
+      ? "Type at least one tag first, or choose All contacts."
+      : null;
   const serverRecipientCount = useAuthedQuery(
     api.newsletters.getRecipientCount,
-    view === "list" ? "skip" : { recipientFilter, ...(chosenTags ? { recipientTags: chosenTags } : {}) },
+    view === "list" || recipientFilter === null ? "skip" : choice,
   ) as { count: number; more: boolean } | undefined;
   const filteredRecipientCount = serverRecipientCount ? recipientCountLabel(serverRecipientCount) : "";
 
@@ -134,7 +97,7 @@ export default function NewslettersPage() {
   const handleCreate = async () => {
     if (!name.trim() || !subject.trim()) return;
     try {
-      await createNewsletter({ name: name.trim(), subject: subject.trim(), body: body.trim() });
+      await createNewsletter({ name: name.trim(), subject: subject.trim(), body: body.trim(), ...choice });
     } catch (error) {
       toast.error(serverMessage(error, "The newsletter could not be saved. Please try again."));
       return;
@@ -144,8 +107,7 @@ export default function NewslettersPage() {
 
   /** Save the form as it is now (the same call as Save). */
   const saveForm = async (id: Id<"newsletters">) => {
-    const tags = recipientFilter === "tags" ? recipientTags.split(",").map((t) => t.trim()).filter(Boolean) : undefined;
-    await updateNewsletter({ id, name: name.trim(), subject: subject.trim(), body: body.trim(), recipientFilter, recipientTags: tags });
+    await updateNewsletter({ id, name: name.trim(), subject: subject.trim(), body: body.trim(), ...choice });
   };
 
   const handleUpdate = async () => {
@@ -181,8 +143,8 @@ export default function NewslettersPage() {
       }
       if (!confirm(`Send this newsletter to ${recipientCountLabel(count)} recipient(s) now?`)) return;
       try {
-        const { recipientCount } = (await scheduleNewsletter({ id })) as { recipientCount: number };
-        toast.success(`Sending to ${recipientCount} ${recipientCount === 1 ? "person" : "people"}. This page shows when it is done.`);
+        const { recipientCount, more } = (await scheduleNewsletter({ id })) as { recipientCount: number; more?: true };
+        toast.success(`Sending to ${recipientCountLabel({ count: recipientCount, more: Boolean(more) })} ${recipientCount === 1 ? "person" : "people"}. This page shows when it is done.`);
         resetForm(); setView("list");
       } catch (error) {
         toast.error(serverMessage(error, "The newsletter could not be sent. Please try again."));
@@ -232,7 +194,7 @@ export default function NewslettersPage() {
 
   const startEdit = (nl: Newsletter) => {
     setEditId(nl._id); setName(nl.name); setSubject(nl.subject); setBody(nl.body);
-    setRecipientFilter(nl.recipientFilter ?? "all"); setRecipientTags(nl.recipientTags?.join(", ") ?? "");
+    setRecipientFilter(nl.recipientFilter ?? null); setRecipientTags(nl.recipientTags?.join(", ") ?? "");
     setView("edit");
   };
 
@@ -308,7 +270,9 @@ export default function NewslettersPage() {
             )}
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-primary" strokeWidth={1.5} />
-              {serverRecipientCount ? (
+              {unchosen ? (
+                <span id="newsletter-unchosen" className="text-sm">{unchosen}</span>
+              ) : serverRecipientCount ? (
                 <span className="text-sm"><span className="font-semibold text-on-surface">{filteredRecipientCount}</span> eligible recipients</span>
               ) : (
                 <span className="text-sm">Counting eligible recipients…</span>
@@ -338,19 +302,19 @@ export default function NewslettersPage() {
                     <Button
                       variant="ghost"
                       onClick={() => void handleSendNow(editId)}
-                      disabled={serverRecipientCount === undefined || sendBusy}
-                      aria-describedby={serverRecipientCount === undefined ? "send-now-wait" : undefined}
+                      disabled={Boolean(unchosen) || serverRecipientCount === undefined || sendBusy}
+                      aria-describedby={unchosen ? "newsletter-unchosen" : serverRecipientCount === undefined ? "send-now-wait" : undefined}
                       className="gap-1 text-primary"
                     >
                       <Send className="h-4 w-4" strokeWidth={1.5} /> Send Now
                     </Button>
-                    {serverRecipientCount === undefined && (
+                    {!unchosen && serverRecipientCount === undefined && (
                       <span id="send-now-wait" className="self-center text-xs text-on-surface-variant">
                         Counting who will get it. Send Now works once the count is in.
                       </span>
                     )}
                     {scheduleDate && scheduleTime && (
-                      <Button variant="ghost" onClick={() => void handleSchedule(editId)} disabled={sendBusy} className="gap-1 text-primary">
+                      <Button variant="ghost" onClick={() => void handleSchedule(editId)} disabled={Boolean(unchosen) || sendBusy} aria-describedby={unchosen ? "newsletter-unchosen" : undefined} className="gap-1 text-primary">
                         <Clock className="h-4 w-4" strokeWidth={1.5} /> Schedule
                       </Button>
                     )}

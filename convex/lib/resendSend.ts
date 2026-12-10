@@ -76,14 +76,14 @@ export const NOT_SENT_BECAUSE: Record<SendFailureKind, string> = {
 };
 
 const COMPOSE_NEXT_STEP: Record<SendFailureKind, string> = {
-  busy: " Wait a minute, then press Send Email again.",
+  busy: " Wait a minute, then press Send email again.",
   unreachable: " Try again in a few minutes.",
   not_set_up: "",
   refused: " Check the email address on this contact, then try again.",
 };
 
 /** Why an email was not sent, in words the agent can act on. */
-export function emailNotSentMessage(error: ResendError): string {
-  const kind = sendFailureKind(error);
+export function notSentMessage(kind: SendFailureKind): string {
   return `The email was not sent because ${NOT_SENT_BECAUSE[kind]}.${COMPOSE_NEXT_STEP[kind]}`;
 }
+export const emailNotSentMessage = (error: ResendError) => notSentMessage(sendFailureKind(error));

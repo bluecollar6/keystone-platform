@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Webhook } from "svix";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity, newsletterReaches } from "./helpers.test";
 
 // The same stand-in the other webhook tests use: events signed with a test secret, sent to the real route.
 const secret = "whsec_" + Buffer.from("test-secret-with-sufficient-length").toString("base64");
@@ -70,7 +70,7 @@ describe("a spam complaint from the email service", () => {
     expect((await post(t, complaint("email_a1"))).status).toBe(200);
     expect(await rowsOf(t, dana)).toHaveLength(1);
     // And newsletters leave the address out.
-    const recipients = await t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "all" });
+    const recipients = (await newsletterReaches(t, { organizationId: orgA, recipientFilter: "all" })).recipients;
     expect(recipients.some((r: { primaryEmail?: string }) => r.primaryEmail === "dana@example.com")).toBe(false);
   });
 
@@ -171,7 +171,7 @@ describe("after a spam complaint", () => {
     await expect(asA.mutation(api.emailOptOut.restart, { contactId, reason: "They asked on a call" })).rejects.toThrow(REFUSAL);
     expect(await flag(t, contactId)).toBe(true);
     expect((await asA.query(api.emailOptOut.forContact, { contactId }))?.spam).toBe(true);
-    const recipients = await t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "all" });
+    const recipients = (await newsletterReaches(t, { organizationId: orgA, recipientFilter: "all" })).recipients;
     expect(recipients.some((r: { primaryEmail?: string }) => r.primaryEmail === "dana@example.com")).toBe(false);
   }
 

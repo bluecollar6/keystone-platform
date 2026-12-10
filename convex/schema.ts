@@ -596,6 +596,7 @@ export default defineSchema({
     externalId: v.optional(v.string()), // Resend messageId or Twilio SID
     toEmail: v.optional(v.string()), // The address an outbound email went to, so a bounce marks that address
     ccEmails: v.optional(v.array(v.string())), // Also copied: a bounce on an email to more than one address marks none
+    writtenKey: v.optional(v.string()), // An email written on the contact's page: the same for every press of Send on it
     newsletterId: v.optional(v.id("newsletters")), // This recipient's copy of a newsletter: never moves "Last contacted"
     // A logged call that moved "Last contacted": the date it replaced (null: there was none), so Undo can put it back.
     lastContactedBefore: v.optional(v.union(v.number(), v.null())),
@@ -606,7 +607,8 @@ export default defineSchema({
     .index("by_contactId", ["contactId"])
     .index("by_contactId_and_createdAt", ["contactId", "createdAt"]) // the contact's Timeline, newest first
     .index("by_contactId_and_channel_and_createdAt", ["contactId", "channel", "createdAt"]) // one kind of it
-    .index("by_externalId", ["externalId"]),
+    .index("by_externalId", ["externalId"])
+    .index("by_newsletterId_and_contactId", ["newsletterId", "contactId"]), // one person's copy of a newsletter
 
   // ─── Listings (MLS property data) ──────────────────────────────────
   listings: defineTable({
@@ -876,6 +878,8 @@ export default defineSchema({
     ),
     // How a completed record ended, so adding an email later does not change it. Older records have none.
     endedAs: v.optional(v.union(v.literal("finished"), v.literal("taken_out"))),
+    // The tag that put them in, when a campaign's starting tag did (lib/campaignStart), not the agent by hand.
+    startedByTag: v.optional(v.string()),
     enrolledAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
@@ -1242,10 +1246,30 @@ export default defineSchema({
     ),
     scheduledAt: v.optional(v.number()),
     sentAt: v.optional(v.number()),
-    // When sending began; a send still "sending" 30 minutes later has stopped (newsletters.closeStalledSends).
+    // When Send was pressed, or the scheduled time came; people added after it are not sent this one.
     sendStartedAt: v.optional(v.number()),
-    // Closed after it stopped part-way: stats.sent of recipientCount went out, the rest did not.
+    // Who pressed Send or Schedule (their name and phone fill the agent fields), and where replies go, as it was then.
+    sentBy: v.optional(v.string()),
+    replyTo: v.optional(v.string()),
+    // While sending: how far through the people it has got, and when it last took some (newsletters.claimPage).
+    sendAfter: v.optional(v.number()),
+    lastPageAt: v.optional(v.number()),
+    // Emails the service refused, and emails it never answered for (they may or may not have gone).
+    refused: v.optional(v.number()),
+    unconfirmed: v.optional(v.number()),
+    // Closed after it stopped part-way, and why: the rest were not sent, and it can carry on.
     stoppedEarly: v.optional(v.boolean()),
+    stopReason: v.optional(
+      v.union(
+        v.literal("stopped"), // by hand
+        v.literal("busy"),
+        v.literal("not_set_up"),
+        v.literal("refused"),
+        v.literal("no_answer"),
+        v.literal("interrupted"),
+        v.literal("not_ready"), // the unsubscribe link, the mailing address and so on (lib/marketingReady)
+      ),
+    ),
     // Why nothing was sent: no one chosen could get it, or the sending did not go through.
     failedReason: v.optional(
       v.union(
@@ -1254,12 +1278,14 @@ export default defineSchema({
         // Marketing email needs the unsubscribe link (set up on the server) and the workspace's mailing address.
         v.literal("link_not_set_up"),
         v.literal("no_mailing_address"),
-        // More stop records in the workspace than one send can check at once (lib/emailOptOut SEND_CHECK_MAX).
+        // Only on older ones: each address is checked by itself now, however many have stopped.
         v.literal("too_many_stops"),
         // The prepared email is longer than Gmail shows whole (lib/marketingEmail MAX_EMAIL_BYTES).
         v.literal("too_long"),
         // The email service (RESEND_API_KEY) is not set up on the server (lib/marketingReady emailServiceReady).
         v.literal("email_not_set_up"),
+        // The product's own web address, which the unsubscribe link is on, is not set up (lib/marketingReady).
+        v.literal("web_address_not_set_up"),
       ),
     ),
     stats: v.optional(
@@ -1274,7 +1300,8 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_and_status", ["organizationId", "status"]) // the ones not sent yet, for a tag rename
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_status_and_scheduledAt", ["status", "scheduledAt"]), // the ones due now
 
   // ─── Feature Flags ─────────────────────────────────────────────────
   featureFlags: defineTable({

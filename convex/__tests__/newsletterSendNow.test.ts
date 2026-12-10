@@ -1,30 +1,39 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { RECIPIENT_COUNT_CAP, STALLED_AFTER_MS } from "../newsletters";
+import { PAGE_PEOPLE, RECIPIENT_COUNT_CAP, SENDER_DEAD_MS, SEND_GIVEN_UP_MS } from "../newsletters";
+import { NO_WEB_ADDRESS_MESSAGE } from "../lib/marketingReady";
 import { mergeFields, substituteVariables } from "../templates";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv, emailBody } from "./helpers.test";
+
+// The product's own web address: set up, except where a test says otherwise.
+const site = vi.hoisted(() => ({ domain: "platform.test" }));
+vi.mock("../lib/platformDomain", async (original) => ({
+  ...(await original<object>()),
+  get PLATFORM_DOMAIN() {
+    return site.domain;
+  },
+}));
 
 // The email service is a stubbed fetch: nothing is sent to anyone.
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  site.domain = "platform.test";
 });
 
 type T = ReturnType<typeof createTestConvex>;
-type Email = { to: string; subject: string; html: string };
+type Email = { to: string; subject: string; html: string; reply_to?: string | string[] };
 
 function stubResend() {
   vi.stubEnv("RESEND_API_KEY", "re_test_key");
   stubMarketingEnv();
   const sent: Email[] = [];
   const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
-    const emails = JSON.parse(String(init?.body)) as Email[];
-    sent.push(...emails);
-    return new Response(JSON.stringify({ data: emails.map((_, index) => ({ id: `re_${sent.length}_${index}` })) }), {
-      status: 200, headers: { "content-type": "application/json" },
-    });
+    const email = JSON.parse(String(init?.body)) as Omit<Email, "to"> & { to: string[] };
+    sent.push({ ...email, to: email.to[0] });
+    return new Response(JSON.stringify({ id: `re_${sent.length}` }), { status: 200, headers: { "content-type": "application/json" } });
   });
   vi.stubGlobal("fetch", fetch);
   return { fetch, sent };
@@ -87,6 +96,22 @@ describe("Send now", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("while our own web address is not set up, so the unsubscribe link would go nowhere: refused when sent or scheduled, and one already due ends with that reason", async () => {
+    const { t, orgA, draft, asA } = await setup(1);
+    const { fetch } = stubResend();
+    site.domain = "realplatform.com";
+    // Even for a workspace with its own sending address.
+    await t.run((ctx) => ctx.db.patch(orgA, { customDomain: "a.test", resendDomainVerified: true, emailVerificationSource: "resend" }));
+    const id = await draft();
+    for (const when of [{}, { scheduledAt: Date.now() + 60_000 }]) {
+      await expect(asA.mutation(api.newsletters.schedule, { id, ...when })).rejects.toThrow(NO_WEB_ADDRESS_MESSAGE);
+    }
+    await t.run((ctx) => ctx.db.patch(id, { status: "sending", sendStartedAt: Date.now() }));
+    await t.action(internal.newsletterActions.sendNewsletter, { newsletterId: id });
+    expect(await get(t, id)).toMatchObject({ status: "failed", failedReason: "web_address_not_set_up" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("says why nothing was sent when no one chosen can get it", async () => {
     const { t, draft } = await setup(0);
     const id = await draft({ status: "sending", sendStartedAt: Date.now() });
@@ -96,40 +121,123 @@ describe("Send now", () => {
   });
 });
 
-describe("progress and stopped sends", () => {
-  it("adds each accepted batch to the sent count as it goes", async () => {
-    const { t, orgA, draft } = await setup(0);
-    const id = await draft({ status: "sending", sendStartedAt: Date.now(), stats: { sent: 0, opens: 0, clicks: 0, bounces: 0 } });
-    const person = await createTestContact(t, orgA, { primaryName: "One", primaryEmail: "one@example.com" });
-    await t.mutation(internal.newsletters.recordSends, { newsletterId: id, accepted: 50, sends: [] });
-    expect((await get(t, id))?.stats?.sent).toBe(50);
-    await t.mutation(internal.newsletters.recordSends, {
-      newsletterId: id, accepted: 1, sends: [{ contactId: person, toEmail: "one@example.com", externalId: "re_1" }],
+describe("before it goes", () => {
+  it("asks for what is missing: the subject, the words, a time still to come, an address for replies, and someone to send it to", async () => {
+    const { t, orgA, draft, asA } = await setup(1);
+    const { fetch } = stubResend();
+    const refusal = async (fields: Record<string, unknown>, when: { scheduledAt?: number } = {}) => {
+      const id = await draft(fields);
+      const said = await asA.mutation(api.newsletters.schedule, { id, ...when }).then(() => "it went", (error: Error) => error.message);
+      expect((await get(t, id))?.status).toBe("draft");
+      return said;
+    };
+    expect(await refusal({ subject: " " })).toMatch(/subject/i);
+    expect(await refusal({ body: "<p></p>" })).not.toBe("it went");
+    expect(await refusal({}, { scheduledAt: Date.now() - 1000 })).toBe("Choose a time that has not passed yet.");
+    expect(await refusal({ recipientFilter: "tags", recipientTags: ["Nobody has it"] })).toBe("No one chosen can get an email right now, so there is nobody to send it to.");
+    await t.run(async (ctx) => {
+      for (const user of await ctx.db.query("users").withIndex("by_organizationId", (q) => q.eq("organizationId", orgA)).collect()) await ctx.db.patch(user._id, { email: "" });
     });
-    expect((await get(t, id))?.stats?.sent).toBe(51);
+    const id = await draft();
+    const noEmail = { ...makeIdentity("org_a"), email: undefined };
+    await expect(t.withIdentity(noEmail).mutation(api.newsletters.schedule, { id })).rejects.toThrow("Add your email address in Personalize first, so their replies reach you.");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("closes a send that stopped: part-way when some went, failed when none did, and leaves a running one alone", async () => {
-    const { t, draft } = await setup(0);
-    const long = Date.now() - STALLED_AFTER_MS - 1000;
+  it("the agent fields and the replies are those of whoever pressed Send, as they were then", async () => {
+    vi.useFakeTimers();
+    const { t, orgA, draft } = await setup(1);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_lee", role: "agent", name: "Lee Agent", email: "lee@example.test", createdAt: 1 });
+    });
+    const id = await draft();
+    const { sent } = stubResend();
+    await t.withIdentity(makeIdentity("org_a", "user_lee")).mutation(api.newsletters.schedule, { id });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(emailBody(sent[0].html)).toBe("<p>Dear Person0, from Lee Agent</p>");
+    expect([sent[0].reply_to].flat()).toEqual(["lee@example.test"]);
+    expect(await get(t, id)).toMatchObject({ sentBy: "user_lee", replyTo: "lee@example.test" });
+  });
+
+  it("words longer than a newsletter keeps are refused when saved", async () => {
+    const { asA, draft } = await setup(0);
+    const id = await draft();
+    await expect(asA.mutation(api.newsletters.update, { id, name: "n".repeat(5000) })).rejects.toThrow("Keep the name to");
+    await expect(asA.mutation(api.newsletters.update, { id, subject: "s".repeat(5000) })).rejects.toThrow("Keep the subject to");
+    await expect(asA.mutation(api.newsletters.create, { name: "Big", subject: "Big", body: "b".repeat(200_000), recipientFilter: "all" })).rejects.toThrow("The newsletter is too long. Shorten it.");
+  });
+});
+
+describe("scheduled, and a sender that died", () => {
+  const tick = (t: T) => t.mutation(internal.newsletters.startDue, {});
+
+  it("goes when its time comes, not before, and someone added after that is not sent it", async () => {
+    vi.useFakeTimers();
+    const { t, orgA, draft, asA } = await setup(2);
+    const id = await draft();
+    const { sent } = stubResend();
+    await asA.mutation(api.newsletters.schedule, { id, scheduledAt: Date.now() + 60 * 60 * 1000 });
+    await tick(t);
+    expect((await get(t, id))?.status).toBe("scheduled");
+    vi.setSystemTime(Date.now() + 61 * 60 * 1000);
+    await tick(t);
+    expect((await get(t, id))?.status).toBe("sending");
+    vi.setSystemTime(Date.now() + 1000);
+    await createTestContact(t, orgA, { primaryName: "Late Comer", primaryEmail: "late@example.com" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(sent.map((email) => email.to).sort()).toEqual(["p0@example.com", "p1@example.com"]);
+    expect((await get(t, id))?.status).toBe("sent");
+  });
+
+  it("can be taken back before its time, and then never goes", async () => {
+    vi.useFakeTimers();
+    const { t, draft, asA } = await setup(1);
+    const id = await draft();
+    const { fetch } = stubResend();
+    await asA.mutation(api.newsletters.schedule, { id, scheduledAt: Date.now() + 1000 });
+    await asA.mutation(api.newsletters.unschedule, { id });
+    expect(await get(t, id)).toMatchObject({ status: "draft" });
+    expect((await get(t, id))?.scheduledAt).toBeUndefined();
+    await expect(asA.mutation(api.newsletters.unschedule, { id })).rejects.toThrow("not waiting to be sent any more");
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    await tick(t);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("a sender that died is gone on from where it got to: those in hand stay unconfirmed and nobody gets it twice", async () => {
+    vi.useFakeTimers();
+    const { t, draft } = await setup(PAGE_PEOPLE + 5);
+    const id = await draft({ status: "sending", sendStartedAt: Date.now() + 1, lastPageAt: Date.now() });
+    const { sent } = stubResend();
+    // The first sender took a page and died before saying what became of it.
+    const page = await t.mutation(internal.newsletters.claimPage, { newsletterId: id });
+    expect(page.is === "page" && page.people.length).toBe(PAGE_PEOPLE);
+    await tick(t);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(sent).toHaveLength(0);
+    vi.setSystemTime(Date.now() + SENDER_DEAD_MS + 1000);
+    await tick(t);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(sent.map((email) => email.to).sort()).toEqual([0, 1, 2, 3, 4].map((i) => `p${PAGE_PEOPLE + i}@example.com`));
+    expect(await get(t, id)).toMatchObject({ status: "sent", recipientCount: PAGE_PEOPLE + 5, stats: { sent: 5 }, unconfirmed: PAGE_PEOPLE });
+  });
+
+  it("one nothing has moved for two hours is ended, and a running one is left alone", async () => {
+    const { t, draft } = await setup(1);
+    const { fetch } = stubResend();
+    const long = Date.now() - SEND_GIVEN_UP_MS - 1000;
     const stats = (sent: number) => ({ sent, opens: 0, clicks: 0, bounces: 0 });
-    const partWay = await draft({ status: "sending", sendStartedAt: long, stats: stats(50) });
+    const partWay = await draft({ status: "sending", sendStartedAt: long, stats: stats(50), recipientCount: 60 });
     const none = await draft({ status: "sending", sendStartedAt: long, stats: stats(0) });
     const beforeTheFix = await draft({ status: "sending" });
-    const running = await draft({ status: "sending", sendStartedAt: Date.now() - 5 * 60 * 1000, stats: stats(10) });
-    // The 5-minute newsletter job closes them first.
-    await t.action(internal.newsletterActions.processScheduledNewsletters, {});
-    expect(await get(t, partWay)).toMatchObject({ status: "sent", stoppedEarly: true, sentAt: expect.any(Number) });
-    expect(await get(t, none)).toMatchObject({ status: "failed", failedReason: "not_sent" });
+    const running = await draft({ status: "sending", sendStartedAt: long, lastPageAt: Date.now() - 5 * 60 * 1000, stats: stats(10) });
+    await tick(t);
+    expect(await get(t, partWay)).toMatchObject({ status: "sent", stoppedEarly: true, stopReason: "interrupted", sentAt: expect.any(Number) });
+    expect(await get(t, none)).toMatchObject({ status: "failed", failedReason: "not_sent", stopReason: "interrupted" });
     expect(await get(t, beforeTheFix)).toMatchObject({ status: "failed", failedReason: "not_sent" });
     expect((await get(t, running))?.status).toBe("sending");
-  });
-
-  it("closes a send as part-way, not failed, when it fails after some batches went", async () => {
-    const { t, draft } = await setup(0);
-    const id = await draft({ status: "sending", sendStartedAt: Date.now(), stats: { sent: 50, opens: 0, clicks: 0, bounces: 0 } });
-    await t.mutation(internal.newsletters.markFailed, { id });
-    expect(await get(t, id)).toMatchObject({ status: "sent", stoppedEarly: true });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
@@ -148,6 +256,8 @@ describe("trying again", () => {
     const { t, draft, asA } = await setup(0);
     const partly = await draft({ status: "failed", stats: { sent: 5, opens: 0, clicks: 0, bounces: 0 } });
     await expect(asA.mutation(api.newsletters.reopen, { id: partly })).rejects.toThrow("Only a newsletter that sent nothing can be opened again");
+    const maybe = await draft({ status: "failed", unconfirmed: 1 });
+    await expect(asA.mutation(api.newsletters.reopen, { id: maybe })).rejects.toThrow("Only a newsletter that sent nothing can be opened again");
     const failed = await draft({ status: "failed", failedReason: "not_sent" });
     await expect(t.withIdentity(makeIdentity("org_b", "user_b")).mutation(api.newsletters.reopen, { id: failed })).rejects.toThrow(
       "Newsletter not found",

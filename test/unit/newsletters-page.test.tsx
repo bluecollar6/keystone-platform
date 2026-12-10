@@ -100,6 +100,12 @@ it("says plainly when the email service is not set up", () => {
   expect(screen.getByText("The email service is not set up on the server, so nothing was sent.")).toBeInTheDocument();
 });
 
+it("says plainly when our own web address is not set up", () => {
+  state.newsletters = [{ ...base, _id: "n10", status: "failed", failedReason: "web_address_not_set_up", recipientCount: 10 }];
+  render(<NewslettersPage />);
+  expect(screen.getByText("Nothing was sent: our web address, which the unsubscribe link uses, is not set up yet. That is ours to fix, not yours.")).toBeInTheDocument();
+});
+
 it("says plainly when a newsletter was too long for Gmail", () => {
   state.newsletters = [{ ...base, _id: "n8", status: "failed", failedReason: "too_long", recipientCount: 10 }];
   render(<NewslettersPage />);
@@ -160,6 +166,44 @@ it("saves the form first, then asks with the server's count of the saved newslet
   ]);
   expect(confirm).toHaveBeenCalledWith("Send this newsletter to 12 recipient(s) now?");
   confirm.mockRestore();
+});
+
+it("a new draft is saved with who was chosen on the form", async () => {
+  const fill = () => {
+    fireEvent.click(screen.getByRole("button", { name: /New Newsletter/ }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "April" } });
+    fireEvent.change(screen.getByLabelText("Subject Line"), { target: { value: "April update" } });
+  };
+  render(<NewslettersPage />);
+  fill();
+  fireEvent.click(screen.getByRole("radio", { name: "By tags" }));
+  // Nothing typed yet: said, not shown as a number.
+  expect(screen.getByText("Type at least one tag first, or choose All contacts.")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "Buyer, Past Client" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create Draft" }));
+  await waitFor(() => expect(state.calls).toHaveLength(1));
+  expect(state.calls[0]).toEqual({
+    name: "newsletters:create",
+    args: { name: "April", subject: "April update", body: "", recipientFilter: "tags", recipientTags: ["Buyer", "Past Client"] },
+  });
+  await screen.findByRole("button", { name: /New Newsletter/ });
+  fill();
+  fireEvent.click(screen.getByRole("button", { name: "Create Draft" }));
+  await waitFor(() => expect(state.calls).toHaveLength(2));
+  expect(state.calls[1].args).toEqual({ name: "April", subject: "April update", body: "", recipientFilter: "all" });
+});
+
+it("a draft saved with no choice shows none, cannot be sent until one is made, and never turns into All contacts by itself", async () => {
+  state.newsletters = [{ ...base, _id: "d1", status: "draft", recipientFilter: undefined }];
+  render(<NewslettersPage />);
+  fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+  for (const radio of screen.getAllByRole("radio")) expect(radio).not.toBeChecked();
+  expect(screen.getByRole("button", { name: /Send Now/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Send Now/ })).toHaveAccessibleDescription("Choose who gets this newsletter first.");
+  expect(state.countSubscriptions.every((args) => args === "skip")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(state.calls).toHaveLength(1));
+  expect(state.calls[0].args).toEqual({ id: "d1", name: "March", subject: "March update", body: "<p>Hi</p>" });
 });
 
 it("sends nothing and says so when the save fails", async () => {

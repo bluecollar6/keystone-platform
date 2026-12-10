@@ -4,6 +4,7 @@ import { emailProblem, heldProblem, outOfDueList, pastTheEnd, waitingProblem } f
 import { HOLD_MS, MORNING_HELD_ALERT, morningOf, sendDelay, TEXT_STEP_ALERT, unconfirmedAlert, unconfirmedCount } from "./lib/campaignText";
 import { markContacted } from "./lib/lastContacted";
 import { incrementUsage } from "./communications";
+import { campaignAgent } from "./templates";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { NOT_SENT_BECAUSE } from "./lib/resendSend";
@@ -204,14 +205,7 @@ export const getEnrollmentData = internalQuery({
       return { refused: "template_not_here" as const, organizationId: enrollment.organizationId, campaignName: campaign.name };
     }
 
-    // Get the agent (org owner) for variable substitution
-    const users = await ctx.db
-      .query("users")
-      .withIndex("by_organizationId", (q) =>
-        q.eq("organizationId", org._id)
-      )
-      .collect();
-    const agent = users.find((u) => u.role === "owner") ?? users[0];
+    const agent = await campaignAgent(ctx, org);
 
     return {
       enrollment,
@@ -507,6 +501,23 @@ export const endRetry = internalMutation({
 });
 
 /**
+ * A record is being closed (taken out, unsubscribed, finished early): the daily run will not come to it again, so an
+ * email left marked by a run that died is settled from here, as unconfirmed, once it can no longer be going out this
+ * minute. Not sooner: its answer, or its refusal, may still be on the way, and then there is nothing to settle.
+ */
+export async function settleAfterClosing(ctx: MutationCtx, record: Doc<"dripEnrollments">) {
+  const step = record.currentStep;
+  const row = await ctx.db
+    .query("communications")
+    .withIndex("by_externalId", (q) => q.eq("externalId", sendMark(record._id, step)))
+    .first();
+  if (!row) return;
+  await ctx.scheduler.runAt(Math.max(Date.now(), row.createdAt + MARK_FRESH_MS), internal.dripProcessor.endRetry, {
+    enrollmentId: record._id, step, rowId: row._id, runStartedAt: row.createdAt,
+  });
+}
+
+/**
  * Nobody will ever know whether this email went: its history row says so (never sent: not counted, and "Last
  * contacted" does not move), it is never sent again, the person moves on (a missing email beats two), and the agent
  * is told. Nothing when its answer has come meanwhile.
@@ -720,6 +731,19 @@ export const alertDripEmailNotSetUp = internalMutation({
   },
 });
 
+export const DRIP_WEB_ADDRESS_ALERT =
+  "Follow-up emails are waiting and have not been sent: the product's own web address is not set up, so the unsubscribe link in them would not work. This is ours to do, not yours.";
+
+/** Follow-up emails wait while the product's web address is the stand-in one: the agent is told once a day. */
+export const alertDripNoWebAddress = internalMutation({
+  args: { organizationId: v.id("organizations") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await alertOnceADay(ctx, args.organizationId, DRIP_WEB_ADDRESS_ALERT);
+    return null;
+  },
+});
+
 /** The alert when a follow-up email is too long for Gmail to show whole. */
 export function dripTooLongAlert(templateName: string): string {
   return `Follow-up emails that use the template "${templateName}" are waiting and have not been sent: the email is too long for Gmail to show whole, so its unsubscribe link could be cut off. Shorten the template.`;
@@ -764,11 +788,14 @@ async function alertSendingNotSetUp(ctx: MutationCtx, organizationId: Id<"organi
 export const markUnsubscribed = internalMutation({
   args: { enrollmentId: v.id("dripEnrollments") },
   handler: async (ctx, args) => {
+    const record = await ctx.db.get(args.enrollmentId);
+    if (!record) return;
     await ctx.db.patch(args.enrollmentId, {
       status: "unsubscribed",
       nextActionAt: undefined,
       waitLeftMs: undefined,
       held: undefined,
     });
+    await settleAfterClosing(ctx, record);
   },
 });

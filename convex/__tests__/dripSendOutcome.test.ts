@@ -5,6 +5,9 @@ import { DUE_PAGE_SIZE, RUN_DEAD_MS, sendMark } from "../dripProcessor";
 import { MORNING_HELD_ALERT, unconfirmedAlert, unconfirmedCount } from "../lib/campaignText";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
+// The product's own web address, set up: while it is the stand-in, no marketing email goes.
+vi.mock("../lib/platformDomain", async (original) => ({ ...(await original<object>()), PLATFORM_DOMAIN: "platform.test" }));
+
 /**
  * What the daily send does when the email service's answer never comes, when a run dies, and when two runs meet: no
  * email twice, none called sent that may not have gone, nobody skipped. The clock is fake and every scheduled retry
@@ -397,6 +400,68 @@ describe("a run that stopped, and two runs at once", () => {
     expect(await s.alerts()).toEqual([UNCONFIRMED]);
     expect(await s.person()).toMatchObject({ currentStep: 1, nextActionAt: Date.parse("2026-12-12T13:00:00Z") });
   });
+
+  const closings: Array<[string, (s: Awaited<ReturnType<typeof campaign>>) => Promise<unknown>, string]> = [
+    ["taken out", (s) => s.a.mutation(api.enrollments.cancel, { id: s.enrollmentId }), "completed"],
+    ["marked unsubscribed", (s) => s.t.mutation(internal.dripProcessor.markUnsubscribed, { enrollmentId: s.enrollmentId }), "unsubscribed"],
+    ["closed by being added again after the campaign was made shorter", async (s) => {
+      await s.t.run(async (ctx) => {
+        const steps = (await ctx.db.get(s.campaignId))!.steps;
+        await ctx.db.patch(s.campaignId, { steps: steps.slice(0, 1) });
+      });
+      await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignId, contactId: s.contactId });
+    }, "completed"],
+  ];
+  it.each(closings)("stopped between the mark and the service, then %s: the email does not stay queued for good", async (_how, close, status) => {
+    const s = await campaign();
+    const mail = service("ok");
+    // On the second email, so a campaign cut to one email is past its end for them.
+    await s.t.run((ctx) => ctx.db.patch(s.enrollmentId, { currentStep: 1, nextActionAt: Date.parse("2026-12-08T13:00:00Z") }));
+    vi.setSystemTime(new Date("2026-12-08T14:00:00Z"));
+    await s.t.mutation(internal.dripProcessor.startDripSend, {
+      enrollmentId: s.enrollmentId, step: 1, subject: "Email 2", body: "<p>Words 2</p>", toEmail: "ana@example.test", runStartedAt: Date.now(),
+    });
+    vi.setSystemTime(new Date("2026-12-08T14:10:00Z"));
+    await close(s);
+    // Not yet: for all anyone knows it is going out right now.
+    await s.pass(0.5);
+    expect((await s.rows()).map((row) => row.status)).toEqual(["queued"]);
+    await s.pass(0.5);
+    expect((await s.rows()).map((row) => [row.status, row.externalId])).toEqual([["unconfirmed", undefined]]);
+    expect(await s.person()).toMatchObject({ status, currentStep: 1, unconfirmedSteps: [1] });
+    expect(await s.alerts()).toEqual([unconfirmedAlert("Drip", 1, { name: "Ana Ruiz", email: 2 })]);
+    expect(await s.counted()).toBe(0);
+    expect(mail.asked).toEqual([]);
+  });
+
+  it("left marked days ago, then taken out: settled at once", async () => {
+    const s = await campaign();
+    service("ok");
+    vi.setSystemTime(new Date("2026-12-08T14:00:00Z"));
+    await s.t.mutation(internal.dripProcessor.startDripSend, {
+      enrollmentId: s.enrollmentId, step: 0, subject: "Email 1", body: "<p>Words 1</p>", toEmail: "ana@example.test", runStartedAt: Date.now(),
+    });
+    vi.setSystemTime(new Date("2026-12-11T09:00:00Z"));
+    await s.a.mutation(api.enrollments.cancel, { id: s.enrollmentId });
+    await s.pass(0.5);
+    expect((await s.rows()).map((row) => row.status)).toEqual(["unconfirmed"]);
+  });
+
+  it.each([["ok", "sent", 1], ["refuses", "failed", 0]] as const)(
+    "taken out while the email is on its way (%s): the real answer is what is kept, with nothing to tell",
+    async (mode, status, counted) => {
+      const s = await campaign();
+      const mail = service(mode);
+      mail.on.request = async () => void (await s.a.mutation(api.enrollments.cancel, { id: s.enrollmentId }));
+      await s.runAt("2026-12-08T14:00:00Z");
+      await s.pass(2);
+      expect(mail.asked).toHaveLength(1);
+      expect((await s.rows()).map((row) => row.status)).toEqual([status]);
+      expect(await s.counted()).toBe(counted);
+      expect((await s.person()).unconfirmedSteps).toBeUndefined();
+      expect(await s.alerts()).not.toContain(UNCONFIRMED);
+    },
+  );
 
   it("a second run started while one is going stops at once (P2)", async () => {
     const s = await campaign([0, 3, 3]);

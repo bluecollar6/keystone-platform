@@ -10,6 +10,8 @@ import { dropStaleBounces } from "./lib/emailBounce";
 import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameFields, contactSearchText } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
 import { tagsAsChanged } from "./lib/tagChanges";
+import { tagsSaved } from "./lib/campaignStart";
+import type { TagEffect } from "./lib/campaignText";
 
 const addressValidator = v.optional(
   v.object({
@@ -70,12 +72,14 @@ export const create = mutation({
     });
     // An address that already asked to stop stays stopped on the new contact.
     await carryEmailStop(ctx, contactId, identity);
+    await tagsSaved(ctx, org, contactId, []);
     return contactId;
   },
 });
 
 /**
- * Update an existing contact.
+ * Update an existing contact. Returns what its tags did in the campaigns that start from a tag
+ * (lib/campaignStart), or null when they did nothing.
  */
 export const update = mutation({
   args: {
@@ -107,8 +111,7 @@ export const update = mutation({
       ),
     ),
   },
-  returns: v.null(),
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<TagEffect[] | null> => {
     const { org, identity } = await getWritableOrg(ctx);
     const contact = await ctx.db.get(args.id);
     if (!contact || contact.organizationId !== org._id) {
@@ -142,7 +145,8 @@ export const update = mutation({
       await carryEmailStop(ctx, args.id, identity, { newAtAddress: (updates.primaryEmail ?? null) !== (contact.primaryEmail?.trim().toLowerCase() || null) && Boolean(updates.primaryEmail) });
     }
     await dropStaleBounces(ctx, args.id); // A changed or cleared email address loses its bounce mark.
-    return null;
+    const effects = updates.tags === undefined ? [] : await tagsSaved(ctx, org, args.id, contact.tags ?? []);
+    return effects.length > 0 ? effects : null;
   },
 });
 
@@ -378,20 +382,22 @@ export const toggleUnsubscribe = mutation({
 });
 
 /**
- * Update tags on a contact (replaces all tags).
+ * Update tags on a contact (replaces all tags). Returns what they did in campaigns, as update does.
  */
 export const updateTags = mutation({
   args: {
     id: v.id("contacts"),
     tags: v.array(v.string()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<TagEffect[] | null> => {
     const { org } = await getWritableOrg(ctx);
     const contact = await ctx.db.get(args.id);
     if (!contact || contact.organizationId !== org._id) {
       throw new Error("Contact not found");
     }
     await ctx.db.patch(args.id, { tags: await tagsAsChanged(ctx, org._id, args.tags, contact.tags) });
+    const effects = await tagsSaved(ctx, org, args.id, contact.tags ?? []);
+    return effects.length > 0 ? effects : null;
   },
 });
 

@@ -37,12 +37,11 @@ crons.weekly(
   (internal as any).alertEngineActions.sendWeeklyDigest
 );
 
-// Process scheduled newsletters every 5 minutes
+// Every 5 minutes: start scheduled newsletters that are due, and go on with any whose sender died
 crons.interval(
   "process-scheduled-newsletters",
   { minutes: 5 },
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (internal as any).newsletterActions.processScheduledNewsletters
+  internal.newsletters.startDue
 );
 
 // Process scheduled social posts every minute

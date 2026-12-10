@@ -291,23 +291,6 @@ export async function addressStopped(ctx: QueryCtx, organizationId: Id<"organiza
   return Boolean((await readAddress(ctx, organizationId, email))?.stopped);
 }
 
-/** Bound on the stopped addresses read to check a whole send at once; past it the send is refused, never sent unchecked. */
-export const SEND_CHECK_MAX = 10_000;
-
-/**
- * The addresses in this workspace that read stopped, for a send-time check of many recipients at once: one
- * range read of the stopped addresses' current-state rows only (switched-on addresses and the history are not
- * read). Null when there are more than SEND_CHECK_MAX of them.
- */
-export async function stoppedAddresses(ctx: QueryCtx, organizationId: Id<"organizations">): Promise<Set<string> | null> {
-  const rows = await ctx.db
-    .query("emailAddressStates")
-    .withIndex("by_organizationId_stopped", (q) => q.eq("organizationId", organizationId).eq("stopped", true))
-    .take(SEND_CHECK_MAX + 1);
-  if (rows.length > SEND_CHECK_MAX) return null;
-  return new Set(rows.map((row) => row.address));
-}
-
 /**
  * Whether marketing emails to this contact stay off because of the person's own act, and which: "spam" (a
  * complaint) or "link" (the unsubscribe link). Null when an agent may switch emails back on.

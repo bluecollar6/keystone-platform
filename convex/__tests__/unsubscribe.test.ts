@@ -28,8 +28,10 @@ import {
   createTestConvex,
   createTestOrg,
   makeIdentity,
-  stubMarketingEnv,
-} from "./helpers.test";
+  stubMarketingEnv, newsletterReaches } from "./helpers.test";
+
+// The product's own web address, set up: while it is the stand-in, no marketing email goes.
+vi.mock("../lib/platformDomain", async (original) => ({ ...(await original<object>()), PLATFORM_DOMAIN: "platform.test" }));
 
 type T = ReturnType<typeof createTestConvex>;
 type Sent = { url: string; body: { to: string[]; subject: string; html: string } };
@@ -113,7 +115,7 @@ describe("the unsubscribe page", () => {
     // The one-click URL opened in a browser only redirects to the page with the button.
     const get = await t.fetch(`/unsubscribe/one-click?t=${encodeURIComponent(token)}`, { method: "GET" });
     expect(get.status).toBe(303);
-    expect(get.headers.get("location")).toBe(`https://a.realplatform.com/unsubscribe/${token}`);
+    expect(get.headers.get("location")).toBe(`https://a.platform.test/unsubscribe/${token}`);
     expect(await allRows(t)).toEqual([]);
     expect(await flag(t, dana)).toBe(false);
   });
@@ -294,7 +296,7 @@ describe("email me again", () => {
     expect(sent[0].body.to).toEqual(["dana@example.com"]);
     // A confirmation email, not marketing: no unsubscribe footer.
     expect(sent[0].body.html).not.toContain("Unsubscribe");
-    expect(sent[0].body.html).toContain("https://a.realplatform.com/unsubscribe/again/");
+    expect(sent[0].body.html).toContain("https://a.platform.test/unsubscribe/again/");
     const usage = await t.run((ctx) => ctx.db.query("usageLedger").collect());
     expect(usage.find((row) => row.organizationId === orgA)?.emailsSent).toBe(1);
 
@@ -982,7 +984,7 @@ describe("the backfill of address decisions", () => {
     await oldRecord(t, orgA, yuri, "stopped", 1000, SAME_ADDRESS_STOP_NOTE);
     await oldRecord(t, orgA, yuri, "restarted", 2000, "Yuri asked for the newsletter again");
     await backfillAll(t);
-    const recipients = await t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "all" });
+    const recipients = (await newsletterReaches(t, { organizationId: orgA, recipientFilter: "all" })).recipients;
     expect(await flag(t, yuri)).toBe(false);
     expect(recipients.some((contact: { _id: Id<"contacts"> }) => contact._id === yuri)).toBe(true);
     expect(await asA.query(api.emailOptOut.forContact, { contactId: yuri })).toMatchObject({ unsubscribed: false });
@@ -1104,7 +1106,7 @@ describe("the backfill of address decisions", () => {
     expect(await decisionsAt(t, orgA, "alice@example.com")).toEqual([expect.objectContaining({ decision: "stopped" })]);
     expect(await decisionsAt(t, orgA, "couple@example.com")).toEqual([]);
     expect(await flag(t, other)).toBe(true);
-    const list = await t.query(internal.newsletters.getSendList, { organizationId: orgA, recipientFilter: "all" });
+    const list = await newsletterReaches(t, { organizationId: orgA, recipientFilter: "all" });
     expect(list.stoppedButOn).toEqual([]);
     expect(await flag(t, bob)).toBe(false);
   });
@@ -1121,7 +1123,7 @@ describe("the backfill of address decisions", () => {
     await backfillAll(t);
     expect(await decisionsAt(t, orgA, "alice@example.com")).toEqual([expect.objectContaining({ decision: "stopped", source: "agent" })]);
     expect(await decisionsAt(t, orgA, "couple@example.com")).toEqual([]);
-    const list = await t.query(internal.newsletters.getSendList, { organizationId: orgA, recipientFilter: "all" });
+    const list = await newsletterReaches(t, { organizationId: orgA, recipientFilter: "all" });
     expect(list.recipients.some((contact: { _id: Id<"contacts"> }) => contact._id === bob)).toBe(true);
     expect(list.stoppedButOn).toEqual([]);
     expect(await flag(t, bob)).toBe(false);
@@ -1147,7 +1149,7 @@ describe("the backfill of address decisions", () => {
     await backfillAll(t);
     expect(await decisionsAt(t, orgA, "couple@example.com")).toEqual([]);
     expect(await decisionsAt(t, orgA, "alice@example.com")).toEqual([expect.objectContaining({ decision: "stopped" })]);
-    const list = await t.query(internal.newsletters.getSendList, { organizationId: orgA, recipientFilter: "all" });
+    const list = await newsletterReaches(t, { organizationId: orgA, recipientFilter: "all" });
     expect(list.recipients.some((contact: { _id: Id<"contacts"> }) => contact._id === bob)).toBe(true);
     expect(list.stoppedButOn).toEqual([]);
   });

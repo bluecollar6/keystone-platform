@@ -3,7 +3,8 @@ import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../schema";
-import { type Id } from "../_generated/dataModel";
+import { type Doc, type Id } from "../_generated/dataModel";
+import { nextPeople } from "../newsletters";
 import { contactMatchKeys } from "../lib/contactMatchKeys";
 
 // Eagerly import all Convex modules so convex-test can resolve them.
@@ -109,6 +110,35 @@ export const TEST_SITE_URL = "https://test-deployment.convex.site";
 export function stubMarketingEnv() {
   vi.stubEnv("UNSUBSCRIBE_LINK_SECRET", TEST_LINK_SECRET);
   vi.stubEnv("CONVEX_SITE_URL", TEST_SITE_URL);
+}
+
+/** Who the newsletter sender would take, page by page, without sending anything, and whose address reads stopped. */
+export async function newsletterReaches(
+  t: ReturnType<typeof convexTest>,
+  choice: Pick<Doc<"newsletters">, "organizationId" | "recipientFilter" | "recipientTags" | "recipientContactIds">,
+) {
+  return await t.run(async (ctx) => {
+    const recipients: Doc<"contacts">[] = [];
+    const stoppedButOn: Id<"contacts">[] = [];
+    for (let after = 0; ; ) {
+      const page = await nextPeople(ctx as never, { ...choice, sendStartedAt: Number.MAX_SAFE_INTEGER }, after);
+      recipients.push(...page.people.map((one) => one.contact));
+      stoppedButOn.push(...page.stoppedButOn);
+      if (page.done) return { recipients, stoppedButOn };
+      after = page.sendAfter;
+    }
+  });
+}
+
+/** Where replies go for the agent made ready by `readyToEmail`. */
+export const REPLIES_TO = "agent@example.test";
+
+/** A workspace whose one-to-one email can go: its own verified sending address, and the agent's email for replies. */
+export async function readyToEmail(t: ReturnType<typeof convexTest>, organizationId: Id<"organizations">, clerkUserId = "user_test_default"): Promise<void> {
+  await t.run(async (ctx) => {
+    await ctx.db.patch(organizationId, { customDomain: "sunnyhomes.test", resendDomainVerified: true, emailVerificationSource: "resend" });
+    await ctx.db.insert("agentStyles", { organizationId, clerkUserId, name: "Pat Agent", email: REPLIES_TO, updatedAt: 1 } as never);
+  });
 }
 
 /** The agent's own part of a marketing email (the first cell, before the footer), or null if it is not wrapped. */

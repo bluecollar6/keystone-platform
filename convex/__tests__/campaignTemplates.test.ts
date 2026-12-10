@@ -5,6 +5,9 @@ import { STEP_TEMPLATE_NOT_HERE } from "../campaigns";
 import { stepTemplateMissingAlert } from "../dripProcessor";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
+// The product's own web address, set up: while it is the stand-in, no marketing email goes.
+vi.mock("../lib/platformDomain", async (original) => ({ ...(await original<object>()), PLATFORM_DOMAIN: "platform.test" }));
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();

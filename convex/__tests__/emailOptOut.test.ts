@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { REPLIES_TO, createTestContact, createTestConvex, createTestOrg, makeIdentity, readyToEmail, newsletterReaches } from "./helpers.test";
 
 type T = ReturnType<typeof createTestConvex>;
 
@@ -63,7 +63,7 @@ describe("marketing emails: stopping", () => {
   it("keeps the contact out of newsletter recipients afterwards", async () => {
     const { t, orgA, dana, asA } = await setup();
     const recipients = () =>
-      t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "manual", recipientContactIds: [dana] });
+      newsletterReaches(t, { organizationId: orgA, recipientFilter: "manual", recipientContactIds: [dana] }).then((found) => found.recipients);
     expect(await recipients()).toHaveLength(1);
     await asA.mutation(api.emailOptOut.stop, { contactId: dana });
     expect(await recipients()).toHaveLength(0);
@@ -126,10 +126,10 @@ describe("marketing emails: switching back on", () => {
 describe("marketing emails: who may", () => {
   it("lets a read-only member read the state but not change it", async () => {
     const { t, dana, asA, asHelper } = await setup();
-    await expect(asHelper.mutation(api.emailOptOut.stop, { contactId: dana })).rejects.toThrow("Forbidden");
+    await expect(asHelper.mutation(api.emailOptOut.stop, { contactId: dana })).rejects.toThrow("but not change it");
     expect(await flag(t, dana)).toBeFalsy();
     await asA.mutation(api.emailOptOut.stop, { contactId: dana });
-    await expect(asHelper.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked again" })).rejects.toThrow("Forbidden");
+    await expect(asHelper.mutation(api.emailOptOut.restart, { contactId: dana, reason: "They asked again" })).rejects.toThrow("but not change it");
     expect(await flag(t, dana)).toBe(true);
     expect((await asHelper.query(api.emailOptOut.forContact, { contactId: dana }))?.records).toHaveLength(1);
   });
@@ -222,7 +222,7 @@ describe("marketing emails: a stop stays with the address", () => {
     const rows = await rowsOf(t, contact!._id);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ action: "stopped", source: "carried", note: CARRIED, ...by });
-    const recipients = await t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "all" });
+    const recipients = (await newsletterReaches(t, { organizationId: orgA, recipientFilter: "all" })).recipients;
     expect(recipients.some((r: { primaryEmail?: string }) => r.primaryEmail === email)).toBe(false);
     return contact!;
   }
@@ -260,7 +260,8 @@ describe("marketing emails: a stop stays with the address", () => {
     vi.stubEnv("RESEND_API_KEY", "re_test_key");
     const fetch = vi.fn(async () => new Response(JSON.stringify({ id: "re_1" }), { status: 200, headers: { "content-type": "application/json" } }));
     vi.stubGlobal("fetch", fetch);
-    const email = { contactId: id, to: "alex@example.com", subject: "Hi", body: "<p>Hi</p>" };
+    await readyToEmail(t, orgA);
+    const email = { contactId: id, to: "alex@example.com", subject: "Hi", body: "<p>Hi</p>", repliesTo: REPLIES_TO, key: "written-1" };
     expect(await asA.action(api.communicationActions.sendEmail, { ...email, cc: "Dana@Example.com" })).toEqual({
       ok: false, message: "dana@example.com asked not to get emails, so it cannot be copied in.",
     });
@@ -312,7 +313,7 @@ describe("marketing emails: a stop stays with the address", () => {
     await asA.mutation(api.contacts.update, { id: sam, primaryEmail: "Dana@Example.com" });
     expect(await flag(t, sam)).toBe(true);
     expect((await rowsOf(t, sam))[0]).toMatchObject({ action: "stopped", source: "carried", note: CARRIED, byName: "Sam Agent" });
-    const recipients = await t.query(internal.newsletters.getRecipients, { organizationId: orgA, recipientFilter: "all" });
+    const recipients = (await newsletterReaches(t, { organizationId: orgA, recipientFilter: "all" })).recipients;
     expect(recipients.some((r: { primaryEmail?: string }) => r.primaryEmail === "dana@example.com")).toBe(false);
     // An edit that gives no email changes nothing, and a household email set by hand does not stop the contact
     // (a stop concerns the main address only).

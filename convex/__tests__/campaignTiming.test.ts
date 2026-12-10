@@ -4,6 +4,9 @@ import type { Id } from "../_generated/dataModel";
 import { morningOf, sendAtOrAfter, waitWords } from "../lib/campaignText";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
+// The product's own web address, set up: while it is the stand-in, no marketing email goes.
+vi.mock("../lib/platformDomain", async (original) => ({ ...(await original<object>()), PLATFORM_DOMAIN: "platform.test" }));
+
 /**
  * H10a M1: when each email goes, on fake dates through the real daily send (the cron runs at 14:00 UTC, 9 or 10 in the
  * morning Eastern), checked against what the screen says.

@@ -90,15 +90,23 @@ export const CAMPAIGN_CHANGED_WHILE_SAVING =
 export const SEND_TIME_LINE =
   "Emails go out once a day, in the morning (Eastern time). A person's first email goes at the first morning's send after they are added, unless it waits longer.";
 
-/** At the top of the campaign screens while nothing can be sent, so no agent learns it from silence. */
-export function sendingProblemLine(problem: MarketingProblem): string {
-  const after = "You can build campaigns and add people now; nothing is sent until it is.";
-  if (problem === "email_not_set_up") return `Emails cannot be sent yet: the email service is not connected. ${after}`;
-  if (problem === "link_not_set_up") {
-    return `Emails cannot be sent yet: the unsubscribe link every email must carry is not set up on the server. ${after}`;
-  }
-  return "Emails cannot be sent yet: add your mailing address in Settings → Mailing address for your emails (the law requires it at the bottom of every marketing email). You can build campaigns and add people now; nothing is sent until it is filled in.";
-}
+/** Over the list of what stops emails, at the top of the campaign screens, so no agent learns it from silence. */
+export const CANNOT_SEND_LINE = "Emails cannot be sent yet. You can build campaigns and add people now; nothing is sent until this is done:";
+
+/** Each thing that stops emails, as one line of that list; `yours` is what the agent does themselves, in Settings. */
+export const SENDING_PROBLEM_LINES: Record<MarketingProblem, { text: string; yours?: true }> = {
+  no_mailing_address: {
+    text: "Add your mailing address in Settings. The law requires it at the bottom of every marketing email.",
+    yours: true,
+  },
+  email_not_set_up: { text: "The email service is not connected. This is ours to do, not yours." },
+  web_address_not_set_up: {
+    text: "The product's own web address is not set up, so the unsubscribe link in your emails would not work. This is ours to do, not yours.",
+  },
+  link_not_set_up: {
+    text: "The unsubscribe link every email must carry is not set up on the server. This is ours to do, not yours.",
+  },
+};
 
 /** Why a contact cannot get campaign emails (campaignEligibility.emailProblem). */
 export type EmailProblem = "no_email" | "unsubscribed" | "stopped" | "bounced";
@@ -117,6 +125,31 @@ export const JOIN_PROBLEM_WORDS: Record<JoinProblem, string> = {
 
 /** "Ana Ruiz has no email address." */
 export const joinProblemSentence = (name: string, problem: JoinProblem) => `${name} ${JOIN_PROBLEM_WORDS[problem]}.`;
+
+/** What giving a contact a tag, or taking one off, did in one campaign that starts by that tag (lib/campaignStart). */
+export type TagEffect = {
+  campaignId: Id<"dripCampaigns">;
+  campaign: string;
+  tag: string;
+} & (
+  | { is: "started"; firstEmailDue: number | null }
+  | { is: "not_started"; why: JoinProblem | "had_before" | "campaign_off" }
+  /** The tag came off before anything was sent: they are out again, as if never added. */
+  | { is: "taken_out" }
+  /** The tag came off after the first email was started: they stay in. */
+  | { is: "stays" }
+);
+
+/** One of the people the campaign's "Add people" finds (enrollments.toAdd); those in it already are left out. */
+export type PersonToAdd = {
+  _id: Id<"contacts">;
+  name: string;
+  email: string | null;
+  /** Why they cannot be added. */
+  problem: JoinProblem | null;
+  /** They were in this campaign before, so they are never picked for the agent. */
+  before: boolean;
+};
 
 /** The most people added to a campaign in one go. */
 export const PEOPLE_ADD_MAX = 50;
@@ -183,12 +216,18 @@ export const WAITING_WORDS: Record<WaitingProblem, string> = {
   too_long: "their next email was too long to send when last tried; it goes once its template is shorter",
   email_not_set_up: "the email service is not connected",
   link_not_set_up: "the unsubscribe link is not set up on the server",
+  web_address_not_set_up: "the product's own web address is not set up",
   no_mailing_address: "your mailing address is not filled in",
   not_set_up: "the email service did not accept emails from your account when last tried",
 };
 
 /** The whole workspace's problems: the notice at the top of the screen says them, so the waiting line does not. */
-export const WORKSPACE_PROBLEMS: ReadonlySet<WaitingProblem> = new Set(["email_not_set_up", "link_not_set_up", "no_mailing_address"]);
+export const WORKSPACE_PROBLEMS: ReadonlySet<WaitingProblem> = new Set([
+  "email_not_set_up",
+  "link_not_set_up",
+  "web_address_not_set_up",
+  "no_mailing_address",
+]);
 
 /** "email 1", "emails 1 and 2", "emails 1, 2 and 4". */
 export function emailsNamed(numbers: readonly number[]): string {

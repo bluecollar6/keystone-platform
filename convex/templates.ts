@@ -1,7 +1,10 @@
 import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
-import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import type { Doc, Id } from "./_generated/dataModel";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
+import { agentDetails } from "./communications";
+import { canEdit } from "./lib/permissions";
+import { styleOf } from "./personalize";
 import { isGone } from "./lib/campaignEligibility";
 import { fillMergeFields, MERGE_FIELD_SAMPLES, refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
 import {
@@ -150,6 +153,66 @@ export const get = query({
     const template = await ctx.db.get(args.id);
     if (!template || template.organizationId !== org._id) return null;
     return template;
+  },
+});
+
+/** The most of a workspace's team read to find its owner. */
+const TEAM_READ = 500;
+
+/**
+ * Who a campaign's emails are signed by: the workspace's owner, named as in the email window on a contact's page and in
+ * newsletters (communications.agentDetails: Personalize first, then their team record). The daily send and the template
+ * preview both use this one. Null while nobody is on the team yet.
+ */
+export async function campaignAgent(
+  ctx: QueryCtx,
+  org: Doc<"organizations">,
+): Promise<{ clerkUserId: string; name?: string; phone?: string; email?: string } | null> {
+  const team = await ctx.db
+    .query("users")
+    .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+    .take(TEAM_READ);
+  const agent = team.find((one) => one.role === "owner") ?? team[0];
+  return agent ? { clerkUserId: agent.clerkUserId, ...(await agentDetails(ctx, org, agent.clerkUserId)) } : null;
+}
+
+/**
+ * The agent's and the company's fields exactly as a campaign fills them (campaignAgent), so the template preview signs
+ * off with their real name and phone. One nobody has filled in is "".
+ *
+ * Someone who may not edit is never given the phone or the email (the team list does not give them either): those come
+ * back "" and `withheld` says which ones the sent email does carry. `signInEmail`: the email that goes out is the one
+ * the owner signs in with, because Personalize has none; `own` is whether that is the person asking.
+ */
+export const previewAgent = query({
+  args: {},
+  returns: v.object({
+    agentName: v.string(),
+    agentPhone: v.string(),
+    agentEmail: v.string(),
+    companyName: v.string(),
+    withheld: v.object({ phone: v.boolean(), email: v.boolean() }),
+    signInEmail: v.boolean(),
+    own: v.boolean(),
+  }),
+  handler: async (ctx) => {
+    const { identity, org } = await getAuthenticatedOrg(ctx);
+    const member = await getOrgUser(ctx, org._id, identity.subject);
+    const edits = org.ownerId === identity.subject || Boolean(member && canEdit(member.role));
+    const agent = await campaignAgent(ctx, org);
+    const fields = mergeFields({ primaryName: "" }, agent, org);
+    const phone = fields["{{agentPhone}}"];
+    const email = fields["{{agentEmail}}"];
+    const saved = agent && email ? (await styleOf(ctx, org._id, agent.clerkUserId))?.email?.trim() : undefined;
+    return {
+      agentName: fields["{{agentName}}"],
+      agentPhone: edits ? phone : "",
+      agentEmail: edits ? email : "",
+      companyName: fields["{{companyName}}"],
+      withheld: { phone: !edits && phone !== "", email: !edits && email !== "" },
+      signInEmail: edits && email !== "" && saved !== email,
+      own: agent?.clerkUserId === identity.subject,
+    };
   },
 });
 

@@ -1,7 +1,5 @@
 "use node";
 
-import { verifiedEmail } from "./lib/verifiedDomains";
-
 import { v } from "convex/values";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { internal as _internal } from "./_generated/api";
@@ -14,7 +12,8 @@ import { isTransientResendError, sendFailureKind, sendWithRetry, type ResendErro
 import { logger } from "./lib/logger";
 import { MAX_EMAIL_BYTES, prepareMarketingEmail, tooLongForGmail } from "./lib/marketingEmail";
 import { linkKeysFromEnv } from "./lib/unsubscribeToken";
-import { PLATFORM_DOMAIN } from "./lib/platformDomain";
+import { headerName } from "./communications";
+import { senderAddress } from "./lib/marketingReady";
 import { SILENT_STOP } from "./dripProcessor";
 
 /** The most pages (of DUE_PAGE_SIZE) one daily run chains: 50,000 people at 50 a page. */
@@ -142,7 +141,7 @@ export const processDueEnrollments = internalAction({
   },
 });
 
-type PreparedEmail = { from: string; to: string[]; subject: string; html: string; headers: Record<string, string> };
+type PreparedEmail = { from: string; to: string[]; cc?: string[]; replyTo?: string; subject: string; html: string; headers: Record<string, string> };
 /**
  * What the email service made of one email:
  * - "sent": it took it.
@@ -164,7 +163,7 @@ type HandedOver =
  * answers a 409 to a repeat of one it has ("concurrent_idempotent_requests" while it works on it,
  * "invalid_idempotent_request" when the content differs: https://resend.com/docs/api-reference/errors).
  */
-async function handOver(apiKey: string, idempotencyKey: string, email: PreparedEmail): Promise<HandedOver> {
+export async function handOver(apiKey: string, idempotencyKey: string, email: PreparedEmail): Promise<HandedOver> {
   const { Resend } = await import("resend");
   const resend = new Resend(apiKey);
   let unanswered = false;
@@ -295,6 +294,8 @@ async function processOne(ctx: ActionCtx, enrollmentId: string, before: number):
     } else if (data.problem === "email_not_set_up") {
       await ctx.runMutation(internal.dripProcessor.alertDripEmailNotSetUp, { organizationId: data.org._id });
       logger.error(`Drip email for enrollment ${enrollmentId} waits: the email service is not set up (RESEND_API_KEY)`);
+    } else if (data.problem === "web_address_not_set_up") {
+      await ctx.runMutation(internal.dripProcessor.alertDripNoWebAddress, { organizationId: data.org._id });
     } else if (data.problem === "link_not_set_up" || !keys) {
       logger.error(`Drip email for enrollment ${enrollmentId} waits: the unsubscribe link is not set up`);
     }
@@ -318,10 +319,10 @@ async function processOne(ctx: ActionCtx, enrollmentId: string, before: number):
     logger.warn(`Drip email for enrollment ${enrollmentId} waits: longer than ${MAX_EMAIL_BYTES} bytes once prepared`);
     return "too_long";
   }
-  let from = `${data.org.name} <${data.org.subdomain}@mail.${PLATFORM_DOMAIN}>`;
-  if (verifiedEmail(data.org) && data.org.customDomain) {
-    from = `${data.org.name} <noreply@${data.org.customDomain}>`;
-  }
+  // The name as Compose writes it: without the characters that mean something in a sender line ("Smith, Jones Realty").
+  // A workspace name made only of those is left out: the agent's name, else the address alone.
+  const senderName = headerName(data.org.name) || headerName(data.agent?.name);
+  const from = senderName ? `${senderName} <${senderAddress(data.org)}>` : senderAddress(data.org);
   const email: PreparedEmail = { from, to: [recipientEmail], subject, html: ready.html, headers: ready.headers };
 
   // The last gate and the mark, just before it is handed over (startDripSend says what each answer means).

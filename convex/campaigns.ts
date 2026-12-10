@@ -12,7 +12,9 @@ import {
   campaignVersion,
   stepsProblem,
 } from "./lib/campaignText";
-import { marketingProblem } from "./lib/marketingReady";
+import { campaignStartingFrom, startingTag } from "./lib/campaignStart";
+import { marketingProblem, marketingProblems } from "./lib/marketingReady";
+import { settleAfterClosing } from "./dripProcessor";
 
 export const STEP_TEMPLATE_NOT_HERE =
   "A step uses a template that is not in this workspace (it may have been deleted). Choose another template for that step.";
@@ -109,6 +111,23 @@ export const sendingProblem = query({
   },
 });
 
+/** Everything that stops them, not only the first: the notice at the top of the campaign screens lists it all. */
+export const sendingProblems = query({
+  args: {},
+  handler: async (ctx) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    return marketingProblems(org);
+  },
+});
+
+/** The starting tag to save: one tag, or none, and not one that another campaign starts from already. */
+async function tagToStart(ctx: MutationCtx, organizationId: Id<"organizations">, typed: string, self?: Id<"dripCampaigns">) {
+  const tag = startingTag(typed);
+  const other = tag === undefined ? null : await campaignStartingFrom(ctx, organizationId, tag, self);
+  if (other) throw new Error(`The tag "${tag}" already starts the campaign "${other.name}". One tag starts one campaign.`);
+  return tag;
+}
+
 /**
  * Create a new drip campaign. It starts off: nothing is sent until it is turned on.
  */
@@ -130,7 +149,7 @@ export const create = mutation({
     return await ctx.db.insert("dripCampaigns", {
       organizationId: org._id,
       name: args.name.trim(),
-      triggerTag: args.triggerTag,
+      triggerTag: args.triggerTag === undefined ? undefined : await tagToStart(ctx, org._id, args.triggerTag),
       steps: args.steps,
       isActive: false,
       createdAt: Date.now(),
@@ -162,7 +181,8 @@ export const update = mutation({
 
     const patch: Partial<Doc<"dripCampaigns">> = {};
     if (args.name !== undefined) patch.name = args.name.trim();
-    if (args.triggerTag !== undefined) patch.triggerTag = args.triggerTag;
+    // Empty takes the starting tag off. Nobody is added by choosing one: only a tag given to a contact after this does.
+    if (args.triggerTag !== undefined) patch.triggerTag = await tagToStart(ctx, org._id, args.triggerTag, args.id);
     if (args.steps !== undefined) patch.steps = args.steps;
     await ctx.db.patch(args.id, patch);
   },
@@ -236,9 +256,12 @@ const stillInWords = (people: number, more: boolean) =>
  * batches and the campaign last ({ done: false }), and meanwhile it reads as gone everywhere (deletingAt): off the
  * list, and not to be opened, changed, turned on or added to. A batch that finds someone still in it (newer than the
  * records checked here) stops and puts the campaign back, turned off, and the agent is told.
+ *
+ * `takeOut`: the agent was told how many people are in it and chose to take everyone out and delete, so nobody in it
+ * stops the delete. An email already on its way to one of them is still settled in their history.
  */
 export const remove = mutation({
-  args: { id: v.id("dripCampaigns") },
+  args: { id: v.id("dripCampaigns"), takeOut: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<{ done: boolean }> => {
     const { org } = await getWritableOrg(ctx);
     const campaign = await ownedCampaign(ctx, org._id, args.id);
@@ -246,22 +269,31 @@ export const remove = mutation({
       .query("dripEnrollments")
       .withIndex("by_campaignId", (q) => q.eq("campaignId", args.id))
       .take(REMOVE_RECORDS_MAX + 1);
-    const people = records.filter((record) => stillIn(campaign, record)).length;
-    if (people > 0) throw new Error(stillInWords(people, records.length > REMOVE_RECORDS_MAX));
+    const people = new Set(records.filter((record) => stillIn(campaign, record)).map((record) => record.contactId)).size;
+    if (people > 0 && !args.takeOut) throw new Error(stillInWords(people, records.length > REMOVE_RECORDS_MAX));
     if (records.length > REMOVE_RECORDS_MAX) {
       await ctx.db.patch(args.id, { isActive: false, deletingAt: Date.now() });
-      await ctx.scheduler.runAfter(0, internal.campaigns.removeInBatches, { campaignId: args.id });
+      await ctx.scheduler.runAfter(0, internal.campaigns.removeInBatches, {
+        campaignId: args.id,
+        ...(args.takeOut ? { takeOut: true } : {}),
+      });
       return { done: false };
     }
-    for (const record of records) await ctx.db.delete(record._id);
+    for (const record of records) await removeRecord(ctx, campaign, record);
     await ctx.db.delete(args.id);
     return { done: true };
   },
 });
 
+/** One person's record goes with its campaign; for someone still in it, an email left without an answer is settled first. */
+async function removeRecord(ctx: MutationCtx, campaign: Doc<"dripCampaigns">, record: Doc<"dripEnrollments">) {
+  if (stillIn(campaign, record)) await settleAfterClosing(ctx, record);
+  await ctx.db.delete(record._id);
+}
+
 /** One batch of a large campaign's delete (see remove). */
 export const removeInBatches = internalMutation({
-  args: { campaignId: v.id("dripCampaigns") },
+  args: { campaignId: v.id("dripCampaigns"), takeOut: v.optional(v.boolean()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const campaign = await ctx.db.get(args.campaignId);
@@ -272,7 +304,7 @@ export const removeInBatches = internalMutation({
       .query("dripEnrollments")
       .withIndex("by_campaignId", (q) => q.eq("campaignId", args.campaignId))
       .take(PEOPLE_BATCH);
-    if (batch.some((record) => stillIn(campaign, record))) {
+    if (!args.takeOut && batch.some((record) => stillIn(campaign, record))) {
       const at = Date.now();
       await ctx.db.patch(args.campaignId, { deletingAt: undefined });
       // It was turned off by the delete: the people still in it keep the wait they had left.
@@ -286,7 +318,7 @@ export const removeInBatches = internalMutation({
       });
       return null;
     }
-    for (const record of batch) await ctx.db.delete(record._id);
+    for (const record of batch) await removeRecord(ctx, campaign, record);
     if (batch.length < PEOPLE_BATCH) {
       await ctx.db.delete(args.campaignId);
       return null;

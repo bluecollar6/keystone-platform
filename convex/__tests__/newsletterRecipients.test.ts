@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
+import { REPLIES_TO, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv, newsletterReaches } from "./helpers.test";
+
+// The product's own web address is set up, so its unsubscribe links are real (lib/marketingReady).
+vi.mock("../lib/platformDomain", async (original) => ({ ...(await original<object>()), PLATFORM_DOMAIN: "platform.test" }));
 
 // A deployment ready to send marketing email: the unsubscribe link secret, the site URL and the email service
 // are set. Nothing can reach the network: these tests only schedule.
@@ -102,14 +105,14 @@ describe("newsletters: people named one by one belong to the workspace", () => {
     const id = await storedNewsletter(t, a, [ids.ann, ids.bob, ids.deleted, ids.stopped, ids.noEmail, ids.ann]);
     expect(await asA.mutation(api.newsletters.schedule, { id, scheduledAt: Date.now() + 60_000 })).toEqual({ recipientCount: 1 });
 
-    const recipients = await t.query(internal.newsletters.getRecipients, {
+    const recipients = (await newsletterReaches(t, {
       organizationId: a,
       recipientFilter: "manual",
       recipientContactIds: [ids.ann, ids.bob, ids.deleted, ids.stopped, ids.noEmail, ids.ann],
-    });
+    })).recipients;
     expect(recipients.map((c: { primaryName: string }) => c.primaryName)).toEqual(["Ann Own"]);
 
-    const only = await t.query(internal.newsletters.getRecipients, { organizationId: a, recipientFilter: "manual", recipientContactIds: [ids.bob] });
+    const only = (await newsletterReaches(t, { organizationId: a, recipientFilter: "manual", recipientContactIds: [ids.bob] })).recipients;
     expect(only).toEqual([]);
   });
 
@@ -117,13 +120,66 @@ describe("newsletters: people named one by one belong to the workspace", () => {
     const { t, a, asA } = await seeded();
     for (const recipientFilter of ["tags", "all"] as const) {
       const names = (
-        await t.query(internal.newsletters.getRecipients, { organizationId: a, recipientFilter, recipientTags: ["Buyer"] })
+        (await newsletterReaches(t, { organizationId: a, recipientFilter, recipientTags: ["Buyer"] })).recipients
       ).map((c: { primaryName: string }) => c.primaryName);
       expect(names).toEqual(["Ann Own"]);
       expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter, recipientTags: ["Buyer"] })).toEqual({ count: 1, more: false });
     }
-    const tagged = await asA.mutation(api.newsletters.create, { name: "Buyers", subject: "Buyers" });
+    const tagged = await asA.mutation(api.newsletters.create, { name: "Buyers", subject: "Buyers", body: "<p>Hi</p>" });
     await asA.mutation(api.newsletters.update, { id: tagged, recipientFilter: "tags", recipientTags: ["Buyer"] });
-    expect(await asA.mutation(api.newsletters.schedule, { id: tagged })).toEqual({ recipientCount: 1 });
+    expect(await asA.mutation(api.newsletters.schedule, { id: tagged, scheduledAt: Date.now() + 60_000 })).toEqual({ recipientCount: 1 });
+  });
+});
+
+describe("newsletters: a missing choice of who gets it is nobody, never everyone", () => {
+  // Each as a direct call, or a draft saved before this, could leave it.
+  const MISSING = [
+    [{}, "Choose who gets this newsletter first."],
+    [{ recipientFilter: "tags" as const }, "Choose at least one tag first, or choose All contacts."],
+    [{ recipientFilter: "tags" as const, recipientTags: [] }, "Choose at least one tag first, or choose All contacts."],
+    [{ recipientFilter: "manual" as const }, "Choose at least one person first."],
+    [{ recipientFilter: "manual" as const, recipientContactIds: [] }, "Choose at least one person first."],
+    // Tags left over from another choice do not count as one.
+    [{ recipientTags: ["Buyer"] }, "Choose who gets this newsletter first."],
+  ] as const;
+
+  it("counts nobody, refuses to send or schedule and says why, and a send already due reaches nobody", async () => {
+    const { t, a, ids, asA } = await seeded();
+    // "All contacts" still reaches the one person who can get it, so nobody below is not just an empty workspace.
+    expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" })).toEqual({ count: 1, more: false });
+    for (const [saved, why] of MISSING) {
+      const choice = { ...saved, recipientTags: "recipientTags" in saved ? [...saved.recipientTags] : undefined,
+        recipientContactIds: "recipientContactIds" in saved ? [...saved.recipientContactIds] : undefined };
+      const id = await t.run((ctx) =>
+        ctx.db.insert("newsletters", { organizationId: a, name: "N", subject: "S", body: "<p>Hi</p>", status: "draft", createdAt: 1, ...choice }),
+      );
+      expect(await asA.query(api.newsletters.getSendCount, { id })).toEqual({ count: 0, more: false });
+      await expect(asA.mutation(api.newsletters.schedule, { id })).rejects.toThrow(why);
+      await expect(asA.mutation(api.newsletters.schedule, { id, scheduledAt: Date.now() + 60_000 })).rejects.toThrow(why);
+      expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("draft");
+      expect((await newsletterReaches(t, { organizationId: a, ...choice })).recipients).toEqual([]);
+      // One already sending when it was saved so: nothing is handed to the email service.
+      await t.run((ctx) => ctx.db.patch(id, { status: "sending", sendStartedAt: Date.now(), replyTo: REPLIES_TO }));
+      await t.action(internal.newsletterActions.sendNewsletter, { newsletterId: id });
+      expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ status: "failed", failedReason: "no_recipients" });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(ids.ann).toBeTruthy();
+  });
+
+  it("a new draft keeps who was chosen, through to the send, and its names are checked like an edit's", async () => {
+    const { t, a, ids, asA } = await seeded();
+    await t.run((ctx) =>
+      ctx.db.insert("contacts", { organizationId: a, primaryName: "Sal Seller", primaryEmail: "sal@example.com", tags: ["Seller"], createdAt: 0 }),
+    );
+    const make = (choice: object) => asA.mutation(api.newsletters.create, { name: "N", subject: "S", body: "<p>Hi</p>", ...choice });
+    const stored = async (id: Id<"newsletters">) => await t.run((ctx) => ctx.db.get(id));
+    const tagged = await make({ recipientFilter: "tags", recipientTags: ["Seller"] });
+    expect(await stored(tagged)).toMatchObject({ recipientFilter: "tags", recipientTags: ["Seller"] });
+    expect(await asA.mutation(api.newsletters.schedule, { id: tagged, scheduledAt: Date.now() + 60_000 })).toEqual({ recipientCount: 1 });
+    const everyone = await make({ recipientFilter: "all" });
+    expect(await asA.mutation(api.newsletters.schedule, { id: everyone, scheduledAt: Date.now() + 60_000 })).toEqual({ recipientCount: 2 });
+    expect((await stored(await make({ recipientFilter: "manual", recipientContactIds: [ids.ann, ids.ann] })))?.recipientContactIds).toEqual([ids.ann]);
+    await expect(make({ recipientFilter: "manual", recipientContactIds: [ids.bob] })).rejects.toThrow("Some of those people are not in your contacts");
   });
 });
