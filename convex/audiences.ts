@@ -129,36 +129,6 @@ export const previewMatches = query({
 });
 
 /**
- * Get contacts matching a segment for export.
- */
-export const getExportContacts = query({
-  args: {
-    segmentId: v.id("audienceSegments"),
-  },
-  handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
-    const segment = await ctx.db.get(args.segmentId);
-    if (!segment || segment.organizationId !== org._id) {
-      throw new Error("Segment not found");
-    }
-
-    const contacts = await getMatchingContacts(ctx, org._id, segment.filters);
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return contacts.map((c: any) => ({
-      email: c.primaryEmail ?? "",
-      phone: c.primaryPhone ?? "",
-      firstName: c.primaryName.split(" ")[0] ?? "",
-      lastName: c.primaryName.split(" ").slice(1).join(" ") ?? "",
-      city: c.mailingAddress?.city ?? "",
-      state: c.mailingAddress?.state ?? "",
-      zip: c.mailingAddress?.zip ?? "",
-      country: "US",
-    }));
-  },
-});
-
-/**
  * Mark segment as exported and update timestamp.
  */
 export const markExported = mutation({
