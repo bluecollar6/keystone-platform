@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import {
@@ -262,6 +262,51 @@ describe("a stop belongs to the number", () => {
     await tick(t, orgA, "his@example.test", "239-555-0164");
     expect(await contactByEmail(t, "hers@example.test")).toMatchObject({ smsConsent: "revoked", smsConsentAt: 5 });
     expect((await contactByEmail(t, "his@example.test"))?.smsConsent).toBe("granted");
+  });
+
+  it("the backfill keeps every older stop by its number, deleted contacts too, once, since the first; running it again changes nothing", async () => {
+    const { t, orgA, orgB } = await twoOrgs();
+    const made = (organizationId: Id<"organizations">, name: string, fields: Record<string, unknown>) =>
+      createTestContact(t, organizationId, { primaryName: name }).then(async (id) => {
+        await t.run((ctx) => ctx.db.patch(id, fields));
+        return id;
+      });
+    const couple = { primaryPhone: "239-555-0101", spousePhone: "239-555-0102 x7", smsConsent: "revoked" };
+    const gone = await made(orgA, "Gone", { ...couple, deletedAt: 1 });
+    const texted = await made(orgA, "Texted", { primaryPhone: "239-555-0103", spousePhone: "239-555-0104", smsConsent: "granted" });
+    const theirs = await made(orgB, "Theirs", { primaryPhone: "239-555-0105", smsConsent: "granted" });
+    await t.run(async (ctx) => {
+      const add = (organizationId: Id<"organizations">, contactId: Id<"contacts">, fields: { action: "granted" | "revoked"; source: "contact_form" | "stop_reply" | "agent_removed"; phone?: string; createdAt: number }) =>
+        ctx.db.insert("consentRecords", { organizationId, contactId, channel: "sms", ...fields });
+      await add(orgA, gone, { action: "revoked", source: "agent_removed", createdAt: 10 });
+      await add(orgA, texted, { action: "revoked", source: "stop_reply", phone: "+12395550103", createdAt: 30 });
+      await add(orgA, texted, { action: "revoked", source: "stop_reply", phone: "+12395550103", createdAt: 20 });
+      // Ticked again under the old code: the tick does not undo the stop.
+      await add(orgA, texted, { action: "granted", source: "contact_form", phone: "239-555-0103", createdAt: 40 });
+      await add(orgB, theirs, { action: "granted", source: "contact_form", phone: "239-555-0105", createdAt: 5 });
+      // More than one page of them.
+      for (let at = 0; at < 120; at++) await add(orgB, theirs, { action: "granted", source: "contact_form", phone: "239-555-0105", createdAt: at });
+      // This one was kept since, with a later date.
+      await ctx.db.insert("smsStops", { organizationId: orgA, phoneKey: "2395550101", stoppedAt: 99, source: "stop_reply" });
+    });
+    const run = async () => {
+      vi.useFakeTimers();
+      try {
+        await t.mutation(internal.consent.backfillNumberStops, { cursor: null });
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+      } finally {
+        vi.useRealTimers();
+      }
+      const rows = await t.run((ctx) => ctx.db.query("smsStops").collect());
+      return rows.map((row) => [row.organizationId === orgA, row.phoneKey, row.stoppedAt, row.source]).sort();
+    };
+    const kept = [
+      [true, "2395550101", 10, "agent_removed"],
+      [true, "2395550102", 10, "agent_removed"],
+      [true, "2395550103", 20, "stop_reply"],
+    ];
+    expect(await run()).toEqual(kept);
+    expect(await run()).toEqual(kept);
   });
 });
 

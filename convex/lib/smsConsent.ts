@@ -53,7 +53,7 @@ function stopKey(phone: string): string {
   return isExtensionOf(base, phone) ? base : digits;
 }
 
-/** Keep that this number asked for no texts, once; a later stop of the same number changes nothing. */
+/** Keep that this number asked for no texts, once, since the first time it did. */
 export async function recordNumberStop(
   ctx: MutationCtx,
   organizationId: Id<"organizations">,
@@ -68,6 +68,17 @@ export async function recordNumberStop(
     .withIndex("by_organizationId_and_phoneKey", (q) => q.eq("organizationId", organizationId).eq("phoneKey", phoneKey))
     .first();
   if (!kept) await ctx.db.insert("smsStops", { organizationId, phoneKey, stoppedAt: at, source });
+  else if (at < kept.stoppedAt) await ctx.db.patch(kept._id, { stoppedAt: at, source });
+}
+
+/** The numbers one stop was about: the one that texted STOP, or both of the contact's when the agent stopped them. */
+export async function recordNumbersOfStop(ctx: MutationCtx, record: Doc<"consentRecords">) {
+  if (record.action !== "revoked") return;
+  const source = record.source === "agent_removed" ? "agent_removed" : "stop_reply";
+  const contact = record.phone ? null : await ctx.db.get(record.contactId);
+  for (const phone of [record.phone, contact?.primaryPhone, contact?.spousePhone]) {
+    if (phone) await recordNumberStop(ctx, record.organizationId, phone, source, record.createdAt);
+  }
 }
 
 /** The most contacts per phone index, and records of each, looked at for a stop from before smsStops. */
@@ -116,6 +127,17 @@ async function numberStoppedAt(ctx: QueryCtx, organizationId: Id<"organizations"
     }
   }
   return null;
+}
+
+/** Whether either phone on this contact asked for no texts, on this contact or anywhere else in the workspace. */
+export async function aPhoneStopped(
+  ctx: QueryCtx,
+  contact: Pick<Doc<"contacts">, "organizationId" | "primaryPhone" | "spousePhone">,
+): Promise<boolean> {
+  for (const phone of [contact.primaryPhone, contact.spousePhone]) {
+    if (phone && (await numberStoppedAt(ctx, contact.organizationId, phone)) !== null) return true;
+  }
+  return false;
 }
 
 /** The phones on a contact that asked for no texts. */

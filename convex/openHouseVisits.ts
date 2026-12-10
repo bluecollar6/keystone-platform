@@ -7,6 +7,7 @@ import { contactMatchKeys, contactPhoneKey } from "./lib/contactMatchKeys";
 import { tagsAsChanged } from "./lib/tagChanges";
 import { OPEN_HOUSE_TAG } from "./lib/tagText";
 import { carryEmailStop } from "./lib/emailOptOut";
+import { aPhoneStopped } from "./lib/smsConsent";
 import {
   OPEN_HOUSE_HELD_STEP,
   OPEN_HOUSE_VISITS_MAX,
@@ -118,10 +119,11 @@ async function holdersOf(ctx: MutationCtx, organizationId: Id<"organizations">, 
 
 /**
  * Whether this contact agreed to texts, in the same order of reasons as smsBlockReason (convex/lib/smsConsent.ts).
- * Whether the workspace can text at all is said once for the whole list (textingSetUp).
+ * Never "agreed" when a phone of theirs asked to stop, wherever in the workspace it did. Whether the workspace can
+ * text at all is said once for the whole list (textingSetUp).
  */
-function texting(contact: Doc<"contacts">): VisitorTexting {
-  if (contact.smsConsent === "revoked") return "askedNot";
+async function texting(ctx: QueryCtx, contact: Doc<"contacts">): Promise<VisitorTexting> {
+  if (contact.smsConsent === "revoked" || (await aPhoneStopped(ctx, contact))) return "askedNot";
   if (contact.unsubscribed) return "marketingStopped";
   if (contact.smsConsent !== "granted") return "notAgreed";
   return "agreed";
@@ -193,7 +195,7 @@ export const list = query({
           phone: contact.primaryPhone ?? null,
           sheetEmail: differentEmail(visit.sheetEmail, contact),
           sheetPhone: differentPhone(visit.sheetPhone, contact),
-          texting: texting(contact),
+          texting: await texting(ctx, contact),
         };
       }),
     );

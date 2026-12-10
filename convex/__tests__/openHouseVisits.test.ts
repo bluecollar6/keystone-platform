@@ -629,6 +629,18 @@ describe("open house visitors: who may see and change them", () => {
     await t.run((ctx) => ctx.db.patch(orgA, { twilio10dlcStatus: "approved" }));
     expect((await listed()).textingSetUp).toBe(true);
   });
+
+  it("never says agreed for someone whose number asked to stop on another contact", async () => {
+    const { t, orgA, house, owner } = await setup();
+    for (const name of ["First", "Second"]) {
+      const id = await createTestContact(t, orgA, { primaryName: name, primaryEmail: `${name.toLowerCase()}@example.com`, primaryPhone: "239-555-0150" });
+      await t.run((ctx) => ctx.db.patch(id, { smsConsent: "granted" }));
+      await owner.mutation(api.openHouseVisits.addFromPaper, { propertyId: house, ...visitor(name, `${name.toLowerCase()}@example.com`) });
+      if (name === "First") await owner.mutation(api.consent.stopTexting, { contactId: id });
+    }
+    const list = await owner.query(api.openHouseVisits.list, { propertyId: house });
+    expect(Object.fromEntries(list.visitors.map((one) => [one.name, one.texting]))).toEqual({ First: "askedNot", Second: "askedNot" });
+  });
 });
 
 describe("open house visitors: \"First open house held\" ticks itself, once", () => {

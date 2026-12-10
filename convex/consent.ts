@@ -1,7 +1,8 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { revokeSmsConsent, smsBlockReason, stoppedNumbers } from "./lib/smsConsent";
+import { recordNumbersOfStop, revokeSmsConsent, smsBlockReason, stoppedNumbers } from "./lib/smsConsent";
 import { smsConsentDisclosure } from "../src/lib/sms-consent";
 
 /**
@@ -81,5 +82,26 @@ export const stopTexting = mutation({
       detail: args.reason,
     });
     return null;
+  },
+});
+
+/**
+ * One-time backfill of smsStops from the record of every stop made before that
+ * table, in every workspace, deleted contacts included. Run once after deploy with
+ * `{ cursor: null }`; it goes on by itself, 100 records at a time, until it has
+ * been through them all. Safe to run again: each number keeps one row, with its
+ * first stop's date. It changes no contact and sends nothing.
+ */
+export const backfillNumberStops = internalMutation({
+  args: { cursor: v.union(v.null(), v.string()) },
+  returns: v.object({ stops: v.number(), isDone: v.boolean() }),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query("consentRecords").paginate({ cursor, numItems: 100 });
+    const stops = page.page.filter((record) => record.action === "revoked");
+    for (const record of stops) await recordNumbersOfStop(ctx, record);
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.consent.backfillNumberStops, { cursor: page.continueCursor });
+    }
+    return { stops: stops.length, isDone: page.isDone };
   },
 });
