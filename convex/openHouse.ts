@@ -7,6 +7,7 @@ import { contactNameFields } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
 import { tagsAsChanged } from "./lib/tagChanges";
 import { OPEN_HOUSE_TAG } from "./lib/tagText";
+import { OPEN_HOUSE_EMAIL_WORDING, recordEmailAgreement } from "./lib/emailConsent";
 import { carryEmailStop } from "./lib/emailOptOut";
 import { dueAt, joinProblem } from "./lib/campaignEligibility";
 
@@ -129,6 +130,20 @@ export const storeRegistration = internalMutation({
       // An address that already asked to stop stays stopped, so no campaign enrolment below.
       await carryEmailStop(ctx, contactId, null);
       contact = await ctx.db.get(contactId);
+    }
+
+    // The marketing email box, ticked: recorded with its words, for the address they typed. It marks the contact
+    // only when that is its main email, and never lifts a stop (lib/emailConsent).
+    if (contact && args.marketingConsent === true) {
+      await recordEmailAgreement(ctx, {
+        organizationId: args.organizationId,
+        contactId: contact._id,
+        address: email,
+        source: "open_house_form",
+        wording: OPEN_HOUSE_EMAIL_WORDING,
+        pageUrl: args.pageUrl,
+        userAgent: args.userAgent,
+      });
     }
 
     if (contact && args.smsConsent === true) {
