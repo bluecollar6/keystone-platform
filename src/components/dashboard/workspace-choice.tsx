@@ -3,8 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useOrganizationList } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
+import { openPage } from "@/lib/open-page";
 
 const LISTS = { userMemberships: { infinite: true, pageSize: 50 }, userInvitations: { infinite: true, pageSize: 50 } } as const;
+/** How long the sign-in service is waited for before the person is given a way on. */
+const ANSWER_MS = 10_000;
 
 /**
  * Shown to someone signed in with no workspace open, before they are ever offered a new one: the workspace they
@@ -13,8 +16,10 @@ const LISTS = { userMemberships: { infinite: true, pageSize: 50 }, userInvitatio
  */
 export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpening: () => void }) {
   const { isLoaded, setActive, userMemberships, userInvitations } = useOrganizationList(LISTS);
-  const [busy, setBusy] = useState(false);
+  /** The one being joined or opened. */
+  const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
+  const [waitedOut, setWaitedOut] = useState(false);
   const started = useRef(false);
   const joined = useRef(new Set<string>());
 
@@ -24,6 +29,14 @@ export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpe
   const invited = ready ? (userInvitations.data ?? []) : [];
   const nothing = ready && mine.length === 0 && invited.length === 0;
   const only = ready && mine.length === 1 && invited.length === 0 ? mine[0].organization.id : null;
+
+  // The sign-in service may never answer. An answer that still comes later is used as usual.
+  const waiting = !ready && !failed;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setWaitedOut(true), ANSWER_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
 
   async function go(id: string, accept?: () => Promise<unknown>) {
     onOpening();
@@ -36,11 +49,11 @@ export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpe
       await setActive?.({ organization: id });
     } catch {
       setProblem("The workspace could not be opened. Please try again.");
-      setBusy(false);
+      setBusy(null);
     }
   }
   function open(id: string, accept?: () => Promise<unknown>) {
-    setBusy(true);
+    setBusy(id);
     setProblem("");
     void go(id, accept);
   }
@@ -52,12 +65,14 @@ export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpe
     else if (only) void Promise.resolve(only).then((id) => go(id));
   });
 
-  if (failed) {
+  if (failed || (waiting && waitedOut)) {
+    // With no answer at all, asking again would only wait behind the same question: the page is loaded afresh.
+    const again = () => (failed ? void Promise.all([userMemberships.revalidate?.(), userInvitations.revalidate?.()]) : openPage(window.location.pathname));
     return (
       <div className="mx-auto max-w-lg space-y-4 p-6">
         <p role="alert">We could not check whether you already have a workspace, or have been invited to one.</p>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void Promise.all([userMemberships.revalidate?.(), userInvitations.revalidate?.()])}>Try again</Button>
+          <Button onClick={again}>Try again</Button>
           <Button variant="outline" onClick={onNew}>Start a new workspace</Button>
         </div>
       </div>
@@ -70,21 +85,21 @@ export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpe
       <ul className="space-y-3">
         {invited.map((one) => (
           <li key={one.id}>
-            <Button className="h-auto min-h-10 w-full whitespace-normal py-2" disabled={busy} onClick={() => open(one.publicOrganizationData.id, () => one.accept())}>
-              Join {one.publicOrganizationData.name}
+            <Button className="h-auto min-h-10 w-full whitespace-normal py-2" disabled={busy !== null} onClick={() => open(one.publicOrganizationData.id, () => one.accept())}>
+              {busy === one.publicOrganizationData.id ? "Joining…" : `Join ${one.publicOrganizationData.name}`}
             </Button>
           </li>
         ))}
         {mine.map((one) => (
           <li key={one.id}>
-            <Button variant="outline" className="h-auto min-h-10 w-full whitespace-normal py-2" disabled={busy} onClick={() => open(one.organization.id)}>
-              Open {one.organization.name}
+            <Button variant="outline" className="h-auto min-h-10 w-full whitespace-normal py-2" disabled={busy !== null} onClick={() => open(one.organization.id)}>
+              {busy === one.organization.id ? "Opening…" : `Open ${one.organization.name}`}
             </Button>
           </li>
         ))}
       </ul>
       {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
-      <Button variant="ghost" disabled={busy} onClick={onNew}>Start a new workspace instead</Button>
+      <Button variant="ghost" disabled={busy !== null} onClick={onNew}>Start a new workspace instead</Button>
     </div>
   );
 }

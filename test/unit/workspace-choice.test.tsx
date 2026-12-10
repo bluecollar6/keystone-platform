@@ -13,17 +13,22 @@ const state = vi.hoisted(() => ({
   invitations: {} as Record<string, unknown>,
   setActive: vi.fn(),
   replace: vi.fn(),
+  /** Whether the sign-in service has loaded at all. */
+  loaded: true,
+  openPage: vi.fn(),
 }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ isSignedIn: true, userId: "user_me", orgId: state.orgId }),
-  useOrganizationList: () => ({ isLoaded: true, setActive: state.setActive, userMemberships: state.memberships, userInvitations: state.invitations }),
+  useOrganizationList: () => ({ isLoaded: state.loaded, setActive: state.setActive, userMemberships: state.memberships, userInvitations: state.invitations }),
 }));
+vi.mock("@/lib/open-page", () => ({ openPage: state.openPage }));
 const router = { replace: state.replace };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => state.path }));
 vi.mock("convex/react", () => ({ useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }), useQuery: () => state.org }));
 
 beforeEach(() => {
-  Object.assign(state, { orgId: null, path: "/dashboard", org: null, memberships: list(), invitations: list() });
+  Object.assign(state, { orgId: null, path: "/dashboard", org: null, memberships: list(), invitations: list(), loaded: true });
+  state.openPage.mockReset();
   state.setActive.mockReset().mockResolvedValue(undefined);
   state.replace.mockReset();
 });
@@ -86,6 +91,7 @@ it("an invited person is offered to join, right where sign-up leaves them, and j
   render(guard());
   expect(screen.queryByText("The page")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Join Reyes Realty" }));
+  expect(screen.getByRole("button", { name: "Joining…" })).toBeDisabled();
   await waitFor(() => expect(state.setActive).toHaveBeenCalledWith({ organization: "org_a" }));
   expect(invited.accept.mock.invocationCallOrder[0]).toBeLessThan(state.setActive.mock.invocationCallOrder[0]);
 });
@@ -109,10 +115,10 @@ it("joined but not opened: trying again opens it, and does not use the invitatio
   state.invitations = list([invited]);
   state.setActive.mockRejectedValueOnce(new Error("offline"));
   render(guard());
-  const join = screen.getByRole("button", { name: "Join Reyes Realty" });
-  fireEvent.click(join);
+  const join = () => screen.getByRole("button", { name: "Join Reyes Realty" });
+  fireEvent.click(join());
   expect(await screen.findByRole("alert")).toHaveTextContent("The workspace could not be opened. Please try again.");
-  fireEvent.click(join);
+  fireEvent.click(join());
   await waitFor(() => expect(state.setActive).toHaveBeenCalledTimes(2));
   expect(invited.accept).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("alert")).toBeNull();
@@ -139,6 +145,27 @@ it("decides nothing while the lists load, and says so when they cannot be read",
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(failed.revalidate).toHaveBeenCalled();
   expect(state.replace).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["the lists never come", true],
+  ["the sign-in service itself never loads", false],
+])("a way on after ten seconds when %s; an answer that still comes is used", async (_, loaded) => {
+  vi.useFakeTimers();
+  Object.assign(state, { loaded, memberships: list([], { isLoading: true }), invitations: list([], { isLoading: true }) });
+  const { rerender } = render(guard());
+  await act(async () => void vi.advanceTimersByTime(9_000));
+  expect(screen.getByRole("status")).toHaveTextContent("Loading your workspace…");
+  await act(async () => void vi.advanceTimersByTime(1_000));
+  expect(screen.getByRole("alert")).toHaveTextContent("We could not check whether you already have a workspace");
+  expect(screen.getByRole("button", { name: "Start a new workspace" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(state.openPage).toHaveBeenCalledWith(window.location.pathname);
+  Object.assign(state, { loaded: true, memberships: list([member("org_a", "Reyes Realty")]), invitations: list() });
+  rerender(guard());
+  await act(async () => undefined);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(state.setActive).toHaveBeenCalledWith({ organization: "org_a" });
 });
 
 it("someone in another person's workspace is never shown its onboarding; the owner is", () => {
