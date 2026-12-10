@@ -93,6 +93,25 @@ export const canStartWorkspace = query({
   },
 });
 
+/**
+ * The other workspaces this person owns and never finished setting up, as the sign-in service's ids, oldest first:
+ * Settings, Team offers to finish one before starting another.
+ */
+export const unfinishedWorkspaces = query({
+  args: {},
+  returns: v.array(v.string()),
+  handler: async (ctx) => {
+    const { identity, org } = await getAuthenticatedOrg(ctx);
+    const owned = await ctx.db
+      .query("organizations")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", identity.subject))
+      .take(WORKSPACES_OWNED_MAX);
+    return owned
+      .filter((one) => one._id !== org._id && one.status !== "canceled" && one.onboardingCompletedAt === undefined)
+      .map((one) => one.clerkOrgId);
+  },
+});
+
 async function pickFreeSubdomain(
   ctx: MutationCtx,
   desired: string

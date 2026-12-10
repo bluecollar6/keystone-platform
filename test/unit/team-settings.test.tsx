@@ -392,7 +392,7 @@ describe("other workspaces", () => {
     render(<TeamPage />);
     expect(screen.getByText(/changes in Personalize that are not saved. Save them first/)).toBeInTheDocument();
     const dialog = await ask();
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("It starts empty, and nothing from Reyes Realty is copied into it. You stay in Reyes Realty and can go back to it from Settings, Team.");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("It starts empty, with its own 14-day free trial, and nothing from Reyes Realty is copied into it. You stay in Reyes Realty and can go back to it from Settings, Team.");
     expect(state.calls).toEqual([]);
     fireEvent.click(dialog.getByRole("button", { name: "Start my workspace" }));
     await waitFor(() => expect(state.calls).toEqual([

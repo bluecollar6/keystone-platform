@@ -16,7 +16,7 @@ export const ACCESS_CHOICES: ReadonlyArray<{ access: Access; label: string; mean
   {
     access: "look",
     label: "Can only look",
-    means: "Can see everything in the workspace, including clients' details. The only thing they can change is their own style in Personalize.",
+    means: "Can see everything in the workspace, including clients' details. The only thing they can change is their own style.",
   },
 ];
 const LABELS: Record<Access, string> = { admin: "Admin", edit: "Can edit", look: "Can only look" };

@@ -116,7 +116,7 @@ export function OtherWorkspaces({ here, owns }: { here: { id: string; name: stri
           <AlertDialogHeader>
             <AlertDialogTitle>Start a workspace of your own?</AlertDialogTitle>
             <AlertDialogDescription>
-              It starts empty, and nothing from {here.name} is copied into it. You stay in {here.name} and can go back to it from Settings, Team.
+              It starts empty, with its own 14-day free trial, and nothing from {here.name} is copied into it. You stay in {here.name} and can go back to it from Settings, Team.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}

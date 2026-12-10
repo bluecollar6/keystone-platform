@@ -315,6 +315,23 @@ it("someone who owns the most workspaces one person can is told so before anothe
   const another = t.withIdentity(makeIdentity("org_fourth", "user_agent"));
   await expect(another.mutation(api.organizations.bootstrapFromIdentity, { name: "Fourth" })).rejects.toThrow(OWNS_THE_MOST);
   await expect(t.query(api.organizations.canStartWorkspace, {})).rejects.toThrow("Not authenticated");
+  // The sign-in service's own message about it makes no fourth either.
+  const args = { clerkOrgId: "org_fifth", name: "Fifth", createdBy: "user_agent", slug: "fifth" };
+  expect(await t.mutation(internal.clerkWebhooks.handleOrganizationCreated, args)).toBeNull();
+});
+
+it("a person is told which of their own other workspaces they never finished setting up, and nobody else's", async () => {
+  const { t, agent, owner } = await team();
+  expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual([]);
+  const mine = await createTestOrg(t, { clerkOrgId: "org_mine", ownerId: "user_agent", subdomain: "mine" });
+  await createTestOrg(t, { clerkOrgId: "org_closed", ownerId: "user_agent", subdomain: "closed", status: "canceled" });
+  expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual(["org_mine"]);
+  // Not the one that is open, and not to the owner of the workspace they work in.
+  expect(await t.withIdentity(makeIdentity("org_mine", "user_agent")).query(api.organizations.unfinishedWorkspaces, {})).toEqual([]);
+  expect(await owner.query(api.organizations.unfinishedWorkspaces, {})).toEqual([]);
+  await t.run((ctx) => ctx.db.patch(mine, { onboardingCompletedAt: 1 }));
+  expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual([]);
+  await expect(t.query(api.organizations.unfinishedWorkspaces, {})).rejects.toThrow("Not authenticated");
 });
 
 it("a sign-up message sent again for someone in two workspaces is accepted and changes nothing", async () => {

@@ -2,7 +2,7 @@ import { query, mutation } from "./_generated/server";
 
 import { v } from "convex/values";
 import { SUBSCRIPTION_TIERS } from "../src/lib/constants";
-import { platformListRow, platformPerson, workspaceRow } from "./lib/workspaceRow";
+import { platformDetailRow, platformListRow, platformPerson } from "./lib/workspaceRow";
 
 /**
  * Verify that the caller is a platform admin.
@@ -148,7 +148,7 @@ export const orgDetail = query({
       .first();
 
     return {
-      ...workspaceRow(org),
+      ...platformDetailRow(org),
       contactCount,
       userCount: users.length,
       users: users.map(platformPerson),

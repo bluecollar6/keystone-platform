@@ -298,6 +298,13 @@ describe("who is sent the answers", () => {
     for (const detail of [await platform.query(api.adminApi.orgDetail, { orgId: orgA }), await t.query(internal.admin.orgDetail, { orgId: orgA })]) {
       expect(detail?.users).toEqual([{ _id: expect.any(String), name: "Sam Other", email: "them@example.test", role: "admin" }]);
       expect(detail).toMatchObject({ clerkOrgId: "org_a", stripeCustomerId: "cus_secret", userCount: 1 });
+      // What its page shows and no more: no other company's ids, records or tokens, whatever the workspace gains later.
+      const shown = [
+        "_id", "activeListingCount", "clerkOrgId", "contactCount", "createdAt", "customDomain", "customDomainVerified", "listingCount",
+        "mlsConnections", "name", "ownerId", "status", "stripeCustomerId", "stripeSubscriptionId", "subdomain", "tier", "trialEndsAt",
+        "usage", "userCount", "users",
+      ];
+      expect(Object.keys(detail!).filter((key) => !shown.includes(key))).toEqual([]);
     }
   });
 

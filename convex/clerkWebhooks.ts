@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { getOrgUser } from "./auth";
 import { logger } from "./lib/logger";
-import { ownerGoneAlert, roleFor, teamEmail } from "./lib/team";
+import { WORKSPACES_OWNED_MAX, ownerGoneAlert, roleFor, teamEmail } from "./lib/team";
 
 // Retain the latest event even after deletion. For equal timestamps prefer less access.
 async function acceptMembershipEvent(ctx: MutationCtx, args: { clerkOrgId: string; clerkUserId: string; timestamp: number }, accessRank: number) {
@@ -40,15 +40,15 @@ export const handleOrganizationCreated = internalMutation({
       return existing._id;
     }
 
-    // Guard: max 3 orgs per Clerk user to prevent trial abuse
+    // Guard: a most per Clerk user, to prevent trial abuse
     const existingOrgs = await ctx.db
       .query("organizations")
       .withIndex("by_ownerId", (q) => q.eq("ownerId", args.createdBy))
-      .take(3);
+      .take(WORKSPACES_OWNED_MAX);
 
-    if (existingOrgs.length >= 3) {
+    if (existingOrgs.length >= WORKSPACES_OWNED_MAX) {
       logger.error(
-        `User ${args.createdBy} already owns 3 orgs, rejecting org creation`
+        `User ${args.createdBy} already owns ${WORKSPACES_OWNED_MAX} orgs, rejecting org creation`
       );
       return null;
     }
