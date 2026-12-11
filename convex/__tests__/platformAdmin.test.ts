@@ -37,7 +37,10 @@ describe("who can call the platform's functions", () => {
     expect(functions.every(([, each]) => each.isPublic && each.isQuery)).toBe(true);
   });
 
-  it.each(["platformStats", "orgList", "orgDetail"])("%s: refused signed out, and to the owner, an admin, an agent and a helper of a workspace", async (name) => {
+  // Taken from `calls`, so a function added there is tried by all three.
+  const each = Object.keys(calls(""));
+
+  it.each(each)("%s: refused signed out, and to the owner, an admin, an agent and a helper of a workspace", async (name) => {
     const { t, orgA } = await setup();
     const [call, args] = calls(orgA)[name];
     await expect(t.query(call, args)).rejects.toThrow("Not authenticated");
@@ -46,7 +49,7 @@ describe("who can call the platform's functions", () => {
     }
   });
 
-  it.each(["platformStats", "orgList", "orgDetail"])("%s: a mark that is not exactly true, or is where a person can write it themselves, is refused", async (name) => {
+  it.each(each)("%s: a mark that is not exactly true, or is where a person can write it themselves, is refused", async (name) => {
     const { t, orgA } = await setup();
     const [call, args] = calls(orgA)[name];
     for (const claim of [
@@ -59,7 +62,7 @@ describe("who can call the platform's functions", () => {
     }
   });
 
-  it.each(["platformStats", "orgList", "orgDetail"])("%s: a platform admin is let in, with no workspace of their own", async (name) => {
+  it.each(each)("%s: a platform admin is let in, with no workspace of their own", async (name) => {
     const { t, orgA } = await setup();
     const [call, args] = calls(orgA)[name];
     for (const identity of marked) expect(await t.withIdentity(identity).query(call, args)).toBeTruthy();

@@ -334,23 +334,23 @@ getAuthenticatedOrg(ctx) → { identity, org }
 
 ---
 
-## Feature Flags (`convex/featureFlags.ts`, `convex/featureFlagsCrud.ts`)
+## Feature Flags (`convex/featureFlags.ts`)
 
 | Function | Type | Description |
 |----------|------|-------------|
 | `featureFlags.isEnabled` | query | Check if a feature flag is enabled |
-| `featureFlagsCrud.list` | query | List all feature flags (admin) |
-| `featureFlagsCrud.toggle` | mutation | Toggle a feature flag (admin) |
 
 ---
 
-## Admin (`convex/admin.ts`)
+## Admin (`convex/adminApi.ts`)
+
+All three only read, and need the platform administrator mark (deployment guide, "The platform administrator mark").
 
 | Function | Type | Description |
 |----------|------|-------------|
-| `admin.listOrgs` | query | List all organizations (platform admin) |
-| `admin.getOrgDetails` | query | Get detailed org info (platform admin) |
-| `admin.getPlatformStats` | query | Get platform-wide statistics |
+| `adminApi.platformStats` | query | How many workspaces there are and where each stands |
+| `adminApi.orgList` | query | The workspaces, newest first, with a search and filters |
+| `adminApi.orgDetail` | query | One workspace: its people, counts and plan |
 
 ---
 
@@ -363,23 +363,22 @@ getAuthenticatedOrg(ctx) → { identity, org }
 
 ---
 
-## Social (`convex/social.ts`, `convex/socialActions.ts`)
+## Social (`convex/social.ts`)
 
 | Function | Type | Description |
 |----------|------|-------------|
-| `social.listConnections` | query | List connected social accounts |
-| `social.connect` | mutation | Initiate OAuth for social account |
-| `socialActions.postToSocial` | action | Publish content to connected social accounts |
+| `social.planned` | query | Posts to put on social pages by hand, and the newest marked as posted |
+| `social.plan`, `social.change`, `social.remove` | mutation | Plan a post, change or delete one not posted yet |
+| `social.markPosted`, `social.undoPosted` | mutation | "I posted it", and taking that back |
 
 ---
 
-## Email Sync (`convex/emailSync.ts`, `convex/emailSyncActions.ts`)
+## Email Sync (`convex/emailSync.ts`)
 
 | Function | Type | Description |
 |----------|------|-------------|
 | `emailSync.getStatus` | query | Get email sync status |
 | `emailSync.enable` | mutation | Enable Gmail/Outlook sync |
-| `emailSyncActions.syncInbox` | action | Sync recent emails from connected account |
 
 ---
 

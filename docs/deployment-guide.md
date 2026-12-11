@@ -17,9 +17,25 @@ Configure preview and production independently. Match the Clerk application, Con
 
 Price catalog keys are `STRIPE_PRICE_SOLO_MONTHLY`, `STRIPE_PRICE_SOLO_ANNUAL`, `STRIPE_PRICE_TEAM_MONTHLY`, `STRIPE_PRICE_TEAM_ANNUAL`, `STRIPE_PRICE_TEAM_SEAT_MONTHLY`, `STRIPE_PRICE_TEAM_SEAT_ANNUAL`, `STRIPE_PRICE_BROKERAGE_MONTHLY`, `STRIPE_PRICE_BROKERAGE_ANNUAL`, `STRIPE_PRICE_BROKERAGE_SEAT_MONTHLY`, and `STRIPE_PRICE_BROKERAGE_SEAT_ANNUAL`. They must identify approved recurring prices in the same Stripe account/mode as the secret key. Tier and seat prices come from this server catalog, not browser values.
 
-Leave `ENABLE_DEMO_TOOLS`, `STRIPE_BYPASS_MODE`, and `NEXT_PUBLIC_STRIPE_BYPASS_MODE` unset/false. `PORTAL_PREVIEW_SUBDOMAIN` is development-only. Configure platform administrator claims only for intended administrators. Configure optional Twilio, email/phone verification, Mapbox, and Sentry settings if those features are in launch scope. Social OAuth/publishing, inbox sync, and MLS provider implementations remain incomplete; setting keys alone will not complete them.
+Leave `ENABLE_DEMO_TOOLS`, `STRIPE_BYPASS_MODE`, and `NEXT_PUBLIC_STRIPE_BYPASS_MODE` unset/false. `PORTAL_PREVIEW_SUBDOMAIN` is development-only. Mark platform administrators as described below, and only the intended ones. Configure optional Twilio, email/phone verification, Mapbox, and Sentry settings if those features are in launch scope. Social OAuth/publishing, inbox sync, and MLS provider implementations remain incomplete; setting keys alone will not complete them.
 
 Register backend webhook URLs `/clerk-webhook`, `/stripe-webhook`, and `/resend-webhook` on the deployment's `https://<deployment>.convex.site` origin. Include Clerk membership created/updated/deleted events. Configure Turnstile's allowed hostnames. Verify actual domain DNS and SSL via Settings → Domain; legacy client-asserted verification flags are ignored until provider reverification succeeds.
+
+## The platform administrator mark
+
+The platform's own screens (`/admin`) show every workspace. They open only for someone whose sign-in token carries `platformAdmin` as a real `true`. The site checks Clerk's session token (`src/proxy.ts`) and Convex checks the token it is given (`convex/adminApi.ts`), so the line below belongs in both.
+
+1. Clerk Dashboard → **Sessions** → **Customize session token** → **Claims**. Add this line beside what is there, and change nothing else:
+
+   ```json
+   "platformAdmin": "{{user.public_metadata.platformAdmin}}"
+   ```
+
+2. Clerk Dashboard → **JWT templates**. If there is one named `convex`, add the same line to its claims and change nothing else. If there is none, Convex is given the session token and step 1 was enough.
+3. Clerk Dashboard → **Users** → the administrator's own account → **User metadata** → **Public** → **Edit**: add `"platformAdmin": true`, without quotation marks around `true`. The word `"true"` in quotation marks does not count.
+4. They sign out and in again.
+
+**Never take this mark from unsafe metadata** (`{{user.unsafe_metadata…}}`, also not as a fallback after `||`). Anyone signed in can write their own unsafe metadata from the browser, so they could make themselves a platform administrator and see every workspace. Public metadata can only be written in the Clerk Dashboard or with the Clerk secret key.
 
 ## The unsubscribe link secret
 
