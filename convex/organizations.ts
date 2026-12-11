@@ -6,6 +6,7 @@ import {
   query,
   mutation,
   internalMutation,
+  internalQuery,
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
@@ -23,6 +24,7 @@ import {
 } from "./lib/subdomains";
 import { onboardingStepValidator } from "./lib/onboarding";
 import { OWNS_THE_MOST, WORKSPACES_OWNED_MAX } from "./lib/team";
+import { styleOf } from "./personalize";
 
 /**
  * Get the current user's organization.
@@ -201,7 +203,9 @@ export const bootstrapFromIdentity = mutation({
           : claims.orgRole === "org:admin" || claims.orgRole === "admin" ? "admin"
           : claims.orgRole === "org:assistant" || claims.orgRole === "assistant" ? "assistant" : "agent",
         email: claims.email ?? "",
-        name: claims.name ?? args.name,
+        // Never the workspace's name: it would go out as theirs. Empty until they type one, or the sign-in service says
+        // it (clerkWebhooks handleUserUpdated fills only an empty one).
+        name: claims.name?.trim() ?? "",
         agentPhoto: claims.pictureUrl,
         createdAt: Date.now(),
       });
@@ -348,5 +352,30 @@ export const seed = internalMutation({
       trialEndsAt: Date.now() + 14 * 24 * 60 * 60 * 1000, // 14 days
       createdAt: Date.now(),
     });
+  },
+});
+
+/** People one run of the count looks at. */
+const PEOPLE_PER_COUNT = 500;
+
+/**
+ * For the owner of the platform, run by hand: how many people are kept under their workspace's own name (what
+ * bootstrapFromIdentity once saved for someone with no name), and how many of those have typed one in Personalize since.
+ * Reads only, a page at a time: pass `continueCursor` back as `cursor` until `isDone`.
+ */
+export const countNamedAsWorkspace = internalQuery({
+  args: { cursor: v.optional(v.string()) },
+  returns: v.object({ people: v.number(), named: v.number(), typedSince: v.number(), continueCursor: v.string(), isDone: v.boolean() }),
+  handler: async (ctx, args) => {
+    const { page, continueCursor, isDone } = await ctx.db.query("users").paginate({ cursor: args.cursor ?? null, numItems: PEOPLE_PER_COUNT });
+    let named = 0;
+    let typedSince = 0;
+    for (const person of page) {
+      const org = await ctx.db.get(person.organizationId);
+      if (!org || !person.name.trim() || person.name.trim() !== org.name.trim()) continue;
+      named++;
+      if ((await styleOf(ctx, org._id, person.clerkUserId))?.name?.trim()) typedSince++;
+    }
+    return { people: page.length, named, typedSince, continueCursor, isDone };
   },
 });

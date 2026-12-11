@@ -24,7 +24,7 @@ export const clear = mutation({
     const remaining = (contact.emailBounces ?? []).filter((entry) => entry.address !== bounce.address);
     await ctx.db.patch(contact._id, { emailBounces: remaining.length ? remaining : undefined });
     const member = await getOrgUser(ctx, org._id, identity.subject);
-    const who = member?.name ?? identity.name ?? "A team member";
+    const who = member?.name?.trim() || identity.name?.trim() || "A team member";
     await ctx.db.insert("communications", {
       organizationId: org._id,
       contactId: contact._id,

@@ -287,6 +287,15 @@ describe("clearing a bounce by hand", () => {
     );
   });
 
+  it("by someone with no name yet, the note says a team member did it", async () => {
+    const { t, orgA, dana } = await bounced();
+    await t.run(async (ctx) => {
+      for (const one of await ctx.db.query("users").collect()) if (one.organizationId === orgA) await ctx.db.patch(one._id, { name: "" });
+    });
+    await t.withIdentity({ ...makeIdentity("org_a"), name: undefined }).mutation(api.emailBounces.clear, { contactId: dana, address: "dana@example.com" });
+    expect((await notes(t, dana))[0].body).toMatch(/^A team member cleared the bounce on /);
+  });
+
   it("refuses a read-only member and another workspace, and changes nothing", async () => {
     const { t, dana } = await bounced();
     const asHelper = t.withIdentity(makeIdentity("org_a", "user_helper"));
