@@ -450,6 +450,15 @@ export default defineSchema({
     source: v.union(v.literal("stop_reply"), v.literal("agent_removed")),
   }).index("by_organizationId_and_phoneKey", ["organizationId", "phoneKey"]),
 
+  // ─── Texts counted toward the most one number may get in 24 hours (sms.reserveText) ─────
+  // One row per text, written just before it goes. Only ever counted: whether someone may be texted at all (their
+  // agreement, a STOP) is never read from here. Rows over two days old go at that number's next text.
+  smsSends: defineTable({
+    organizationId: v.id("organizations"),
+    phoneKey: v.string(), // the ten digits that were texted (lib/textHours usNumber)
+    sentAt: v.number(),
+  }).index("by_organizationId_and_phoneKey_and_sentAt", ["organizationId", "phoneKey", "sentAt"]),
+
   // ─── A text still being matched (sms.ts) ─────
   // A STOP, or a reply whose number no contact has as a match key, is matched by
   // looking through the workspace's contacts a page at a time in the background.
@@ -929,6 +938,7 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_isRead", ["organizationId", "isRead"])
+    .index("by_organizationId_and_type", ["organizationId", "type"])
     .index("by_tagChangeId", ["tagChangeId"]),
 
   // ─── Usage Ledger ──────────────────────────────────────────────────

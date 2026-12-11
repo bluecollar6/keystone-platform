@@ -3,15 +3,50 @@
 import { action, internalAction } from "./_generated/server";
 import { api, internal as _internal } from "./_generated/api";
 import { getClerkClaims } from "./auth";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
+import { logger } from "./lib/logger";
 import { withRetry } from "./lib/withRetry";
 import { smsBlockReason } from "./lib/smsConsent";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const internal = _internal as any;
 
+const TEXTING_NOT_SET_UP = "Texting is not set up yet, so this was not sent. That is ours to do, not yours.";
+const NOT_SENT = {
+  number: "That text did not go: the phone network refused it. Check the number, then try again.",
+  words: "That text did not go: it is too long. Shorten it, then try again.",
+  stopped: "That text did not go: this number asked to stop texts.",
+  ours: "That text did not go. Texting is not working right now. That is ours to fix, not yours.",
+};
+const TEXT_UNCONFIRMED = "We could not confirm whether that text went. Check with them before you send it again.";
+
+const numberIn = (cause: unknown, name: "status" | "code"): number | null => {
+  const value: unknown = typeof cause === "object" && cause !== null && name in cause ? (cause as Record<string, unknown>)[name] : null;
+  return typeof value === "number" ? value : null;
+};
+
+/** Twilio answered, and the answer was no (a 4xx): this try did not go. Anything else, such as no answer, may have. */
+function clearlyRefused(cause: unknown): boolean {
+  const status = numberIn(cause, "status");
+  return status !== null && status >= 400 && status < 500 && status !== 408;
+}
+
 /**
- * Send an SMS via Twilio.
+ * Twilio's own codes that are not ours to fix, from https://www.twilio.com/docs/api/errors as read on 2026-12-10. The
+ * number: 21211 not valid, 21265 a short code, 21266 the number it is sent from, 21614 not a mobile, 21635 a landline.
+ * The words: 21617, over 1,600 characters. The person: 21610, they texted STOP. Every other no (keys, permission, too
+ * many at once, a setting) is ours, so nobody is sent to check a number that is fine.
+ */
+const FAULTS = new Map<number | null, keyof typeof NOT_SENT>([
+  [21211, "number"], [21265, "number"], [21266, "number"], [21614, "number"], [21635, "number"], [21617, "words"], [21610, "stopped"],
+]);
+const faultOf = (cause: unknown) => FAULTS.get(numberIn(cause, "code")) ?? "ours";
+/** The longest text Twilio takes. */
+const TEXT_MAX = 1600;
+
+/**
+ * Send an SMS via Twilio. The one way a text leaves: sms.reserveText decides, whatever the screen shows.
  */
 export const sendSMS = action({
   args: {
@@ -35,52 +70,78 @@ export const sendSMS = action({
     const normalizePhone = (phone: string) => phone.replace(/[^0-9]/g, "").replace(/^1(?=[0-9]{10}$)/, "");
     const recipient = normalizePhone(args.to);
     if (!recipient || ![contact.primaryPhone, contact.spousePhone].some(phone => phone && normalizePhone(phone) === recipient)) {
-      throw new Error("Choose a phone number on this contact");
+      throw new ConvexError("Choose a phone number on this contact");
     }
     // No text leaves without recorded consent and an approved carrier registration, nor to a number that asked to stop.
     const blocked = smsBlockReason(org, contact, await ctx.runQuery(internal.sms.stoppedOnContact, { contactId: args.contactId }));
-    if (blocked) throw new Error(blocked);
+    if (blocked) throw new ConvexError(blocked);
+    if (!args.body.trim()) throw new ConvexError("Type a message first.");
+    if (args.body.length > TEXT_MAX) throw new ConvexError(NOT_SENT.words);
 
-    if (!org.twilioSubAccountSid) {
-      throw new Error(
-        "SMS not configured. Set up Twilio in organization settings."
-      );
-    }
+    if (!org.twilioSubAccountSid) throw new ConvexError(TEXTING_NOT_SET_UP);
 
     // Get org's phone number
     const phoneNumber = await ctx.runQuery(internal.sms.getOrgPhoneNumber, {
       organizationId: org._id,
     });
-    if (!phoneNumber) {
-      throw new Error("No phone number provisioned for this organization.");
-    }
+    if (!phoneNumber) throw new ConvexError(TEXTING_NOT_SET_UP);
 
     // Send via Twilio with retry
     const twilio = (await import("twilio")).default;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
-    if (!authToken) throw new Error("TWILIO_AUTH_TOKEN is required");
+    if (!authToken) throw new ConvexError(TEXTING_NOT_SET_UP);
 
     const client = twilio(org.twilioSubAccountSid, authToken);
 
+    // Last thing before it goes: agreement and STOP once more, the hours where they are, and the most in a day.
+    const { place, to }: { place: Id<"smsSends">; to: string } = await ctx.runMutation(internal.sms.reserveText, {
+      organizationId: org._id, contactId: args.contactId, to: args.to,
+    });
+    // One try without a clear no may have gone through, whatever a later try says.
+    let mayHaveGone = false;
     const result = await withRetry(() =>
       client.messages.create({
         from: phoneNumber,
-        to: args.to,
+        // The number that was judged and counted, never the one that was typed.
+        to,
         body: args.body,
+      }).catch((cause: unknown) => {
+        if (!clearlyRefused(cause)) mayHaveGone = true;
+        throw cause;
       })
-    );
-
-    // Log communication
-    await ctx.runMutation(internal.communications.createRecord, {
-      contactId: args.contactId,
-      channel: "sms",
-      direction: "outbound",
-      body: args.body,
-      status: "sent",
-      externalId: result.sid,
+    ).catch(async (cause: unknown) => {
+      logger.error("A text was not confirmed as sent", {
+        organizationId: org._id, contactId: args.contactId, mayHaveGone, code: numberIn(cause, "code"), status: numberIn(cause, "status"),
+        said: cause instanceof Error ? cause.message : String(cause),
+      });
+      // It keeps its place in the day's count unless it certainly did not go. `unsure`: sending again may send it twice.
+      if (mayHaveGone) throw new ConvexError({ message: TEXT_UNCONFIRMED, unsure: true });
+      const fault = faultOf(cause);
+      await ctx.runMutation(internal.sms.textRefused, {
+        place, contactId: args.contactId, fault: fault === "number" || fault === "ours" ? fault : "none",
+      });
+      throw new ConvexError(NOT_SENT[fault]);
     });
 
-    return { success: true, sid: result.sid };
+    // It has gone: whatever happens to its record, this never says otherwise, or it would be sent again.
+    let onTimeline = true;
+    try {
+      await ctx.runMutation(internal.communications.createRecord, {
+        contactId: args.contactId,
+        channel: "sms",
+        direction: "outbound",
+        body: args.body,
+        status: "sent",
+        externalId: result.sid,
+      });
+    } catch (cause) {
+      onTimeline = false;
+      logger.error("A text went but is not on the Timeline", {
+        organizationId: org._id, contactId: args.contactId, sid: result.sid, said: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+
+    return { success: true, sid: result.sid, onTimeline };
   },
 });
 

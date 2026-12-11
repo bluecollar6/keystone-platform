@@ -1,9 +1,11 @@
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { logger } from "./lib/logger";
 import type { Doc, Id } from "./_generated/dataModel";
-import { isExtensionOf, recordNumberStop, revokeSmsConsent, stoppedNumbers } from "./lib/smsConsent";
+import { alertOnceADay } from "./dripProcessor";
+import { isExtensionOf, recordNumberStop, revokeSmsConsent, smsBlockReason, stoppedNumbers } from "./lib/smsConsent";
+import { NOT_US_NUMBER, TEXT_DAY_MS, TEXTS_A_DAY, textRefusal, usNumber } from "./lib/textHours";
 import { markContacted } from "./lib/lastContacted";
 import { acceptWebhook } from "./lib/webhookReceipt";
 import { isStopMessage, normalizeUsPhone } from "../src/lib/sms-consent";
@@ -26,6 +28,83 @@ export const stoppedOnContact = internalQuery({
   handler: async (ctx, args) => {
     const contact = await ctx.db.get(args.contactId);
     return contact ? await stoppedNumbers(ctx, contact) : null;
+  },
+});
+
+/** The most old rows cleared at one send, so each stays one small write. */
+const OLD_SENDS_CLEARED = 20;
+
+/**
+ * The last word before a text goes, in one transaction: their agreement and any STOP are read afresh, then the hours
+ * where they are, then how many that number has had in 24 hours (lib/textHours). Refused, it throws the words and, when
+ * waiting helps, the time (`{ message, nextAt }`). Allowed, the text takes its place in the count before it is sent, so
+ * two at the same moment can never share the last one. A place only counts toward the limit: it allows nothing.
+ */
+export const reserveText = internalMutation({
+  args: { organizationId: v.id("organizations"), contactId: v.id("contacts"), to: v.string() },
+  // `to`: the number that was judged and counted, and the only one that may be texted on this place.
+  returns: v.object({ place: v.id("smsSends"), to: v.string() }),
+  handler: async (ctx, args) => {
+    const org = await ctx.db.get(args.organizationId);
+    const contact = await ctx.db.get(args.contactId);
+    if (!org || !contact || contact.organizationId !== org._id || contact.deletedAt) {
+      throw new ConvexError("This person is no longer in your contacts, so this was not sent.");
+    }
+    // From here on the phone as the contact has it, "+" and all, never as the caller wrote it.
+    const asked = normalizeUsPhone(args.to);
+    const phone = [contact.primaryPhone, contact.spousePhone].find((one) => one && asked && normalizeUsPhone(one) === asked);
+    if (!phone) throw new ConvexError("That number is no longer on this contact, so this was not sent.");
+    const blocked = smsBlockReason(org, contact, await stoppedNumbers(ctx, contact));
+    if (blocked) throw new ConvexError(blocked);
+
+    const now = Date.now();
+    const number = usNumber(phone);
+    const phoneKey = number.ok ? number.digits : "";
+    const recent = await ctx.db
+      .query("smsSends")
+      .withIndex("by_organizationId_and_phoneKey_and_sentAt", (q) =>
+        q.eq("organizationId", org._id).eq("phoneKey", phoneKey).gt("sentAt", now - TEXT_DAY_MS),
+      )
+      .order("desc")
+      .take(TEXTS_A_DAY);
+    const refusal = textRefusal({ phone, address: contact.mailingAddress, sentAt: recent.map((row) => row.sentAt) }, now);
+    if (refusal) throw new ConvexError(refusal);
+    // textRefusal refuses these too; said again so that no text can ever go without ten judged digits.
+    if (!number.ok) throw new ConvexError(NOT_US_NUMBER);
+
+    const old = await ctx.db
+      .query("smsSends")
+      .withIndex("by_organizationId_and_phoneKey_and_sentAt", (q) =>
+        q.eq("organizationId", org._id).eq("phoneKey", phoneKey).lt("sentAt", now - 2 * TEXT_DAY_MS),
+      )
+      .take(OLD_SENDS_CLEARED);
+    for (const row of old) await ctx.db.delete(row._id);
+    const place = await ctx.db.insert("smsSends", { organizationId: org._id, phoneKey, sentAt: now });
+    return { place, to: `+1${number.digits}` };
+  },
+});
+
+export const TEXTS_NOT_WORKING_ALERT = "A text could not be sent because texting is not working right now. That is ours to fix, not yours.";
+const numberRefusedAlert = (name: string) => `A text to ${name} did not go: the phone network refused their number. Check it on their contact page.`;
+
+/**
+ * A text that certainly did not go: it gives its place back, and the workspace is told, once a day for the same thing.
+ * `fault`: the number's or ours. A text that was too long, or to someone who texted STOP, is "none": the person writing
+ * is told at once, and nobody has anything to fix.
+ */
+export const textRefused = internalMutation({
+  args: { place: v.id("smsSends"), contactId: v.id("contacts"), fault: v.union(v.literal("number"), v.literal("ours"), v.literal("none")) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.place);
+    if (!row) return null;
+    await ctx.db.delete(row._id);
+    if (args.fault === "ours") await alertOnceADay(ctx, row.organizationId, TEXTS_NOT_WORKING_ALERT);
+    const contact = args.fault === "number" ? await ctx.db.get(args.contactId) : null;
+    if (contact && contact.organizationId === row.organizationId) {
+      await alertOnceADay(ctx, row.organizationId, numberRefusedAlert(contact.primaryName), contact._id);
+    }
+    return null;
   },
 });
 
