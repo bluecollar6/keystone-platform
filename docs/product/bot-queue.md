@@ -284,3 +284,29 @@ STAGING ONLY: email opt-in S2 + S3 (/Users/colin/claude-staging/murging-2026-12-
 IN PROGRESS: H6 Deals Set A (builder-2); Sets B, C after. contactTabs goes on after the two tabs are saved and a walk.
 PUSH RULE (after a half-built push at 23:14): before every dev push, both builders say their convex/ is safe, and tsc -p convex is run.
 Walk12 pretend account must be removed afterwards (see its report).
+
+## 2026-12-10 about 7:55 pm (two builders, fresh reviewers; the owner's site is down)
+
+State for a new session to carry on from. Everything below is saved on `murging`; about 35 commits are ahead of origin (the owner pushes with `! git push origin murging`). The dev backend was pushed 14 times this evening, last at 19:48.
+
+Stale lines above: A7, A17 and F-7 are done; "Social scheduler" and "behavioural score" under "Ask Colin before building" were answered 2026-12-09 and are built (hidden).
+
+Built, reviewed and saved today, every one still HIDDEN behind its switch in `src/lib/feature-readiness.ts`:
+- Sign-in chooser hardening; open house public sign-in page and the property "Open house" screen (limits, tablet idle rules, late answers); contact form phone rule.
+- Tags: rename, merge and remove in the background; newsletters follow tag changes (also when a change is given up); one tag starts one campaign; a hand save during a running change counts only what the agent changed. `TAG_STARTS` is still off.
+- Billing page told truthfully; Team; Texting form; Integrations list; platform admin screens (need the Clerk public-metadata mark, steps on the owner's list); Features page draft.
+- Planned posts replaces the social scheduler; the pretend publishing and email-sync jobs are removed.
+- Contact page Deals tab; the activity count replaces the old score job ("What they did in the last 30 days", no number; searches never raise a notice).
+
+In flight at this moment:
+- Planned posts follow-ups (ten small fixes): in review, unsaved in the tree (convex/social.ts, planned-*.tsx, docs/api-reference.md, two tests).
+- campaignText.ts old-wording nit: checked by its builder, waits for a reviewer.
+- tags.ts `givingUp` change (a given-up change keeps its row until newsletters are gone over): in a builder's own copy, not landed.
+
+BLOCKED ON THE OWNER'S SITE: http://localhost:3000 has not answered since about 17:56 (EMFILE, too many open files). Only the owner restarts it. No newcomer walk has been possible since, so NO hidden screen may be switched on: every one above still needs a walk graded B or better, then its "Try this" entry (draft held in the session scratchpad, not in the repo).
+
+Local only, never commit: `feature-readiness.ts` has templates, campaigns and alerts set true in the working tree for walks.
+
+Before switch-on, remember: "Most active lately" is in the old order until the first daily recount (07:15 UTC); people told under the old score job can get one more notice; the Monday email starts the day a Resend key is set.
+
+Still owed: remove the pretend accounts listed under "Pretend people the bot created" plus walk11, walk12, walk13; `trialManager:restoreEndedTrials` dry run on dev; refusal messages on eight finished property screens (needs the owner's yes).
