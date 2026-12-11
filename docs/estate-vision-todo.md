@@ -123,7 +123,7 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Try the flyer editor with a real listing: real photos, a real description, printed on paper
 - [x] The flyer preview may stay blank on some phones (they do not show a PDF inside a page); show a picture of the page there instead (Already built: the preview is drawn as a picture. Not yet tried on a real phone. Checked 2026-12-07.)
 - [ ] Team name on flyers: Florida says a team name may not be larger than the brokerage name or contain words like "realty". Not needed until team details exist in Personalize
-- [ ] Retire the old hidden "Property flyers" screen (`/dashboard/flyers`), now that the flyer lives on the property (Colin agreed in principle on 2026-12-06 by choosing the property editor; confirm before deleting)
+- [x] Retire the old hidden "Property flyers" screen (`/dashboard/flyers`), now that the flyer lives on the property (Colin agreed in principle on 2026-12-06 by choosing the property editor; confirm before deleting) (Removed 2026-12-08, db56ec6.)
 - [ ] Later, as a lower-tier subscription option only (Colin, 2026-12-06): a free designer where anything can be dragged and restyled. Not part of the current work
 - [x] Social posts: Facebook, Instagram and a short post, for just listed, open house, price change, under contract and sold. Written from the approved description; the agent copies and posts them
 - [x] Run the social posts once against the real assistant and read the result (2026-12-06, on a test house: writing cost $0.03, one change cost $0.01, and the posts kept to the facts given)
@@ -222,7 +222,7 @@ Finishing the stages (the tools still marked "coming soon")
 - [ ] Comparable sales for Win the listing. Needs the property-data service
 - [ ] Open house sign-in QR code
 - [ ] Just-listed email. Needs a Resend account
-- [ ] Weekly seller update
+- [ ] Weekly seller update (Same item as the ticked one a few lines below.)
 - [ ] Transaction checklist linked when a property goes under contract
 
 ## Live and under contract
@@ -279,10 +279,10 @@ session opened in the `murging` worktree:
 
 - [x] **Incoming texts can be filed under another agent's contact** (a STOP too). Being fixed with the texting consent work already under way in `murging`. (Fixed, checked in the code 2026-12-07: an incoming text is matched only inside the workspace that owns the number texted.)
 - [x] **Failed emails are probably recorded as sent.** Check against a real Resend account, then record failures and retry. (Fixed 2026-12-07 against a stand-in for the email service: recorded as failed, the agent is told, not counted, retried safely. Still to check with a real Resend account.)
-- [ ] Contact list stops at 500 people. Load in pages so nobody is hidden.
+- [x] Contact list stops at 500 people. Load in pages so nobody is hidden. (Done: the list loads in pages.)
 - [x] "Last contact" date never updates when an email, text or call is logged. (Built 2026-12-07: updates on a logged call or a sent or received email or text; not on a note or a failed send.)
 - [x] Unsubscribe link and mailing-address footer on every marketing email. Needed before any campaign or newsletter is sent. (Built 2026-12-08, e50c1ee. Before any email can go out the owner must set the link secret, connect the email service and type a mailing address in Settings: see docs/product/your-to-do-list.md.)
-- [ ] Campaigns: turning one off must stop its sends; add a contact to a campaign and pause or stop it from the contact page; edit a campaign after it is made. Do the unsubscribe link first.
+- [ ] Campaigns: turning one off must stop its sends; add a contact to a campaign and pause or stop it from the contact page; edit a campaign after it is made. Do the unsubscribe link first. (Built and reviewed 2026-12-09/10, still hidden: waits for a tester walk on the running site before it is switched on.)
 - [ ] Newsletters: fill in name fields, record opens and clicks, a proper editor instead of an HTML box.
 - [ ] Deal documents: upload a file instead of pasting a link; download all as one file.
 - [ ] Deal deadline reminders (day before, day of, overdue), a deadlines card on Today, and a month calendar.
