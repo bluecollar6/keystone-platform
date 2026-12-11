@@ -56,7 +56,8 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "templates:list") return state.list === undefined ? undefined : { templates: state.list, full: state.full, more: state.more, usedInComplete: state.complete };
     if (name === "templates:previewAgent") return { agentName: "Sam Agent", agentPhone: "", agentEmail: "sam@example.test", companyName: "Sam & Co", ...state.agent };
-    return state.template;
+    // A new copy each time it is read: nothing may count on getting the same object back.
+    return state.template ? { ...(state.template as object) } : state.template;
   },
 }));
 // The rich text editor stands in as a plain box, named and described as the real one is. Like the real one it reads
@@ -269,10 +270,30 @@ describe("new template", () => {
     expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
     expect(screen.queryByText(/saved somewhere else/)).toBeNull();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
     expect(state.calls.map((call) => call.name)).toEqual(["templates:create", "templates:update"]);
     expect(state.calls[1].args).toEqual({ id: "t1", name: "Welcome", subject: "Hi", body: "<p>Hello again</p>", basedOn: templateVersion(made) });
     expect(state.push).toHaveBeenCalledTimes(1);
     expect(state.push).toHaveBeenCalledWith("/dashboard/templates/t1?made=1");
+  });
+
+  it("opened from a campaign: says to choose it there only once the page goes back there", async () => {
+    let answer!: () => void;
+    state.wait = new Promise<void>((resolve) => (answer = resolve));
+    const campaign = Promise.resolve({ campaign: "c1" });
+    const view = await renderNew(campaign);
+    fill("Welcome", "Hi", "<p>Hello</p>");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Create template" })));
+    fireEvent.change(body(), { target: { value: "<p>Hello again</p>" } });
+    await act(async () => answer());
+    state.wait = null;
+    expect(toast.success).toHaveBeenLastCalledWith("Template created. What you changed since is not saved yet.");
+    expect(state.push).not.toHaveBeenCalled();
+    state.template = { _id: "t1", name: "Welcome", subject: "Hi", body: "<p>Hello</p>" };
+    await act(async () => view.rerender(<NewTemplatePage searchParams={campaign} />));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
+    expect(toast.success).toHaveBeenLastCalledWith("Template saved. Now choose it in your campaign.");
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c1");
   });
 
   it("a sign-in recheck does not take the form away; losing the right to edit still does", async () => {
@@ -524,6 +545,35 @@ describe("edit template", () => {
     expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
   });
 
+  it.each([
+    ["still here", template as unknown],
+    ["deleted", null],
+  ])("someone who may not edit any more, with words not saved and the template %s: the link back works and nothing is asked", async (_what, then) => {
+    state.template = template;
+    const view = await renderEdit();
+    fireEvent.change(body(), { target: { value: "<p>Mine</p>" } });
+    state.role = "assistant";
+    state.template = then;
+    await act(async () => view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    // Shown as it is saved, not as it was typed.
+    expect(screen.queryByText("Mine")).toBeNull();
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+    // Not stopped on its way: before, the click was stopped and the question had nowhere to show.
+    const reached = vi.fn((event: Event) => event.preventDefault());
+    const link = screen.getByRole("link", { name: "Back to templates" });
+    let stopped: boolean | undefined;
+    link.addEventListener("click", (event) => {
+      stopped = event.defaultPrevented;
+      reached(event);
+    });
+    fireEvent.click(link);
+    expect(reached).toHaveBeenCalled();
+    expect(stopped).toBe(false);
+  });
+
   it("words typed while a save is on its way stay here, not saved yet; taking them back by hand does not leave the page", async () => {
     state.template = template;
     const view = await renderEdit();
@@ -537,7 +587,7 @@ describe("edit template", () => {
     await act(async () => view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />));
     await act(async () => answer());
     state.wait = null;
-    expect(toast.success).toHaveBeenCalledWith("Template saved");
+    expect(toast.success).toHaveBeenCalledWith("Template saved. What you changed since is not saved yet.");
     expect(body()).toHaveValue("<p>Hi {{firstName}}, more</p>");
     expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
     expect(screen.queryByText(/saved somewhere else/)).toBeNull();

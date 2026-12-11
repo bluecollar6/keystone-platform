@@ -7,6 +7,11 @@ import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { campaignFrom, TemplateForm, type SavedTemplate } from "@/components/dashboard/template-form";
 import { useTemplateAccess } from "@/components/dashboard/template-access";
 
+/** Judged by what they say, not by being the same object: one read twice must not count as a change, over and over. */
+const sameTemplate = (one: SavedTemplate | null | undefined, other: SavedTemplate | null | undefined) =>
+  one === other ||
+  Boolean(one && other && one._id === other._id && one.name === other.name && one.subject === other.subject && one.body === other.body);
+
 export default function TemplateEditPage({
   params,
   searchParams,
@@ -23,7 +28,7 @@ export default function TemplateEditPage({
   const before = known.id === id ? known : undefined;
   const template = templateNow === undefined ? before?.template : templateNow;
   const access = accessNow ?? before?.access;
-  if (known.id !== id || known.template !== template || known.access !== access) setKnown({ id, template, access });
+  if (known.id !== id || !sameTemplate(known.template, template) || known.access !== access) setKnown({ id, template, access });
 
   if (template === undefined || access === undefined) {
     return (

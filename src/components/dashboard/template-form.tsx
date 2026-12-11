@@ -94,6 +94,8 @@ export function TemplateForm({
   const working = useRef(false);
   const [error, setError] = useState("");
   const changed = !same(form, loaded);
+  // How many changes have been made here: a save sees whether there were any while it was on its way.
+  const edits = useRef(0);
   // Where the last save leads, followed only when nothing was typed while it was on its way. After one that worked this
   // page stays on the screen until the next has loaded, and nothing can be typed or saved in it.
   const [next, setNext] = useState<string | null>(null);
@@ -129,8 +131,9 @@ export function TemplateForm({
   };
   const shown = (field: TemplateField) => (tried ? problems[field] : null);
 
-  // Nothing is kept in the tab here, so leaving loses what was typed.
-  const leaveWarning = useLeaveWarning(changed, "What you changed in this template is lost if you leave now.");
+  // Nothing is kept in the tab here, so leaving loses what was typed. Only with the form on the screen: someone who may
+  // not edit any more has no form to ask in, and their links must work.
+  const leaveWarning = useLeaveWarning(changed && canEdit,"What you changed in this template is lost if you leave now.");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -138,6 +141,7 @@ export function TemplateForm({
     setError("");
     if (working.current || busy || problems.name || problems.subject || problems.body) return;
     const sent = form;
+    const before = edits.current;
     /** The saved words are the ones to compare with now; what was typed while they saved is kept, as not saved yet. */
     const keep = () => {
       const stored = { ...sent, name: sent.name.trim(), subject: sent.subject.trim() };
@@ -149,6 +153,12 @@ export function TemplateForm({
       }));
     };
     const ownPage = (id: string) => `${LIST}/${id}?made=1`;
+    /** What to say after a save: where to go on only when the page does, which it does not with something typed since. */
+    const say = (done: string, goOn: string | null) => {
+      const more = [usedLine, edits.current === before ? goOn : "What you changed since is not saved yet."].filter(Boolean);
+      toast.success(more.length > 0 ? `${done}. ${more.join(" ")}` : done);
+    };
+    const toCampaign = from && !given ? "Now choose it in your campaign." : null;
     working.current = true;
     setSaving(true);
     try {
@@ -163,13 +173,13 @@ export function TemplateForm({
           basedOn: templateVersion(copyOf(template)),
         });
         keep();
-        toast.success(usedLine ? `Template saved. ${usedLine}` : "Template saved");
+        say("Template saved", toCampaign);
         setNext(from ?? (madeId ? ownPage(madeId) : LIST));
       } else {
         const id = await create({ name: sent.name, subject: sent.subject, body: sent.body });
         keep();
         setMadeId(id);
-        toast.success(from ? "Template created. Now choose it in your campaign." : "Template created");
+        say("Template created", toCampaign);
         setNext(from ?? ownPage(id));
       }
     } catch (cause) {
@@ -181,10 +191,12 @@ export function TemplateForm({
   }
 
   const heading = given === undefined ? "New template" : canEdit ? "Edit template" : given?.name;
+  // Someone who may not edit (any more) sees the template as it is saved, never words that were typed and not saved.
+  const seen = canEdit ? form : server;
   const preview = (
     <div>
       <p className="mb-1 text-sm font-medium">Preview</p>
-      <TemplatePreview subject={form.subject} body={form.body} live={canEdit} />
+      <TemplatePreview subject={seen.subject} body={seen.body} live={canEdit} />
     </div>
   );
 
@@ -216,6 +228,7 @@ export function TemplateForm({
   }
 
   const set = (field: TemplateField) => (value: string) => {
+    edits.current += 1;
     setForm((now) => ({ ...now, [field]: value }));
     // Still writing after a save: only the next save leads away, never taking back what was typed since.
     setNext(null);
@@ -325,7 +338,7 @@ export function TemplateForm({
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={busy}>
-          {busy ? (given ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : gone ? "Save as a new template" : "Create template"}
+          {busy ? (template ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : gone ? "Save as a new template" : "Create template"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
           {busy ? "" : changed ? "Not saved yet." : editing && !error ? "Saved." : ""}
