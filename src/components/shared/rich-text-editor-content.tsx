@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
+import { LinkBox } from "@/components/shared/link-box";
 import { Button } from "@/components/ui/button";
-import { Bold, Italic, List, ListOrdered } from "lucide-react";
+import { Bold, Heading2, Italic, Link2, List, ListOrdered } from "lucide-react";
 
 export interface RichTextEditorProps {
   content: string;
@@ -18,6 +19,11 @@ export interface RichTextEditorProps {
   autoFocus?: boolean;
   /** Given what puts text in at the caret once the editor is made, and null when it goes (keep this one function stable). */
   onInsertReady?: (insert: ((text: string) => void) | null) => void;
+  /** Given the content once, as the editor itself writes it, before anything is typed: what later changes compare with. */
+  onReady?: (html: string) => void;
+  /** Also show a Heading button, and a Link button. Off unless asked for: emails do without them. */
+  headings?: boolean;
+  links?: boolean;
 }
 
 export function RichTextEditor({
@@ -28,15 +34,22 @@ export function RichTextEditor({
   ariaDescribedBy,
   autoFocus = false,
   onInsertReady,
+  onReady,
+  headings = false,
+  links = false,
 }: RichTextEditorProps) {
+  /** The link the caret was in when the link box was opened ("" for none), or null while it is closed. */
+  const [linkBoxFor, setLinkBoxFor] = useState<string | null>(null);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: false }),
-      Link.configure({ openOnClick: false }),
+      // With the Link button a link carries its address only, as a post is kept, so opening a saved one changes nothing.
+      Link.configure({ openOnClick: false, ...(links ? { HTMLAttributes: { target: null, rel: null } } : {}) }),
     ],
     content,
     autofocus: autoFocus ? "end" : false,
     immediatelyRender: false,
+    onCreate: ({ editor }) => onReady?.(editor.getHTML()),
     onUpdate: ({ editor }) => {
       onChange(editor.getHTML());
     },
@@ -59,8 +72,12 @@ export function RichTextEditor({
       italic: editor?.isActive("italic") ?? false,
       bulletList: editor?.isActive("bulletList") ?? false,
       orderedList: editor?.isActive("orderedList") ?? false,
+      heading: editor?.isActive("heading") ?? false,
+      link: editor?.isActive("link") ? String(editor.getAttributes("link").href ?? "") : "",
     }),
   });
+  // Moving the caret to another link, or out of one, puts the box away: what it shows is no longer about that place.
+  const linkBoxOpen = linkBoxFor !== null && linkBoxFor === (formatting?.link ?? "");
 
   useEffect(() => {
     if (!editor || !onInsertReady) return;
@@ -138,7 +155,39 @@ export function RichTextEditor({
         >
           <ListOrdered className="h-4 w-4" strokeWidth={1.75} />
         </Button>
+        {headings ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => {
+              // Pressed inside a heading of any size, it goes back to plain text. Asked of the editor itself, as
+              // `formatting` is not filled in until something has happened in it.
+              if (editor.isActive("heading")) editor.chain().focus().setParagraph().run();
+              else editor.chain().focus().setHeading({ level: 2 }).run();
+            }}
+            aria-label="Heading"
+            aria-pressed={formatting?.heading ?? false}
+            className={formatting?.heading ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""}
+          >
+            <Heading2 className="h-4 w-4" strokeWidth={1.75} />
+          </Button>
+        ) : null}
+        {links ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setLinkBoxFor(linkBoxOpen ? null : (formatting?.link ?? ""))}
+            aria-label="Link"
+            aria-expanded={linkBoxOpen}
+            className={formatting?.link || linkBoxOpen ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""}
+          >
+            <Link2 className="h-4 w-4" strokeWidth={1.75} />
+          </Button>
+        ) : null}
       </div>
+      {links && linkBoxOpen ? <LinkBox editor={editor} onClose={() => setLinkBoxFor(null)} /> : null}
       <EditorContent editor={editor} />
     </div>
   );

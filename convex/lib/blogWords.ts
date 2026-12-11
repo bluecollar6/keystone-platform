@@ -22,12 +22,13 @@ export const TITLE_MISSING = "Give the post a title first.";
 export const TITLE_TOO_LONG = `Keep the title to ${TITLE_MAX} characters or fewer.`;
 export const CONTENT_TOO_LONG = "This post is too long to save. Make it shorter, or split it into two posts.";
 export const TOO_MUCH_FORMATTING = "This post has too much formatting to save. Paste it in as plain text, or split it into two posts.";
-export const CONTENT_MISSING = "Write something in the post before you put it on your website.";
+// A published post is on the website only once that is open, so nothing here says that it is on it.
+export const CONTENT_MISSING = "Write something in the post first.";
 export const SLUG_TAKEN = "Another post already uses that address. Choose a different one.";
 export const SLUG_EMPTY = "Use letters or numbers in the address.";
-export const SLUG_FIXED = "This post has been on your website, so its address stays the same and links to it keep working.";
+export const SLUG_FIXED = "This post's address stays the same now, so links to it keep working.";
 export const TOO_MANY_POSTS = `You can start ${POSTS_A_DAY} posts a day. Try again tomorrow.`;
-export const STILL_PUBLISHED = "This post is on your website. Take it off your website first, then delete it.";
+export const STILL_PUBLISHED = "Only a draft can be deleted. Open this post and make it a draft again first.";
 
 /**
  * Where a link may go: a website or an email address, written out in full. Null for anything else. Control characters,
