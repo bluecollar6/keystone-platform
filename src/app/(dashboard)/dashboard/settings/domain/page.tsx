@@ -118,6 +118,16 @@ function Address({ settings }: { settings: Settings }) {
   // Both are needed: an address is only worth connecting when there is a website for it to open.
   const open = websiteOn && settings.canConnect;
   const address = settings.customDomain;
+  // What was said or typed was about the address shown then: it goes when that one does, also when another tab removed it.
+  const [shown, setShown] = useState(address);
+  if (shown !== address) {
+    setShown(address);
+    if (shown) {
+      setProblem("");
+      setNotReady(null);
+      setTyped("");
+    }
+  }
   // Links, QR codes and the sender of emails use an address from the moment it is proven, also when a new one could not
   // be connected today. So what is in use, and what stops when it goes, is never judged by `open` or `canSendFrom`.
   const inUse = settings.customDomainVerified;
@@ -149,11 +159,11 @@ function Address({ settings }: { settings: Settings }) {
   const checkAddress = (domain: string) =>
     press("check", async () => {
       // Saved, but the step after it did not finish: finished now, then checked.
-      if (!settings.cloudflareHostnameId) await connect({ domain });
+      if (!settings.websiteStarted) await connect({ domain });
       if (!(await check({})).verified) setNotReady("website");
     }, "The address could not be checked. Try again in a few minutes.");
   const pressEmail = () =>
-    settings.resendDomainId
+    settings.emailStarted
       ? press("email", async () => {
           if (!(await checkEmail({})).verified) setNotReady("email");
         }, "The email records could not be checked. Try again in a few minutes.")
@@ -169,10 +179,7 @@ function Address({ settings }: { settings: Settings }) {
   }
   async function removeIt() {
     setNotReady(null);
-    if (await run(() => remove({}), "The address was not removed. Try again.")) {
-      setProblem("");
-      setTyped("");
-    }
+    await run(() => remove({}), "The address was not removed. Try again.");
     setAsking(false);
   }
 
@@ -259,7 +266,7 @@ function Address({ settings }: { settings: Settings }) {
         )}
       </section>
 
-      {address && (inUse || settings.resendDomainId) ? (
+      {address && (inUse || settings.emailStarted) ? (
         <section aria-labelledby="email" className={CARD}>
           <h2 id="email" className="text-lg">
             Email from your address
@@ -274,13 +281,13 @@ function Address({ settings }: { settings: Settings }) {
           ) : (
             <>
               <p className={WORDS}>
-                {settings.resendDomainId
+                {settings.emailStarted
                   ? "Add these records where you added the first one, then check them. Until they are right, emails do not go out from your address."
                   : `Emails sent from here can go out from noreply@${address}. You add a few more records at your domain company first.`}
               </p>
-              {settings.resendDomainId ? <Records records={settings.emailDnsRecords} /> : null}
+              {settings.emailStarted ? <Records records={settings.emailDnsRecords} /> : null}
               <Button type="button" disabled={busy} variant={open && !inUse ? "outline" : "default"} onClick={() => void pressEmail()}>
-                {doing === "email" ? (settings.resendDomainId ? "Checking…" : "Getting the records…") : settings.resendDomainId ? "Check the email records" : "Show me the records"}
+                {doing === "email" ? (settings.emailStarted ? "Checking…" : "Getting the records…") : settings.emailStarted ? "Check the email records" : "Show me the records"}
               </Button>
               <p role="status" className="text-sm text-muted-foreground">
                 {notReady === "email" ? NOT_READY : ""}
@@ -295,8 +302,9 @@ function Address({ settings }: { settings: Settings }) {
           <AlertDialogHeader>
             <AlertDialogTitle className="min-w-0 max-w-full break-words">Remove {asked.address}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {asked.stops || "It is not in use, so nothing stops working."} You can connect it again later, with new records. Any records you
-              added at your domain company stay there until you delete them.
+              {asked.stops || "It is not in use, so nothing stops working."}{" "}
+              {open ? "You can connect it again later, with new records." : "You cannot connect it again here for now."} Any records you added at
+              your domain company stay there until you delete them.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

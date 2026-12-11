@@ -15,10 +15,12 @@ import {
   SLUG_MAX,
   SLUG_TAKEN,
   STILL_PUBLISHED,
+  TAGS_MAX,
   TITLE_MAX,
   TITLE_MISSING,
   TITLE_TOO_LONG,
   TOO_MANY_POSTS,
+  TOO_MUCH_FORMATTING,
   cleanPost,
   plainWords,
   slugFrom,
@@ -155,6 +157,19 @@ describe("writing a post", () => {
     await write({ title: "a".repeat(TITLE_MAX), content: "a".repeat(CONTENT_MAX), isPublished: true });
   });
 
+  it("text made of tags is refused before any of it is cleaned; a long formatted post is not", async () => {
+    const { write, row } = await setup();
+    for (const tags of ["<b>".repeat(30_000), "<".repeat(90_000), "</b>".repeat(TAGS_MAX + 1)]) {
+      expect(await told(write({ content: tags }))).toBe(TOO_MUCH_FORMATTING);
+    }
+    expect(await told(write({ content: "<b>".repeat(RAW_CONTENT_MAX) }))).toBe(CONTENT_TOO_LONG);
+    // As many tags as are allowed: 1,000 list items, each with its own paragraph.
+    const list = `${"<li><p>a home</p></li>".repeat(TAGS_MAX / 4)}`;
+    expect((await row(await write({ content: list }))).content).toBe(list);
+    // A typed "<" is not a tag.
+    await write({ content: `<p>${"&lt;".repeat(TAGS_MAX + 1)}</p>` });
+  });
+
   it("so many a day for one workspace, and a refused one is not counted", async () => {
     const { write, asB } = await setup();
     expect(await told(write({ title: "" }))).toBe(TITLE_MISSING);
@@ -222,7 +237,9 @@ describe("a post's address", () => {
     const two = await write({ slug: "two" });
     const save = async (slug?: string) => admin.mutation(api.blog.update, { id: two, title: "T", content: "x", slug, savedAt: await savedAt(two) });
     expect(await told(save("my-post"))).toBe(SLUG_TAKEN);
-    expect(await told(save(" "))).toBe(SLUG_EMPTY);
+    expect(await told(save("!!"))).toBe(SLUG_EMPTY);
+    // Left blank, it keeps its own.
+    for (const blank of ["", " "]) expect((await save(blank)).slug).toBe("two");
     expect((await save("two")).slug).toBe("two");
     expect((await save()).slug).toBe("two");
     expect((await save("three")).slug).toBe("three");
@@ -244,6 +261,7 @@ describe("a post's address", () => {
     const move = async (slug: string) => admin.mutation(api.blog.update, { id, title: "New title", content: "<p>New</p>", slug, savedAt: await savedAt(id) });
     expect(await told(move("second"))).toBe(SLUG_FIXED);
     expect((await move("First")).slug).toBe("first");
+    expect((await move(" ")).slug).toBe("first");
     await admin.mutation(api.blog.unpublish, { id });
     expect(await told(move("second"))).toBe(SLUG_FIXED);
     expect(await admin.query(api.blog.get, { id })).toMatchObject({ slug: "first", slugFixed: true });
@@ -310,6 +328,18 @@ describe("on the website and off it", () => {
     const { savedAt: after } = await admin.mutation(api.blog.unpublish, { id: undated });
     expect(await told(admin.mutation(api.blog.update, { id: undated, title: "T", content: "x", slug: "moved", savedAt: after }))).toBe(SLUG_FIXED);
     expect((await row(undated)).publishedAt).toBe(7);
+
+    // An address that is not one is tidied as the post first goes up, refused when nothing is left of it, and left as it is
+    // on a post that has been up.
+    const publish = async (id: Id<"blogPosts">) => admin.mutation(api.blog.publish, { id, savedAt: await savedAt(id) });
+    const untidy = await old({ slug: "My Post/1?" });
+    await publish(untidy);
+    expect((await row(untidy)).slug).toBe("my-post-1");
+    expect(await told(publish(await old({ slug: "My post 1" })))).toBe(SLUG_TAKEN);
+    expect(await told(publish(await old({ slug: "" })))).toBe(SLUG_EMPTY);
+    const linked = await old({ slug: "Linked To", publishedAt: 5 });
+    await publish(linked);
+    expect((await row(linked)).slug).toBe("Linked To");
   });
 });
 
@@ -361,7 +391,37 @@ describe("who may", () => {
     const rest = await admin.query(api.blog.list, { paginationOpts: { numItems: 20, cursor: first.continueCursor } });
     expect(rest.page).toHaveLength(5);
     expect(rest.isDone).toBe(true);
-    for (const numItems of [0, 21, 1.5]) await expect(admin.query(api.blog.list, { paginationOpts: { numItems, cursor: null } })).rejects.toThrow("1 to 20");
+    for (const numItems of [0, 21, 1.5]) {
+      expect(await told(admin.query(api.blog.list, { paginationOpts: { numItems, cursor: null } }))).toBe("Ask for 1 to 20 posts at a time.");
+    }
+  });
+
+  it("the public list has every published post however many drafts came after, by the day it went up, and at most 50", async () => {
+    const { t, org, old } = await setup();
+    const titles = async () => (await t.query(api.blog.listPublished, { organizationId: org })).map((post) => post.title);
+    await old({ title: "Up", slug: "up", isPublished: true, publishedAt: 10 });
+    for (let at = 0; at < 50; at++) await old({ title: `Draft ${at}`, slug: `draft-${at}` });
+    expect(await titles()).toEqual(["Up"]);
+    // One written first and published last is the newest; one from before dates were kept is the oldest.
+    await old({ title: "No date", slug: "no-date", isPublished: true });
+    await old({ title: "Earlier", slug: "earlier", isPublished: true, publishedAt: 5 });
+    await old({ title: "Taken off", slug: "off", publishedAt: 20 });
+    expect(await titles()).toEqual(["Up", "Earlier", "No date"]);
+    for (let at = 0; at < 50; at++) await old({ title: `New ${at}`, slug: `new-${at}`, isPublished: true, publishedAt: 100 + at });
+    expect(await titles()).toEqual(Array.from({ length: 50 }, (_, at) => `New ${49 - at}`));
+  });
+
+  it("the short line never ends inside a character or a half-written one", async () => {
+    const { t, org, old } = await setup();
+    const line = async (slug: string, content: string) => {
+      await old({ slug, content, isPublished: true, publishedAt: 1 });
+      return (await t.query(api.blog.listPublished, { organizationId: org })).find((post) => post.slug === slug)?.excerpt;
+    };
+    // The first 5,000 characters are read: what is cut there is left out whole.
+    const upTo = (length: number) => `<p>Pat${"<b></b>".repeat(710)}`.padEnd(length, " ");
+    expect(await line("entity", `${upTo(4_997)}&amp; Co</p>`)).toBe("Pat");
+    expect(await line("face", `${upTo(4_999)}${String.fromCodePoint(0x1f600)} hi</p>`)).toBe("Pat");
+    expect(await line("whole", `${upTo(4_995)}&amp; Co</p>`)).toBe("Pat &");
   });
 });
 

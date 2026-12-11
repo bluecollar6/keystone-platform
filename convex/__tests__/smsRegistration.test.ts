@@ -283,15 +283,16 @@ describe("who is sent the answers", () => {
     }
   });
 
-  it.each(everyRole)("the web address page gets its ids and records for the owner and admins only (%s)", async (role, manages) => {
+  it.each(everyRole)("the web address page gets how far it has got and its records for the owner and admins only, and no ids (%s)", async (role, manages) => {
     const { them } = await withAccounts(role);
     const settings = await them.query(api.domains.getDomainSettings, {});
     expect(settings).toMatchObject({ canEdit: manages, subdomain: "a", customDomain: "palm.test" });
     expect(settings).toMatchObject(
       manages
-        ? { cloudflareHostnameId: "cf_secret", resendDomainId: "re_secret", emailDnsRecords: accounts.emailDnsRecords }
-        : { cloudflareHostnameId: null, resendDomainId: null, emailDnsRecords: [] },
+        ? { websiteStarted: true, emailStarted: true, emailDnsRecords: accounts.emailDnsRecords }
+        : { websiteStarted: false, emailStarted: false, emailDnsRecords: [] },
     );
+    for (const id of ["cf_secret", "re_secret"]) expect(JSON.stringify(settings)).not.toContain(id);
   });
 
   it("the platform's list gets nine fields of each workspace, and its page four of each person", async () => {

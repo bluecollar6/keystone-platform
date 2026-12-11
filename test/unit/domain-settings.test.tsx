@@ -27,11 +27,11 @@ vi.mock("@/lib/feature-readiness", async (original) => ({
 }));
 
 const base = {
-  canEdit: true, subdomain: "sam", customDomain: null as string | null, customDomainVerified: false, cloudflareHostnameId: null as string | null,
-  resendDomainId: null as string | null, resendDomainVerified: false, emailDnsRecords: [] as { type: string; name: string; value: string }[],
+  canEdit: true, subdomain: "sam", customDomain: null as string | null, customDomainVerified: false, websiteStarted: false,
+  emailStarted: false, resendDomainVerified: false, emailDnsRecords: [] as { type: string; name: string; value: string }[],
   cnameTarget: "sites.platform.test", canConnect: true, canSendFrom: true,
 };
-const SAVED = { customDomain: "www.sam.test", cloudflareHostnameId: "host" };
+const SAVED = { customDomain: "www.sam.test", websiteStarted: true };
 const CONNECTED = { ...SAVED, customDomainVerified: true };
 const RECORDS = [
   { type: "MX", name: "send.www", value: "feedback.mail.test" },
@@ -91,7 +91,7 @@ describe("Settings → Domain, before it can be used", () => {
     [false, "Connected when it was last checked. Your links and QR codes use it. Your website is not on the internet yet.", /^Links and QR codes made with it stop working\. Emails stop going out from it\./],
   ])("a proven address stays in use when something goes missing later (website on: %s), and Remove says what stops", async (websiteOn, says, stops) => {
     state.websiteOn = websiteOn;
-    open({ ...CONNECTED, resendDomainId: "mail", resendDomainVerified: true, emailDnsRecords: RECORDS, canConnect: false, canSendFrom: false });
+    open({ ...CONNECTED, emailStarted: true, resendDomainVerified: true, emailDnsRecords: RECORDS, canConnect: false, canSendFrom: false });
     expect(screen.getByText(says)).toBeInTheDocument();
     expect(screen.queryByText(/not in use/)).toBeNull();
     expect(screen.getByText("noreply@www.sam.test")).toBeInTheDocument();
@@ -99,6 +99,9 @@ describe("Settings → Domain, before it can be used", () => {
     await press("Remove this address");
     expect(within(screen.getByRole("alertdialog")).getByText(stops)).toBeInTheDocument();
     expect(screen.getByRole("alertdialog")).not.toHaveTextContent("nothing stops working");
+    // Nobody can connect one now, so it is not promised.
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("You cannot connect it again here for now.");
+    expect(screen.getByRole("alertdialog")).not.toHaveTextContent("You can connect it again");
   });
 
   it("someone who cannot change it sees nothing to press, and while it loads nothing is claimed", () => {
@@ -189,6 +192,33 @@ describe("Settings → Domain, connecting an address", () => {
     expect(box()).toHaveValue("");
   });
 
+  it("what was said about an address goes when another tab removes it", async () => {
+    const view = open();
+    const now = (change: Partial<typeof base>) => {
+      state.settings = { ...base, ...change };
+      view.rerender(<DomainSettingsPage />);
+    };
+    state.answers["domainActions:configureWebsite"] = () => {
+      now({ customDomain: "www.sam.test" });
+      throw new ConvexError("The address could not be connected just now. Try again in a few minutes.");
+    };
+    fireEvent.change(box(), { target: { value: "www.sam.test" } });
+    await press("Connect this address");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    act(() => now({}));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(box()).toHaveValue("");
+    expect(box()).not.toHaveAttribute("aria-invalid");
+
+    // The same for "Not ready yet", when another tab put a different address there.
+    state.answers["domainActions:verifyWebsite"] = () => ({ verified: false });
+    act(() => now(SAVED));
+    await press("Check the address");
+    expect(screen.getByText(/^Not ready yet\./)).toBeInTheDocument();
+    act(() => now({ ...SAVED, customDomain: "www.other.test" }));
+    expect(screen.queryByText(/^Not ready yet\./)).toBeNull();
+  });
+
   it("shows the whole record to add, each part with its own Copy", async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write } });
@@ -211,7 +241,7 @@ describe("Settings → Domain, connecting an address", () => {
     expect(screen.getByText(/^Not ready yet\./)).toBeInTheDocument();
     unmount();
     state.calls = [];
-    open({ ...SAVED, cloudflareHostnameId: null });
+    open({ ...SAVED, websiteStarted: false });
     await press("Check the address");
     expect(names()).toEqual(["domainActions:configureWebsite", "domainActions:verifyWebsite"]);
   });
@@ -228,14 +258,14 @@ describe("Settings → Domain, email and removing", () => {
     expect(names()).toEqual(["domainActions:configureEmail"]);
     second.unmount();
     state.answers["domainActions:verifyEmail"] = () => ({ verified: false });
-    open({ ...CONNECTED, resendDomainId: "mail", emailDnsRecords: RECORDS });
+    open({ ...CONNECTED, emailStarted: true, emailDnsRecords: RECORDS });
     for (const record of RECORDS) expect(screen.getByText(record.value)).toBeInTheDocument();
     await press("Check the email records");
     expect(screen.getByText(/^Not ready yet\./)).toBeInTheDocument();
   });
 
   it("names the address emails go out from only once its records are proven", () => {
-    const done = { ...CONNECTED, resendDomainId: "mail", resendDomainVerified: true, emailDnsRecords: RECORDS };
+    const done = { ...CONNECTED, emailStarted: true, resendDomainVerified: true, emailDnsRecords: RECORDS };
     const first = open(done);
     expect(screen.getByText("noreply@www.sam.test")).toBeInTheDocument();
     first.unmount();
@@ -245,7 +275,7 @@ describe("Settings → Domain, email and removing", () => {
   });
 
   it("Remove asks first and says what stops; Keep it changes nothing", async () => {
-    open({ ...CONNECTED, resendDomainId: "mail", resendDomainVerified: true });
+    open({ ...CONNECTED, emailStarted: true, resendDomainVerified: true });
     await press("Remove this address");
     const box = within(screen.getByRole("alertdialog", { name: "Remove www.sam.test?" }));
     expect(box.getByText(/It stops opening your website\. Links and QR codes made with it stop working\. Emails stop going out from it\./)).toBeInTheDocument();
@@ -262,7 +292,7 @@ describe("Settings → Domain, email and removing", () => {
     };
     open(SAVED);
     await press("Remove this address");
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("It is not in use, so nothing stops working.");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("It is not in use, so nothing stops working. You can connect it again later, with new records. Any records");
     await press("Remove it");
     expect(toast.error).toHaveBeenCalledWith("The address was not removed. Try again.");
   });

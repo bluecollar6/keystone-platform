@@ -19,8 +19,9 @@ async function scheduleProviderCleanup(ctx: MutationCtx, org: Doc<"organizations
 }
 
 /**
- * Get domain settings for the current org. The accounts behind them and the records to add are for the owner and
- * admins, who are the only ones who can change any of it. What the server is missing is never said, only yes or no.
+ * Get domain settings for the current org. How far it has got and the records to add are for the owner and admins, who
+ * are the only ones who can change any of it. The ids the outside services gave it never leave the server, and neither
+ * does what the server is missing: only yes or no.
  */
 export const getDomainSettings = query({
   args: {},
@@ -33,8 +34,9 @@ export const getDomainSettings = query({
       subdomain: org.subdomain,
       customDomain: org.customDomain ?? null,
       customDomainVerified: verifiedWebsite(org),
-      cloudflareHostnameId: canEdit ? (org.cloudflareHostnameId ?? null) : null,
-      resendDomainId: canEdit ? (org.resendDomainId ?? null) : null,
+      // The service behind each has been asked, so what is left is adding its records and checking them.
+      websiteStarted: canEdit && Boolean(org.cloudflareHostnameId),
+      emailStarted: canEdit && Boolean(org.resendDomainId),
       resendDomainVerified: verifiedEmail(org),
       emailDnsRecords: canEdit ? (org.emailDnsRecords ?? []) : [],
       cnameTarget: process.env.CLOUDFLARE_CNAME_TARGET ?? null,

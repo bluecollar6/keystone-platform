@@ -355,10 +355,10 @@ describe("the public blog, as a stranger reads it", () => {
     expect((await t.query(api.blog.getBySlug, { organizationId: orgId, slug: "same" }))?.title).toBe("Out");
   });
 
-  it("reads the newest 50 posts and no more", async () => {
-    const { t, orgId } = await blogWith(60);
+  it("lists the newest 50 published posts and no more; the 55 drafts between them take no one's place", async () => {
+    const { t, orgId } = await blogWith(110);
     const posts = await t.query(api.blog.listPublished, { organizationId: orgId });
-    expect(posts).toHaveLength(25);
+    expect(posts).toHaveLength(50);
     expect(posts.at(-1)?.title).toBe("Post 10");
   });
 

@@ -1,11 +1,16 @@
 import sanitizeHtml from "sanitize-html";
 import { ConvexError } from "convex/values";
 
-/** The most a title, an address and a cleaned post may hold, and the most that is cleaned at all. */
+/** The most a title, an address and a cleaned post may hold. */
 export const TITLE_MAX = 150;
 export const SLUG_MAX = 80;
 export const CONTENT_MAX = 50_000;
-export const RAW_CONTENT_MAX = 200_000;
+/**
+ * The most that is cleaned at all, in characters and in tags, opening and closing ones. Cleaning takes its time by the
+ * tag, and a save has about a second: a long post of 500 paragraphs has 1,000.
+ */
+export const RAW_CONTENT_MAX = 100_000;
+export const TAGS_MAX = 4_000;
 /** Posts a workspace may start in a day. */
 export const POSTS_A_DAY = 20;
 
@@ -14,6 +19,7 @@ export const POST_CHANGED = "This post was saved somewhere else since you opened
 export const TITLE_MISSING = "Give the post a title first.";
 export const TITLE_TOO_LONG = `Keep the title to ${TITLE_MAX} characters or fewer.`;
 export const CONTENT_TOO_LONG = "This post is too long to save. Make it shorter, or split it into two posts.";
+export const TOO_MUCH_FORMATTING = "This post has too much formatting to save. Paste it in as plain text, or split it into two posts.";
 export const CONTENT_MISSING = "Write something in the post before you put it on your website.";
 export const SLUG_TAKEN = "Another post already uses that address. Choose a different one.";
 export const SLUG_EMPTY = "Use letters or numbers in the address.";
@@ -77,6 +83,8 @@ export function checkPost(post: { title: string; content: string; published: boo
   if (!visible(title)) throw new ConvexError(TITLE_MISSING);
   if (title.length > TITLE_MAX) throw new ConvexError(TITLE_TOO_LONG);
   if (post.content.length > RAW_CONTENT_MAX) throw new ConvexError(CONTENT_TOO_LONG);
+  // Every "<" counts: a typed one reaches here as "&lt;", so each begins a tag or tries to.
+  if (post.content.split("<").length - 1 > TAGS_MAX) throw new ConvexError(TOO_MUCH_FORMATTING);
   const content = cleanPost(post.content);
   if (content.length > CONTENT_MAX) throw new ConvexError(CONTENT_TOO_LONG);
   if (post.published && !visible(plainWords(content))) throw new ConvexError(CONTENT_MISSING);

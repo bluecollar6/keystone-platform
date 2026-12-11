@@ -48,7 +48,7 @@ export const list = query({
     const { org } = await getAuthenticatedOrg(ctx);
     const { numItems } = args.paginationOpts;
     if (!Number.isInteger(numItems) || numItems < 1 || numItems > LIST_PAGE_ROWS) {
-      throw new Error(`Ask for 1 to ${LIST_PAGE_ROWS} posts at a time`);
+      throw new ConvexError(`Ask for 1 to ${LIST_PAGE_ROWS} posts at a time.`);
     }
     const result = await ctx.db
       .query("blogPosts")
@@ -92,8 +92,8 @@ export const get = query({
   },
 });
 
-/** The newest posts read for the public list, drafts included, so a long blog never makes one visit read everything. */
-const PUBLIC_POSTS_READ = 50;
+/** The most posts on the public list, so a long blog never makes one visit read everything. */
+const PUBLIC_POSTS_MAX = 50;
 /** Posts sharing one address read to find the published one. */
 const SAME_SLUG_READ = 10;
 /** The start of a post that its first line on the list is taken from, and how much of that line is shown. */
@@ -106,12 +106,19 @@ async function blogOpen(ctx: QueryCtx, organizationId: Id<"organizations">): Pro
   return org !== null && org.status !== "canceled";
 }
 
-/** The first words of a post without its formatting. */
-function excerptOf(content: string): string {
-  return [...plainWords(content.slice(0, EXCERPT_FROM))].slice(0, EXCERPT_MAX).join("").trim();
+/** The start of a post, never ending inside a character or inside one written as "&amp;". */
+function startOf(content: string): string {
+  if (content.length <= EXCERPT_FROM) return content;
+  const inPair = (content.codePointAt(EXCERPT_FROM - 1) ?? 0) > 0xffff;
+  return content.slice(0, inPair ? EXCERPT_FROM - 1 : EXCERPT_FROM).replace(/&[#a-z0-9]{0,8}$/i, "");
 }
 
-/** The public blog list, newest first: what the list prints and nothing else. Anyone can call this. */
+/** The first words of a post without its formatting. */
+function excerptOf(content: string): string {
+  return [...plainWords(startOf(content))].slice(0, EXCERPT_MAX).join("").trim();
+}
+
+/** The public blog list, the last to go up first: what the list prints and nothing else. Anyone can call this. */
 export const listPublished = query({
   args: { organizationId: v.id("organizations") },
   returns: v.array(
@@ -128,14 +135,12 @@ export const listPublished = query({
     if (!(await blogOpen(ctx, args.organizationId))) return [];
     const posts = await ctx.db
       .query("blogPosts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", args.organizationId))
+      .withIndex("by_organizationId_and_isPublished_and_publishedAt", (q) => q.eq("organizationId", args.organizationId).eq("isPublished", true))
       .order("desc")
-      .take(PUBLIC_POSTS_READ);
-    return posts
-      .filter((post) => post.isPublished)
-      .map(({ _id, title, slug, content, featuredImageUrl, publishedAt }) => ({
-        _id, title, slug, excerpt: excerptOf(content), featuredImageUrl, publishedAt,
-      }));
+      .take(PUBLIC_POSTS_MAX);
+    return posts.map(({ _id, title, slug, content, featuredImageUrl, publishedAt }) => ({
+      _id, title, slug, excerpt: excerptOf(content), featuredImageUrl, publishedAt,
+    }));
   },
 });
 
@@ -237,7 +242,7 @@ export const create = mutation({
   },
 });
 
-/** Save a post's words. On a published post they are on the website at once. Without an address it keeps its own. */
+/** Save a post's words. On a published post they are on the website at once. Without an address, or a blank one, it keeps its own. */
 export const update = mutation({
   args: { id: v.id("blogPosts"), title: v.string(), content: v.string(), slug: v.optional(v.string()), savedAt: v.number() },
   returns: v.object({ slug: v.string(), savedAt: v.number() }),
@@ -246,9 +251,10 @@ export const update = mutation({
     if (savedAtOf(post) !== args.savedAt) throw new ConvexError(POST_CHANGED);
     const { title, content } = checkPost({ title: args.title, content: args.content, published: post.isPublished });
     let slug = post.slug;
-    if (args.slug !== undefined && args.slug.trim() !== post.slug && slugFrom(args.slug) !== post.slug) {
+    const typed = args.slug?.trim();
+    if (typed && typed !== post.slug && slugFrom(typed) !== post.slug) {
       if (addressFixed(post)) throw new ConvexError(SLUG_FIXED);
-      slug = await typedSlug(ctx, org._id, args.slug, post._id);
+      slug = await typedSlug(ctx, org._id, typed, post._id);
     }
     const updatedAt = nextSave(post);
     await ctx.db.patch(post._id, { title, content, slug, updatedAt });
@@ -266,10 +272,11 @@ export const publish = mutation({
     // Only what the person has seen goes up.
     if (savedAtOf(post) !== args.savedAt) throw new ConvexError(POST_CHANGED);
     const { title, content } = checkPost({ title: post.title, content: post.content, published: true });
-    // Drafts kept before addresses were checked may share one.
-    if (post.publishedAt === undefined && (await slugTaken(ctx, org._id, post.slug, post._id))) throw new ConvexError(SLUG_TAKEN);
+    // Drafts kept before addresses were checked may share one, or have one that is not an address: it is tidied now, as
+    // nobody can have linked to it yet.
+    const slug = post.publishedAt === undefined ? await typedSlug(ctx, org._id, post.slug, post._id) : post.slug;
     const updatedAt = nextSave(post);
-    await ctx.db.patch(post._id, { title, content, isPublished: true, publishedAt: post.publishedAt ?? Date.now(), updatedAt });
+    await ctx.db.patch(post._id, { title, content, slug, isPublished: true, publishedAt: post.publishedAt ?? Date.now(), updatedAt });
     return { savedAt: updatedAt };
   },
 });
