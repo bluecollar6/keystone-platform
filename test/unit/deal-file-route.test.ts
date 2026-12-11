@@ -40,7 +40,7 @@ describe("the address an uploaded deal file opens at", () => {
     const answer = await open();
     expect(await answer.text()).toBe("the contract");
     expect(Object.fromEntries(answer.headers)).toEqual({
-      "cache-control": "private, no-store", "content-disposition": 'inline; filename="a.pdf"', "content-type": "application/pdf", "x-content-type-options": "nosniff",
+      "cache-control": "private, no-store", "content-disposition": 'inline; filename="a.pdf"', "content-type": "application/pdf", "x-content-type-options": "nosniff", "x-deal-file": "1",
     });
   });
 
@@ -72,6 +72,8 @@ describe("the address an uploaded deal file opens at", () => {
       fetched.mockResolvedValueOnce(new Response("inner words", { status }));
       const answer = await open();
       expect([answer.status, await answer.text()]).toEqual([shown, words]);
+      // Marked as its own, so the screen can tell it from the sign-in check's "not found".
+      expect(answer.headers.get("x-deal-file")).toBe("1");
     }
     fetched.mockRejectedValueOnce(new TypeError("fetch failed"));
     expect((await open()).status).toBe(502);

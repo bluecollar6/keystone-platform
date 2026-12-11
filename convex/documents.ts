@@ -1,6 +1,6 @@
 import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { components } from "./_generated/api";
-import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg, tryGetAuthenticatedOrg } from "./auth";
@@ -73,6 +73,12 @@ export function shown(doc: Doc<"transactionDocuments">): Infer<typeof shownDocum
   };
 }
 
+/** What storage knows of a document's uploaded file, or null when it has none. */
+async function storedFile(ctx: QueryCtx | MutationCtx, doc: Doc<"transactionDocuments">) {
+  const id = doc.storageId === undefined ? null : ctx.db.system.normalizeId("_storage", doc.storageId);
+  return id && (await ctx.db.system.get("_storage", id));
+}
+
 const openLimits = new RateLimiter(components.rateLimiter, {
   openFile: { kind: "fixed window", rate: FILES_OPENED_PER_MINUTE, period: MINUTE },
 });
@@ -99,8 +105,7 @@ export const fileToOpen = internalMutation({
     const id = ctx.db.normalizeId("transactionDocuments", args.id);
     const doc = id && (await ctx.db.get(id));
     if (!doc || doc.organizationId !== org._id || doc.storageId === undefined || !(await findDeal(ctx, org._id, doc.transactionId))) return gone;
-    const storageId = ctx.db.system.normalizeId("_storage", doc.storageId);
-    const file = storageId && (await ctx.db.system.get("_storage", storageId));
+    const file = await storedFile(ctx, doc);
     return file ? { is: "file" as const, storageId: file._id, name: doc.name, type: file.contentType ?? "" } : gone;
   },
 });
@@ -211,12 +216,10 @@ export const remove = mutation({
   },
 });
 
-/**
- * List documents for a deal, newest first.
- */
+/** List documents for a deal, newest first. `size` is an uploaded file's, in bytes; none when its file is gone. */
 export const listByTransaction = query({
   args: { transactionId: v.id("transactions") },
-  returns: v.array(shownDocument),
+  returns: v.array(shownDocument.extend({ size: v.optional(v.number()) })),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     if (!(await findDeal(ctx, org._id, args.transactionId))) return [];
@@ -225,10 +228,8 @@ export const listByTransaction = query({
       .query("transactionDocuments")
       .withIndex("by_transactionId", (q) => q.eq("transactionId", args.transactionId))
       .take(DOCUMENTS_MAX);
-    return docs
-      .filter((doc) => doc.organizationId === org._id)
-      .map(shown)
-      .sort((a, b) => b.uploadedAt - a.uploadedAt);
+    const own = docs.filter((doc) => doc.organizationId === org._id).sort((a, b) => b.uploadedAt - a.uploadedAt);
+    return await Promise.all(own.map(async (doc) => ({ ...shown(doc), size: (await storedFile(ctx, doc))?.size })));
   },
 });
 

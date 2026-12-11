@@ -100,6 +100,8 @@ describe("the dates of every open deal", () => {
       state.closings = () => closings as Closings;
       show();
       expect(screen.queryByText(/No open dates/)).toBeNull();
+      // Nor a heading for late ones that may turn out not to be there.
+      expect(screen.queryByText("Late from earlier months")).toBeNull();
       cleanup();
     }
     state.items = (stretch) => ({ status: "Exhausted", results: late(stretch) ? [item("Newer", "2026-11-30"), item("Older", "2026-10-01")] : [] });
@@ -129,9 +131,97 @@ describe("the dates of every open deal", () => {
     show();
     const more = await screen.findByRole("button", { name: "Show more late dates" });
     expect(state.loads).toEqual(Array(8).fill("2026-11-30"));
-    expect(screen.getByText("None found yet, and not every date has been looked through.")).toBeInTheDocument();
+    expect(screen.getByText("No late dates found yet in earlier months. Not every checklist date has been looked through.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Late from earlier months" })).toBeNull();
     fireEvent.click(more);
     await waitFor(() => expect(state.loads).toHaveLength(16));
+    cleanup();
+    // A late closing already known is shown, and not called "none".
+    state.closings = (stretch) => ({ more: false, closings: late(stretch) ? [closing("2026-11-02")] : [] });
+    show();
+    expect(await screen.findByText("The closing date, Nov 2, 2026, has passed")).toBeInTheDocument();
+    expect(screen.getByText("Not every checklist date has been looked through.")).toBeInTheDocument();
+  });
+
+  describe("pressed to go on, it keeps what was on the screen, and the keyboard's place", () => {
+    const button = (name: string) => screen.getByRole("button", { name });
+    /** Press, and look at once, while the read hangs, and when it is over. */
+    const press = (name: string) => {
+      button(name).focus();
+      fireEvent.click(button(name));
+    };
+    const known = "The closing date, Nov 2, 2026, has passed";
+
+    it("with a late closing already shown", async () => {
+      const read = (status: string, results: unknown[] = []) => {
+        state.items = (stretch) => (late(stretch) ? { status, results } : { status: "Exhausted", results: [] });
+      };
+      read("CanLoadMore");
+      state.closings = (stretch) => ({ more: false, closings: late(stretch) ? [closing("2026-11-02")] : [] });
+      const { rerender } = show();
+      const again = () => rerender(<DealDates today="2026-12-10" />);
+      await screen.findByText(known);
+      press("Show more late dates");
+      const looking = () => {
+        expect(screen.getByRole("heading", { name: "Late from earlier months" })).toBeInTheDocument();
+        expect(screen.getByText(known)).toBeInTheDocument();
+        expect(screen.getByText("Looking for more dates…")).toBeInTheDocument();
+        expect(button("Show more late dates")).toHaveFocus();
+        expect(button("Show more late dates")).toHaveAttribute("aria-disabled", "true");
+      };
+      looking();
+      // A read that never ends leaves it so; and pressing again asks for nothing more.
+      read("LoadingMore");
+      again();
+      looking();
+      const loads = state.loads.length;
+      fireEvent.click(button("Show more late dates"));
+      await new Promise((done) => setTimeout(done, 20));
+      expect(state.loads).toHaveLength(loads);
+      // Items newer than the closing come in: it is not taken away for being older than they go.
+      read("LoadingMore", [item("Call", "2026-11-20")]);
+      again();
+      looking();
+      expect(screen.getByText("Call")).toBeInTheDocument();
+      read("Exhausted", [item("Call", "2026-11-20")]);
+      again();
+      expect(screen.getByText(known)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Show more late dates" })).toBeNull();
+      expect(screen.getByText("Every date has been looked through.")).toHaveFocus();
+    });
+
+    it("with nothing late found yet, or in the end", async () => {
+      state.items = (stretch) => ({ status: late(stretch) ? "CanLoadMore" : "Exhausted", results: [] });
+      const { rerender } = show();
+      await screen.findByText(/^No late dates found yet/);
+      press("Show more late dates");
+      expect(screen.getByText("Looking for late dates…")).toBeInTheDocument();
+      expect(button("Show more late dates")).toHaveFocus();
+      expect(screen.queryByRole("heading", { name: "Late from earlier months" })).toBeNull();
+      state.items = () => ({ status: "Exhausted", results: [] });
+      rerender(<DealDates today="2026-12-10" />);
+      expect(screen.getByText("Every date of earlier months has been looked through. None is late.")).toHaveFocus();
+    });
+
+    it("in a month: its closings stay, and it is called empty only at the end", async () => {
+      state.items = (stretch) => ({ status: late(stretch) ? "Exhausted" : "CanLoadMore", results: [] });
+      state.closings = (stretch) => ({ more: false, closings: late(stretch) ? [] : [closing("2026-12-20")] });
+      show();
+      await screen.findByText("Sun, Dec 20");
+      press("Show more dates");
+      expect(days()).toEqual(["Sun, Dec 20"]);
+      expect(button("Show more dates")).toHaveFocus();
+      expect(screen.getByText("Looking for more dates…")).toBeInTheDocument();
+      cleanup();
+      state.closings = () => ({ more: false, closings: [] });
+      const { rerender } = show();
+      await screen.findByText("No dates found yet. Not every checklist date has been looked through.");
+      press("Show more dates");
+      expect(screen.queryByText(/No open dates/)).toBeNull();
+      state.items = () => ({ status: "Exhausted", results: [] });
+      rerender(<DealDates today="2026-12-10" />);
+      expect(screen.getByText("No open dates in December 2026.")).toBeInTheDocument();
+    });
   });
 
   it("is a choice on the Deals page, without the search, also for someone who may only look", () => {

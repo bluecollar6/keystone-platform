@@ -1,8 +1,9 @@
 import { auth } from "@clerk/nextjs/server";
+import { OWN_ANSWER } from "@/lib/deal-words";
 import { publicSiteUrl } from "@/lib/public-endpoint";
 
 const said = (status: number, words: string) =>
-  new Response(words, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" } });
+  new Response(words, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store", [OWN_ANSWER]: "1" } });
 
 const NOT_FOUND = "This file was not found. It may have been deleted, or it belongs to another workspace.";
 const NOT_NOW = "This file could not be opened right now. Try again in a minute.";
@@ -37,7 +38,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (answer.status === 401) return said(401, "Sign in to open this file.");
   if (!answer.ok) return said(502, NOT_NOW);
 
-  const headers = new Headers({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+  const headers = new Headers({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", [OWN_ANSWER]: "1" });
   // The length is of what was sent. One packed on the way is unpacked by fetch, and a wrong length cuts the download off.
   const untouched = (answer.headers.get("Content-Encoding") ?? "identity") === "identity";
   for (const name of untouched ? [...PASSED_ON, "Content-Length"] : PASSED_ON) {

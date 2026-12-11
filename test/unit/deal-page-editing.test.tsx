@@ -39,7 +39,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/feature-readiness", () => ({ featureOn: (name: string) => name === "taskLinkTransaction" && state.linkTasks }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
-vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) }));
+vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }), useAuth: () => ({ getToken: async () => "t" }) }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: Record<string, unknown>) => {
     const name = getFunctionName(ref);
@@ -396,6 +396,16 @@ describe("documents, notes and timeline", () => {
     click("Upload file");
     expect(fetched).not.toHaveBeenCalled();
     expect(state.calls).toEqual([]);
+  });
+
+  it("offers all its files as one ZIP, also to someone who may only look", async () => {
+    state.role = "assistant";
+    const doc = (id: string) => ({ _id: id, name: id, url: "", uploaded: true, size: 3 * 1024 * 1024, category: "contract", uploadedAt: 1 });
+    state.documents = [doc("d1"), doc("d2")];
+    await open();
+    tab(/Documents/);
+    expect(screen.getByRole("button", { name: "Download all 2 files (6 MB)" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Upload a file" })).toBeNull();
   });
 
   it("an upload that fails, or is refused, says why and keeps what was typed to try again", async () => {

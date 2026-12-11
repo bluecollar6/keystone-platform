@@ -166,18 +166,47 @@ export function documentFileProblem(type: string, bytes: number): string | null 
   return bytes > DOCUMENT_FILE_MB * 1024 * 1024 ? DEAL_MESSAGES.fileLarge : null;
 }
 
-/**
- * The header that opens a stored file in the browser under its saved name. The name was typed, so whatever could end
- * the header, name a folder or hide the file's real kind is taken out, and the ending is the one of its kind.
- */
+/** How a kind's files end; none for one not kept here. By the list's own names only: "constructor" is on every object. */
+const endsOf = (type: string) => (Object.keys(DOCUMENT_FILES).includes(type) ? DOCUMENT_FILES[type] : []);
+
+/** A name on a disk may be 255 bytes. Some are kept free for the " (12)" that the ZIP or the browser may add. */
+const FILE_NAME_BYTES = 240;
+/** Names Windows keeps for itself, with any ending: a file of one cannot be opened there. */
+const WINDOWS_OWN = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(\.|$)/i;
+/** Without what could end a header, name a folder or hide the file's real kind. */
+const cleanFileName = (text: string) =>
+  text.replace(/[\p{C}"\\/:*?<>|;%]/gu, " ").replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "");
+
+/** Typed words as a file's name with this ending, which every system takes: the words are cut to fit, never the ending. */
+export function safeFileName(words: string, end: string): string {
+  const room = FILE_NAME_BYTES - new TextEncoder().encode(end).length;
+  let bytes = 0;
+  let cut = "";
+  // By whole characters, so none is cut in half.
+  for (const sign of cleanFileName(words) || "document") {
+    bytes += new TextEncoder().encode(sign).length;
+    if (bytes > room) break;
+    cut += sign;
+  }
+  const name = `${cut.replace(/[\s.]+$/, "")}${end}`;
+  return WINDOWS_OWN.test(name) ? `_${name}` : name;
+}
+
+/** The name a stored file is saved under: the one that was typed, made safe, with the ending of its kind. */
+export function documentFileName(name: string, type: string): string {
+  const clean = cleanFileName(name);
+  const ends = endsOf(type);
+  const own = ends.find((end) => clean.toLowerCase().endsWith(`.${end}`));
+  if (own) return safeFileName(clean.slice(0, -own.length - 1), clean.slice(-own.length - 1));
+  return safeFileName(clean, ends.length > 0 ? `.${ends[0]}` : "");
+}
+
+/** The header that opens a stored file in the browser under its saved name. */
 export function documentDisposition(name: string, type: string): string {
-  // By its own names only: "constructor" is on every object.
-  const ends = Object.keys(DOCUMENT_FILES).includes(type) ? DOCUMENT_FILES[type] : [];
-  const clean = name.replace(/[\p{C}"\\/:*?<>|;%]/gu, " ").replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "") || "document";
-  const full = ends.length === 0 || ends.some((end) => clean.toLowerCase().endsWith(`.${end}`)) ? clean : `${clean}.${ends[0]}`;
+  const full = documentFileName(name, type);
   const encoded = encodeURIComponent(full).replace(/['()*!]/g, (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`);
   // A kind not kept any more (one from before they were checked) is saved, never shown.
-  return `${ends.length === 0 ? "attachment" : "inline"}; filename="${full.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encoded}`;
+  return `${endsOf(type).length === 0 ? "attachment" : "inline"}; filename="${full.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encoded}`;
 }
 
 /** Closed and canceled deals are finished: nothing on them is late. */

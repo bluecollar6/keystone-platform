@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { FileText, Plus, Trash2, Upload } from "lucide-react";
+import { DealDownload } from "@/components/dashboard/deal-download";
 import { useRun } from "@/hooks/use-run";
 import {
   AlertDialog,
@@ -76,10 +77,12 @@ async function send(address: string, file: File): Promise<Id<"_storage"> | null>
 /** A deal's documents: files uploaded here, and links to ones the agent keeps somewhere else. */
 export function DealDocuments({
   dealId,
+  address,
   documents,
   canEdit,
 }: {
   dealId: Id<"transactions">;
+  address: string;
   documents: DealDocument[] | undefined;
   canEdit: boolean;
 }) {
@@ -216,6 +219,7 @@ export function DealDocuments({
           ))}
         </ul>
       )}
+      <DealDownload address={address} documents={documents ?? []} />
 
       {!canEdit ? null : form ? (
         <form

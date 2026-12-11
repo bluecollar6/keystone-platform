@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import { dayLabel } from "../../../convex/lib/plannedPosts";
@@ -51,13 +51,17 @@ export function DealDates({ today }: { today: string }) {
 /** Late ones of the months before this one, which have no place in the month below. */
 function LateBefore({ month, today }: { month: string; today: string }) {
   const dates = useDealDates({ to: lastDay(monthFrom(month, -1)) });
-  if (dates.everything && dates.rows.length === 0) return null;
+  const some = dates.rows.length > 0;
+  if (!some && !dates.more && !dates.again) return null;
   return (
-    <section aria-labelledby="late-before" className="space-y-3">
-      <h3 id="late-before" className="font-display text-lg font-normal">
-        Late from earlier months
-      </h3>
-      {dates.rows.length > 0 ? <Rows label="Late from earlier months" rows={dates.rows} today={today} /> : null}
+    <section aria-labelledby={some ? "late-before" : undefined} className="space-y-3">
+      {/* Only once there is a late one, so it never comes and goes for someone with none. */}
+      {some ? (
+        <h3 id="late-before" className="font-display text-lg font-normal">
+          Late from earlier months
+        </h3>
+      ) : null}
+      {some ? <Rows label="Late from earlier months" rows={dates.rows} today={today} /> : null}
       <Further dates={dates} way="before" />
     </section>
   );
@@ -66,16 +70,14 @@ function LateBefore({ month, today }: { month: string; today: string }) {
 function Month({ month, today }: { month: string; today: string }) {
   const dates = useDealDates({ from: `${month}-01`, to: lastDay(month) });
   const days = [...new Set(dates.rows.map((row) => row.day))];
-  if (dates.everything && days.length === 0) {
-    return (
-      <div role="status" className="space-y-1 py-4 text-sm text-muted-foreground">
-        <p className="font-medium text-foreground">No open dates in {monthName(month)}.</p>
-        <p>Add dates on a deal&rsquo;s page: its closing date, and a date on any checklist item.</p>
-      </div>
-    );
-  }
   return (
     <div className="space-y-6">
+      {dates.everything && days.length === 0 ? (
+        <div role="status" className="space-y-1 py-4 text-sm text-muted-foreground">
+          <p className="font-medium text-foreground">No open dates in {monthName(month)}.</p>
+          <p>Add dates on a deal&rsquo;s page: its closing date, and a date on any checklist item.</p>
+        </div>
+      ) : null}
       {days.map((day) => {
         const label = `${dayLabel(day, today)}${day === today ? " (today)" : ""}`;
         return (
@@ -90,24 +92,50 @@ function Month({ month, today }: { month: string; today: string }) {
   );
 }
 
-/** What is still to come below the dates shown, and the button for it. */
+/** What is still to come below the dates shown, and the button for it, which stays in its place while it looks again. */
 function Further({ dates, way }: { dates: Dates; way: "before" | "after" }) {
+  const some = dates.rows.length > 0;
+  const done = dates.again && dates.everything;
+  // The button goes once there is no more. Whoever was on it is put on the words that took its place.
+  const end = useRef<HTMLParagraphElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!done || !pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement === document.body) end.current?.focus();
+  }, [done]);
+
+  let words: string | null = null;
+  if (dates.looking) words = some ? "Looking for more dates…" : way === "before" ? "Looking for late dates…" : "Loading dates…";
+  else if (done) words = some ? "Every date has been looked through." : way === "before" ? "Every date of earlier months has been looked through. None is late." : null;
+  else if (dates.more && dates.reached !== null) words = `There may be more on ${dealDate(Date.parse(dates.reached))} and ${way} it.`;
+  else if (dates.more) words = `${some ? "" : way === "before" ? "No late dates found yet in earlier months. " : "No dates found yet. "}Not every checklist date has been looked through.`;
+  const button = dates.more || (dates.again && dates.looking);
+
   return (
     <>
-      {dates.looking ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {dates.rows.length > 0 ? "Looking for more dates…" : way === "before" ? "Looking for late dates…" : "Loading dates…"}
-        </p>
-      ) : dates.more ? (
+      {words ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-          <p>
-            {dates.reached === null
-              ? "None found yet, and not every date has been looked through."
-              : `There may be more on ${dealDate(Date.parse(dates.reached))} and ${way} it.`}
+          <p ref={end} tabIndex={-1} role="status" className="outline-none">
+            {words}
           </p>
-          <Button type="button" variant="outline" size="sm" onClick={dates.showMore}>
-            {way === "before" ? "Show more late dates" : "Show more dates"}
-          </Button>
+          {button ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              // Not `disabled`, which would take the keyboard's place away; the words beside it say why it waits.
+              aria-disabled={dates.looking || undefined}
+              className={dates.looking ? "opacity-50" : undefined}
+              onClick={() => {
+                if (dates.looking) return;
+                pressed.current = true;
+                dates.showMore();
+              }}
+            >
+              {way === "before" ? "Show more late dates" : "Show more dates"}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {dates.moreClosings ? (

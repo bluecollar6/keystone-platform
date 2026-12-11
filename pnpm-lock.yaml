@@ -53,6 +53,9 @@ importers:
       convex-helpers:
         specifier: ^0.1.128
         version: 0.1.128(@standard-schema/spec@1.1.0)(convex@1.47.0(@clerk/react@6.17.8(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1))(hono@4.13.13)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       lucide-react:
         specifier: ^1.59.0
         version: 1.59.0(@types/react@19.3.0)(react@19.3.1)

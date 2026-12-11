@@ -84,8 +84,9 @@ describe("deal documents: only a fresh upload that belongs to nothing can be kep
     await asA.mutation(api.documents.addFile, upload(transactionId, file));
     await asA.mutation(api.documents.create, { ...link(transactionId), name: "Link.pdf", url: "https://drive.example.com/link" });
     const docs = await asA.query(api.documents.listByTransaction, { transactionId });
-    expect(docs.find((d) => d.name === "Contract.pdf")).toMatchObject({ uploaded: true, url: "" });
+    expect(docs.find((d) => d.name === "Contract.pdf")).toMatchObject({ uploaded: true, url: "", size: 10 });
     expect(docs.find((d) => d.name === "Link.pdf")).toMatchObject({ uploaded: false, url: "https://drive.example.com/link" });
+    expect(docs.find((d) => d.name === "Link.pdf")).not.toHaveProperty("size");
     const contactId = (await t.run((ctx) => ctx.db.get(transactionId)))!.contactId;
     const theirs = (await asA.query(api.transactions.forContact, { contactId, today: "2026-12-10" })).deals[0].documents;
     expect(theirs.map(({ name, uploaded, url }) => [name, uploaded, url])).toEqual([["Link.pdf", false, "https://drive.example.com/link"], ["Contract.pdf", true, ""]]);

@@ -43,6 +43,12 @@ export function lateWords({ day, closing }: { day: string; closing: boolean }, t
 export const notDone = (what: string) =>
   `${what} Try once more. If it still does not work, reload the page: someone else may have changed or deleted this.`;
 
+/**
+ * On every answer of the address below that is its own. One without it was given before it was reached: by the sign-in
+ * check, which tells a page's script "not found" when the sign-in has ended, or by the host.
+ */
+export const OWN_ANSWER = "X-Deal-File";
+
 /** Where a document opens: an uploaded file through our own address, which lets in only the workspace's people. */
 export const documentAddress = (doc: { _id: string; uploaded: boolean; url: string }) =>
   doc.uploaded ? `/dashboard/transactions/files/${doc._id}` : doc.url;

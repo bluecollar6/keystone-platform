@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { api } from "../_generated/api";
-import { documentDisposition } from "../lib/deals";
+import { documentDisposition, documentFileName, safeFileName } from "../lib/deals";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 /** A deal of workspace A with one uploaded file on it, and people to open it. */
@@ -97,6 +97,20 @@ describe("the name a file is saved under", () => {
     for (const type of ["constructor", "__proto__", "hasOwnProperty", ""]) expect(named("a.pdf", type)).toMatch(/^attachment; filename="a\.pdf";/);
     expect(named("offer.exe")).toContain('filename="offer.exe.pdf"');
     expect(named("Contrat d'été")).toBe(`inline; filename="Contrat d'_t_.pdf"; filename*=UTF-8''Contrat%20d%27%C3%A9t%C3%A9.pdf`);
+  });
+
+  it("fits on a disk, cut by whole characters and never in its ending, and is no name Windows keeps for itself", () => {
+    const bytes = (text: string) => new TextEncoder().encode(text).length;
+    const long = documentFileName("🏡".repeat(200), "application/pdf");
+    expect(long).toBe(`${"🏡".repeat(59)}.pdf`);
+    expect(bytes(documentFileName("é".repeat(200), "image/png"))).toBeLessThanOrEqual(240);
+    expect(documentFileName(`${"a".repeat(235)} b.PDF`, "application/pdf")).toBe(`${"a".repeat(235)}.PDF`);
+    for (const name of ["CON", "nul.pdf", "Com1", "LPT9.x", "aux"]) expect(documentFileName(name, "application/pdf")).toMatch(/^_.+\.pdf$/i);
+    expect(documentFileName("con", "")).toBe("_con");
+    expect(["Contract", "Console", "COM10"].map((name) => documentFileName(name, "application/pdf"))).toEqual(["Contract.pdf", "Console.pdf", "COM10.pdf"]);
+    // The words are cut, not what comes after them.
+    const zip = safeFileName("x".repeat(300), " documents, part 1 of 2.zip");
+    expect([bytes(zip), zip.endsWith("x documents, part 1 of 2.zip")]).toEqual([240, true]);
   });
 
   it("takes out what could end the header, name a folder or hide the kind", () => {

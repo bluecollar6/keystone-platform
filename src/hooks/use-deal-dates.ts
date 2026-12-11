@@ -22,6 +22,9 @@ export function useDealDates(stretch: { from?: string; to: string }) {
   // Pages can come back with nothing to show (items of closed deals), so it asks again, though not without end.
   const [wanted, setWanted] = useState(WANTED);
   const [turns, setTurns] = useState(TURNS);
+  // It stopped and was asked to go on. What was on the screen then stays there while it looks again.
+  const [again, setAgain] = useState(false);
+  const [everyClosing, setEveryClosing] = useState(false);
   const { loadMore } = items;
   const asking = items.status === "CanLoadMore" && items.results.length < wanted && turns > 0;
   useEffect(() => {
@@ -37,9 +40,13 @@ export function useDealDates(stretch: { from?: string; to: string }) {
   const everything = items.status === "Exhausted" && found !== undefined;
   /** The last day the items have come to, which may have more; null once all are in. */
   const reached = items.status === "Exhausted" || items.results.length === 0 ? null : items.results[items.results.length - 1].day;
-  const closings = (found?.closings ?? []).filter(
-    ({ day }) => items.status === "Exhausted" || (reached !== null && (back ? day >= reached : day <= reached)),
-  );
+  const more = items.status === "CanLoadMore" && !asking;
+  const closings = (found?.closings ?? []).filter(({ day }) => {
+    if (everyClosing) return true;
+    // Every item looked at so far was of a deal no longer open: the closings are all there is to show until it goes on.
+    if (reached === null) return items.status === "Exhausted" || more;
+    return back ? day >= reached : day <= reached;
+  });
   const rows = [
     ...closings.map((one) => ({ ...one, key: `closing-${one.transactionId}`, title: "Closing", closing: true })),
     ...items.results.map(({ _id, ...one }) => ({ ...one, key: _id as string, closing: false })),
@@ -50,11 +57,15 @@ export function useDealDates(stretch: { from?: string; to: string }) {
     reached,
     everything,
     looking: found === undefined || asking || items.status === "LoadingFirstPage" || items.status === "LoadingMore",
-    more: items.status === "CanLoadMore" && !asking,
+    more,
+    again,
     moreClosings: found?.more ?? false,
     showMore: () => {
       setWanted(items.results.length + WANTED);
       setTurns(TURNS);
+      setAgain(true);
+      // Nothing but the closings was there to show, and all of them were.
+      if (reached === null) setEveryClosing(true);
     },
   };
 }

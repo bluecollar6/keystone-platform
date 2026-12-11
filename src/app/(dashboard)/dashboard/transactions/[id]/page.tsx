@@ -143,7 +143,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
               />
             </TabsContent>
             <TabsContent value="documents" keepMounted className="pt-5">
-              <DealDocuments dealId={deal._id} documents={documents} canEdit={access} />
+              <DealDocuments dealId={deal._id} address={deal.propertyAddress} documents={documents} canEdit={access} />
             </TabsContent>
             <TabsContent value="notes" keepMounted className="pt-5">
               <DealNotes dealId={deal._id} notes={deal.notes ?? ""} canEdit={access} />
