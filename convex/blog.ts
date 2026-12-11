@@ -1,20 +1,94 @@
-import { query, mutation, type QueryCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
-import { v } from "convex/values";
+import { DAY, RateLimiter } from "@convex-dev/rate-limiter";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
+import { ConvexError, v } from "convex/values";
+import { components } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import {
+  POSTS_A_DAY,
+  POST_CHANGED,
+  POST_GONE,
+  SLUG_EMPTY,
+  SLUG_FIXED,
+  SLUG_MAX,
+  SLUG_TAKEN,
+  STILL_PUBLISHED,
+  TOO_MANY_POSTS,
+  checkPost,
+  plainWords,
+  slugFrom,
+} from "./lib/blogPost";
 
-/**
- * List blog posts for the current org (dashboard).
- */
+/** The most posts one page of the editor's list reads, as each is read with its whole text. */
+const LIST_PAGE_ROWS = 20;
+
+/** When a post was last saved: sent back by the editor, so a save never covers one it has not seen. */
+const savedAtOf = (post: Doc<"blogPosts">) => post.updatedAt ?? post.createdAt;
+/** The moment of this save, always later than the one before it. */
+const nextSave = (post: Doc<"blogPosts">) => Math.max(Date.now(), savedAtOf(post) + 1);
+/** Once a post has been on the website its address is kept: people may have linked to it. */
+const addressFixed = (post: Doc<"blogPosts">) => post.isPublished || post.publishedAt !== undefined;
+
+/** The workspace's posts, newest first, without their text. Everyone in the workspace may see them, drafts too. */
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(
+    v.object({
+      _id: v.id("blogPosts"),
+      title: v.string(),
+      slug: v.string(),
+      isPublished: v.boolean(),
+      publishedAt: v.optional(v.number()),
+      createdAt: v.number(),
+      savedAt: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    return await ctx.db
+    const { numItems } = args.paginationOpts;
+    if (!Number.isInteger(numItems) || numItems < 1 || numItems > LIST_PAGE_ROWS) {
+      throw new Error(`Ask for 1 to ${LIST_PAGE_ROWS} posts at a time`);
+    }
+    const result = await ctx.db
       .query("blogPosts")
       .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
       .order("desc")
-      .collect();
+      .paginate(args.paginationOpts);
+    return {
+      ...result,
+      page: result.page.map((post) => ({
+        _id: post._id, title: post.title, slug: post.slug, isPublished: post.isPublished,
+        publishedAt: post.publishedAt, createdAt: post.createdAt, savedAt: savedAtOf(post),
+      })),
+    };
+  },
+});
+
+/** One post with its text, for the editor. Null when it is gone or is another workspace's. */
+export const get = query({
+  args: { id: v.id("blogPosts") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      _id: v.id("blogPosts"),
+      title: v.string(),
+      slug: v.string(),
+      slugFixed: v.boolean(),
+      content: v.string(),
+      isPublished: v.boolean(),
+      publishedAt: v.optional(v.number()),
+      savedAt: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx, "admin");
+    const post = await ctx.db.get(args.id);
+    if (!post || post.organizationId !== org._id) return null;
+    return {
+      _id: post._id, title: post.title, slug: post.slug, slugFixed: addressFixed(post), content: post.content,
+      isPublished: post.isPublished, publishedAt: post.publishedAt, savedAt: savedAtOf(post),
+    };
   },
 });
 
@@ -32,9 +106,9 @@ async function blogOpen(ctx: QueryCtx, organizationId: Id<"organizations">): Pro
   return org !== null && org.status !== "canceled";
 }
 
-/** The first words of a post without its formatting. A tag cut off at the end of what is read is dropped too. */
+/** The first words of a post without its formatting. */
 function excerptOf(content: string): string {
-  return content.slice(0, EXCERPT_FROM).replace(/<[^<>]*(>|$)/g, "").slice(0, EXCERPT_MAX).trim();
+  return [...plainWords(content.slice(0, EXCERPT_FROM))].slice(0, EXCERPT_MAX).join("").trim();
 }
 
 /** The public blog list, newest first: what the list prints and nothing else. Anyone can call this. */
@@ -89,30 +163,140 @@ export const getBySlug = query({
   },
 });
 
+const newPosts = new RateLimiter(components.rateLimiter, {
+  blogPostStarted: { kind: "fixed window", rate: POSTS_A_DAY, period: DAY },
+});
+
+/** Whether another post of this workspace, a draft too, has this address. Read in the save itself, so two at once cannot both get it. */
+async function slugTaken(ctx: MutationCtx, organizationId: Id<"organizations">, slug: string, own?: Id<"blogPosts">): Promise<boolean> {
+  const same = await ctx.db
+    .query("blogPosts")
+    .withIndex("by_organizationId_slug", (q) => q.eq("organizationId", organizationId).eq("slug", slug))
+    .take(2);
+  return same.some((post) => post._id !== own);
+}
+
+/** The address someone typed, as an address, or a refusal. */
+async function typedSlug(ctx: MutationCtx, organizationId: Id<"organizations">, typed: string, own?: Id<"blogPosts">): Promise<string> {
+  const slug = slugFrom(typed);
+  if (!slug) throw new ConvexError(SLUG_EMPTY);
+  if (await slugTaken(ctx, organizationId, slug, own)) throw new ConvexError(SLUG_TAKEN);
+  return slug;
+}
+
+/** Numbers tried after a taken address before the time is used instead. */
+const SLUG_NUMBERS = 20;
+
+/** A free address made from the title: "market-update", then "market-update-2" and so on. */
+async function slugFromTitle(ctx: MutationCtx, organizationId: Id<"organizations">, title: string): Promise<string> {
+  const base = slugFrom(title) || "post";
+  if (!(await slugTaken(ctx, organizationId, base))) return base;
+  const ended = (end: string) => `${slugFrom(title, SLUG_MAX - end.length - 1) || "post"}-${end}`;
+  for (let number = 2; number <= SLUG_NUMBERS; number++) {
+    const slug = ended(String(number));
+    if (!(await slugTaken(ctx, organizationId, slug))) return slug;
+  }
+  return await typedSlug(ctx, organizationId, ended(Date.now().toString(36)));
+}
+
 /**
- * Create a blog post (dashboard).
+ * The workspace and a post of its own to change. The blog is part of the website, which "Can edit" cannot change
+ * (lib/team.ts ACCESS_CHOICES), so this and create need an admin.
  */
+async function ownPost(ctx: MutationCtx, id: Id<"blogPosts">): Promise<{ org: Doc<"organizations">; post: Doc<"blogPosts"> }> {
+  const { org } = await getWritableOrg(ctx, "admin");
+  const post = await ctx.db.get(id);
+  if (!post || post.organizationId !== org._id) throw new ConvexError(POST_GONE);
+  return { org, post };
+}
+
+/** Start a post, as a draft or straight onto the website. Without an address it gets one from its title. */
 export const create = mutation({
   args: {
     title: v.string(),
-    slug: v.string(),
+    slug: v.optional(v.string()),
     content: v.string(),
-    featuredImageUrl: v.optional(v.string()),
     isPublished: v.boolean(),
   },
+  returns: v.id("blogPosts"),
   handler: async (ctx, args) => {
-    // The blog is part of the website, which "Can edit" cannot change (lib/team.ts ACCESS_CHOICES).
     const { org } = await getWritableOrg(ctx, "admin");
+    const { title, content } = checkPost({ title: args.title, content: args.content, published: args.isPublished });
+    const slug = args.slug?.trim() ? await typedSlug(ctx, org._id, args.slug) : await slugFromTitle(ctx, org._id, title);
+    if (!(await newPosts.limit(ctx, "blogPostStarted", { key: org._id })).ok) throw new ConvexError(TOO_MANY_POSTS);
     const now = Date.now();
     return await ctx.db.insert("blogPosts", {
       organizationId: org._id,
-      title: args.title,
-      slug: args.slug,
-      content: args.content,
-      featuredImageUrl: args.featuredImageUrl,
+      title,
+      slug,
+      content,
       isPublished: args.isPublished,
       publishedAt: args.isPublished ? now : undefined,
       createdAt: now,
     });
+  },
+});
+
+/** Save a post's words. On a published post they are on the website at once. Without an address it keeps its own. */
+export const update = mutation({
+  args: { id: v.id("blogPosts"), title: v.string(), content: v.string(), slug: v.optional(v.string()), savedAt: v.number() },
+  returns: v.object({ slug: v.string(), savedAt: v.number() }),
+  handler: async (ctx, args) => {
+    const { org, post } = await ownPost(ctx, args.id);
+    if (savedAtOf(post) !== args.savedAt) throw new ConvexError(POST_CHANGED);
+    const { title, content } = checkPost({ title: args.title, content: args.content, published: post.isPublished });
+    let slug = post.slug;
+    if (args.slug !== undefined && args.slug.trim() !== post.slug && slugFrom(args.slug) !== post.slug) {
+      if (addressFixed(post)) throw new ConvexError(SLUG_FIXED);
+      slug = await typedSlug(ctx, org._id, args.slug, post._id);
+    }
+    const updatedAt = nextSave(post);
+    await ctx.db.patch(post._id, { title, content, slug, updatedAt });
+    return { slug, savedAt: updatedAt };
+  },
+});
+
+/** Put a post on the website as it was last saved. Its first date stays when it goes back up. Pressed twice, it stays up. */
+export const publish = mutation({
+  args: { id: v.id("blogPosts"), savedAt: v.number() },
+  returns: v.object({ savedAt: v.number() }),
+  handler: async (ctx, args) => {
+    const { org, post } = await ownPost(ctx, args.id);
+    if (post.isPublished) return { savedAt: savedAtOf(post) };
+    // Only what the person has seen goes up.
+    if (savedAtOf(post) !== args.savedAt) throw new ConvexError(POST_CHANGED);
+    const { title, content } = checkPost({ title: post.title, content: post.content, published: true });
+    // Drafts kept before addresses were checked may share one.
+    if (post.publishedAt === undefined && (await slugTaken(ctx, org._id, post.slug, post._id))) throw new ConvexError(SLUG_TAKEN);
+    const updatedAt = nextSave(post);
+    await ctx.db.patch(post._id, { title, content, isPublished: true, publishedAt: post.publishedAt ?? Date.now(), updatedAt });
+    return { savedAt: updatedAt };
+  },
+});
+
+/** Take a post off the website and keep it as a draft, with its address and its first date. */
+export const unpublish = mutation({
+  args: { id: v.id("blogPosts") },
+  returns: v.object({ savedAt: v.number() }),
+  handler: async (ctx, args) => {
+    const { post } = await ownPost(ctx, args.id);
+    if (!post.isPublished) return { savedAt: savedAtOf(post) };
+    const updatedAt = nextSave(post);
+    // A post from before dates were kept still counts as one that has been up.
+    await ctx.db.patch(post._id, { isPublished: false, publishedAt: post.publishedAt ?? post.createdAt, updatedAt });
+    return { savedAt: updatedAt };
+  },
+});
+
+/** Delete a draft for good. A post on the website has to come off it first, and one saved since it was seen stays. */
+export const remove = mutation({
+  args: { id: v.id("blogPosts"), savedAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { post } = await ownPost(ctx, args.id);
+    if (post.isPublished) throw new ConvexError(STILL_PUBLISHED);
+    if (savedAtOf(post) !== args.savedAt) throw new ConvexError(POST_CHANGED);
+    await ctx.db.delete(post._id);
+    return null;
   },
 });

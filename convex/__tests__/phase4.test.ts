@@ -216,6 +216,8 @@ describe("domains:setCustomDomain and verifyCustomDomain", () => {
 
 // ─── blog CRUD ─────────────────────────────────────────────────────────────
 
+const FIRST_POSTS = { paginationOpts: { numItems: 20, cursor: null } };
+
 describe("blog:create and list", () => {
   it("creates a blog post and lists it", async () => {
     const t = createTestConvex();
@@ -230,7 +232,7 @@ describe("blog:create and list", () => {
     });
     expect(postId).toBeDefined();
 
-    const posts = await asOrg.query(api.blog.list, {});
+    const { page: posts } = await asOrg.query(api.blog.list, FIRST_POSTS);
     expect(posts).toHaveLength(1);
     expect(posts[0].title).toBe("Market Update Q1");
     expect(posts[0].isPublished).toBe(true);
@@ -249,7 +251,7 @@ describe("blog:create and list", () => {
       isPublished: false,
     });
 
-    const posts = await asOrg.query(api.blog.list, {});
+    const { page: posts } = await asOrg.query(api.blog.list, FIRST_POSTS);
     expect(posts).toHaveLength(1);
     expect(posts[0].isPublished).toBe(false);
     expect(posts[0].publishedAt).toBeUndefined();
@@ -268,9 +270,9 @@ describe("blog:create and list", () => {
       await expect(t.withIdentity(makeIdentity("org_blog3", `user_${role}`)).mutation(api.blog.create, post)).rejects.toThrow();
     }
     const admin = t.withIdentity(makeIdentity("org_blog3", "user_admin"));
-    expect(await admin.query(api.blog.list, {})).toEqual([]);
+    expect((await admin.query(api.blog.list, FIRST_POSTS)).page).toEqual([]);
     await admin.mutation(api.blog.create, post);
-    expect(await admin.query(api.blog.list, {})).toHaveLength(1);
+    expect((await admin.query(api.blog.list, FIRST_POSTS)).page).toHaveLength(1);
   });
 });
 
@@ -444,11 +446,11 @@ describe("phase4:multi-tenant isolation", () => {
       isPublished: true,
     });
 
-    const aList = await asOrgA.query(api.blog.list, {});
+    const { page: aList } = await asOrgA.query(api.blog.list, FIRST_POSTS);
     expect(aList).toHaveLength(1);
     expect(aList[0].title).toBe("Org A Post");
 
-    const bList = await asOrgB.query(api.blog.list, {});
+    const { page: bList } = await asOrgB.query(api.blog.list, FIRST_POSTS);
     expect(bList).toHaveLength(1);
     expect(bList[0].title).toBe("Org B Post");
   });
