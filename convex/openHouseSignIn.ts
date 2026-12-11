@@ -146,11 +146,12 @@ export const store = internalMutation({
     // The email and the phone each count, so neither can be used again and again beside a new one. Looked at before
     // anything is counted: one refused here uses up none of what the open house's other visitors have.
     const people = [clean.email, clean.phone && `phone:${contactPhoneKey(clean.phone) ?? clean.phone}`].filter((one) => !!one);
+    let limited: string | null = null;
     for (const person of people) {
-      if (!(await submissionLimits.check(ctx, "openHousePerson", { key: `${args.code}:${person}` })).ok) return { ok: false, message: SIGN_IN_OFTEN };
+      if (!(await submissionLimits.check(ctx, "openHousePerson", { key: `${args.code}:${person}` })).ok) limited = SIGN_IN_OFTEN;
     }
-    if (!(await submissionLimits.limit(ctx, "openHouseCode", { key: args.code })).ok) return { ok: false, message: SIGN_IN_BUSY };
-    for (const person of people) await submissionLimits.limit(ctx, "openHousePerson", { key: `${args.code}:${person}` });
+    if (!limited && !(await submissionLimits.limit(ctx, "openHouseCode", { key: args.code })).ok) limited = SIGN_IN_BUSY;
+    if (!limited) for (const person of people) await submissionLimits.limit(ctx, "openHousePerson", { key: `${args.code}:${person}` });
 
     const visits = await visitsOf(ctx, property._id);
     const today = visits.filter((visit) => visit.visitedOn === openHouseOn);
@@ -176,9 +177,12 @@ export const store = internalMutation({
     if (!late) {
       // Also where the same form was sent under an email, phone or name they have put right since.
       for (const visit of new Set(twice ? [twice, ...sameForm] : sameForm)) {
-        await followLatest(ctx, org, visit, { agrees, step, mayAdd: visit === twice && !full, pageUrl: args.pageUrl, userAgent: args.userAgent });
+        await followLatest(ctx, org, visit, { agrees, step, mayAdd: visit === twice && !full && !limited, pageUrl: args.pageUrl, userAgent: args.userAgent });
       }
     }
+    // A sending refused from here on has taken back what it no longer agrees to, and done nothing else. The refusal is
+    // the same whether or not there was anything to take back.
+    if (limited) return { ok: false, message: limited };
     // Full is said to everyone, someone already on the list too: it must not tell who is.
     if (full) return { ok: false, message: SIGN_IN_FULL };
     if (twice) return { ok: true };
@@ -328,6 +332,8 @@ async function newVisitor(
       propertyAddress: address,
       buyingTimeline: answers.timeline,
       preApproved: answers.preApproved,
+      // What was ticked at this first sign-in, as it was then: not changed by a later one, and nothing reads it. Whether
+      // they agree now is on the contact.
       marketingConsent: Boolean(agrees.email),
     },
   });

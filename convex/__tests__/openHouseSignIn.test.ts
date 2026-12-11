@@ -419,6 +419,82 @@ describe("signing in again with other boxes ticked", () => {
     expect(JSON.stringify(await s.signIn({ name: "New Person", email: "new@example.test" }))).toBe(JSON.stringify(told));
   });
 
+  it("refused as too often or too busy, less still wins and more does not count; the refusal, and what is counted, are as ever", async () => {
+    const s = await form();
+    const soon = (press: number, ticks: Record<string, unknown> = {}) => s.signIn({ ...ANA, formKey: KEY, formPress: press, ...ticks });
+    for (const press of [1, 2, 3]) expect(await soon(press, BOTH)).toEqual({ ok: true });
+    const often = await soon(4, { smsTick: true });
+    expect(often).toEqual({ ok: false, message: SIGN_IN_OFTEN });
+    expect(await s.now()).toMatchObject({ agreed: [false, "granted"], records: [[TAKEN_BACK], ["counts"]], counts: [1, 1] });
+    // More is not added, and an earlier sending that comes in after it changes nothing.
+    expect(await soon(5, BOTH)).toEqual(often);
+    expect(await soon(4)).toEqual(often);
+    expect((await s.now()).agreed).toEqual([false, "granted"]);
+    expect(await soon(6)).toEqual(often);
+    expect((await s.now()).agreed).toEqual(NEITHER);
+    // Once it is let through again, agreeing to more counts as it would have.
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    expect(await soon(7, { emailTick: true })).toEqual({ ok: true });
+    expect((await s.now()).agreed).toEqual([true, "none"]);
+
+    // The open house's own limit, reached by others: none of those refused above used up a place.
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    const others = [];
+    for (let at = 0; at < 61; at++) others.push(await s.signIn({ name: `Made Up ${at}`, email: `made${at}@example.test` }));
+    expect(others.filter((answer) => answer.ok)).toHaveLength(60);
+    const before = await s.rows();
+    const busy = await soon(8);
+    expect(busy).toEqual({ ok: false, message: SIGN_IN_BUSY });
+    expect(JSON.stringify(busy)).toBe(JSON.stringify(others.at(-1)));
+    const after = await s.now();
+    expect(after.agreed).toEqual(NEITHER);
+    // Nothing else is written, and nothing at all for someone who is not on the list.
+    const again = await s.rows();
+    expect([again.contacts.length, again.visits.length, again.alerts.length, again.activity.length]).toEqual([before.contacts.length, before.visits.length, before.alerts.length, before.activity.length]);
+    expect(await s.signIn({ name: "New Person", email: "new@example.test", formKey: "b".repeat(32), formPress: 1 })).toEqual(busy);
+    expect(await s.rows()).toEqual(again);
+  });
+
+  it("refused sendings are not counted: the sixty places of the open house are still there for others", async () => {
+    const s = await form();
+    for (let press = 1; press <= 40; press++) await s.signIn({ ...ANA, formKey: KEY, formPress: press });
+    const others = [];
+    for (let at = 0; at < 58; at++) others.push(await s.signIn({ name: `Made Up ${at}`, email: `made${at}@example.test` }));
+    expect(others.filter((answer) => answer.ok)).toHaveLength(57);
+    // Nor for the person themselves: ten minutes after the first three they are let through.
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    expect(await s.signIn({ ...ANA, formKey: KEY, formPress: 41 })).toEqual({ ok: true });
+  });
+
+  it("an agreement older than the visit is never taken back, even on a contact this visit made", async () => {
+    const s = await form();
+    await s.send(1);
+    const { contact, visit } = await s.now();
+    const older = visit.createdAt - 1000;
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert("emailConsentRecords", { organizationId: s.orgA, contactId: contact._id, address: ANA.email, source: "open_house_form", createdAt: older });
+      await ctx.db.insert("consentRecords", { organizationId: s.orgA, contactId: contact._id, channel: "sms", action: "granted", source: "open_house", phone: ANA.phone, createdAt: older });
+      await ctx.db.patch(contact._id, { emailAgreedAt: older, emailAgreedAddress: ANA.email, smsConsent: "granted", smsConsentAt: older });
+    });
+    const before = await s.now();
+    for (const press of [2, null]) await s.send(press);
+    const after = await s.now();
+    expect([after.contact, after.email, after.sms]).toEqual([before.contact, before.email, before.sms]);
+  });
+
+  it("the same form sent under another name adds nothing to the first one's contact", async () => {
+    const s = await form();
+    await s.send(1, { phone: "" });
+    await s.send(2, { phone: "", name: "Maria Ruiz", emailTick: true });
+    const { contacts, visits, emailConsent } = await s.rows();
+    expect(contacts.map((contact) => [contact.primaryName, contact.emailAgreedAt])).toEqual([["Ana Ruiz", undefined]]);
+    expect(emailConsent).toEqual([]);
+    expect(visits.map((visit) => [visit.sheetName, visit.askWho, visit.emailTicked, visit.newContact])).toEqual([
+      ["Ana Ruiz", undefined, undefined, true],
+      ["Maria Ruiz", true, true, undefined],
+    ]);
+  });
+
   it("the visitor is told the very same in every case", async () => {
     const answers = new Set<string>();
     for (const known of [false, true]) {
