@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { useAuth } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
@@ -174,17 +174,6 @@ function Loading() {
   );
 }
 
-/** Sends one sign-in. With no answer in SEND_MS it is a refusal, so the button never stays on "Signing in…". */
-async function sendSignIn(body: Record<string, unknown>): Promise<PublicAnswer> {
-  let limit: ReturnType<typeof setTimeout> | undefined;
-  const tooLong = new Promise<PublicAnswer>((resolve) => {
-    limit = setTimeout(() => resolve({ ok: false, message: SEND_SLOW }), SEND_MS);
-  });
-  const answer = await Promise.race([callPublic("/public/open-house", body), tooLong]);
-  clearTimeout(limit);
-  return answer;
-}
-
 /**
  * On the agent's tablet: a form nobody has touched for IDLE_MS is emptied, so a visitor who walked away leaves nothing
  * for the next one to read. True in the last part of that time, while it is announced. Not watched while it is being
@@ -261,6 +250,16 @@ function PersonForm({
   useEffect(() => {
     if (used) onBegun();
   }, [used, onBegun]);
+  /** Whether this person's form is still the one on the page, and the time limit of what it is sending. */
+  const here = useRef(false);
+  const limit = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+      clearTimeout(limit.current);
+    };
+  }, []);
 
   const type = (box: SignInBox, value: string) => {
     setForm((current) => ({ ...current, [box]: value }));
@@ -285,7 +284,11 @@ function PersonForm({
     const agreedToEmail = emailTick && form.email.trim() !== "";
     const agreedToTexts = smsTick && form.phone.trim() !== "";
     const sentAt = Date.now();
-    const answer = await sendSignIn({
+    // With no answer in SEND_MS it is a refusal, so the button never stays on "Signing in…".
+    const tooLong = new Promise<PublicAnswer>((resolve) => {
+      limit.current = setTimeout(() => resolve({ ok: false, message: SEND_SLOW }), SEND_MS);
+    });
+    const sent = callPublic("/public/open-house", {
       code,
       ...form,
       challengeToken: token,
@@ -297,10 +300,15 @@ function PersonForm({
       ...(agreedToEmail || agreedToTexts ? consentPageDetails() : {}),
       honeypot: honeypot || undefined,
     });
+    const answer = await Promise.race([sent, tooLong]);
+    clearTimeout(limit.current);
     if (answer.ok) {
+      // Said even when this form is gone: whether anyone is thanked for it is the page's to decide.
       onSignedIn();
       return;
     }
+    // A refusal is this person's alone: the form on the page may be the next one's by now.
+    if (!here.current) return;
     // This long only when the tablet's screen was off meanwhile: whoever it was has gone.
     if (tablet && Date.now() - sentAt >= IDLE_MS) {
       onLeft();

@@ -446,6 +446,28 @@ describe("nothing one person typed is left for the next", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("a refusal, or the time limit, of a form already gone never empties the next person's form, however late", async () => {
+    const land = held();
+    const view = await open({ tablet: "1" });
+    fill();
+    await send();
+    window.dispatchEvent(new Event("pagehide"));
+    vi.setSystemTime(Date.now() + IDLE_MS);
+    type("Name", "Bo Lee");
+    // Ana's time limit would have come now.
+    await pass(SEND_MS);
+    expect(box("Name").value).toBe("Bo Lee");
+    await land({ ok: false, message: SIGN_IN_FULL });
+    expect(box("Name").value).toBe("Bo Lee");
+    expect(screen.queryByRole("alert")).toBeNull();
+    // A page closed while it is sending leaves no timer running.
+    held();
+    type("Phone", "239-555-0102");
+    await send();
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("leaving the page empties a half-filled form before the browser keeps a copy of it", async () => {
     await open();
     fill();
