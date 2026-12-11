@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { unsavedLines, useReportUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
 import { ContactSearchPicker, type PickedContact, type PickList } from "@/components/dashboard/contact-search-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,11 +52,14 @@ export function NotesFull({ length }: { length: number }) {
 export function DealForm({
   deal,
   person,
+  onUnsaved,
   onSaved,
   onCancel,
 }: {
   deal?: DealDetails;
   person?: PickedContact;
+  /** Told what is changed here and not saved yet, as the part "details". */
+  onUnsaved: ReportUnsaved;
   onSaved: (id: Id<"transactions">, closingDate: number | undefined) => void;
   onCancel: () => void;
 }) {
@@ -72,6 +76,7 @@ export function DealForm({
     type: deal?.type ?? ("buyer" as DealType),
     notes: "",
   }));
+  const [opened] = useState(form);
   const set = (change: Partial<typeof form>) => setForm((current) => ({ ...current, ...change }));
   const [problems, setProblems] = useState<Partial<Record<Box, string>>>({});
   const [refusal, setRefusal] = useState("");
@@ -84,6 +89,20 @@ export function DealForm({
     ...(person && !deal ? [person] : []),
     ...(found && found._id !== (deal?.contactId ?? person?._id) ? [found] : []),
   ].filter((contact) => !listed.some((one) => one._id === contact._id));
+  const changed = (box: keyof typeof form) => form[box] !== opened[box] && form[box];
+  useReportUnsaved(
+    onUnsaved,
+    "details",
+    "Details",
+    unsavedLines([
+      ["Client", changed("client") && [...extra, ...listed].find((contact) => contact._id === form.client)?.primaryName],
+      ["Property address", changed("address")],
+      ["Price", changed("price")],
+      ["Closing date", changed("closing")],
+      ["Who you represent", changed("type") && DEAL_TYPE_WORDS[form.type]],
+      ["Notes", changed("notes")],
+    ]),
+  );
   const nobody = pickList !== undefined && listed.length === 0 && extra.length === 0;
 
   async function save(event: FormEvent) {
@@ -189,10 +208,11 @@ export function DealForm({
         ) : null}
         <p id="deal-client-hint" className={HINT}>
           {nobody ? "You have no contacts yet. " : "Not there? "}
-          <Link href="/dashboard/contacts?new=true" className="font-medium text-primary underline underline-offset-2">
-            Add them to your contacts first
+          {/* In a new tab, so what is typed here stays; a contact added there comes into the list above by itself. */}
+          <Link href="/dashboard/contacts?new=true" target="_blank" rel="noopener" className="font-medium text-primary underline underline-offset-2">
+            Add them to your contacts in a new tab
           </Link>
-          {deal ? "." : ", then come back here."}
+          , then choose them here.
         </p>
       </div>
 

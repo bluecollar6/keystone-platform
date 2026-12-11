@@ -9,8 +9,10 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
+import { useLeaveWarning } from "@/hooks/use-leave-warning";
 import { useLocalToday } from "@/hooks/use-local-today";
 import { useRun } from "@/hooks/use-run";
+import { useReportUnsaved, useUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
 import { DealChecklist, MoveDatesDialog } from "@/components/dashboard/deal-checklist";
 import { DealDocuments } from "@/components/dashboard/deal-documents";
 import { DealForm, NotesFull } from "@/components/dashboard/deal-form";
@@ -45,6 +47,14 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   const [deleting, setDeleting] = useState(false);
   // Open when set; `by` is how far the closing date has just moved, when that is why.
   const [moving, setMoving] = useState<{ by?: number } | null>(null);
+  const [unsaved, report] = useUnsaved();
+  // Deleted from this page, its words go with it, as was asked.
+  const lost = deal === null && deleting ? [] : Object.entries(unsaved);
+  const leaveWarning = useLeaveWarning(lost.length > 0, "What you typed on this deal and did not save is lost if you leave now.");
+  const closeDetails = () => {
+    setEditing(false);
+    report("details", "Details", "");
+  };
 
   if (deal === undefined || access === undefined) {
     return (
@@ -59,6 +69,20 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
         <p role="status" className="text-muted-foreground">
           {deleting ? "Deal deleted." : "This deal is not here. It may have been deleted."}
         </p>
+        {lost.length > 0 ? (
+          <div className={`${CARD} mt-6 space-y-4 text-left`}>
+            <p role="alert" className="text-sm">
+              What you typed was not saved, and there is no deal to save it on any more. Copy what you need before you leave this page.
+            </p>
+            {lost.map(([part, { label, words }]) => (
+              <div key={part}>
+                <Label htmlFor={`deal-lost-${part}`}>{label}</Label>
+                <Textarea id={`deal-lost-${part}`} className="mt-1.5" rows={Math.min(12, words.split("\n").length + 1)} readOnly value={words} />
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {leaveWarning}
         <Link href="/dashboard/transactions" className="mt-4 inline-flex min-h-10 items-center gap-2 text-sm text-primary hover:underline">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Back to deals
         </Link>
@@ -90,9 +114,10 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
               </h1>
               <DealForm
                 deal={deal}
-                onCancel={() => setEditing(false)}
+                onUnsaved={report}
+                onCancel={closeDetails}
                 onSaved={(_id, after) => {
-                  setEditing(false);
+                  closeDetails();
                   toast.success("Saved.");
                   const by = before === undefined || after === undefined ? 0 : daysUntil(dayOf(before), after);
                   if (by !== 0 && deal.checklist.some((item) => !item.completed && item.dueDate !== undefined)) setMoving({ by });
@@ -140,13 +165,14 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
                 today={today}
                 canEdit={access}
                 onMoveDates={() => setMoving({})}
+                onUnsaved={report}
               />
             </TabsContent>
             <TabsContent value="documents" keepMounted className="pt-5">
-              <DealDocuments dealId={deal._id} address={deal.propertyAddress} documents={documents} canEdit={access} />
+              <DealDocuments dealId={deal._id} address={deal.propertyAddress} documents={documents} canEdit={access} onUnsaved={report} />
             </TabsContent>
             <TabsContent value="notes" keepMounted className="pt-5">
-              <DealNotes dealId={deal._id} notes={deal.notes ?? ""} canEdit={access} />
+              <DealNotes dealId={deal._id} notes={deal.notes ?? ""} canEdit={access} onUnsaved={report} />
             </TabsContent>
             <TabsContent value="timeline" className="pt-5">
               <Timeline events={deal.timeline} more={deal.timelineMore} />
@@ -192,6 +218,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
       </div>
 
       {moving ? <MoveDatesDialog dealId={deal._id} items={deal.checklist} movedBy={moving.by} onClose={() => setMoving(null)} /> : null}
+      {leaveWarning}
     </div>
   );
 }
@@ -211,11 +238,22 @@ function Progress({ done, total, late }: { done: number; total: number; late: nu
   );
 }
 
-function DealNotes({ dealId, notes, canEdit }: { dealId: Id<"transactions">; notes: string; canEdit: boolean }) {
+function DealNotes({
+  dealId,
+  notes,
+  canEdit,
+  onUnsaved,
+}: {
+  dealId: Id<"transactions">;
+  notes: string;
+  canEdit: boolean;
+  onUnsaved: ReportUnsaved;
+}) {
   const update = useMutation(api.transactions.update);
   const { busy, run } = useRun();
   // What is being typed; null while only reading.
   const [typed, setTyped] = useState<string | null>(null);
+  useReportUnsaved(onUnsaved, "notes", "Notes", typed !== null && typed !== notes ? typed : "");
 
   if (typed === null) {
     return (

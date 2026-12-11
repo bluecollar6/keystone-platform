@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, Calendar, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useInTurn } from "@/hooks/use-in-turn";
 import { useRun } from "@/hooks/use-run";
+import { unsavedLines, useReportUnsaved, useUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +46,7 @@ export function DealChecklist({
   today,
   canEdit,
   onMoveDates,
+  onUnsaved,
 }: {
   dealId: Id<"transactions">;
   items: ChecklistItem[];
@@ -52,6 +54,7 @@ export function DealChecklist({
   today: string;
   canEdit: boolean;
   onMoveDates: () => void;
+  onUnsaved: ReportUnsaved;
 }) {
   const add = useMutation(api.transactions.addChecklistItem);
   const removeItem = useMutation(api.transactions.removeChecklistItem);
@@ -72,6 +75,19 @@ export function DealChecklist({
   const back = useRef<number | null>(null);
   const [removing, setRemoving] = useState<ChecklistItem | null>(null);
   const full = items.length >= CHECKLIST_MAX;
+  // Names being changed, by item: kept here, so one whose item is removed somewhere else is not lost with it.
+  const [names, reportName] = useUnsaved();
+  const orphans = Object.entries(names).filter(([id]) => !items.some((item) => item.id === id));
+  useReportUnsaved(
+    onUnsaved,
+    "checklist",
+    "Checklist",
+    unsavedLines([
+      ...adding.filter((one) => one.title !== title).map((one): [string, string] => ["New item", one.title]),
+      ["New item", title],
+      ...Object.values(names).map((one): [string, string] => [`New name for “${one.label}”`, one.words]),
+    ]),
+  );
 
   async function addItem(event: FormEvent) {
     event.preventDefault();
@@ -126,7 +142,7 @@ export function DealChecklist({
       ) : (
         <ul aria-label="Checklist" className="space-y-2">
           {items.map((item, index) => (
-            <Item key={item.id} dealId={dealId} item={item} open={open} today={today} canEdit={canEdit}>
+            <Item key={item.id} dealId={dealId} item={item} open={open} today={today} canEdit={canEdit} onUnsaved={reportName}>
               {(name) => (
                 <>
                   <Button
@@ -158,6 +174,17 @@ export function DealChecklist({
           ))}
         </ul>
       )}
+
+      {orphans.map(([id, { label, words }]) => (
+        <div key={id} role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-sm">
+          <p className="min-w-0 break-words">
+            “{label}” was removed somewhere else while you were changing its name. You typed: “{words}”. To keep it, add it as a new item.
+          </p>
+          <Button type="button" variant="outline" size="sm" aria-label={`Close the note about ${label}`} onClick={() => reportName(id, label, "")}>
+            Close
+          </Button>
+        </div>
+      ))}
 
       {canEdit ? (
         <form onSubmit={(event) => void addItem(event)} className="border-t border-border pt-4">
@@ -220,9 +247,11 @@ export function DealChecklist({
               onClick={(event) => {
                 event.preventDefault();
                 if (!removing) return;
-                void run(() => removeItem({ transactionId: dealId, itemId: removing.id }), notDone("The item was not removed.")).then(() =>
-                  setRemoving(null),
-                );
+                void run(() => removeItem({ transactionId: dealId, itemId: removing.id }), notDone("The item was not removed.")).then((removed) => {
+                  // Removed here, with whatever was typed in its name.
+                  if (removed) reportName(removing.id, removing.title, "");
+                  setRemoving(null);
+                });
               }}
             >
               {busy ? "Removing…" : "Remove"}
@@ -240,6 +269,7 @@ function Item({
   open,
   today,
   canEdit,
+  onUnsaved,
   children,
 }: {
   dealId: Id<"transactions">;
@@ -247,6 +277,7 @@ function Item({
   open: boolean;
   today: string;
   canEdit: boolean;
+  onUnsaved: ReportUnsaved;
   /** The order and remove buttons, shown to people who can edit, given the name the row shows. */
   children: (name: string) => React.ReactNode;
 }) {
@@ -268,6 +299,8 @@ function Item({
     typing.current = name !== null;
   }, [name]);
   const shown = sent ?? item.title;
+  const unsaved = (name ?? sent ?? "").trim();
+  useReportUnsaved(onUnsaved, item.id, item.title, unsaved === item.title ? "" : unsaved);
 
   const late = open && isLate(item, today);
   const dueToday = open && !item.completed && item.dueDate !== undefined && daysUntil(today, item.dueDate) === 0;

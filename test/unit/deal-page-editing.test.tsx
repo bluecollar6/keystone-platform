@@ -81,11 +81,17 @@ afterEach(() => {
   Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, held: null, kept: { ok: true }, calls: [], asked: [] });
 });
 
+const params = Promise.resolve({ id: "t1" });
+const page = () => <Suspense fallback={null}><DealPage params={params} /></Suspense>;
 async function open(deal?: Record<string, unknown>) {
   if (deal) state.deal = { ...base(), ...deal };
-  await act(async () => {
-    render(<Suspense fallback={null}><DealPage params={Promise.resolve({ id: "t1" })} /></Suspense>);
-  });
+  let view!: ReturnType<typeof render>;
+  await act(async () => void (view = render(page())));
+  /** The page as it stands once the deal has changed somewhere else. */
+  return async (changed: unknown) => {
+    state.deal = changed;
+    await act(async () => view.rerender(page()));
+  };
 }
 const last = (name: string) => state.calls.filter((call) => call.name === name).at(-1)?.args;
 const click = (name: string | RegExp, within_ = screen as Pick<typeof screen, "getByRole">) => fireEvent.click(within_.getByRole("button", { name }));
@@ -591,12 +597,137 @@ describe("typing while something is being saved", () => {
   });
 });
 
+describe("typed and not saved", () => {
+  const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const closing = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const GONE = "This deal is not here. It may have been deleted.";
+
+  it("a deal deleted somewhere else leaves every word typed on it to be copied, and leaving then asks first", async () => {
+    const change = await open();
+    tab(/^Notes/);
+    click("Change the notes");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Gate code 99\nCall Ann" } });
+    click("Change the details");
+    set("Property address", "14 Palm Way");
+    set("Price (optional)", "");
+    tab(/Documents/);
+    click("Add a link");
+    set("Name", "Survey");
+    set("Web address", "https://x.test/s");
+    tab(/^Checklist/);
+    set("Add an item at the end", "Radon test");
+    click("Order survey");
+    set("Checklist item name", "Order boundary survey");
+    await change(null);
+    expect(screen.getByText(GONE)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Copy what you need before you leave this page.");
+    const words = Object.fromEntries(screen.getAllByRole("textbox").map((box) => [(box as HTMLTextAreaElement).labels?.[0]?.textContent, (box as HTMLTextAreaElement).value]));
+    expect(words).toEqual({
+      Notes: "Gate code 99\nCall Ann",
+      Details: "Property address: 14 Palm Way",
+      "Link not saved yet": "Name: Survey\nWeb address: https://x.test/s",
+      Checklist: "New item: Radon test\nNew name for “Order survey”: Order boundary survey",
+    });
+    for (const box of screen.getAllByRole("textbox")) expect(box).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("link", { name: "Back to deals" }));
+    const ask = screen.getByRole("alertdialog", { name: "Leave with changes not saved?" });
+    expect(ask).toHaveTextContent("What you typed on this deal and did not save is lost if you leave now.");
+    click("Leave", within(ask));
+    expect(state.push).toHaveBeenCalledWith("/dashboard/transactions");
+  });
+
+  it("with nothing typed a deleted deal only says so; deleted from this page, what was typed goes with it", async () => {
+    const change = await open();
+    await change(null);
+    expect(screen.getByText(GONE)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    cleanup();
+    state.deal = base();
+    const mine = await open();
+    set("Add an item at the end", "Radon test");
+    state.held = [];
+    click("Delete deal");
+    await act(async () => click("Delete for good", within(screen.getByRole("alertdialog"))));
+    await mine(null);
+    expect(screen.getByText("Deal deleted.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(closing()).toBe(false);
+  });
+
+  it("an item on its way when the deal goes is not lost either", async () => {
+    const change = await open();
+    state.held = [];
+    set("Add an item at the end", "Radon test");
+    await act(async () => void fireEvent.submit(screen.getByLabelText("Add an item at the end").closest("form")!));
+    await change(null);
+    expect(screen.getByLabelText("Checklist")).toHaveValue("New item: Radon test");
+  });
+
+  it("closing the tab asks while something is typed, and no more once it is saved, put back or canceled", async () => {
+    await open();
+    expect(closing()).toBe(false);
+    tab(/^Notes/);
+    const notes = (value: string) => fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value } });
+    click("Change the notes");
+    expect(closing()).toBe(false);
+    notes("Gate code 99");
+    expect(closing()).toBe(true);
+    notes("Gate code 12");
+    expect(closing()).toBe(false);
+    notes("Gate code 99");
+    await act(async () => click("Save notes"));
+    expect(closing()).toBe(false);
+    for (const press of ["Cancel", "Save changes"]) {
+      click("Change the details");
+      expect(closing()).toBe(false);
+      set("Property address", "14 Palm Way");
+      expect(closing()).toBe(true);
+      await act(async () => click(press, within(screen.getByRole("form", { name: "Deal details" }))));
+      expect(closing()).toBe(false);
+    }
+    tab(/Documents/);
+    click("Add a link");
+    expect(closing()).toBe(false);
+    set("Name", "Survey");
+    expect(closing()).toBe(true);
+    click("Cancel", within(screen.getByRole("form", { name: "Add a document link" })));
+    expect(closing()).toBe(false);
+  });
+
+  it("an item removed somewhere else while its name is typed: the words stay, and can be closed; removed here, they go with it", async () => {
+    const without = { ...base(), checklist: base().checklist.filter((item) => item.id !== "b") };
+    const change = await open();
+    click("Order survey");
+    set("Checklist item name", "Order boundary survey");
+    await change(without);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "“Order survey” was removed somewhere else while you were changing its name. You typed: “Order boundary survey”. To keep it, add it as a new item.",
+    );
+    expect(closing()).toBe(true);
+    click("Close the note about Order survey");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(closing()).toBe(false);
+    cleanup();
+    state.deal = base();
+    const mine = await open();
+    click("Order survey");
+    set("Checklist item name", "Order boundary survey");
+    click("Remove Order survey");
+    await act(async () => click("Remove", within(screen.getByRole("alertdialog"))));
+    await mine(without);
+    expect(screen.queryByText(/was removed somewhere else/)).toBeNull();
+    expect(closing()).toBe(false);
+  });
+});
+
 describe("where the deal stands", () => {
   it("asks before closing or canceling, and not before marking as pending", async () => {
     await open();
     click("It is under contract: mark as pending");
     await waitFor(() => expect(last("transactions:updateStatus")).toEqual({ id: "t1", status: "pending" }));
     state.calls = [];
+    // Switched off until the answer to the one before is in.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel the deal" })).toBeEnabled());
     click("Cancel the deal");
     expect(last("transactions:updateStatus")).toBeUndefined();
     const ask = within(screen.getByRole("alertdialog"));

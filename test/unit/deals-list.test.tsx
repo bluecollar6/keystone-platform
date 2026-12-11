@@ -254,6 +254,29 @@ describe("starting a deal", () => {
     locked();
   });
 
+  it("with something typed, a link away and closing the tab ask first; with nothing typed, or once it is started, neither does", async () => {
+    state.pick = { contacts: [{ _id: "c1", primaryName: "Dana" }], more: false };
+    render(<NewDealPage />);
+    const closing = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const asks = () => screen.queryByRole("alertdialog", { name: "Leave with changes not saved?" });
+    const away = () => fireEvent.click(screen.getByRole("link", { name: "Back to deals" }));
+    expect(closing()).toBe(false);
+    fill("Property address", "1 Palm Way");
+    expect(closing()).toBe(true);
+    away();
+    expect(asks()).toHaveTextContent("What you typed for this deal is lost if you leave now.");
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    expect(screen.getByLabelText("Property address")).toHaveValue("1 Palm Way");
+    expect(state.push).not.toHaveBeenCalled();
+    fill("Property address", "");
+    expect(closing()).toBe(false);
+    fill("Client", "c1");
+    fill("Property address", "1 Palm Way");
+    start();
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/transactions/t9"));
+    expect(closing()).toBe(false);
+  });
+
   it("a match already found in the contact search cannot change the client while it is being started", async () => {
     state.pick = { contacts: [{ _id: "c1", primaryName: "Dana" }], more: true };
     state.serve = () => ({ results: [{ _id: "c2", primaryName: "Zoe Park" }], status: "Exhausted" });
@@ -299,7 +322,10 @@ describe("starting a deal", () => {
     state.pick = { contacts: [], more: false };
     render(<NewDealPage />);
     expect(screen.getByText(/You have no contacts yet/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add them to your contacts first" })).toHaveAttribute("href", "/dashboard/contacts?new=true");
+    // In a tab of its own: what is typed here stays, and nothing is asked.
+    const contacts = screen.getByRole("link", { name: "Add them to your contacts in a new tab" });
+    expect(contacts).toHaveAttribute("href", "/dashboard/contacts?new=true");
+    expect(contacts).toHaveAttribute("target", "_blank");
     cleanup();
     state.pick = { contacts: [{ _id: "c1", primaryName: "Dana" }], more: true };
     state.failure = new Error("[CONVEX M(transactions:create)] Server Error\nUncaught Error: That person is no longer in your contacts. Choose someone else.\n    at handler (x)");

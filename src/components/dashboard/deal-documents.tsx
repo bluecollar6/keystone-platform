@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { FileText, Plus, Trash2, Upload } from "lucide-react";
 import { DealDownload } from "@/components/dashboard/deal-download";
 import { useRun } from "@/hooks/use-run";
+import { unsavedLines, useReportUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -83,11 +84,13 @@ export function DealDocuments({
   address,
   documents,
   canEdit,
+  onUnsaved,
 }: {
   dealId: Id<"transactions">;
   address: string;
   documents: DealDocument[] | undefined;
   canEdit: boolean;
+  onUnsaved: ReportUnsaved;
 }) {
   const create = useMutation(api.documents.create);
   const generateUploadUrl = useMutation(api.documents.generateUploadUrl);
@@ -103,6 +106,17 @@ export function DealDocuments({
   useEffect(() => {
     latest.current = form;
   }, [form]);
+  useReportUnsaved(
+    onUnsaved,
+    "documents",
+    form?.way === "file" ? "File not uploaded yet" : "Link not saved yet",
+    unsavedLines([
+      ["File", form?.file?.name],
+      ["Name", form?.name],
+      ["Web address", form?.url],
+      ["Signing page", form?.sign],
+    ]),
+  );
   // A file that arrived and is not kept yet, so trying again does not send it twice.
   const arrived = useRef<{ file: File; id: Id<"_storage"> } | null>(null);
   const [removing, setRemoving] = useState<DealDocument | null>(null);

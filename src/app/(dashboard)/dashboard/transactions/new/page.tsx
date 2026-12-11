@@ -8,6 +8,8 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
+import { useLeaveWarning } from "@/hooks/use-leave-warning";
+import { useUnsaved } from "@/hooks/use-unsaved";
 import { DealForm } from "@/components/dashboard/deal-form";
 import { api } from "../../../../../../convex/_generated/api";
 
@@ -36,6 +38,8 @@ function NewDeal() {
   const person = useAuthedQuery(api.transactions.clientFromAddress, from ? { id: from } : "skip") as
     | FunctionReturnType<typeof api.transactions.clientFromAddress>
     | undefined;
+  const [unsaved, report] = useUnsaved();
+  const leaveWarning = useLeaveWarning(Object.keys(unsaved).length > 0, "What you typed for this deal is lost if you leave now.");
   const back = person ? `/dashboard/contacts/${person._id}?show=deals` : "/dashboard/transactions";
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -58,12 +62,15 @@ function NewDeal() {
           ) : null}
           <DealForm
             person={person ?? undefined}
+            onUnsaved={report}
             onSaved={(id) => {
+              report("details", "Details", "");
               toast.success("Deal started.");
               router.push(`/dashboard/transactions/${id}`);
             }}
             onCancel={() => router.push(back)}
           />
+          {leaveWarning}
         </>
       ) : (
         <p className="text-sm text-muted-foreground">Only people who can edit can start a deal.</p>
