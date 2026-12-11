@@ -149,7 +149,7 @@ describe("tag rename and removal", () => {
     });
 
     it("a removal given up part way: one being sent, and one stopped and carried on later, still reach nobody", { timeout: HEAVY_TEST_MS }, async () => {
-      const { t, asA, newsletter, reached, row, ids } = await going(1299);
+      const { t, asA, newsletter, reached, row, ids, settle } = await going(1299);
       const under = await newsletter("sending");
       const stopped = await newsletter("sending");
       await t.run((ctx) =>
@@ -162,6 +162,7 @@ describe("tag rename and removal", () => {
       });
       vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
       await t.mutation(internal.tags.resumeStalledTagChanges, {});
+      await settle();
       expect(await changes(t)).toHaveLength(0);
       expect((await t.run((ctx) => ctx.db.get(ids[1299])))?.tags).toEqual(["Lead"]);
       expect(await reached(under)).toEqual([]);
@@ -190,7 +191,7 @@ describe("tag rename and removal", () => {
       });
       vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
       await all.t.mutation(internal.tags.resumeStalledTagChanges, {});
-      expect(await changes(all.t)).toHaveLength(0);
+      expect(await changes(all.t)).toMatchObject([{ givingUp: true }]);
       const aimed = () => all.t.run(async (ctx) => Promise.all(waiting.map(async (id) => (await ctx.db.get(id))?.recipientTags)));
       return { ...all, under, aimed };
     };
@@ -202,6 +203,38 @@ describe("tag rename and removal", () => {
       expect((await aimed()).filter((tags) => tags?.length)).not.toHaveLength(0);
       await settle();
       expect((await aimed()).filter((tags) => tags?.length)).toEqual([]);
+    });
+
+    it("until the last newsletter has been gone over it still counts as running: one going out is safe, and nobody can take the name again", { timeout: HEAVY_TEST_MS }, async () => {
+      const { t, org, asA, newsletter, reached, settle } = await givenUp((as) => as.mutation(api.tags.remove, { tagName: "Lead" }));
+      // Aimed at the tag and on its way out, where the first call did not reach: the last contact still carries it.
+      expect(await reached(await newsletter("sending"))).toEqual([]);
+      const draft = await t.run((ctx) =>
+        ctx.db.insert("newsletters", { organizationId: org, name: "N", subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Prospect"], status: "draft", createdAt: 1 }),
+      );
+      const rename = () => asA.mutation(api.tags.rename, { oldName: "Prospect", newName: "Lead" });
+      await expect(rename()).rejects.toThrow(TAG_CHANGE_BUSY);
+      // Its own notices only: the newsletter that reached nobody has one too.
+      const notices = () => t.run(async (ctx) => (await ctx.db.query("alerts").collect()).filter((one) => one.tagChangeId));
+      expect(await notices()).toEqual([]);
+      await settle();
+      expect(await notices()).toMatchObject([{ message: stoppedTagChangeMessage({ kind: "remove", from: "Lead" }) }]);
+      // Over: the name can be used again, and nothing behind it takes it away.
+      await rename();
+      await settle();
+      expect((await t.run((ctx) => ctx.db.get(draft)))?.recipientTags).toEqual(["Lead"]);
+    });
+
+    it("should going over them fail too, it is over the next time, so the tags are never held for ever", { timeout: HEAVY_TEST_MS }, async () => {
+      const { t, asA } = await givenUp((as) => as.mutation(api.tags.remove, { tagName: "Lead" }));
+      await t.run(async (ctx) => {
+        for (const job of await ctx.db.system.query("_scheduled_functions").collect()) if (job.state.kind === "pending") await ctx.scheduler.cancel(job._id);
+      });
+      vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
+      await t.mutation(internal.tags.resumeStalledTagChanges, {});
+      expect(await changes(t)).toEqual([]);
+      expect(await t.run((ctx) => ctx.db.query("alerts").collect())).toHaveLength(1);
+      expect(await asA.query(api.tags.changeInProgress, {})).toBeNull();
     });
 
     it("a rename given up: each goes to both names, as some contacts have the one and some the other", { timeout: HEAVY_TEST_MS }, async () => {
@@ -290,6 +323,9 @@ describe("tag rename and removal", () => {
     }
     vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
     await t.mutation(internal.tags.resumeStalledTagChanges, {});
+    // A page of its contacts that comes late does nothing any more.
+    await t.mutation(internal.tags.continueTagChange, { changeId: running._id, cursor: "not a cursor" });
+    await settle();
     expect(await changes(t)).toHaveLength(0);
     expect(await asA.query(api.tags.changeInProgress, {})).toBeNull();
     const given = await alerts();

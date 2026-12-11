@@ -433,6 +433,7 @@ export default defineSchema({
     cursor: v.string(), // the next page of contacts
     updated: v.number(), // contacts changed so far
     resumes: v.optional(v.number()), // times resumed at this cursor after stalling; it gives up after 3
+    givingUp: v.optional(v.boolean()), // no more contacts: only its newsletters are gone over once more (tags.aimAfterGivingUp)
     startedAt: v.number(),
     updatedAt: v.number(),
   })

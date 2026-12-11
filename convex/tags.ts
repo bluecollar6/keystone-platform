@@ -213,24 +213,41 @@ export const aimAtBothNames = internalMutation({
 });
 
 /**
- * After a change is given up, with some contacts changed and some not: every newsletter once more, a batch at a time, as
+ * A change is being given up, with some contacts changed and some not: every newsletter once more, a batch at a time, as
  * its background steps may never have reached them. A removed tag comes off them all; after a rename they go to both
- * names, so nobody is missed, unless every contact was done (`finished`). Its own step, so that if it fails too the
- * change is still given up. Holds the change itself: its row is gone.
+ * names, so nobody is missed, unless every contact was done. Until the last of them the change still counts as running:
+ * one going out meanwhile is sent to the tags as changed (lib/tagChanges tagsAimedNow), and no other rename can make the
+ * name live again behind this. Then it is over (finishGivingUp).
  */
 export const aimAfterGivingUp = internalMutation({
-  args: {
-    organizationId: v.id("organizations"), kind: v.union(v.literal("rename"), v.literal("remove")), from: v.string(), to: v.optional(v.string()),
-    finished: v.boolean(), step: v.number(), after: v.number(),
-  },
+  args: { changeId: v.id("tagChanges"), step: v.number(), after: v.number() },
   returns: v.null(),
-  handler: async (ctx, { organizationId, kind, from, to, finished, step, after }) => {
-    const change = { kind, from, ...(to !== undefined ? { to } : {}) };
-    const next = await aimNewsletters(ctx, organizationId, change, finished, { step, after });
-    if (next) await ctx.scheduler.runAfter(0, internal.tags.aimAfterGivingUp, { organizationId, ...change, finished, ...next });
+  handler: async (ctx, { changeId, step, after }) => {
+    const change = await ctx.db.get(changeId);
+    if (!change?.givingUp) return null;
+    const next = await aimNewsletters(ctx, change.organizationId, change, newslettersPlace(change.cursor) !== null, { step, after });
+    if (!next) {
+      await finishGivingUp(ctx, change);
+      return null;
+    }
+    await ctx.db.patch(changeId, { updatedAt: Date.now() });
+    await ctx.scheduler.runAfter(0, internal.tags.aimAfterGivingUp, { changeId, ...next });
     return null;
   },
 });
+
+/** The end of a change given up: the row goes (which clears the line on Settings → Tags), and one notice says to run it again. */
+async function finishGivingUp(ctx: MutationCtx, change: Doc<"tagChanges">) {
+  await ctx.db.insert("alerts", {
+    organizationId: change.organizationId,
+    type: "system",
+    message: stoppedTagChangeMessage(change),
+    isRead: false,
+    tagChangeId: change._id,
+    createdAt: Date.now(),
+  });
+  await ctx.db.delete(change._id);
+}
 
 /**
  * Start a rename or removal. The first 1,000 contacts change at once, so an
@@ -360,7 +377,7 @@ export const continueTagChange = internalMutation({
   handler: async (ctx, args) => {
     const change = await ctx.db.get(args.changeId);
     // Finished, or another run of this change (one resumed after stalling) has moved past this page.
-    if (!change || change.cursor !== args.cursor) return null;
+    if (!change || change.givingUp || change.cursor !== args.cursor) return null;
     const place = newslettersPlace(change.cursor);
     const page = place ? { updated: 0, isDone: true, cursor: change.cursor } : await applyPage(ctx, change.organizationId, change, change.cursor);
     const updated = change.updated + page.updated;
@@ -380,8 +397,8 @@ export const continueTagChange = internalMutation({
 /**
  * Cron: resume a tag change that has stalled, from the page it reached. One
  * that has been resumed 3 times at the same page without getting past it is
- * given up, so it never blocks the workspace's tags: the row goes (which clears
- * the line on Settings → Tags) and one system alert asks the agent to run it again.
+ * given up, so it never blocks the workspace's tags for long: its newsletters are gone over once more
+ * (aimAfterGivingUp), then it is over and one system alert asks the agent to run it again.
  */
 export const resumeStalledTagChanges = internalMutation({
   args: {},
@@ -401,19 +418,13 @@ export const resumeStalledTagChanges = internalMutation({
           kind: change.kind,
           updated: change.updated,
         });
-        await ctx.db.insert("alerts", {
-          organizationId: change.organizationId,
-          type: "system",
-          message: stoppedTagChangeMessage(change),
-          isRead: false,
-          tagChangeId: change._id,
-          createdAt: now,
-        });
-        await ctx.db.delete(change._id);
-        const { organizationId, kind, from, to } = change;
-        await ctx.scheduler.runAfter(0, internal.tags.aimAfterGivingUp, {
-          organizationId, kind, from, ...(to !== undefined ? { to } : {}), finished: newslettersPlace(change.cursor) !== null, step: 0, after: 0,
-        });
+        // Its own step, never here: a batch reads up to a few megabytes, and past Convex's limit nothing can be caught, so
+        // up to 50 changes in this one call could all fail to be given up. Should it fail too, the next time is the end.
+        if (change.givingUp) await finishGivingUp(ctx, change);
+        else {
+          await ctx.db.patch(change._id, { givingUp: true, updatedAt: now });
+          await ctx.scheduler.runAfter(0, internal.tags.aimAfterGivingUp, { changeId: change._id, step: 0, after: 0 });
+        }
         continue;
       }
       logger.error("A tag change stalled and is being resumed", { changeId: change._id, organizationId: change.organizationId });
