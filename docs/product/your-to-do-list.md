@@ -206,8 +206,25 @@ Still waiting from before (each needs a real listing or real money, so the bot c
   - **Checkout now gives the 14 free days only if the trial date has not passed.** Before, a workspace whose trial ended months ago would get 14 more. Someone who subscribes with days left still gets a fresh 14, not the days left: your pricing call.
   - **When you open a Stripe account, before the billing page goes on:** "Limit reached — sends blocked" is untrue (nothing blocks sends); the tab is named "Sent this month" but would also hold the plan and payments; the admin screen would read "past due" for an ended unpaid trial; plan buttons show to people who are not the owner.
   - **Open house sign-in on a visitor's own phone** keeps the thank-you on screen; only the tablet at the door clears itself after 15 seconds. [Built this way.]
+  - **Planned posts** (the old social scheduler, rebuilt to be true: nothing is posted for you; it is a list of what to post by hand and when). Three small questions: is the name right; should LinkedIn stay as a place to tick (the post tool writes nothing for LinkedIn); should today's planned posts show on your Today screen? [Named "Planned posts", LinkedIn kept, nothing on Today.]
+  - **The Monday email has a part headed "Hot Leads (Score > 70)".** The number behind it is now a plain count of what a client did (no opens, no QR scans, and it goes down as activity ages), and the contact page will say "What they did in the last 30 days" with no number. Reword that part of the Monday email to match? [Email not changed. It is not sent today, as there is no email service account.]
+  - **The dummy "feature flags" page in the platform admin screens was removed** (its switches did nothing). Want it back?
+  - **"View as the agent" in the platform admin screens:** the bot advises against building it, because it would open clients' private details to the platform owner. [Not built.]
+  - **The printable open house sign** carries your logo and contact lines (name, phone, email, website, office address, licence), like the paper sheet. Want less on it?
+  - **Refusal messages on a live backend.** Today a live backend hides the real reason ("Only the owner or an admin can…") and five screens would show raw technical text for any refusal: the property price screen, Domain, Texting consent, SMS compose and Onboarding. Fixing it means a small code change in eight finished property screens (workspace, offers, showings, net sheet, open house, social posts, reel maker, price) with no change to their words. May the bot do it? Recommendation: yes, before launch; it can wait until the hidden screens are done. [Not built.]
+  - **Five items from your own list change finished tools, so the bot has not built them without your yes:** (#18) a 9:16 story shape for picture posts; (#17) "Property flyer" ticking itself on the Marketing checklist when the flyer is downloaded; (#16) the flyer's wording check also on social posts and the listing description, as advice only; (#21) watching and downloading the film, reels and flyer from the Content page; (#13) your own checklist steps for each stage, reused on every property. Say which you want.
+  - **The Features page draft** (hidden): the assistant costs money and the page does not say so, because the bot shows no prices. Before it goes public, add "the button tells you the cost first"?
 
 ## 3. Sign up or pay for
+
+- **To open the platform admin screens yourself (free, about five minutes; nobody can open /admin until this is done).** The mark is needed in two places.
+  1. Open dashboard.clerk.com, choose the Estate Vision app, then **Sessions**. Under "Customize session token", in the Claims box, add this line beside what is there (put a comma between it and the line before it), then **Save**: `"platformAdmin": "{{user.public_metadata.platformAdmin}}"`
+  2. Open **JWT templates**. If there is one named "convex", open it, add the same line to its claims, and **Save**. If there is none, skip this step.
+  3. Open **Users**, click your own account, scroll to "User metadata". Beside **Public** click **Edit**, add `"platformAdmin": true` (no quotation marks around true), and **Save**.
+  4. Sign out of Estate Vision and in again.
+  - **Use Public only, never Unsafe.** Anyone signed in can change their own Unsafe data, which would let them see every workspace.
+  - To check: open /admin. "Platform administrator access required" means the mark is not set yet. "Not found" means the mark works and only the admin switch is still off.
+  - These steps follow the sign-in service's published instructions; the bot has not seen your dashboard, so say if a screen looks different.
 
 - **Resend** (email): needed for the just-listed email, the seller update by email, reminders, campaigns and newsletters. Also a real mailing address for the footer of marketing emails.
 - **Twilio** (texting): needed before any text is sent.
