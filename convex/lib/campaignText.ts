@@ -235,21 +235,22 @@ export function emailsNamed(numbers: readonly number[]): string {
   return `emails ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
 }
 
-/** How the message about one email ends when its campaign is gone. */
-const DELETED_ONE = ", from a campaign that has since been deleted. It may or may not have gone. It is not sent again, so nobody gets it twice.";
+/** How the message about one email ends when its campaign is gone, or was going and has been put back. */
+const DELETED_ONE = ", from a campaign that was being deleted. It may or may not have gone. It is not sent again, so nobody gets it twice.";
 
 /**
  * The agent's one notification a day per campaign about emails that could not be confirmed: the first names the
  * person and the email, and more that day only raise the count. It gives no cause: the service may not have answered,
  * or our own run may have stopped in the middle.
  *
- * No `campaignName`: the campaign has been deleted since, and its name went with it. Those share one a day.
+ * No `campaignName`: the person's record went in the campaign's delete, and its name with it. A delete can still be
+ * put back (campaigns.removeInBatches), so this never says that the campaign is gone. Those share one a day.
  */
 export function unconfirmedAlert(campaignName: string | null, count: number, only: { name: string; email: number }): string {
   if (campaignName === null) {
     return count === 1
       ? `We could not confirm email ${only.email} to ${only.name}${DELETED_ONE}`
-      : `We could not confirm ${count.toLocaleString("en-US")} emails from campaigns that have since been deleted. They may or may not have gone. They are not sent again, so nobody gets one twice. The history on each person's page says so.`;
+      : `We could not confirm ${count.toLocaleString("en-US")} emails from campaigns that were being deleted. They may or may not have gone. They are not sent again, so nobody gets one twice. The history on each person's page says so.`;
   }
   return count === 1
     ? `We could not confirm email ${only.email} to ${only.name} ("${campaignName}"). It may or may not have gone. It is not sent again, so nobody gets it twice.`
@@ -259,7 +260,7 @@ export function unconfirmedAlert(campaignName: string | null, count: number, onl
 /** The count in one of this campaign's (or the deleted ones') unconfirmedAlert messages, or null when it is another message. */
 export function unconfirmedCount(campaignName: string | null, message: string): number | null {
   if (campaignName === null) {
-    const deleted = /^We could not confirm ([\d,]+) emails from campaigns that have since been deleted\./.exec(message);
+    const deleted = /^We could not confirm ([\d,]+) emails from campaigns that were being deleted\./.exec(message);
     if (deleted) return Number(deleted[1].replace(/,/g, ""));
     // By how it ends: a campaign's own message has its name's closing quote there instead, whatever that name says.
     return message.startsWith("We could not confirm email ") && message.endsWith(DELETED_ONE) ? 1 : null;

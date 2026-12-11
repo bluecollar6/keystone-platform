@@ -3,7 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { insertRecord, unsettled } from "../enrollments";
 import { isGone, joinProblem, stillIn } from "./campaignEligibility";
 import { CAMPAIGNS_MAX, type TagEffect } from "./campaignText";
-import { startingTagAfter, type TagChange } from "./tagChanges";
+import { startingTagAfter, tagsAsChanged, type TagChange } from "./tagChanges";
 import { OPEN_HOUSE_TAG, cleanTags, tagKey, type StartingTagChange } from "./tagText";
 
 /**
@@ -41,6 +41,7 @@ export async function campaignStartingFrom(
  * Each campaign's starting tag follows a rename or removal of that tag (tags.startTagChange). One tag starts one
  * campaign: when the new name already starts another, that one keeps it and this one is left with none; of two that
  * had the old name (old data), the one made first gets the new one. Nobody is added to a campaign or taken out.
+ * One being deleted follows too, after the others and unsaid: its delete may yet be put back (campaigns.removeInBatches).
  * Returns what changed, for the Tags page to say; nothing while starting by tag is off, as no screen shows the tag.
  * A workspace has few campaigns (CAMPAIGNS_MAX).
  */
@@ -51,28 +52,35 @@ export async function moveStartingTags(
 ): Promise<StartingTagChange[]> {
   const { from, to } = change;
   const campaigns: Doc<"dripCampaigns">[] = [];
+  const going: Doc<"dripCampaigns">[] = [];
   for await (const campaign of ctx.db
     .query("dripCampaigns")
     .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))) {
-    if (!isGone(campaign) && campaign.triggerTag !== undefined) campaigns.push(campaign);
+    if (campaign.triggerTag !== undefined) (isGone(campaign) ? going : campaigns).push(campaign);
   }
   const changes: StartingTagChange[] = [];
   let holder =
     to === undefined ? undefined : campaigns.find(({ triggerTag }) => triggerTag !== from && tagKey(triggerTag ?? "") === tagKey(to))?.name;
-  for (const { _id, name, triggerTag } of campaigns) {
-    const next = startingTagAfter(triggerTag, change);
+  // In any capitals: "open house" starts no campaign either (tagsSaved).
+  const ontoOpenHouse = to !== undefined && tagKey(to) === tagKey(OPEN_HOUSE_TAG);
+  for (const campaign of [...campaigns, ...going]) {
+    const { _id, name, triggerTag } = campaign;
+    const say = (changed: StartingTagChange) => {
+      if (!isGone(campaign)) changes.push(changed);
+    };
+    const next = ontoOpenHouse ? null : startingTagAfter(triggerTag, change);
     if (!next) {
       // Never moved onto "Open House": it keeps a tag no contact has any more.
-      if (triggerTag === from && from !== OPEN_HOUSE_TAG) changes.push({ campaign: name, tag: from });
+      if (triggerTag === from && from !== OPEN_HOUSE_TAG) say({ campaign: name, tag: from });
       continue;
     }
     if (holder !== undefined) {
       await ctx.db.patch(_id, { triggerTag: undefined });
-      changes.push({ campaign: name, heldBy: holder });
+      say({ campaign: name, heldBy: holder });
       continue;
     }
     await ctx.db.patch(_id, { triggerTag: next.tag });
-    changes.push({ campaign: name, ...(next.tag === undefined ? {} : { tag: next.tag }) });
+    say({ campaign: name, ...(next.tag === undefined ? {} : { tag: next.tag }) });
     if (next.tag !== undefined) holder = name;
   }
   return TAG_STARTS.on ? changes : [];
@@ -99,7 +107,9 @@ export async function tagsSaved(
   if (!TAG_STARTS.on) return [];
   const contact = await ctx.db.get(contactId);
   if (!contact || contact.organizationId !== org._id || contact.deletedAt) return [];
-  const had = new Set(before.map(tagKey));
+  // While a rename or merge is still running, the tags just saved came out as it leaves them (tagsAsChanged). Those
+  // before are read the same way, so what is left between the two is the agent's own doing and never the change's.
+  const had = new Set((await tagsAsChanged(ctx, org._id, [...before], before, false)).map(tagKey));
   const has = new Set((contact.tags ?? []).map(tagKey));
   const given = new Set([...has].filter((tag) => !had.has(tag)));
   const gone = new Set([...had].filter((tag) => !has.has(tag)));

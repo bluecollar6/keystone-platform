@@ -347,7 +347,7 @@ describe("between the tries, the same last gate as any send", () => {
     expect(mail.asked).toHaveLength(asked);
     expect((await s.rows()).map((row) => row.status)).toEqual(["unconfirmed"]);
     expect(await s.alerts()).toEqual([
-      "We could not confirm email 1 to Ana Ruiz, from a campaign that has since been deleted. It may or may not have gone. It is not sent again, so nobody gets it twice.",
+      "We could not confirm email 1 to Ana Ruiz, from a campaign that was being deleted. It may or may not have gone. It is not sent again, so nobody gets it twice.",
     ]);
 
     const two = await campaign();
@@ -357,12 +357,12 @@ describe("between the tries, the same last gate as any send", () => {
     await two.a.mutation(api.campaigns.remove, { id: two.campaignId, takeOut: true });
     await two.pass(8);
     expect(await two.alerts()).toEqual([
-      "We could not confirm 2 emails from campaigns that have since been deleted. They may or may not have gone. They are not sent again, so nobody gets one twice. The history on each person's page says so.",
+      "We could not confirm 2 emails from campaigns that were being deleted. They may or may not have gone. They are not sent again, so nobody gets one twice. The history on each person's page says so.",
     ]);
   });
 
   it("the count for deleted campaigns and a campaign's own are never taken for each other, whatever the campaign is called", () => {
-    const odd = "x, from a campaign that has since been deleted. It may or may not have gone.";
+    const odd = "x, from a campaign that was being deleted. It may or may not have gone.";
     for (const count of [1, 1200]) {
       expect(unconfirmedCount(null, unconfirmedAlert(null, count, { name: 'Ana "Annie" Ruiz', email: 1 }))).toBe(count);
       expect(unconfirmedCount("Drip", unconfirmedAlert(null, count, { name: "Ana", email: 1 }))).toBeNull();

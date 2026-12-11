@@ -5,6 +5,7 @@ import { TAG_STARTS } from "../lib/campaignStart";
 import { writeAddress } from "../lib/emailOptOut";
 import { TAG_RENAME } from "../lib/tagText";
 import { sendMark } from "../dripProcessor";
+import { TAG_CHANGE_FIRST_ROWS } from "../tags";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, signInOnline } from "./helpers.test";
 
 /** A campaign's starting tag. It is switched off in the product for now (TAG_STARTS): these tests switch it on. */
@@ -299,6 +300,96 @@ describe("a starting tag that is renamed, merged or removed", () => {
     expect(await s.a.mutation(api.tags.remove, { tagName: "Buyer" })).toEqual({ updated: 0, done: true });
     // Kept right all the same, for when it is switched on.
     expect(await starting(s)(s.campaign)).toBeNull();
+  });
+
+  it("moved onto \"open house\" in other capitals it keeps its own tag too: that name starts no campaign either", async () => {
+    const s = await setup();
+    expect(await s.a.mutation(api.tags.rename, { oldName: "Buyer", newName: "open house" })).toMatchObject({
+      campaigns: [{ campaign: "New buyer welcome", tag: "Buyer" }],
+    });
+    expect(await starting(s)(s.campaign)).toBe("Buyer");
+  });
+
+  it("a campaign being deleted follows too, unsaid, for when its delete is put back; one tag still starts one campaign", async () => {
+    const s = await setup();
+    const tagOf = starting(s);
+    const going = await s.make(s.a, "Going", "Lead");
+    const shared = await s.make(s.a, "Shared");
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(going, { deletingAt: 1 });
+      await ctx.db.patch(shared, { deletingAt: 1, triggerTag: "Buyer" });
+    });
+    expect(await s.a.mutation(api.tags.rename, { oldName: "Lead", newName: "Leads" })).toEqual({ updated: 0, done: true });
+    expect(await tagOf(going)).toBe("Leads");
+    // The campaign that is there comes first, also before one made earlier.
+    expect(await s.a.mutation(api.tags.rename, { oldName: "Buyer", newName: "Buyers" })).toMatchObject({
+      campaigns: [{ campaign: "New buyer welcome", tag: "Buyers" }],
+    });
+    expect([await tagOf(s.campaign), await tagOf(shared)]).toEqual(["Buyers", null]);
+  });
+
+  it.each([
+    ["another was given its tag meanwhile: that one keeps it, and the notice says so", true, true],
+    ["the same while starting by tag is off: nothing is said of it", true, false],
+    ["nobody took its tag: it still has it", false, true],
+  ])("a delete that is put back; %s", async (_, taken, on) => {
+    const s = await setup();
+    await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaign, contactId: s.ana });
+    await s.t.run((ctx) => ctx.db.patch(s.campaign, { isActive: false, deletingAt: 1 }));
+    const later = await s.make(s.a, "Second", taken ? "buyer" : "Seller");
+    TAG_STARTS.on = on;
+    await s.t.mutation(internal.campaigns.removeInBatches, { campaignId: s.campaign });
+    expect((await s.t.run((ctx) => ctx.db.get(s.campaign)))?.deletingAt).toBeUndefined();
+    expect([await starting(s)(s.campaign), await starting(s)(later)]).toEqual(taken ? [null, "buyer"] : ["Buyer", "Seller"]);
+    const [notice] = await s.t.run((ctx) => ctx.db.query("alerts").collect());
+    expect(notice.message).toContain('"New buyer welcome" was not deleted: people are still in it.');
+    const said = ' It has no starting tag now: Buyer starts "Second", and one tag starts one campaign.';
+    expect(notice.message.endsWith(said)).toBe(taken && on);
+  });
+
+  /** A workspace whose rename or merge is still running, with one person it has not reached yet. */
+  async function running(tags: string[], change: (s: Awaited<ReturnType<typeof setup>>) => Promise<{ done: boolean }>) {
+    const s = await setup();
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    await s.t.run(async (ctx) => {
+      for (let at = 0; at < TAG_CHANGE_FIRST_ROWS; at++) await ctx.db.insert("contacts", { organizationId: s.orgA, primaryName: `P${at}`, createdAt: at });
+    });
+    const person = (name: string) => createTestContact(s.t, s.orgA, { primaryName: name, primaryEmail: `${name.toLowerCase()}@example.test` });
+    const [behind, other] = [await person("Behind"), await person("Other")];
+    if (tags.length) await s.tag(behind, ...tags);
+    const before = (await s.records()).length;
+    expect((await change(s)).done).toBe(false);
+    const tagsOf = async (id: Id<"contacts">) => (await s.t.run((ctx) => ctx.db.get(id)))?.tags;
+    expect(await tagsOf(behind)).toEqual(tags);
+    return { ...s, behind, other, before, tagsOf, settle: () => s.t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1)) };
+  }
+
+  it.each(["their tags", "the contact form"])("saved again unchanged on %s while a rename is still running, a person it has not reached stays in", async (where) => {
+    const s = await running(["Buyer"], (at) => at.a.mutation(api.tags.rename, { oldName: "Buyer", newName: "Buyers" }));
+    expect(s.before).toBe(1);
+    const save = where === "their tags" ? s.tag(s.behind, "Buyer") : s.a.mutation(api.contacts.update, { id: s.behind, tags: ["Buyer"], notes: "Called" });
+    expect(await save).toBeNull();
+    expect(await s.tagsOf(s.behind)).toEqual(["Buyers"]);
+    expect(await s.records()).toHaveLength(1);
+    await s.settle();
+    expect(await s.records()).toHaveLength(1);
+  });
+
+  it("saved again unchanged while a merge is still running, a person it has not reached is not started", async () => {
+    const s = await running(["Lead"], (at) => at.a.mutation(api.tags.remove, { tagName: "Lead", reassignTo: "Buyer" }));
+    expect(await s.tag(s.behind, "Lead")).toBeNull();
+    expect(await s.tagsOf(s.behind)).toEqual(["Buyer"]);
+    await s.settle();
+    expect(await s.records()).toEqual([]);
+  });
+
+  it("what the agent does by hand while one is running still counts: the tag taken off takes them out, and given to someone starts them", async () => {
+    const s = await running(["Buyer"], (at) => at.a.mutation(api.tags.rename, { oldName: "Buyer", newName: "Buyers" }));
+    expect(await s.tag(s.behind)).toEqual([{ ...about(s.campaign), tag: "Buyers", is: "taken_out" }]);
+    // Under either name.
+    expect(await s.tag(s.other, "Buyer")).toEqual([{ ...about(s.campaign), tag: "Buyers", is: "started", firstEmailDue: expect.any(Number) }]);
+    expect(await s.tag(s.ana, "VIP", "Buyers")).toEqual([expect.objectContaining({ is: "started" })]);
+    expect((await s.records()).map((record) => record.contactId)).toEqual([s.other, s.ana]);
   });
 
   it("the words, for each thing that can happen", () => {

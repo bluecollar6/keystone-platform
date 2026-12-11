@@ -12,7 +12,7 @@ import {
   campaignVersion,
   stepsProblem,
 } from "./lib/campaignText";
-import { campaignStartingFrom, startingTag } from "./lib/campaignStart";
+import { TAG_STARTS, campaignStartingFrom, startingTag } from "./lib/campaignStart";
 import { marketingProblem, marketingProblems } from "./lib/marketingReady";
 import { settleAfterClosing } from "./dripProcessor";
 
@@ -306,13 +306,19 @@ export const removeInBatches = internalMutation({
       .take(PEOPLE_BATCH);
     if (!args.takeOut && batch.some((record) => stillIn(campaign, record))) {
       const at = Date.now();
-      await ctx.db.patch(args.campaignId, { deletingAt: undefined });
+      // One tag starts one campaign: another may have been given this one's while it read as gone, and keeps it.
+      const tag = campaign.triggerTag;
+      const other = tag === undefined ? null : await campaignStartingFrom(ctx, campaign.organizationId, tag, args.campaignId);
+      await ctx.db.patch(args.campaignId, { deletingAt: undefined, ...(other ? { triggerTag: undefined } : {}) });
       // It was turned off by the delete: the people still in it keep the wait they had left.
       await ctx.scheduler.runAfter(0, internal.campaigns.setPeopleDue, { campaignId: args.campaignId, cursor: null, from: at });
       await ctx.db.insert("alerts", {
         organizationId: campaign.organizationId,
         type: "system",
-        message: `"${campaign.name}" was not deleted: people are still in it. It is back in your campaigns, turned off; records of people who had finished it are already cleared. Take out the people still in it, then delete it again.`,
+        message: `"${campaign.name}" was not deleted: people are still in it. It is back in your campaigns, turned off; records of people who had finished it are already cleared. Take out the people still in it, then delete it again.${
+          // No screen shows a starting tag while starting by tag is off.
+          other && TAG_STARTS.on ? ` It has no starting tag now: ${tag} starts "${other.name}", and one tag starts one campaign.` : ""
+        }`,
         isRead: false,
         createdAt: at,
       });
