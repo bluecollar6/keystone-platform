@@ -239,6 +239,29 @@ describe("drips", () => {
     ]);
   });
 
+  it("a flood of other notices never makes it tell the agent again; another workspace is told of its own", async () => {
+    const { t, orgA } = await setup();
+    const orgB = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+    const template = (organizationId: Id<"organizations">) =>
+      t.run((ctx) => ctx.db.insert("emailTemplates", { organizationId, name: "Welcome", subject: "At {{city}}", body: "<p>Hi</p>", createdAt: 1 }));
+    const [ours, theirs] = [await template(orgA), await template(orgB)];
+    const tell = (templateId: Id<"emailTemplates">) => t.mutation(internal.dripProcessor.alertUnknownMergeFields, { templateId, unknown: ["{{city}}"] });
+    const told = (organizationId: Id<"organizations">) =>
+      t.run(async (ctx) => (await ctx.db.query("alerts").collect()).filter((alert) => alert.organizationId === organizationId && alert.type === "system").length);
+    await tell(ours);
+    // More than a day of website forms can make, all after it.
+    await t.run(async (ctx) => {
+      for (let at = 0; at < 600; at++) {
+        await ctx.db.insert("alerts", { organizationId: orgA, type: "activity", message: `Form ${at}`, isRead: false, createdAt: at });
+      }
+    });
+    await tell(ours);
+    expect(await told(orgA)).toBe(1);
+    await tell(theirs);
+    await tell(theirs);
+    expect([await told(orgA), await told(orgB)]).toEqual([1, 1]);
+  });
+
   it("refuses to save a template that uses a field nothing can fill", async () => {
     const { t, asA } = await setup();
     await expect(

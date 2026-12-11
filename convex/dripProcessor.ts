@@ -662,13 +662,14 @@ export const alertUnknownMergeFields = internalMutation({
     const template = await ctx.db.get(args.templateId);
     if (!template) return null;
     const message = `Drip messages that use the template "${template.name}" are waiting and have not been sent. ${unknownMergeFieldsMessage(args.unknown)}`;
-    // Once per template: the same alert among this workspace's recent ones means the agent has been told.
+    // Once per template: the same alert among this workspace's recent ones of its kind means the agent has been told.
+    // Only its kind is read, so a busy day of website forms and replies cannot push it out of sight.
     const recent = await ctx.db
       .query("alerts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", template.organizationId))
+      .withIndex("by_organizationId_and_type", (q) => q.eq("organizationId", template.organizationId).eq("type", "system"))
       .order("desc")
       .take(500);
-    if (recent.some((alert) => alert.type === "system" && alert.message === message)) return null;
+    if (recent.some((alert) => alert.message === message)) return null;
     await ctx.db.insert("alerts", {
       organizationId: template.organizationId,
       type: "system",
