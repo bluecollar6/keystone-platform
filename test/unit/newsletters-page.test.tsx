@@ -28,12 +28,20 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   results: {} as Record<string, unknown>,
   failures: {} as Record<string, string>,
+  /** Held back, a save's answer stays on its way. */
+  saving: null as Promise<void> | null,
+  /** The sign-in is being checked again: every query reads as still loading. */
+  rechecking: false,
   /** What the server does with a save, as Convex shows it before the call finishes. */
   onUpdate: null as ((args: Record<string, unknown>) => void) | null,
   push: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
+// One router for good, as the real one is.
+vi.mock("next/navigation", () => {
+  const router = { push: state.push };
+  return { useRouter: () => router };
+});
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
@@ -42,6 +50,7 @@ vi.mock("convex/react", () => ({
       state.calls.push({ name, args });
       if (state.failures[name]) throw new Error(state.failures[name]);
       if (name === "newsletters:update") state.onUpdate?.(args);
+      if (state.saving) await state.saving;
       return state.results[name] ?? null;
     };
   },
@@ -57,7 +66,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args?: unknown) => {
     const name = getFunctionName(ref);
     state.asked.push({ name, args });
-    if (args === "skip") return undefined;
+    if (args === "skip" || state.rechecking) return undefined;
     if (name === "organizations:getCurrent") return { ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "newsletters:list") return state.list;
@@ -81,7 +90,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  Object.assign(state, { one: undefined, list: undefined, missed: null, role: "owner", count: { count: 12, more: false }, hold: null, asked: [], calls: [], results: {}, failures: {}, onUpdate: null });
+  Object.assign(state, { one: undefined, list: undefined, missed: null, role: "owner", count: { count: 12, more: false }, hold: null, saving: null, rechecking: false, asked: [], calls: [], results: {}, failures: {}, onUpdate: null });
 });
 
 const base = { _id: "n1", name: "March", subject: "March update", body: "<p>Hi</p>", recipientFilter: "all", status: "draft", createdAt: 1 };
@@ -105,6 +114,19 @@ const press = async (name: string | RegExp, within_: ReturnType<typeof within> |
   });
 const dialog = () => within(screen.getByRole("alertdialog"));
 const called = (name: string) => state.calls.filter((call) => call.name === name);
+const email = () => screen.getByRole("textbox", { name: "Email" });
+const writeEmail = (html: string) => fireEvent.change(email(), { target: { value: html } });
+/** Holds back what the server answers ("saving": a save; "hold": the count), until the returned call lets it go. */
+const heldBack = (what: "saving" | "hold") => {
+  let go = () => {};
+  state[what] = new Promise<void>((resolve) => (go = resolve));
+  return async () => {
+    state[what] = null;
+    await act(async () => go());
+  };
+};
+const NOT_SENT_CHANGED =
+  "Nothing was sent: something was changed while it was being made ready. What you changed is still here. Press the button again when you are done.";
 
 describe("the list", () => {
   it("shows each one as a link with where it stands in plain words, and no opens or clicks", () => {
@@ -258,6 +280,78 @@ describe("writing one", () => {
     expect(state.push).toHaveBeenCalledTimes(1);
   });
 
+  it("words typed while a new one is being made are kept and saved onto the same draft, and only then does its page open", async () => {
+    state.results["newsletters:create"] = "n9";
+    const view = render(<NewNewsletterPage />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: " March " } });
+    const answer = heldBack("saving");
+    await press("Save and go on");
+    writeEmail("<p>Typed since</p>");
+    await answer();
+    expect(state.push).not.toHaveBeenCalled();
+    // Until the one it made has come back, another press would make a second.
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    const made = { ...base, _id: "n9", name: "March", subject: "", body: "", recipientFilter: undefined };
+    state.one = made;
+    await act(async () => view.rerender(<NewNewsletterPage />));
+    expect(email()).toHaveValue("<p>Typed since</p>");
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/saved somewhere else/)).not.toBeInTheDocument();
+    // Sending is on its own page, not here.
+    expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+    await press("Save and go on");
+    expect(state.calls.map((call) => call.name)).toEqual(["newsletters:create", "newsletters:update"]);
+    expect(called("newsletters:update")[0].args).toEqual({
+      id: "n9", name: "March", subject: "", body: "<p>Typed since</p>", basedOn: newsletterVersion(made as never),
+    });
+    expect(state.push).toHaveBeenCalledTimes(1);
+    expect(state.push).toHaveBeenCalledWith("/dashboard/newsletters/n9");
+  });
+
+  it("words typed while a draft is being saved stay, not saved yet, and the next save keeps them", async () => {
+    const { again } = await openOne(base);
+    const answer = heldBack("saving");
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "New words " } });
+    await press("Save draft");
+    writeEmail("<p>Hi, and more</p>");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "April" } });
+    fireEvent.click(screen.getByRole("radio", { name: "People with a tag" }));
+    await answer();
+    await again();
+    expect(email()).toHaveValue("<p>Hi, and more</p>");
+    expect(screen.getByLabelText("Email preview")).toHaveTextContent("Hi, and more");
+    expect(screen.getByLabelText("Name")).toHaveValue("April");
+    expect(screen.getByLabelText("Subject")).toHaveValue("New words");
+    expect(screen.getByRole("radio", { name: "People with a tag" })).toBeChecked();
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/saved somewhere else/)).not.toBeInTheDocument();
+    await press("Save draft");
+    expect(called("newsletters:update")[1].args).toMatchObject({ name: "April", subject: "New words", body: "<p>Hi, and more</p>", recipientFilter: "tags" });
+  });
+
+  it("a sign-in recheck takes away neither form, nor what was typed", async () => {
+    const view = render(<NewNewsletterPage />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    state.rechecking = true;
+    view.rerender(<NewNewsletterPage />);
+    expect(screen.getByLabelText("Name")).toHaveValue("Mine");
+    state.rechecking = false;
+    state.role = "assistant";
+    view.rerender(<NewNewsletterPage />);
+    expect(screen.getByText("Only people who can edit can write newsletters.")).toBeInTheDocument();
+    cleanup();
+    state.role = "owner";
+    const { again } = await openOne(base);
+    writeEmail("<p>Mine</p>");
+    state.rechecking = true;
+    await again();
+    expect(email()).toHaveValue("<p>Mine</p>");
+    state.rechecking = false;
+    await again();
+    expect(email()).toHaveValue("<p>Mine</p>");
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+  });
+
   it("has no grey example text in any box", () => {
     render(<NewNewsletterPage />);
     for (const box of screen.getAllByRole("textbox")) expect(box).not.toHaveAttribute("placeholder");
@@ -352,6 +446,39 @@ describe("sending one", () => {
     expect(called("newsletters:schedule")).toEqual([
       { name: "newsletters:schedule", args: { id: "n1", basedOn: newsletterVersion({ ...base, subject: "New words" } as never) } },
     ]);
+  });
+
+  // The one thing a send may never do: go out with other words than the ones on the screen.
+  it.each(["saving", "hold"] as const)("words typed after Send now, while it is made ready (%s): it does not ask, nothing is sent, and the next press sends them", async (step) => {
+    const { again } = await openOne(base);
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "New words" } });
+    const answer = heldBack(step);
+    await press("Send now");
+    writeEmail("<p>Hi, see you Friday</p>");
+    await answer();
+    await again();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert").textContent).toBe(NOT_SENT_CHANGED);
+    expect(called("newsletters:schedule")).toEqual([]);
+    expect(email()).toHaveValue("<p>Hi, see you Friday</p>");
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    await press("Send now");
+    await press("Send now", dialog());
+    expect(called("newsletters:update").at(-1)?.args).toMatchObject({ subject: "New words", body: "<p>Hi, see you Friday</p>" });
+    expect(called("newsletters:schedule")).toEqual([
+      { name: "newsletters:schedule", args: { id: "n1", basedOn: newsletterVersion({ ...base, subject: "New words", body: "<p>Hi, see you Friday</p>" } as never) } },
+    ]);
+  });
+
+  it("a change that lands while the question is open sends nothing either", async () => {
+    await openOne(base);
+    await press("Send now");
+    fireEvent.change(document.getElementById("newsletter-subject")!, { target: { value: "Late" } });
+    await press("Send now", dialog());
+    expect(called("newsletters:schedule")).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert").textContent).toBe(NOT_SENT_CHANGED);
+    expect(screen.getByLabelText("Subject")).toHaveValue("Late");
   });
 
   it("pressed twice quickly, it asks once and sends once", async () => {

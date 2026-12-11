@@ -1,6 +1,6 @@
 "use client";
 
-import { use } from "react";
+import { use, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { api } from "../../../../../../convex/_generated/api";
@@ -12,8 +12,14 @@ import { useEditAccess } from "@/hooks/use-edit-access";
 
 export default function NewsletterPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const newsletter = useAuthedQuery(api.newsletters.get, { id: id as Id<"newsletters"> }) as Newsletter | null | undefined;
-  const access = useEditAccess();
+  const newsletterNow = useAuthedQuery(api.newsletters.get, { id: id as Id<"newsletters"> }) as Newsletter | null | undefined;
+  const accessNow = useEditAccess();
+  // Once open, the form stays while the sign-in is being checked again: what is typed in it is not saved yet.
+  const [known, setKnown] = useState({ id, newsletter: newsletterNow, access: accessNow });
+  const before = known.id === id ? known : undefined;
+  const newsletter = newsletterNow === undefined ? before?.newsletter : newsletterNow;
+  const access = accessNow ?? before?.access;
+  if (known.id !== id || known.newsletter !== newsletter || known.access !== access) setKnown({ id, newsletter, access });
   if (newsletter === undefined || access === undefined) {
     return (
       <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -55,6 +55,8 @@ const differs = (one: Copy, other: Copy, field: Field) => text(one, field) !== t
 const same = (one: Copy, other: Copy) => FIELDS.every((field) => !differs(one, other, field));
 
 const hasPassed = (at: number) => at <= Date.now();
+const CHANGED_MEANWHILE =
+  "Nothing was sent: something was changed while it was being made ready. What you changed is still here. Press the button again when you are done.";
 
 /** What is missing from the choice of who gets it, or null. */
 const whoProblem = (who: Who): string | null =>
@@ -63,10 +65,17 @@ const whoProblem = (who: Who): string | null =>
 /**
  * The one form for a new newsletter and for a draft: its name, subject, email and who gets it, with how it will look
  * and, once saved, sending it now or at a time. Sending always saves what is on the screen first and sends exactly
- * that. A change saved elsewhere is taken in where nothing was typed here (a renamed tag, say) and said where there was.
+ * that: with anything changed since Send was pressed, nothing is sent and it says so. A change saved elsewhere is taken
+ * in where nothing was typed here (a renamed tag, say) and said where there was.
+ *
+ * What is typed while a save is on its way stays in the form, not saved yet. A new newsletter then goes on here as the
+ * draft it made, and opens on its own page, where it can be sent, once everything in it is saved.
  */
-export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
+export function NewsletterForm({ newsletter: given }: { newsletter?: Newsletter }) {
   const router = useRouter();
+  const [madeId, setMadeId] = useState<Id<"newsletters"> | null>(null);
+  const madeHere = useAuthedQuery(api.newsletters.get, madeId ? { id: madeId } : "skip") as Newsletter | null | undefined;
+  const newsletter = madeId ? (madeHere ?? undefined) : given;
   const convex = useConvex();
   const create = useMutation(api.newsletters.create);
   const update = useMutation(api.newsletters.update);
@@ -75,8 +84,8 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
   const sender = useAuthedQuery(api.newsletters.sender, {}) as Sender | undefined;
   const tagList = useAuthedQuery(api.tags.list, {}) as { tags: Array<{ name: string; count: number }>; complete: boolean } | undefined;
 
-  const [loaded, setLoaded] = useState<Copy>(() => copyOf(newsletter));
-  const [form, setForm] = useState<Copy>(() => copyOf(newsletter));
+  const [loaded, setLoaded] = useState<Copy>(() => copyOf(given));
+  const [form, setForm] = useState<Copy>(() => copyOf(given));
   // What was tried: saving needs less than sending, so it marks less.
   const [tried, setTried] = useState<"save" | "send" | null>(null);
   const [busy, setBusy] = useState<"saving" | "counting" | "sending" | "deleting" | null>(null);
@@ -84,16 +93,27 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
   const [later, setLater] = useState(false);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
-  const [asking, setAsking] = useState<{ count: Count; basedOn: string; at?: number } | "delete" | null>(null);
+  const [asking, setAsking] = useState<{ count: Count; basedOn: string; edits: number; at?: number } | "delete" | null>(null);
   // The rich editor reads its text only when it is made, so it is made afresh when the email is taken from the server.
   const [editorKey, setEditorKey] = useState(0);
   const [focusEditor, setFocusEditor] = useState(false);
   const changed = !same(form, loaded);
+  // How many changes have been made here: work that takes a while sees whether there were any since it began.
+  const edits = useRef(0);
+  // A new one was saved: its own page opens when nothing was changed while that was on its way. This page then stays on
+  // the screen until it has loaded, and nothing can be typed or saved in it.
+  const [opening, setOpening] = useState(false);
+  const leaving = opening && madeId !== null && !changed && busy === null;
+  useEffect(() => {
+    if (leaving) router.push(`${NEWSLETTERS}/${madeId}`);
+  }, [leaving, madeId, router]);
+  // Until the draft just made has come back, a save would make a second one.
+  const off = busy !== null || leaving || (madeId !== null && madeHere === undefined);
   // Set at once, where `busy` waits for the next drawing: two quick presses do one thing.
   const working = useRef(false);
   // Work that ends with "leaving" never lets go: this page stays on the screen until the next one has loaded.
   const once = async (work: () => Promise<"leaving" | void>) => {
-    if (working.current) return;
+    if (working.current || off) return;
     working.current = true;
     let end: "leaving" | void = undefined;
     try {
@@ -113,7 +133,7 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
   };
   // Saved somewhere else since it was opened (another tab, or a tag renamed): what was not touched here follows it.
   const server = copyOf(newsletter);
-  const moved = newsletter !== undefined && busy === null && asking === null ? FIELDS.filter((field) => differs(server, loaded, field)) : [];
+  const moved = newsletter !== undefined && !off && asking === null ? FIELDS.filter((field) => differs(server, loaded, field)) : [];
   const clash = moved.some((field) => differs(form, loaded, field) && differs(form, server, field));
   if (moved.length > 0 && !clash) {
     const next = { ...form };
@@ -129,8 +149,14 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
   const onInsertReady = useCallback((insert: ((text: string) => void) | null) => {
     insertInBody.current = insert;
   }, []);
-  const set = (field: "name" | "subject" | "body") => (value: string) => setForm((now) => ({ ...now, [field]: value }));
-  const setWho = (who: Partial<Who>) => setForm((now) => ({ ...now, who: { ...now.who, ...who } }));
+  const edit = (change: (now: Copy) => Copy) => {
+    edits.current += 1;
+    setForm(change);
+    // Still writing after a save: only the next save leads away, never taking back what was typed since.
+    setOpening(false);
+  };
+  const set = (field: "name" | "subject" | "body") => (value: string) => edit((now) => ({ ...now, [field]: value }));
+  const setWho = (who: Partial<Who>) => edit((now) => ({ ...now, who: { ...now.who, ...who } }));
   const insertInSubject = (token: string) => {
     const box = subjectBox.current;
     const start = (subjectTouched.current ? box?.selectionStart : null) ?? form.subject.length;
@@ -172,19 +198,26 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
   const tagNames = [...new Set([...(tagList?.tags ?? []).filter((tag) => tag.count > 0).map((tag) => tag.name), ...form.who.tags])];
   const tagCount = (name: string) => tagList?.tags.find((tag) => tag.name === name)?.count ?? 0;
 
-  /** Saves what is on the screen over the version it was opened from; gives that version back. */
+  /**
+   * Saves what is on the screen (over the version it was opened from, or as a new draft); gives the saved version back.
+   * What was changed while it was on its way is kept, as not saved yet.
+   */
   async function save(): Promise<string> {
     const sent = { ...form, name: form.name.trim(), subject: form.subject.trim() };
     const words = { name: sent.name, subject: sent.subject, body: sent.body };
-    if (!newsletter) return await create({ ...words, ...choice });
-    await update({ id: newsletter._id, ...words, ...choice, basedOn: newsletterVersion(newsletter) });
+    if (newsletter) await update({ id: newsletter._id, ...words, ...choice, basedOn: newsletterVersion(newsletter) });
+    else setMadeId(await create({ ...words, ...choice }));
     setLoaded(sent);
-    setForm(sent);
+    setForm((now) => ({
+      ...now,
+      name: now.name === form.name ? sent.name : now.name,
+      subject: now.subject === form.subject ? sent.subject : now.subject,
+    }));
     // As the server now has it: the tags stay saved while another choice is made.
-    return newsletterVersion({ ...newsletter, ...words, ...choice });
+    return newsletter ? newsletterVersion({ ...newsletter, ...words, ...choice }) : "";
   }
 
-  async function submit(): Promise<"leaving" | void> {
+  async function submit() {
     setError("");
     if (FIELDS.some((field) => saveProblems[field])) {
       setTried("save");
@@ -192,16 +225,12 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
       return;
     }
     setBusy("saving");
+    const before = edits.current;
     try {
-      const id = await save();
-      if (newsletter) {
-        toast.success("Draft saved");
-      } else {
-        setLoaded(form);
-        toast.success("Draft saved. Next: send it now, or pick a time.");
-        router.push(`${NEWSLETTERS}/${id}`);
-        return "leaving";
-      }
+      await save();
+      const since = edits.current !== before;
+      toast.success(since ? "Draft saved. What you changed since is not saved yet." : given ? "Draft saved" : "Draft saved. Next: send it now, or pick a time.");
+      if (!given && !since) setOpening(true);
     } catch (cause) {
       setError(serverMessage(cause, "The newsletter could not be saved. Try again."));
     }
@@ -226,15 +255,21 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
     }
     if (!newsletter) return;
     setBusy("saving");
+    const before = edits.current;
     try {
       const basedOn = changed || clash ? await save() : newsletterVersion(newsletter);
       setBusy("counting");
       const count = (await convex.query(api.newsletters.getSendCount, { id: newsletter._id })) as Count;
+      // What would be sent is the saved one, which is not what is on the screen any more.
+      if (edits.current !== before) {
+        setError(CHANGED_MEANWHILE);
+        return;
+      }
       if (count.count === 0 && !count.more) {
         setError("No one chosen can get an email right now (no email address, asked not to get emails, or their address bounced). Choose someone else.");
         return;
       }
-      setAsking({ count, basedOn, ...(at === undefined ? {} : { at }) });
+      setAsking({ count, basedOn, edits: before, ...(at === undefined ? {} : { at }) });
     } catch (cause) {
       setError(`Nothing was sent. ${serverMessage(cause, "Try again.")}`);
     } finally {
@@ -250,7 +285,12 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
     else void once(() => askToSend(at));
   }
 
-  async function send(id: Id<"newsletters">, confirmed: { basedOn: string; at?: number }) {
+  async function send(id: Id<"newsletters">, confirmed: { basedOn: string; edits: number; at?: number }) {
+    if (edits.current !== confirmed.edits) {
+      setAsking(null);
+      setError(CHANGED_MEANWHILE);
+      return;
+    }
     if (confirmed.at !== undefined && hasPassed(confirmed.at)) {
       setAsking(null);
       setError(`It was not scheduled: ${whenLabel(confirmed.at)} passed while you were being asked. Choose a later time.`);
@@ -303,7 +343,7 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
         Back to newsletters
       </Link>
       <div>
-        <h1 className="text-2xl text-primary">{newsletter ? "Edit newsletter" : "New newsletter"}</h1>
+        <h1 className="text-2xl text-primary">{given ? "Edit newsletter" : "New newsletter"}</h1>
         <p className="mt-1 text-sm text-muted-foreground">One email to many of your contacts. Each person gets their own copy and cannot see who else got it.</p>
       </div>
       <NewsletterNotice sender={sender} canEdit />
@@ -316,7 +356,7 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
         </div>
       ) : null}
 
-      <div className="space-y-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
+      <div className="space-y-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8" inert={leaving}>
         <div className="space-y-1.5">
           <Label htmlFor="newsletter-name">Name</Label>
           <Input
@@ -422,15 +462,15 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" variant={newsletter ? "outline" : "default"} disabled={busy !== null}>
-          {busy === "saving" ? "Saving…" : newsletter ? (clash ? "Save mine over it" : "Save draft") : "Save and go on"}
+        <Button type="submit" variant={given ? "outline" : "default"} disabled={off}>
+          {busy === "saving" || (off && !given) ? "Saving…" : clash ? "Save mine over it" : given ? "Save draft" : "Save and go on"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
           {changed ? "Not saved yet." : ""}
         </span>
       </div>
 
-      {newsletter ? (
+      {given ? (
         <section aria-labelledby="newsletter-send" className="space-y-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
           <h2 id="newsletter-send" className="font-display text-xl font-normal">
             Send it
@@ -467,7 +507,7 @@ export function NewsletterForm({ newsletter }: { newsletter?: Newsletter }) {
         </section>
       ) : null}
 
-      {newsletter ? (
+      {given ? (
         <div className="border-t border-border pt-6">
           <Button type="button" variant="outline" disabled={busy !== null} onClick={() => setAsking("delete")}>
             Delete this draft
