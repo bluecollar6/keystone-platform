@@ -310,3 +310,14 @@ Local only, never commit: `feature-readiness.ts` has templates, campaigns and al
 Before switch-on, remember: "Most active lately" is in the old order until the first daily recount (07:15 UTC); people told under the old score job can get one more notice; the Monday email starts the day a Resend key is set.
 
 Still owed: remove the pretend accounts listed under "Pretend people the bot created" plus walk11, walk12, walk13; `trialManager:restoreEndedTrials` dry run on dev; refusal messages on eight finished property screens (needs the owner's yes).
+
+### Added about 8:20 pm, same evening
+
+Also saved since (all hidden): website contact form notice to the agent; deal file upload; the Domain screen told truthfully. In flight: Deals refusals and private deal files (open only for a signed-in member of the workspace), texting safety (8 am to 8 pm, three per number per 24 hours), blog editor server half.
+
+Found, not fixed, for a later item:
+- `src/lib/cloudflare.ts` has no retries at all (CLAUDE.md rule 3). Fix before a real domain is connected.
+- `convex/usage.ts` `checkAndAlert` reads every notification of a workspace with `.collect()`; nothing calls it today. Bound it when the plan-limit job that will call it is built.
+- Mail records kept for an agent's own address drop the MX priority (needs a schema field).
+- Before Deals is switched on: one real try of opening an uploaded file with a real sign-in, and one file near 20 MB through the web host.
+- Before texting is switched on: check the area-code table against the official numbering list.
