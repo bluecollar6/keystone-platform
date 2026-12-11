@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   linkTasks: false,
   role: "owner",
   failure: null as Error | null,
+  /** While a list, saves wait here for the test to answer them. */
+  held: null as ((failure?: Error) => void)[] | null,
   /** What the server says to an uploaded file. */
   kept: { ok: true } as { ok: boolean; message?: string },
   calls: [] as { name: string; args: Record<string, unknown> }[],
@@ -45,6 +47,7 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(ref);
     state.calls.push({ name, args });
     if (state.failure) throw state.failure;
+    if (state.held) await new Promise<void>((done, no) => state.held!.push((failure) => (failure ? no(failure) : done())));
     if (name === "documents:generateUploadUrl") return "https://upload.test/1";
     if (name === "documents:addFile") return state.kept;
     return { done: true };
@@ -75,7 +78,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
-  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, kept: { ok: true }, calls: [], asked: [] });
+  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, held: null, kept: { ok: true }, calls: [], asked: [] });
 });
 
 async function open(deal?: Record<string, unknown>) {
@@ -264,6 +267,327 @@ describe("the details", () => {
     expect(screen.queryByRole("link", { name: "Sam Seller" })).not.toBeInTheDocument();
     click("Change the details");
     expect(screen.getByRole("combobox", { name: "Client" })).toHaveValue("c1");
+  });
+});
+
+describe("typing while something is being saved", () => {
+  const answer = (failure?: Error) => act(async () => state.held!.shift()!(failure));
+  const all = (name: string) => state.calls.filter((call) => call.name === name).map((call) => call.args);
+  const add = () => screen.getByLabelText("Add an item at the end");
+  const addItem = async (title: string) => {
+    fireEvent.change(add(), { target: { value: title } });
+    await act(async () => void fireEvent.submit(add().closest("form")!));
+  };
+  beforeEach(() => {
+    state.held = [];
+  });
+
+  it("the notes and the details cannot be changed until they are saved or refused", async () => {
+    await open();
+    tab(/^Notes/);
+    click("Change the notes");
+    const notes = () => screen.getByRole("textbox", { name: "Notes" });
+    fireEvent.change(notes(), { target: { value: "Gate code 99" } });
+    expect(notes()).not.toHaveAttribute("readonly");
+    await act(async () => click("Save notes"));
+    expect(notes()).toHaveAttribute("readonly");
+    await answer(refused("No."));
+    expect(notes()).not.toHaveAttribute("readonly");
+    expect(notes()).toHaveValue("Gate code 99");
+
+    click("Change the details");
+    const boxes = () => ["Property address", "Price (optional)", "Closing date (optional)"].map((label) => screen.getByLabelText(label));
+    const lists = () => ["Client", "Who you represent"].map((name) => screen.getByRole("combobox", { name }));
+    await act(async () => click("Save changes"));
+    for (const box of boxes()) expect(box).toHaveAttribute("readonly");
+    for (const list of lists()) expect(list).toBeDisabled();
+    await answer(refused("No."));
+    for (const box of boxes()) expect(box).not.toHaveAttribute("readonly");
+    for (const list of lists()) expect(list).toBeEnabled();
+  });
+
+  it("the next item can be typed, and added, at once; they are added one after another in that order", async () => {
+    await open();
+    await addItem("Radon test");
+    expect(add()).toHaveValue("");
+    expect(screen.getByText("Adding “Radon test”…")).toBeInTheDocument();
+    await addItem("Termite letter");
+    expect(screen.getByText("Adding “Radon test”, “Termite letter”…")).toBeInTheDocument();
+    fireEvent.change(add(), { target: { value: "Survey" } });
+    expect(all("transactions:addChecklistItem")).toEqual([{ transactionId: "t1", title: "Radon test" }]);
+    await answer();
+    expect(all("transactions:addChecklistItem").map((args) => args.title)).toEqual(["Radon test", "Termite letter"]);
+    expect(screen.getByText("Adding “Termite letter”…")).toBeInTheDocument();
+    expect(add()).toHaveValue("Survey");
+    await answer();
+    expect(screen.queryByText(/^Adding/)).toBeNull();
+    expect(add()).toHaveValue("Survey");
+  });
+
+  it("an item that is refused is never lost: back in the box when that is empty, and named in any case until it is added", async () => {
+    await open();
+    await addItem("Radon test");
+    await addItem("Termite letter");
+    fireEvent.change(add(), { target: { value: "Survey" } });
+    await answer(refusedLive("No."));
+    expect(state.toast.error).toHaveBeenCalledWith("No.");
+    expect(add()).toHaveValue("Survey");
+    expect(screen.getByText("Not added: “Radon test”. Add it again.")).toBeInTheDocument();
+    fireEvent.change(add(), { target: { value: "" } });
+    await answer(refusedLive("No."));
+    expect(add()).toHaveValue("Termite letter");
+    expect(screen.getByText("Not added: “Radon test”, “Termite letter”. Add them again.")).toBeInTheDocument();
+    await addItem("Termite letter");
+    await answer();
+    expect(screen.getByText("Not added: “Radon test”. Add it again.")).toBeInTheDocument();
+    // The same to a person, though not letter for letter.
+    await addItem(" radon TEST ");
+    await answer();
+    expect(screen.queryByText(/^Not added/)).toBeNull();
+  });
+
+  it("one put back in the box and changed there stands for the refused one; emptied, it stays named, and that can be hidden", async () => {
+    await open();
+    await addItem("Radon tset");
+    await answer(refusedLive("No."));
+    await addItem("Radon test (Friday)");
+    expect(screen.queryByText(/^Not added/)).toBeNull();
+    await answer(refusedLive("No."));
+    fireEvent.change(add(), { target: { value: "" } });
+    await addItem("Survey");
+    await answer();
+    expect(screen.getByText("Not added: “Radon test (Friday)”. Add it again.")).toBeInTheDocument();
+    click("Hide this");
+    expect(screen.queryByText(/^Not added/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hide this" })).toBeNull();
+  });
+
+  it("Enter pressed twice is one item, with no word of a mistake; an empty box later is pointed out until something is typed", async () => {
+    await open();
+    await addItem("Radon test");
+    const enter = () => act(async () => void fireEvent.submit(add().closest("form")!));
+    await enter();
+    await answer();
+    await enter();
+    expect(all("transactions:addChecklistItem")).toHaveLength(1);
+    expect(screen.queryByText("Enter what needs doing.")).toBeNull();
+    vi.setSystemTime(Date.now() + 2_000);
+    await enter();
+    expect(screen.getByText("Enter what needs doing.")).toBeInTheDocument();
+    fireEvent.change(add(), { target: { value: "S" } });
+    expect(screen.queryByText("Enter what needs doing.")).toBeNull();
+  });
+
+  it("refused since the list is full, what was typed can still be copied or cleared in the box", async () => {
+    await open({ checklist: Array.from({ length: 200 }, (_, n) => ({ id: `${n}`, title: `Item ${n}`, order: n, completed: false })) });
+    expect(add()).toBeDisabled();
+    cleanup();
+    await open({ checklist: Array.from({ length: 199 }, (_, n) => ({ id: `${n}`, title: `Item ${n}`, order: n, completed: false })) });
+    await addItem("Radon test");
+    state.deal = { ...base(), checklist: Array.from({ length: 200 }, (_, n) => ({ id: `${n}`, title: `Item ${n}`, order: n, completed: false })) };
+    // Anything that draws the page again: it now has the list someone else filled.
+    click("Change the details");
+    expect(add()).toBeDisabled();
+    await answer(refusedLive("Full."));
+    expect(add()).toHaveValue("Radon test");
+    expect(add()).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+  });
+
+  const nameBox = () => screen.getByLabelText("Checklist item name");
+  const rename = async (from: string, to: string) => {
+    click(from);
+    fireEvent.change(nameBox(), { target: { value: to } });
+    await act(async () => void fireEvent.keyDown(nameBox(), { key: "Enter" }));
+  };
+  const dateBox = () => screen.getByLabelText(/^Date for Order/);
+  const setDate = async (value: string) => {
+    fireEvent.change(dateBox(), { target: { value } });
+    await act(async () => void fireEvent.blur(dateBox()));
+  };
+
+  it("an item's new name, and then its date, are both saved, and the new name is shown meanwhile", async () => {
+    await open();
+    await rename("Order survey", "Order boundary survey");
+    expect(screen.getByRole("button", { name: "Order boundary survey" })).toBeInTheDocument();
+    // Everything on the row goes by the name it shows, and it says that it is saving until both are.
+    expect(screen.getByRole("checkbox", { name: "Order boundary survey" })).toBeInTheDocument();
+    for (const name of ["Move Order boundary survey up", "Move Order boundary survey down", "Remove Order boundary survey"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    await setDate("2027-01-09");
+    expect(dateBox()).toHaveValue("2027-01-09");
+    const row = () => within(dateBox().closest("li")!);
+    expect(row().getByRole("status")).toHaveTextContent("Saving…");
+    await answer();
+    expect(row().getByRole("status")).toHaveTextContent("Saving…");
+    await answer();
+    expect(row().queryByRole("status")).toBeNull();
+    expect(all("transactions:updateChecklistItem")).toEqual([
+      { transactionId: "t1", itemId: "b", title: "Order boundary survey" },
+      { transactionId: "t1", itemId: "b", dueDate: day("2027-01-09") },
+    ]);
+  });
+
+  it("changed back before the first change is saved, the name and the date end as they were", async () => {
+    await open();
+    await rename("Order survey", "Other");
+    await rename("Other", "Order survey");
+    await setDate("2027-01-09");
+    await setDate("2027-01-05");
+    for (let n = 0; n < 4; n++) await answer();
+    expect(all("transactions:updateChecklistItem").map((args) => args.title ?? args.dueDate)).toEqual(["Other", "Order survey", day("2027-01-09"), day("2027-01-05")]);
+  });
+
+  it("a date being typed while another is saved is not taken away", async () => {
+    await open();
+    await setDate("2027-01-09");
+    fireEvent.change(dateBox(), { target: { value: "2027-01-10" } });
+    await answer();
+    expect(dateBox()).toHaveValue("2027-01-10");
+  });
+
+  it("a name that is refused comes back in its box, says so, and takes the keyboard from nobody; Escape lets it go", async () => {
+    await open();
+    await rename("Order survey", "Order boundary survey");
+    add().focus();
+    await answer(refusedLive("No."));
+    expect(nameBox()).toHaveValue("Order boundary survey");
+    expect(nameBox()).toHaveAccessibleDescription("This name is not saved. Press Enter in the box to try again, or Escape to leave it as it was.");
+    expect(add()).toHaveFocus();
+    nameBox().focus();
+    await act(async () => void fireEvent.keyDown(nameBox(), { key: "Enter" }));
+    expect(all("transactions:updateChecklistItem")).toHaveLength(2);
+    await answer(refusedLive("No."));
+    // The keyboard was in this box and has gone nowhere else since.
+    expect(nameBox()).toHaveFocus();
+    fireEvent.keyDown(nameBox(), { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Order survey" })).toBeInTheDocument();
+    click("Order survey");
+    expect(nameBox()).toHaveFocus();
+    expect(nameBox()).not.toHaveAccessibleDescription();
+  });
+
+  it("an older name or date that is refused never comes back over a newer one", async () => {
+    await open();
+    await rename("Order survey", "B");
+    await rename("B", "C");
+    await answer(refusedLive("No."));
+    expect(screen.queryByLabelText("Checklist item name")).toBeNull();
+    expect(screen.getByRole("button", { name: "C" })).toBeInTheDocument();
+    await answer();
+    expect(screen.queryByLabelText("Checklist item name")).toBeNull();
+    cleanup();
+    await open();
+    await setDate("2027-01-09");
+    await setDate("2027-01-11");
+    await answer(refusedLive("No."));
+    expect(dateBox()).toHaveValue("2027-01-11");
+    expect(dateBox()).not.toHaveAccessibleDescription();
+  });
+
+  it("a date that is refused stays in its box with the reason beside it, to send again or let go", async () => {
+    await open();
+    await setDate("2027-01-09");
+    await answer(refusedLive("No."));
+    expect(state.toast.error).toHaveBeenCalledWith("No.");
+    expect(dateBox()).toHaveValue("2027-01-09");
+    expect(dateBox()).toHaveAccessibleDescription("This date is not saved. Press Enter in the box to try again, or Escape to leave it as it was.");
+    await act(async () => void fireEvent.blur(dateBox()));
+    expect(all("transactions:updateChecklistItem")).toHaveLength(2);
+    await answer(refusedLive("No."));
+    fireEvent.keyDown(dateBox(), { key: "Escape" });
+    expect(dateBox()).toHaveValue("2027-01-05");
+    expect(dateBox()).not.toHaveAccessibleDescription();
+  });
+
+  it("a second press on a tick that is still being saved does not untick it", async () => {
+    await open();
+    const box = screen.getByRole("checkbox", { name: "Order survey" });
+    await act(async () => void fireEvent.click(box));
+    await act(async () => void fireEvent.click(box));
+    await answer();
+    expect(all("transactions:toggleChecklistItem")).toHaveLength(1);
+  });
+
+  it("a link's boxes wait for the save; what goes with a file can be changed until the file has arrived, and the last of it is kept", async () => {
+    await open();
+    tab(/Documents/);
+    click("Add a link");
+    const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    set("Name", "Contract");
+    set("Web address", "https://x.test/a");
+    await act(async () => click("Save link"));
+    const locked = (is: boolean) => {
+      for (const label of ["Name", "Signing page (optional)"]) expect(screen.getByLabelText(label).hasAttribute("readonly")).toBe(is);
+      expect((screen.getByLabelText("Kind") as HTMLSelectElement).disabled).toBe(is);
+    };
+    locked(true);
+    expect(screen.getByLabelText("Web address")).toHaveAttribute("readonly");
+    await answer();
+
+    let arrive!: () => void;
+    vi.stubGlobal("fetch", () => new Promise((done) => (arrive = () => done({ ok: true, json: async () => ({ storageId: "s1" }) }))));
+    const upload = async () => {
+      fireEvent.change(screen.getByLabelText("File"), { target: { files: [new File(["x"], "scan0001.pdf", { type: "application/pdf" })] } });
+      await act(async () => click("Upload file"));
+      await answer();
+      locked(false);
+    };
+    click("Upload a file");
+    await upload();
+    set("Name", "Signed contract");
+    set("Kind", "title");
+    set("Signing page (optional)", "https://sign.test/1");
+    await act(async () => arrive());
+    locked(true);
+    await answer();
+    expect(last("documents:addFile")).toEqual({ transactionId: "t1", name: "Signed contract", category: "title", externalSignUrl: "https://sign.test/1", storageId: "s1" });
+    expect(screen.queryByRole("form", { name: "Upload a document" })).toBeNull();
+    // Emptied at the moment it arrives: it keeps the name it was sent with.
+    click("Upload a file");
+    await upload();
+    set("Name", " ");
+    // Enter meanwhile says nothing is wrong: nothing is.
+    await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Upload a document" })));
+    expect(screen.queryByText("Enter a name for the document.")).toBeNull();
+    await act(async () => arrive());
+    await answer();
+    expect(last("documents:addFile")).toMatchObject({ name: "scan0001" });
+  });
+
+  it("a signing page changed to something that is no link is said before the file is kept, and the file is not sent twice", async () => {
+    await open();
+    tab(/Documents/);
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ storageId: "s1" }) }));
+    vi.stubGlobal("fetch", fetch);
+    click("Upload a file");
+    fireEvent.change(screen.getByLabelText("File"), { target: { files: [new File(["x"], "scan0001.pdf", { type: "application/pdf" })] } });
+    const sign = () => screen.getByLabelText("Signing page (optional)");
+    await act(async () => click("Upload file"));
+    fireEvent.change(sign(), { target: { value: "not a link" } });
+    await answer();
+    expect(all("documents:addFile")).toEqual([]);
+    expect(sign()).toHaveFocus();
+    expect(screen.getByText(/the file has arrived and is not sent twice\.$/)).toBeInTheDocument();
+    fireEvent.change(sign(), { target: { value: "https://sign.test/1" } });
+    await act(async () => click("Upload file"));
+    expect(last("documents:addFile")).toMatchObject({ storageId: "s1", externalSignUrl: "https://sign.test/1" });
+    // Refused there, the file is gone with it: the next try sends it again.
+    state.kept = { ok: false, message: "That file could not be kept." };
+    await answer();
+    await act(async () => click("Upload file"));
+    await answer();
+    await answer();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("the number of days to move the dates by waits too", async () => {
+    await open();
+    click("Move open dates");
+    fireEvent.change(screen.getByLabelText("Days"), { target: { value: "7" } });
+    await act(async () => click("Move the dates", within(screen.getByRole("dialog"))));
+    expect(screen.getByLabelText("Days")).toHaveAttribute("readonly");
+    await answer();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

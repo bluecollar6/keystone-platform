@@ -242,7 +242,15 @@ function DealNotes({ dealId, notes, canEdit }: { dealId: Id<"transactions">; not
       }}
     >
       <Label htmlFor="deal-page-notes">Notes</Label>
-      <Textarea id="deal-page-notes" rows={8} maxLength={DEAL_LIMITS.notes} value={typed} onChange={(event) => setTyped(event.target.value)} />
+      {/* Not to be typed in while it saves: the box closes then, and would take the words with it. */}
+      <Textarea
+        id="deal-page-notes"
+        rows={8}
+        maxLength={DEAL_LIMITS.notes}
+        readOnly={busy}
+        value={typed}
+        onChange={(event) => setTyped(event.target.value)}
+      />
       <NotesFull length={typed.length} />
       <p className="text-xs text-muted-foreground">Only people in your workspace can read these.</p>
       <div className="flex flex-wrap gap-3">

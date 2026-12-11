@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { FileText, Plus, Trash2, Upload } from "lucide-react";
@@ -64,6 +64,9 @@ function boxOf(refusal: string): "file" | "name" | "sign" {
   return refusal === DEAL_MESSAGES.link ? "sign" : "file";
 }
 
+const BAD_SIGN = "Paste the signing page's web address, or leave this empty.";
+const badSign = (address: string) => address.trim() !== "" && !dealLink(address);
+
 /** Send a file to storage. Its id there, or null when it did not arrive. */
 async function send(address: string, file: File): Promise<Id<"_storage"> | null> {
   try {
@@ -93,6 +96,15 @@ export function DealDocuments({
   const { busy, run } = useRun();
   const [form, setForm] = useState<typeof EMPTY | null>(null);
   const [problems, setProblems] = useState<Partial<Record<(typeof BOXES)[number], string>>>({});
+  // A file can take minutes to arrive. What goes with it can still be changed until then, and the last of it is kept.
+  const [sending, setSending] = useState(false);
+  const locked = busy && !sending;
+  const latest = useRef(form);
+  useEffect(() => {
+    latest.current = form;
+  }, [form]);
+  // A file that arrived and is not kept yet, so trying again does not send it twice.
+  const arrived = useRef<{ file: File; id: Id<"_storage"> } | null>(null);
   const [removing, setRemoving] = useState<DealDocument | null>(null);
   const full = documents !== undefined && documents.length >= DOCUMENTS_MAX;
 
@@ -115,14 +127,15 @@ export function DealDocuments({
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!form) return;
+    // Enter in a box while the file is on its way: nothing to send, and nothing to say is wrong yet.
+    if (!form || busy) return;
     const { file } = form;
     const badFile = form.way === "file" ? fileProblem(file) : null;
     const wrong: typeof problems = {
       ...(form.name.trim() ? {} : { name: DEAL_MESSAGES.documentNameMissing }),
       ...(badFile ? { file: badFile } : {}),
       ...(form.way === "file" || dealLink(form.url) ? {} : { url: DEAL_MESSAGES.link }),
-      ...(!form.sign.trim() || dealLink(form.sign) ? {} : { sign: "Paste the signing page's web address, or leave this empty." }),
+      ...(badSign(form.sign) ? { sign: BAD_SIGN } : {}),
     };
     setProblems(wrong);
     const first = BOXES.find((box) => wrong[box]);
@@ -130,14 +143,31 @@ export function DealDocuments({
       document.getElementById(`document-${first}`)?.focus();
       return;
     }
-    const typed = { transactionId: dealId, name: form.name, category: form.kind, externalSignUrl: form.sign.trim() || undefined };
+    const typed = ({ name, kind, sign }: typeof form) => ({ transactionId: dealId, name, category: kind, externalSignUrl: sign.trim() || undefined });
     if (!file) {
-      if (await run(() => create({ ...typed, url: form.url }), notDone("The link was not saved."))) setForm(null);
+      if (await run(() => create({ ...typed(form), url: form.url }), notDone("The link was not saved."))) setForm(null);
       return;
     }
     await run(async () => {
-      const storageId = await send(await generateUploadUrl({}), file);
-      const kept = storageId ? await addFile({ ...typed, storageId }) : { ok: false as const, message: DEAL_MESSAGES.fileNotThere };
+      if (arrived.current?.file !== file) {
+        setSending(true);
+        const id = await generateUploadUrl({})
+          .then((to) => send(to, file))
+          .finally(() => setSending(false));
+        arrived.current = id ? { file, id } : null;
+      }
+      const storageId = arrived.current?.id;
+      // A name emptied meanwhile would be refused, and the file sent for nothing: it keeps the one it had.
+      const now = latest.current ?? form;
+      // Changed meanwhile to something that would be refused, and the file deleted with it: said first, and the file waits.
+      if (storageId && badSign(now.sign)) {
+        setProblems({ sign: `${BAD_SIGN} Then press Upload file again: the file has arrived and is not sent twice.` });
+        document.getElementById("document-sign")?.focus();
+        return;
+      }
+      const kept = storageId ? await addFile({ ...typed(now.name.trim() ? now : { ...now, name: form.name }), storageId }) : { ok: false as const, message: DEAL_MESSAGES.fileNotThere };
+      // Kept, or refused and deleted there: either way it is not there to be used again.
+      arrived.current = null;
       if (kept.ok) return setForm(null);
       // Beside the box it is about, and what was typed stays, to try again.
       setProblems({ [boxOf(kept.message)]: kept.message });
@@ -153,6 +183,7 @@ export function DealDocuments({
         className="mt-1.5"
         inputMode={name === "name" ? undefined : "url"}
         maxLength={name === "name" ? DEAL_LIMITS.documentName : DEAL_LIMITS.link}
+        readOnly={locked}
         value={form?.[name] ?? ""}
         onChange={(event) => setForm((current) => (current ? { ...current, [name]: event.target.value } : current))}
         aria-invalid={problems[name] ? true : undefined}
@@ -257,6 +288,7 @@ export function DealDocuments({
             <NativeSelect
               id="document-kind"
               className="mt-1.5"
+              disabled={locked}
               value={form.kind}
               onChange={(event) => setForm({ ...form, kind: event.target.value as Kind })}
             >

@@ -75,6 +75,7 @@ export function DealForm({
   const set = (change: Partial<typeof form>) => setForm((current) => ({ ...current, ...change }));
   const [problems, setProblems] = useState<Partial<Record<Box, string>>>({});
   const [refusal, setRefusal] = useState("");
+  // Nothing can be changed while it saves, nor after: the form goes then, and would take what was typed with it.
   const [saving, setSaving] = useState(false);
 
   const listed = pickList?.contacts ?? [];
@@ -159,6 +160,7 @@ export function DealForm({
         <NativeSelect
           id="deal-client"
           className="mt-1.5"
+          disabled={saving}
           value={form.client}
           onChange={(event) => set({ client: event.target.value as Id<"contacts"> })}
           {...said("client", "deal-client-hint")}
@@ -175,8 +177,11 @@ export function DealForm({
         {pickList?.more ? (
           <ContactSearchPicker
             label="Search for the client"
+            disabled={saving}
             returnFocusTo="deal-client"
             onPick={(contact) => {
+              // Its matches can still be pressed while it is switched off.
+              if (saving) return;
               setFound(contact);
               set({ client: contact._id });
             }}
@@ -197,6 +202,7 @@ export function DealForm({
           id="deal-address"
           className="mt-1.5"
           maxLength={DEAL_LIMITS.address}
+          readOnly={saving}
           value={form.address}
           onChange={(event) => set({ address: event.target.value })}
           {...said("address", "deal-address-hint")}
@@ -215,6 +221,7 @@ export function DealForm({
             className="mt-1.5"
             inputMode="decimal"
             maxLength={20}
+            readOnly={saving}
             value={form.price}
             onChange={(event) => set({ price: event.target.value })}
             {...said("price", "deal-price-hint")}
@@ -232,6 +239,7 @@ export function DealForm({
             className="mt-1.5"
             min="2000-01-01"
             max="2100-12-31"
+            readOnly={saving}
             value={form.closing}
             onChange={(event) => set({ closing: event.target.value })}
             aria-describedby="deal-closing-hint"
@@ -247,6 +255,7 @@ export function DealForm({
         <NativeSelect
           id="deal-type"
           className="mt-1.5"
+          disabled={saving}
           value={form.type}
           onChange={(event) => set({ type: event.target.value as DealType })}
           aria-describedby="deal-type-hint"
@@ -272,6 +281,7 @@ export function DealForm({
             className="mt-1.5"
             rows={3}
             maxLength={DEAL_LIMITS.notes}
+            readOnly={saving}
             value={form.notes}
             onChange={(event) => set({ notes: event.target.value })}
           />

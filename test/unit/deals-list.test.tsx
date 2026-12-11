@@ -237,6 +237,39 @@ describe("starting a deal", () => {
     ]);
   });
 
+  it("nothing on it can be changed while it is being started, nor after, until the deal's page opens", async () => {
+    state.pick = { contacts: [{ _id: "c1", primaryName: "Dana" }], more: false };
+    render(<NewDealPage />);
+    fill("Client", "c1");
+    fill("Property address", "1 Palm Way");
+    const boxes = () => ["Property address", "Price (optional)", "Closing date (optional)", "Notes (optional)"].map((label) => screen.getByLabelText(label));
+    for (const box of boxes()) expect(box).not.toHaveAttribute("readonly");
+    start();
+    const locked = () => {
+      for (const box of boxes()) expect(box).toHaveAttribute("readonly");
+      for (const list of ["Client", "Who you represent"]) expect(screen.getByLabelText(list)).toBeDisabled();
+    };
+    locked();
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/transactions/t9"));
+    locked();
+  });
+
+  it("a match already found in the contact search cannot change the client while it is being started", async () => {
+    state.pick = { contacts: [{ _id: "c1", primaryName: "Dana" }], more: true };
+    state.serve = () => ({ results: [{ _id: "c2", primaryName: "Zoe Park" }], status: "Exhausted" });
+    render(<NewDealPage />);
+    fill("Client", "c1");
+    fill("Property address", "1 Palm Way");
+    fireEvent.click(screen.getByRole("button", { name: "Not in the list? Search all your contacts" }));
+    fireEvent.change(screen.getByLabelText("Search for the client"), { target: { value: "zoe" } });
+    const match = await screen.findByRole("button", { name: "Zoe Park" });
+    start();
+    fireEvent.click(match);
+    expect(screen.getByLabelText("Client")).toHaveValue("c1");
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/transactions/t9"));
+    expect(state.calls).toMatchObject([{ name: "transactions:create", args: { contactId: "c1" } }]);
+  });
+
   it("from a person's page they are already chosen, even past the first 500 in the list, and Back and Cancel go to them", async () => {
     Object.assign(state, { address: "contact=c9", pick: { contacts: [{ _id: "c1", primaryName: "Dana" }], more: true } });
     const { rerender } = render(<NewDealPage />);

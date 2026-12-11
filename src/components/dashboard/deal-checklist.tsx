@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import { ArrowDown, ArrowUp, Calendar, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useInTurn } from "@/hooks/use-in-turn";
 import { useRun } from "@/hooks/use-run";
 import {
   AlertDialog,
@@ -28,6 +29,10 @@ import { CHECKLIST_MAX, DEAL_LIMITS, DEAL_MESSAGES, isLate, shiftProblem } from 
 export type ChecklistItem = { id: string; title: string; dueDate?: number; completed: boolean };
 
 const NOT_SAVED = notDone("That was not saved.");
+/** Enter pressed twice is one item: this long after one is sent, an empty box is not a mistake to point out. */
+const TWICE_MS = 1_000;
+/** Whether two names are the same item to a person. */
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
  * A deal's checklist: tick, rename, date, order, add and remove. Every date is the agent's own; nothing here is worked
@@ -53,20 +58,48 @@ export function DealChecklist({
   const reorder = useMutation(api.transactions.reorderChecklist);
   const { busy, run } = useRun();
   const [title, setTitle] = useState("");
+  const boxed = useRef(title);
+  useEffect(() => {
+    boxed.current = title;
+  }, [title]);
   const [problem, setProblem] = useState("");
+  // Items sent and not on the list yet, and those that were refused: the box is free for the next one meanwhile.
+  const addInTurn = useInTurn();
+  const [adding, setAdding] = useState<{ key: number; title: string; refused?: true }[]>([]);
+  const addKey = useRef(0);
+  const addedAt = useRef(0);
+  // The refused one put back in the box: what is sent from there next stands for it, however it was changed.
+  const back = useRef<number | null>(null);
   const [removing, setRemoving] = useState<ChecklistItem | null>(null);
   const full = items.length >= CHECKLIST_MAX;
 
   async function addItem(event: FormEvent) {
     event.preventDefault();
     if (!title.trim()) {
+      if (Date.now() - addedAt.current < TWICE_MS) return;
       setProblem(DEAL_MESSAGES.itemMissing);
       document.getElementById("deal-add-item")?.focus();
       return;
     }
     setProblem("");
-    if (await run(() => add({ transactionId: dealId, title }), NOT_SAVED)) setTitle("");
+    setTitle("");
+    const key = ++addKey.current;
+    addedAt.current = Date.now();
+    // Sent again: it is no longer one that was not added.
+    const again = back.current;
+    back.current = null;
+    setAdding((all) => [...all.filter((one) => !one.refused || (one.key !== again && !same(one.title, title))), { key, title }]);
+    const saved = await addInTurn(() => add({ transactionId: dealId, title }), notDone(`“${title.trim()}” was not added.`));
+    setAdding((all) => (saved ? all.filter((one) => one.key !== key) : all.map((one) => (one.key === key ? { ...one, refused: true } : one))));
+    // Back in the box to try again, unless the next one is being typed there.
+    if (!saved && !boxed.current.trim()) {
+      back.current = key;
+      setTitle(title);
+    }
   }
+  const named = (some: typeof adding) => some.map((one) => `“${one.title.trim()}”`).join(", ");
+  const onTheWay = named(adding.filter((one) => !one.refused));
+  const notAdded = adding.filter((one) => one.refused);
 
   function move(index: number, by: -1 | 1) {
     const ids = items.map((item) => item.id);
@@ -94,29 +127,33 @@ export function DealChecklist({
         <ul aria-label="Checklist" className="space-y-2">
           {items.map((item, index) => (
             <Item key={item.id} dealId={dealId} item={item} open={open} today={today} canEdit={canEdit}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={index === 0 ? `${item.title} is already first` : `Move ${item.title} up`}
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-              >
-                <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={index === items.length - 1 ? `${item.title} is already last` : `Move ${item.title} down`}
-                disabled={index === items.length - 1}
-                onClick={() => move(index, 1)}
-              >
-                <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-              </Button>
-              <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${item.title}`} onClick={() => setRemoving(item)}>
-                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-              </Button>
+              {(name) => (
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={index === 0 ? `${name} is already first` : `Move ${name} up`}
+                    disabled={index === 0}
+                    onClick={() => move(index, -1)}
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={index === items.length - 1 ? `${name} is already last` : `Move ${name} down`}
+                    disabled={index === items.length - 1}
+                    onClick={() => move(index, 1)}
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${name}`} onClick={() => setRemoving({ ...item, title: name })}>
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  </Button>
+                </>
+              )}
             </Item>
           ))}
         </ul>
@@ -131,12 +168,18 @@ export function DealChecklist({
               className="min-w-0 flex-1"
               maxLength={DEAL_LIMITS.item}
               value={title}
-              disabled={full}
-              onChange={(event) => setTitle(event.target.value)}
+              // With something in it, it stays open on a full list: the words can be copied or cleared.
+              disabled={full && !title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setProblem("");
+                // Emptied: what is typed next is another item.
+                if (!event.target.value) back.current = null;
+              }}
               aria-invalid={problem ? true : undefined}
               aria-describedby={problem || full ? "deal-add-item-said" : undefined}
             />
-            <Button type="submit" variant="outline" disabled={full || busy}>
+            <Button type="submit" variant="outline" disabled={full}>
               <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Add
             </Button>
           </div>
@@ -144,6 +187,19 @@ export function DealChecklist({
             <p id="deal-add-item-said" className={`mt-1.5 text-sm ${full ? "text-muted-foreground" : "text-error"}`}>
               {full ? DEAL_MESSAGES.checklistFull : problem}
             </p>
+          ) : null}
+          <div role="status" className="text-sm">
+            {onTheWay ? <p className="mt-1.5 break-words text-muted-foreground">Adding {onTheWay}…</p> : null}
+            {notAdded.length > 0 ? (
+              <p className="mt-1.5 break-words text-error">
+                Not added: {named(notAdded)}. Add {notAdded.length > 1 ? "them" : "it"} again.
+              </p>
+            ) : null}
+          </div>
+          {notAdded.length > 0 ? (
+            <Button type="button" variant="ghost" size="sm" onClick={() => setAdding((all) => all.filter((one) => !one.refused))}>
+              Hide this
+            </Button>
           ) : null}
         </form>
       ) : null}
@@ -191,61 +247,113 @@ function Item({
   open: boolean;
   today: string;
   canEdit: boolean;
-  /** The order and remove buttons, shown to people who can edit. */
-  children: React.ReactNode;
+  /** The order and remove buttons, shown to people who can edit, given the name the row shows. */
+  children: (name: string) => React.ReactNode;
 }) {
   const toggle = useMutation(api.transactions.toggleChecklistItem);
   const update = useMutation(api.transactions.updateChecklistItem);
   const { run } = useRun();
+  const inTurn = useInTurn();
+  // How many of its names and dates are waiting or being saved.
+  const [waiting, setWaiting] = useState(0);
   const [name, setName] = useState<string | null>(null);
+  // The name on its way to being saved, shown meanwhile; and whether the one in the box was refused.
+  const [sent, setSent] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
+  // Whether the box takes the keyboard as it opens: not when it comes back by itself and the agent is somewhere else.
+  const [takesKeys, setTakesKeys] = useState(true);
+  const renames = useRef(0);
+  const typing = useRef(false);
+  useEffect(() => {
+    typing.current = name !== null;
+  }, [name]);
+  const shown = sent ?? item.title;
 
   const late = open && isLate(item, today);
   const dueToday = open && !item.completed && item.dueDate !== undefined && daysUntil(today, item.dueDate) === 0;
   const words = item.completed ? "text-muted-foreground line-through" : "text-foreground";
 
-  function rename() {
+  async function save(change: { title: string } | { dueDate: number } | { clearDueDate: true }) {
+    setWaiting((now) => now + 1);
+    const saved = await inTurn(() => update({ transactionId: dealId, itemId: item.id, ...change }), NOT_SAVED);
+    setWaiting((now) => now - 1);
+    return saved;
+  }
+
+  function change(next: string | null) {
+    setRefused(false);
+    setTakesKeys(true);
+    setName(next);
+  }
+
+  async function rename() {
     const title = name?.trim();
-    setName(null);
-    if (title && title !== item.title) void run(() => update({ transactionId: dealId, itemId: item.id, title }), NOT_SAVED);
+    change(null);
+    if (!title || title === shown) return;
+    const nth = ++renames.current;
+    setSent(title);
+    const saved = await save({ title });
+    // Another was sent since: that one is what they want, whatever became of this.
+    if (nth !== renames.current) return;
+    setSent(null);
+    // Back in its box to try again, unless the name is being typed once more.
+    if (!saved && !typing.current) {
+      setTakesKeys(document.activeElement === null || document.activeElement === document.body);
+      setName(title);
+      setRefused(true);
+    }
   }
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card px-4 py-3">
       <Checkbox
-        aria-label={item.title}
+        aria-label={shown}
         checked={item.completed}
         disabled={!canEdit}
         onCheckedChange={() => void run(() => toggle({ transactionId: dealId, itemId: item.id }), NOT_SAVED)}
       />
       {name !== null ? (
-        <Input
-          autoFocus
-          aria-label="Checklist item name"
-          className="min-w-40 flex-1"
-          maxLength={DEAL_LIMITS.item}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          onBlur={rename}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              rename();
-            }
-            if (event.key === "Escape") setName(null);
-          }}
-        />
+        <div className="min-w-40 flex-1">
+          <Input
+            autoFocus={takesKeys}
+            aria-label="Checklist item name"
+            aria-invalid={refused || undefined}
+            aria-describedby={refused ? `deal-item-${item.id}-refused` : undefined}
+            maxLength={DEAL_LIMITS.item}
+            value={name}
+            onChange={(event) => change(event.target.value)}
+            onBlur={() => void rename()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void rename();
+              }
+              if (event.key === "Escape") change(null);
+            }}
+          />
+          {refused ? (
+            <p id={`deal-item-${item.id}-refused`} className="mt-1.5 text-sm text-error">
+              This name is not saved. Press Enter in the box to try again, or Escape to leave it as it was.
+            </p>
+          ) : null}
+        </div>
       ) : canEdit ? (
         <button
           type="button"
           title="Click to rename"
-          onClick={() => setName(item.title)}
+          onClick={() => change(shown)}
           className={`min-h-10 min-w-40 flex-1 break-words text-left text-sm ${words}`}
         >
-          {item.title}
+          {shown}
         </button>
       ) : (
         <span className={`min-w-40 flex-1 break-words py-2 text-sm ${words}`}>{item.title}</span>
       )}
+      {waiting > 0 ? (
+        <span role="status" className="text-xs text-muted-foreground">
+          Saving…
+        </span>
+      ) : null}
       {late ? (
         <span className="inline-flex h-6 items-center rounded-md bg-error-container px-2 text-xs font-medium text-error">Late</span>
       ) : dueToday ? (
@@ -254,16 +362,12 @@ function Item({
       {canEdit ? (
         <>
           <ItemDate
-            title={item.title}
+            id={item.id}
+            title={shown}
             dueDate={item.dueDate}
-            onSave={(dueDate) =>
-              run(
-                () => update({ transactionId: dealId, itemId: item.id, ...(dueDate === undefined ? { clearDueDate: true } : { dueDate }) }),
-                NOT_SAVED,
-              )
-            }
+            onSave={(dueDate) => save(dueDate === undefined ? { clearDueDate: true } : { dueDate })}
           />
-          <div className="flex items-center">{children}</div>
+          <div className="flex items-center">{children(shown)}</div>
         </>
       ) : item.dueDate !== undefined ? (
         <span className="text-sm text-muted-foreground">{dealDate(item.dueDate)}</span>
@@ -277,10 +381,12 @@ function Item({
  * date, never saves or clears anything by itself.
  */
 function ItemDate({
+  id,
   title,
   dueDate,
   onSave,
 }: {
+  id: string;
   title: string;
   dueDate: number | undefined;
   onSave: (dueDate: number | undefined) => Promise<boolean>;
@@ -288,32 +394,66 @@ function ItemDate({
   const saved = dueDate === undefined ? "" : dayOf(dueDate);
   // What is typed and not saved yet; null shows the saved date.
   const [typed, setTyped] = useState<string | null>(null);
+  // The date on its way to being saved, if any: what another is compared with, not the one saved before it.
+  const [sent, setSent] = useState<string | null>(null);
+  const shown = sent ?? saved;
+  // What is in the box was refused: it stays there to try again.
+  const [refused, setRefused] = useState(false);
+  const sends = useRef(0);
+  const typing = useRef(false);
+  useEffect(() => {
+    typing.current = typed !== null;
+  }, [typed]);
+
+  function change(next: string | null) {
+    setRefused(false);
+    setTyped(next);
+  }
 
   async function leave(box: HTMLInputElement) {
-    // "badInput" is a date only partly typed: put the saved one back.
-    if (typed === null || typed === saved || box.validity.badInput || (typed !== "" && !box.validity.valid)) {
-      box.value = saved;
-      setTyped(null);
+    // "badInput" is a date only partly typed: put the last one back.
+    if (typed === null || typed === shown || box.validity.badInput || (typed !== "" && !box.validity.valid)) {
+      box.value = shown;
+      change(null);
       return;
     }
-    await onSave(typed ? Date.parse(typed) : undefined);
-    setTyped(null);
+    const nth = ++sends.current;
+    setSent(typed);
+    change(null);
+    const done = await onSave(typed ? Date.parse(typed) : undefined);
+    // Another was sent since, and that one is what they want.
+    if (nth !== sends.current) return;
+    setSent(null);
+    if (!done && !typing.current) {
+      setTyped(typed);
+      setRefused(true);
+    }
   }
 
   return (
-    <Input
-      type="date"
-      aria-label={`Date for ${title}`}
-      className="w-40"
-      min="2000-01-01"
-      max="2100-12-31"
-      value={typed ?? saved}
-      onChange={(event) => setTyped(event.target.value)}
-      onBlur={(event) => void leave(event.currentTarget)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
-    />
+    <div className={refused ? "w-full sm:w-auto sm:max-w-64" : undefined}>
+      <Input
+        type="date"
+        aria-label={`Date for ${title}`}
+        aria-invalid={refused || undefined}
+        aria-describedby={refused ? `deal-item-${id}-date-refused` : undefined}
+        className="w-40"
+        min="2000-01-01"
+        max="2100-12-31"
+        value={typed ?? shown}
+        onChange={(event) => change(event.target.value)}
+        onBlur={(event) => void leave(event.currentTarget)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") change(null);
+        }}
+      />
+      {refused ? (
+        <p id={`deal-item-${id}-date-refused`} className="mt-1.5 text-sm text-error">
+          This date is not saved. Press Enter in the box to try again, or Escape to leave it as it was.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -369,6 +509,7 @@ export function MoveDatesDialog({
               id="deal-move-days"
               className="mt-1.5 w-28"
               maxLength={5}
+              readOnly={busy}
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
               aria-invalid={problem ? true : undefined}
