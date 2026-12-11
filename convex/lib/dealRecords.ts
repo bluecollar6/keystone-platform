@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { DEAL_MESSAGES } from "./deals";
@@ -22,6 +23,6 @@ export async function ownedDeal(
   id: Id<"transactions">,
 ): Promise<Doc<"transactions">> {
   const deal = await findDeal(ctx, organizationId, id);
-  if (!deal) throw new Error(DEAL_MESSAGES.notFound);
+  if (!deal) throw new ConvexError(DEAL_MESSAGES.notFound);
   return deal;
 }

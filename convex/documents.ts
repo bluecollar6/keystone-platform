@@ -1,17 +1,22 @@
-import { query, mutation } from "./_generated/server";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
+import { components } from "./_generated/api";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { v, type ObjectType } from "convex/values";
+import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { findDeal, ownedDeal } from "./lib/dealRecords";
 import { cleanDocumentName, cleanLink, dealLink, DEAL_MESSAGES, documentFileProblem, DOCUMENTS_MAX } from "./lib/deals";
+import { logger } from "./lib/logger";
 import { alreadyAttached } from "./personalize";
+
+/** Uploaded files one person opens in a minute. */
+const FILES_OPENED_PER_MINUTE = 60;
 
 /** The workspace's own document, on a deal that is still there. */
 async function ownedDocument(ctx: MutationCtx, organizationId: Id<"organizations">, id: Id<"transactionDocuments">) {
   const doc = await ctx.db.get(id);
   if (!doc || doc.organizationId !== organizationId || !(await findDeal(ctx, organizationId, doc.transactionId))) {
-    throw new Error("Document not found");
+    throw new ConvexError("Document not found. It may have been deleted.");
   }
   return doc;
 }
@@ -30,21 +35,6 @@ export async function deleteDocument(ctx: MutationCtx, doc: Doc<"transactionDocu
   }
 }
 
-/**
- * The document with the address it opens at. An uploaded one opens from its own stored file, never from an address
- * the browser sent with it; one that is only a link keeps the link the agent typed. A link recorded before links were
- * checked, and not safe to open, comes back empty.
- */
-export async function withOpenLink(ctx: QueryCtx, doc: Doc<"transactionDocuments">): Promise<Doc<"transactionDocuments">> {
-  const fileId = doc.storageId === undefined ? null : ctx.db.system.normalizeId("_storage", doc.storageId);
-  const stored = fileId ? await ctx.storage.getUrl(fileId) : null;
-  return {
-    ...doc,
-    url: stored ?? dealLink(doc.url) ?? "",
-    externalSignUrl: (doc.externalSignUrl && dealLink(doc.externalSignUrl)) || undefined,
-  };
-}
-
 const categoryValidator = v.union(
   v.literal("contract"),
   v.literal("disclosure"),
@@ -55,6 +45,63 @@ const categoryValidator = v.union(
   v.literal("inspection"),
   v.literal("other")
 );
+
+/** A document as a screen shows it. */
+export const shownDocument = v.object({
+  _id: v.id("transactionDocuments"),
+  name: v.string(),
+  category: categoryValidator,
+  uploadedAt: v.number(),
+  /** A file uploaded here: it opens through the app's own address, which asks who is opening it (fileToOpen). */
+  uploaded: v.boolean(),
+  /** Where a link goes. Empty for an uploaded file, and for a link from before links were checked that is not safe to open. */
+  url: v.string(),
+  externalSignUrl: v.optional(v.string()),
+});
+
+/** What a screen is told of a document: never its storage id, nor its storage address, which opens for anyone. */
+export function shown(doc: Doc<"transactionDocuments">): Infer<typeof shownDocument> {
+  const uploaded = doc.storageId !== undefined;
+  return {
+    _id: doc._id,
+    name: doc.name,
+    category: doc.category,
+    uploadedAt: doc.uploadedAt,
+    uploaded,
+    url: uploaded ? "" : (dealLink(doc.url) ?? ""),
+    externalSignUrl: (doc.externalSignUrl && dealLink(doc.externalSignUrl)) || undefined,
+  };
+}
+
+const openLimits = new RateLimiter(components.rateLimiter, {
+  openFile: { kind: "fixed window", rate: FILES_OPENED_PER_MINUTE, period: MINUTE },
+});
+
+/**
+ * For the HTTP route that sends an uploaded file ("/deal-file" in http.ts): the file, when the person asking may see
+ * it. Who they are, and their workspace, come from their token alone. One that is not there, is only a link, is on a
+ * deleted deal or belongs to another workspace is the same "gone". Every open is counted, per person.
+ */
+export const fileToOpen = internalMutation({
+  args: { id: v.string() },
+  returns: v.union(
+    v.object({ is: v.literal("file"), storageId: v.id("_storage"), name: v.string(), type: v.string() }),
+    v.object({ is: v.literal("gone") }),
+    v.object({ is: v.literal("limited") }),
+  ),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const allowed = await openLimits.limit(ctx, "openFile", { key: `${org._id}:${identity.subject}` });
+    if (!allowed.ok) return { is: "limited" as const };
+    const id = ctx.db.normalizeId("transactionDocuments", args.id);
+    const doc = id && (await ctx.db.get(id));
+    const gone = { is: "gone" as const };
+    if (!doc || doc.organizationId !== org._id || doc.storageId === undefined || !(await findDeal(ctx, org._id, doc.transactionId))) return gone;
+    const storageId = ctx.db.system.normalizeId("_storage", doc.storageId);
+    const file = storageId && (await ctx.db.system.get("_storage", storageId));
+    return file ? { is: "file" as const, storageId: file._id, name: doc.name, type: file.contentType ?? "" } : gone;
+  },
+});
 
 const typed = {
   transactionId: v.id("transactions"),
@@ -70,7 +117,7 @@ async function checked(ctx: MutationCtx, organizationId: Id<"organizations">, ar
     .query("transactionDocuments")
     .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
     .take(DOCUMENTS_MAX);
-  if (held.length >= DOCUMENTS_MAX) throw new Error(DEAL_MESSAGES.documentsFull);
+  if (held.length >= DOCUMENTS_MAX) throw new ConvexError(DEAL_MESSAGES.documentsFull);
   return {
     organizationId,
     transactionId: deal._id,
@@ -111,15 +158,16 @@ export const addFile = mutation({
     if (await alreadyAttached(ctx, storageId)) return refused(DEAL_MESSAGES.fileInUse);
     const type = file.contentType ?? "";
     if (type.startsWith("video/")) return refused(DEAL_MESSAGES.video);
-    let problem = documentFileProblem(type, file.size);
+    let problem: string | null = documentFileProblem(type, file.size);
     if (!problem) {
       try {
-        // `url` is empty: it opens from its own stored file (withOpenLink).
+        // `url` is empty: it opens through the app (fileToOpen).
         await ctx.db.insert("transactionDocuments", { ...(await checked(ctx, org._id, args)), url: "", storageId });
         return { ok: true as const };
       } catch (error) {
-        if (!(error instanceof Error)) throw error;
-        problem = error.message;
+        // Only a refusal of our own (`checked`) is passed on. Anything else is ours to look into, and the file still goes.
+        if (!(error instanceof ConvexError)) logger.error("A deal document could not be kept", { organizationId: org._id, error: String(error) });
+        problem = error instanceof ConvexError ? String(error.data) : DEAL_MESSAGES.fileNotKept;
       }
     }
     await ctx.storage.delete(storageId);
@@ -166,6 +214,7 @@ export const remove = mutation({
  */
 export const listByTransaction = query({
   args: { transactionId: v.id("transactions") },
+  returns: v.array(shownDocument),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     if (!(await findDeal(ctx, org._id, args.transactionId))) return [];
@@ -174,9 +223,10 @@ export const listByTransaction = query({
       .query("transactionDocuments")
       .withIndex("by_transactionId", (q) => q.eq("transactionId", args.transactionId))
       .take(DOCUMENTS_MAX);
-    const own = docs.filter((doc) => doc.organizationId === org._id);
-    const opened = await Promise.all(own.map((doc) => withOpenLink(ctx, doc)));
-    return opened.sort((a, b) => b.uploadedAt - a.uploadedAt);
+    return docs
+      .filter((doc) => doc.organizationId === org._id)
+      .map(shown)
+      .sort((a, b) => b.uploadedAt - a.uploadedAt);
   },
 });
 

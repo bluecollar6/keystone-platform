@@ -3,6 +3,7 @@ import { httpRouter } from "convex/server";
 import { httpAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { callerIp } from "./lib/callerIp";
+import { documentDisposition, documentFileProblem } from "./lib/deals";
 import { SIMILAR_LISTINGS_MAX } from "./listings";
 import {
   CONTACT_LIMIT_MESSAGE,
@@ -453,6 +454,33 @@ http.route({
     const page = await ctx.runQuery(internal.unsubscribe.pageUrlFor, { token });
     if (!page) return await refuseBadLink(ctx, request);
     return new Response(null, { status: 303, headers: { Location: page } });
+  }),
+});
+
+// ─── A file uploaded to a deal ──────────────────────────────────────
+// For the app's own page address (src/app/(dashboard)/dashboard/transactions/files), which sends the person's token and
+// the document's id and nothing else. No CORS headers: no other website can read an answer.
+http.route({
+  path: "/deal-file",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const plain = (status: number, words: string) => new Response(words, { status, headers: { "Cache-Control": "private, no-store" } });
+    // A token that cannot be read is nobody's.
+    const identity = await ctx.auth.getUserIdentity().catch(() => null);
+    if (!identity) return plain(401, "Not signed in");
+    const found = await ctx.runMutation(internal.documents.fileToOpen, { id: new URL(request.url).searchParams.get("id") ?? "" });
+    if (found.is === "limited") return plain(429, "Too many files");
+    const file = found.is === "file" ? await ctx.storage.get(found.storageId) : null;
+    if (found.is !== "file" || !file) return plain(404, "Not found");
+    const known = documentFileProblem(found.type, file.size) === null;
+    return new Response(file, {
+      headers: {
+        "Content-Type": known ? found.type : "application/octet-stream",
+        "Content-Disposition": documentDisposition(found.name, known ? found.type : ""),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+      },
+    });
   }),
 });
 

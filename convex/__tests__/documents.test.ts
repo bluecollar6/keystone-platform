@@ -1,8 +1,19 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import type * as Deals from "../lib/deals";
 import { DEAL_MESSAGES, documentFileProblem, documentFileType, DOCUMENTS_MAX } from "../lib/deals";
 import { createTestConvex, createTestOrg, createTestContact, makeIdentity } from "./helpers.test";
+
+// One name that breaks inside, as a fault of ours would.
+vi.mock("../lib/deals", async (original) => {
+  const real = await original<typeof Deals>();
+  const cleanDocumentName = (text: string) => {
+    if (text === "break inside") throw new Error("inner words");
+    return real.cleanDocumentName(text);
+  };
+  return { ...real, cleanDocumentName };
+});
 
 async function setup() {
   const t = createTestConvex();
@@ -67,16 +78,20 @@ describe("deal documents: only a fresh upload that belongs to nothing can be kep
     expect(await asA.query(api.documents.listByTransaction, { transactionId })).toHaveLength(1);
   });
 
-  it("opens an uploaded one from its own file, and a link at the address that was typed", async () => {
+  it("an uploaded one is said to be one, with no storage id or address on any screen; a link keeps the address that was typed", async () => {
     const { t, asA, transactionId } = await setup();
     const file = await storeFile(t, "application/pdf");
     await asA.mutation(api.documents.addFile, upload(transactionId, file));
     await asA.mutation(api.documents.create, { ...link(transactionId), name: "Link.pdf", url: "https://drive.example.com/link" });
     const docs = await asA.query(api.documents.listByTransaction, { transactionId });
-    const uploaded = docs.find((d) => d.name === "Contract.pdf");
-    expect(uploaded?.storageId).toBe(file);
-    expect(uploaded?.url).toBe(await t.run((ctx) => ctx.storage.getUrl(file)));
-    expect(docs.find((d) => d.name === "Link.pdf")?.url).toBe("https://drive.example.com/link");
+    expect(docs.find((d) => d.name === "Contract.pdf")).toMatchObject({ uploaded: true, url: "" });
+    expect(docs.find((d) => d.name === "Link.pdf")).toMatchObject({ uploaded: false, url: "https://drive.example.com/link" });
+    const contactId = (await t.run((ctx) => ctx.db.get(transactionId)))!.contactId;
+    const theirs = (await asA.query(api.transactions.forContact, { contactId, today: "2026-12-10" })).deals[0].documents;
+    expect(theirs.map(({ name, uploaded, url }) => [name, uploaded, url])).toEqual([["Link.pdf", false, "https://drive.example.com/link"], ["Contract.pdf", true, ""]]);
+    const address = await t.run((ctx) => ctx.storage.getUrl(file));
+    const deal = await asA.query(api.transactions.get, { id: transactionId });
+    for (const secret of [file, address!, "storageId"]) expect(JSON.stringify([docs, theirs, deal])).not.toContain(secret);
   });
 
   it("a refused upload is deleted, with the reason: the wrong kind, too large, empty", async () => {
@@ -104,6 +119,11 @@ describe("deal documents: only a fresh upload that belongs to nothing can be kep
     };
     expect(await refused({ name: " " })).toBe(DEAL_MESSAGES.documentNameMissing);
     expect(await refused({ externalSignUrl: "javascript:alert(1)" })).toBe(DEAL_MESSAGES.link);
+    // A fault of ours is not put on the screen, and the file goes all the same.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await refused({ name: "break inside" })).toBe("The file could not be kept. Try again in a minute.");
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
     expect(await refused({}, asB)).toBe(DEAL_MESSAGES.notFound);
     await t.run(async (ctx) => {
       for (let n = 0; n < DOCUMENTS_MAX; n++) await ctx.db.insert("transactionDocuments", { ...link(transactionId), organizationId: orgA, uploadedAt: n });
@@ -164,7 +184,8 @@ describe("deal documents: only a fresh upload that belongs to nothing can be kep
     expect(documentFileType("a.pdf", "application/pdf")).toBe("application/pdf");
     expect(documentFileType("Scan 1.JPEG", "")).toBe("image/jpeg");
     expect(documentFileType("a.pdf", "application/octet-stream")).toBe("application/pdf");
-    expect(documentFileType("a.pdf", "text/html")).toBe("text/html");
+    expect(documentFileType("a.pdf", "application/x-pdf")).toBe("application/pdf");
+    expect(documentFileType("page.html", "text/html")).toBe("text/html");
     for (const [name, type] of [["offer.docx", ""], ["constructor", ""], ["pdf.exe", ""]]) expect(documentFileProblem(documentFileType(name, type), 10)).toBe(DEAL_MESSAGES.fileType);
     expect(documentFileProblem("application/pdf", 20 * 1024 * 1024)).toBeNull();
   });

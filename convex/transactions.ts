@@ -1,10 +1,10 @@
 import { query, mutation, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { v, type Infer } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { deleteDocument, withOpenLink } from "./documents";
+import { deleteDocument, shown, shownDocument } from "./documents";
 import { findDeal, isDealGone, ownedDeal } from "./lib/dealRecords";
 import {
   CHECKLIST_MAX,
@@ -123,7 +123,7 @@ async function ownedItem(ctx: MutationCtx, organizationId: Id<"organizations">, 
   const deal = await ownedDeal(ctx, organizationId, id);
   const items = await checklistOf(ctx, deal._id);
   const item = items.find((i) => i.itemId === itemId);
-  if (!item) throw new Error("Checklist item not found");
+  if (!item) throw new ConvexError("Checklist item not found. It may have been deleted.");
   return { deal, items, item };
 }
 
@@ -154,8 +154,8 @@ async function addToTimeline(ctx: MutationCtx, deal: Doc<"transactions">, action
 /** A contact a deal can be given to: in this workspace, and not deleted. */
 async function requireContact(ctx: MutationCtx, organizationId: Id<"organizations">, id: Id<"contacts">) {
   const contact = await ctx.db.get(id);
-  if (!contact || contact.organizationId !== organizationId) throw new Error("Contact not found");
-  if (contact.deletedAt !== undefined) throw new Error(DEAL_MESSAGES.contactGone);
+  if (!contact || contact.organizationId !== organizationId) throw new ConvexError("Contact not found");
+  if (contact.deletedAt !== undefined) throw new ConvexError(DEAL_MESSAGES.contactGone);
 }
 
 /** Who a deal is with. Someone deleted from the contacts keeps their name here, and no page or details to open. */
@@ -276,7 +276,7 @@ export const updateStatus = mutation({
     // Already there: a second press changes nothing and leaves no second line.
     if (deal.status === args.status) return;
     const problem = statusProblem(deal.status, args.status);
-    if (problem) throw new Error(problem);
+    if (problem) throw new ConvexError(problem);
     await ctx.db.patch(deal._id, { status: args.status });
     await addToTimeline(ctx, deal, "status_change", statusChangeLine(deal.status, args.status));
   },
@@ -422,7 +422,7 @@ export const addChecklistItem = mutation({
     const { org } = await getWritableOrg(ctx);
     const deal = await ownedDeal(ctx, org._id, args.transactionId);
     const items = await checklistOf(ctx, deal._id);
-    if (items.length >= CHECKLIST_MAX) throw new Error(DEAL_MESSAGES.checklistFull);
+    if (items.length >= CHECKLIST_MAX) throw new ConvexError(DEAL_MESSAGES.checklistFull);
 
     const after = args.afterItemId === undefined ? -1 : items.findIndex((i) => i.itemId === args.afterItemId);
     const at = after >= 0 ? after + 1 : items.length;
@@ -506,7 +506,7 @@ export const shiftDeadlines = mutation({
     const days = args.shiftDays;
     const items = await checklistOf(ctx, deal._id);
     const problem = shiftProblem(items, days);
-    if (problem) throw new Error(problem);
+    if (problem) throw new ConvexError(problem);
 
     for (const item of items) {
       if (item.completed || item.dueDate === undefined) continue;
@@ -600,7 +600,7 @@ export const forContact = query({
     deals: v.array(
       v.object({
         ...dealRow.fields,
-        documents: v.array(v.object({ _id: v.id("transactionDocuments"), name: v.string(), url: v.string() })),
+        documents: v.array(shownDocument.pick("_id", "name", "url", "uploaded")),
         moreDocuments: v.boolean(),
       }),
     ),
@@ -626,10 +626,12 @@ export const forContact = query({
             .order("desc")
             .take(CONTACT_DOCUMENTS + 1)
         ).filter((doc) => doc.organizationId === org._id);
-        const opened = await Promise.all(documents.slice(0, CONTACT_DOCUMENTS).map((doc) => withOpenLink(ctx, doc)));
         return {
           ...(await toRow(ctx, deal, args.today)),
-          documents: opened.map(({ _id, name, url }) => ({ _id, name, url })),
+          documents: documents
+            .slice(0, CONTACT_DOCUMENTS)
+            .map(shown)
+            .map(({ _id, name, url, uploaded }) => ({ _id, name, url, uploaded })),
           moreDocuments: documents.length > CONTACT_DOCUMENTS,
         };
       }),

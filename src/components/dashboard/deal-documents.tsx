@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { FileText, Plus, Trash2, Upload } from "lucide-react";
 import { useRun } from "@/hooks/use-run";
 import {
@@ -18,9 +19,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { notDone } from "@/lib/deal-words";
+import { documentAddress, notDone } from "@/lib/deal-words";
 import { api } from "../../../convex/_generated/api";
-import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import type { Id } from "../../../convex/_generated/dataModel";
 import {
   DEAL_LIMITS,
   DEAL_MESSAGES,
@@ -32,7 +33,7 @@ import {
   DOCUMENTS_MAX,
 } from "../../../convex/lib/deals";
 
-type DealDocument = Doc<"transactionDocuments">;
+type DealDocument = FunctionReturnType<typeof api.documents.listByTransaction>[number];
 type Kind = DealDocument["category"];
 
 const KINDS: Record<Kind, string> = {
@@ -54,6 +55,13 @@ const LINK = "font-medium text-primary underline underline-offset-2";
 
 /** "Signed contract.pdf" as a name to start from. */
 const nameOf = (file: File) => file.name.replace(/\.[^.]+$/, "").trim().slice(0, DEAL_LIMITS.documentName);
+
+/** The box a refusal of the server is about. */
+function boxOf(refusal: string): "file" | "name" | "sign" {
+  if (refusal === DEAL_MESSAGES.documentNameMissing || refusal === DEAL_MESSAGES.documentNameLong) return "name";
+  // The only web address that goes with a file.
+  return refusal === DEAL_MESSAGES.link ? "sign" : "file";
+}
 
 /** Send a file to storage. Its id there, or null when it did not arrive. */
 async function send(address: string, file: File): Promise<Id<"_storage"> | null> {
@@ -127,9 +135,10 @@ export function DealDocuments({
     await run(async () => {
       const storageId = await send(await generateUploadUrl({}), file);
       const kept = storageId ? await addFile({ ...typed, storageId }) : { ok: false as const, message: DEAL_MESSAGES.fileNotThere };
-      // Beside the box, and what was typed stays, to try again.
-      if (kept.ok) setForm(null);
-      else setProblems({ file: kept.message });
+      if (kept.ok) return setForm(null);
+      // Beside the box it is about, and what was typed stays, to try again.
+      setProblems({ [boxOf(kept.message)]: kept.message });
+      document.getElementById(`document-${boxOf(kept.message)}`)?.focus();
     }, notDone("The file was not kept."));
   }
 
@@ -176,22 +185,20 @@ export function DealDocuments({
             <li key={doc._id} className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3">
               <FileText className="mt-0.5 h-5 w-5 shrink-0 text-gold-deep" strokeWidth={1.5} aria-hidden="true" />
               <div className="min-w-0 flex-1 text-sm">
-                {doc.url ? (
-                  <a href={doc.url} target="_blank" rel="noopener noreferrer" className={`break-words ${LINK}`}>
+                {documentAddress(doc) ? (
+                  <a href={documentAddress(doc)} target="_blank" rel="noopener noreferrer" className={`break-words ${LINK}`}>
                     {doc.name} <span className="sr-only">(opens in a new tab)</span>
                   </a>
                 ) : (
                   <p className="break-words font-medium">{doc.name}</p>
                 )}
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {KINDS[doc.category]} · {doc.storageId ? "uploaded" : "link added"}{" "}
+                  {KINDS[doc.category]} · {doc.uploaded ? "uploaded" : "link added"}{" "}
                   {new Date(doc.uploadedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                 </p>
-                {doc.url ? null : (
+                {documentAddress(doc) ? null : (
                   <p className="mt-1 text-xs text-error">
-                    {doc.storageId
-                      ? `This file cannot be opened.${canEdit ? " Delete it, then upload it again." : ""}`
-                      : `This link cannot be opened.${canEdit ? " Delete it, then add it again with its web address." : ""}`}
+                    This link cannot be opened.{canEdit ? " Delete it, then add it again with its web address." : ""}
                   </p>
                 )}
                 {doc.externalSignUrl ? (
@@ -201,7 +208,7 @@ export function DealDocuments({
                 ) : null}
               </div>
               {canEdit ? (
-                <Button type="button" variant="ghost" size="sm" aria-label={`Delete the ${doc.storageId ? "file" : "link to"} ${doc.name}`} onClick={() => setRemoving(doc)}>
+                <Button type="button" variant="ghost" size="sm" aria-label={`Delete the ${doc.uploaded ? "file" : "link to"} ${doc.name}`} onClick={() => setRemoving(doc)}>
                   <Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 </Button>
               ) : null}
@@ -287,9 +294,9 @@ export function DealDocuments({
       <AlertDialog open={removing !== null} onOpenChange={(open) => (open || busy ? undefined : setRemoving(null))}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="min-w-0 max-w-full break-words">Delete the {removing?.storageId ? "file" : "link to"} &ldquo;{removing?.name}&rdquo;?</AlertDialogTitle>
+            <AlertDialogTitle className="min-w-0 max-w-full break-words">Delete the {removing?.uploaded ? "file" : "link to"} &ldquo;{removing?.name}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              {removing?.storageId
+              {removing?.uploaded
                 ? "It was uploaded here, so it is deleted for good. This cannot be undone."
                 : "Only the link goes. The document stays where you keep it."}
             </AlertDialogDescription>
@@ -304,10 +311,10 @@ export function DealDocuments({
               onClick={(event) => {
                 event.preventDefault();
                 if (!removing) return;
-                void run(() => removeDocument({ id: removing._id }), notDone(`The ${removing.storageId ? "file" : "link"} was not deleted.`)).then(() => setRemoving(null));
+                void run(() => removeDocument({ id: removing._id }), notDone(`The ${removing.uploaded ? "file" : "link"} was not deleted.`)).then(() => setRemoving(null));
               }}
             >
-              {busy ? "Deleting…" : removing?.storageId ? "Delete file" : "Delete link"}
+              {busy ? "Deleting…" : removing?.uploaded ? "Delete file" : "Delete link"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -165,7 +165,7 @@ describe("a person's deals, on their page", () => {
       deals: [
         {
           ...deal("Soon", { closingDate: day("2026-12-12"), price: 410000, late: 2 }), moreDocuments: true,
-          documents: [{ _id: "d1", name: "Contract", url: "https://files.test/1" }, { _id: "d2", name: "Old scan", url: "" }],
+          documents: [{ _id: "d1", name: "Contract", url: "https://files.test/1" }, { _id: "d2", name: "Old scan", url: "" }, { _id: "d3", name: "Uploaded", url: "", uploaded: true }],
         },
         { ...deal("Done", { status: "closed", type: "seller", closingDate: day("2026-11-01") }), moreDocuments: false, documents: [] },
       ],
@@ -177,9 +177,10 @@ describe("a person's deals, on their page", () => {
     expect(soon).toHaveTextContent("2 late");
     expect(within(soon).getByRole("link", { name: "Soon St" })).toHaveAttribute("href", "/dashboard/transactions/Soon");
     expect(within(soon).getByRole("link", { name: "Contract (opens in a new tab)" })).toHaveAttribute("href", "https://files.test/1");
+    expect(within(soon).getByRole("link", { name: "Uploaded (opens in a new tab)" })).toHaveAttribute("href", "/dashboard/transactions/files/d3");
     expect(within(soon).queryByRole("link", { name: /Old scan/ })).toBeNull();
     expect(soon).toHaveTextContent("Old scan (this link cannot be opened)");
-    expect(soon).toHaveTextContent("These are the newest 2. The rest are on the deal’s page.");
+    expect(soon).toHaveTextContent("These are the newest 3. The rest are on the deal’s page.");
     expect(done).toHaveTextContent("Closed · Seller");
     expect(within(done).queryByRole("heading", { name: "Documents" })).toBeNull();
     expect(screen.queryByText(/to see the rest/)).toBeNull();

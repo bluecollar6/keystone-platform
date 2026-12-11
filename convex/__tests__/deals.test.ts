@@ -1,7 +1,9 @@
+import { ConvexError } from "convex/values";
 import { describe, expect, it, vi } from "vitest";
+import { serverMessage } from "../../src/lib/server-message";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { cleanDay, dealLink, dealProgress, isLate, parseDealPrice } from "../lib/deals";
+import { CHECKLIST_MAX, cleanDay, DEAL_MESSAGES, dealLink, dealProgress, isLate, parseDealPrice } from "../lib/deals";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -566,5 +568,70 @@ describe("who can see and change a deal", () => {
     await expect(look.mutation(api.transactions.updateStatus, { id, status: "pending" })).rejects.toThrow();
     await expect(look.mutation(api.documents.create, { transactionId: id, name: "x", url: "https://a.com", category: "other" })).rejects.toThrow();
     expect((await detail(s, id)).status).toBe("active");
+  });
+});
+
+describe("every refusal carries its words as data, the only way they reach the screen of a live backend", () => {
+  /** What the screen says. As a live backend passes it on: a ConvexError keeps its data, any other error loses its words. */
+  const said = (work: Promise<unknown>) =>
+    work.then(
+      () => "not refused",
+      (error: unknown) => {
+        const live = error instanceof ConvexError ? Object.assign(new ConvexError(error.data), { message: "Server Error" }) : new Error("Server Error");
+        return serverMessage(live, "fallback");
+      },
+    );
+
+  it("the deal and its checklist", async () => {
+    const s = await setup();
+    const id = await s.deal("1 A St", { closingDate: day("2026-12-20") });
+    const make = (more: object) => s.a.mutation(api.transactions.create, { contactId: s.dana, propertyAddress: "2 A St", type: "buyer" as const, ...more });
+    const update = (more: object) => s.a.mutation(api.transactions.update, { id, ...more });
+    const item = (await detail(s, id)).checklist[0].id;
+    const change = (more: object) => s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: item, ...more });
+
+    expect(await said(make({ propertyAddress: " " }))).toBe(DEAL_MESSAGES.addressMissing);
+    expect(await said(make({ propertyAddress: "x".repeat(301) }))).toBe(DEAL_MESSAGES.addressLong);
+    expect(await said(make({ price: -1 }))).toBe(DEAL_MESSAGES.price);
+    expect(await said(make({ closingDate: 1 }))).toBe(DEAL_MESSAGES.date);
+    expect(await said(update({ notes: "x".repeat(10_001) }))).toBe(DEAL_MESSAGES.notesLong);
+    expect(await said(change({ title: " " }))).toBe(DEAL_MESSAGES.itemMissing);
+    expect(await said(change({ title: "x".repeat(301) }))).toBe(DEAL_MESSAGES.itemLong);
+    expect(await said(change({ itemId: "gone" }))).toBe("Checklist item not found. It may have been deleted.");
+    expect(await said(s.a.mutation(api.transactions.updateStatus, { id, status: "closed" }))).toBe(DEAL_MESSAGES.closeFromPending);
+    expect(await said(s.a.mutation(api.transactions.shiftDeadlines, { transactionId: id, shiftDays: 0.5 }))).toBe(DEAL_MESSAGES.shift);
+    await change({ dueDate: day("2099-12-30") });
+    expect(await said(s.a.mutation(api.transactions.shiftDeadlines, { transactionId: id, shiftDays: 700 }))).toBe(DEAL_MESSAGES.shiftTooFar);
+    await s.t.run(async (ctx) => {
+      for (let n = 0; n < CHECKLIST_MAX; n++) {
+        await ctx.db.insert("transactionChecklistItems", { organizationId: s.orgA, transactionId: id, itemId: `x${n}`, title: "x", order: 100 + n, completed: false });
+      }
+    });
+    expect(await said(s.a.mutation(api.transactions.addChecklistItem, { transactionId: id, title: "One more" }))).toBe(DEAL_MESSAGES.checklistFull);
+
+    expect(await said(s.b.mutation(api.transactions.remove, { id }))).toBe(DEAL_MESSAGES.notFound);
+    const theirs = await createTestContact(s.t, s.orgB, { primaryName: "Theirs" });
+    expect(await said(make({ contactId: theirs }))).toBe("Contact not found");
+    await s.t.run((ctx) => ctx.db.patch(s.dana, { deletedAt: 1 }));
+    expect(await said(make({}))).toBe(DEAL_MESSAGES.contactGone);
+  });
+
+  it("its documents", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    const add = (more: object = {}) => s.a.mutation(api.documents.create, { transactionId: id, name: "Contract", url: "https://a.com", category: "contract" as const, ...more });
+    expect(await said(add({ name: " " }))).toBe(DEAL_MESSAGES.documentNameMissing);
+    expect(await said(add({ name: "x".repeat(201) }))).toBe(DEAL_MESSAGES.documentNameLong);
+    expect(await said(add({ url: "javascript:alert(1)" }))).toBe(DEAL_MESSAGES.link);
+    const doc = await add();
+    expect(await said(s.b.mutation(api.documents.remove, { id: doc }))).toBe("Document not found. It may have been deleted.");
+    await s.t.run(async (ctx) => {
+      for (let n = 0; n < 200; n++) {
+        await ctx.db.insert("transactionDocuments", { organizationId: s.orgA, transactionId: id, name: `${n}`, url: "https://a.com", category: "other", uploadedAt: n });
+      }
+    });
+    expect(await said(add())).toBe(DEAL_MESSAGES.documentsFull);
+    await s.a.mutation(api.transactions.remove, { id });
+    expect(await said(add())).toBe(DEAL_MESSAGES.notFound);
   });
 });

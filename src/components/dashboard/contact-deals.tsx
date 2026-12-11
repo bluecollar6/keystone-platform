@@ -7,6 +7,7 @@ import { useEditAccess } from "@/hooks/use-edit-access";
 import { useLocalToday } from "@/hooks/use-local-today";
 import { DealCard } from "./deal-card";
 import { api } from "../../../convex/_generated/api";
+import { documentAddress } from "@/lib/deal-words";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { DEAL_STATUS_WORDS, DEAL_TYPE_WORDS } from "../../../convex/lib/deals";
 
@@ -51,8 +52,8 @@ export function ContactDeals({ contactId }: { contactId: Id<"contacts"> }) {
                   <ul aria-labelledby={`deal-documents-${deal._id}`} className="mt-1.5 space-y-1.5">
                     {deal.documents.map((doc) => (
                       <li key={doc._id} className="break-words">
-                        {doc.url ? (
-                          <a href={doc.url} target="_blank" rel="noopener noreferrer" className={LINK}>
+                        {documentAddress(doc) ? (
+                          <a href={documentAddress(doc)} target="_blank" rel="noopener noreferrer" className={LINK}>
                             {doc.name} <span className="sr-only">(opens in a new tab)</span>
                           </a>
                         ) : (

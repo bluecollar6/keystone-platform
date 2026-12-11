@@ -311,11 +311,15 @@ getAuthenticatedOrg(ctx) → { identity, org }
 
 | Function | Type | Description |
 |----------|------|-------------|
-| `blog.list` | query | List blog posts |
-| `blog.getBySlug` | query | Get a blog post by URL slug |
-| `blog.create` | mutation | Create a blog post |
-| `blog.update` | mutation | Update a blog post |
-| `blog.publish` | mutation | Publish a draft post |
+| `blog.list` | query | The workspace's posts, newest first, up to 20 a page, without their text |
+| `blog.get` | query | One post with its text, for the editor (admin) |
+| `blog.listPublished` | query | Public: the published posts among a workspace's newest 50 |
+| `blog.getBySlug` | query | Public: one published post by its address |
+| `blog.create` | mutation | Start a post, as a draft or published (admin; 20 a day) |
+| `blog.update` | mutation | Save a post's title, text and address; the address is fixed once published (admin) |
+| `blog.publish` | mutation | Put a post on the website (admin) |
+| `blog.unpublish` | mutation | Take a post off the website and keep it as a draft (admin) |
+| `blog.remove` | mutation | Delete a draft for good (admin) |
 
 ---
 
@@ -430,3 +434,4 @@ All three only read, and need the platform administrator mark (deployment guide,
 | POST | `/resend-webhook` | Resend delivery status webhook |
 | POST | `/twilio-webhook` | Twilio SMS inbound/status webhook |
 | GET | `/qr/:id` | QR code scan redirect |
+| GET | `/deal-file?id=` | A file uploaded to a deal, for a signed-in person of its workspace (bearer token); opened through `/dashboard/transactions/files/:id` |

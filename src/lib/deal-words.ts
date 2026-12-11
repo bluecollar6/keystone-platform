@@ -36,6 +36,10 @@ export function closingWords(
 export const notDone = (what: string) =>
   `${what} Try once more. If it still does not work, reload the page: someone else may have changed or deleted this.`;
 
+/** Where a document opens: an uploaded file through our own address, which lets in only the workspace's people. */
+export const documentAddress = (doc: { _id: string; uploaded: boolean; url: string }) =>
+  doc.uploaded ? `/dashboard/transactions/files/${doc._id}` : doc.url;
+
 /** What each status means, so an agent knows which one to choose. */
 export const STATUS_MEANING: Record<DealStatus, string> = {
   active: "You are working on it, and it is not under contract yet.",

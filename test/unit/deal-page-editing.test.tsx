@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import DealPage from "@/app/(dashboard)/dashboard/transactions/[id]/page";
 
 const day = (iso: string) => Date.parse(iso);
@@ -87,6 +88,8 @@ const last = (name: string) => state.calls.filter((call) => call.name === name).
 const click = (name: string | RegExp, within_ = screen as Pick<typeof screen, "getByRole">) => fireEvent.click(within_.getByRole("button", { name }));
 const tab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
 const refused = (message: string) => new Error(`[CONVEX M(transactions:x)] Server Error\nUncaught Error: ${message}\n    at handler (../convex/transactions.ts:1:1)`);
+/** A refusal as a live backend passes it on: the words are only in its data. */
+const refusedLive = (message: string) => Object.assign(new ConvexError(message), { message: "[Request ID: 1] Server Error" });
 
 describe("the deal's own tasks", () => {
   const task = (title: string, more: Doc = {}) => ({ _id: title, title, status: "pending", ...more });
@@ -212,7 +215,7 @@ describe("the checklist", () => {
       expect(screen.getByText("Enter a whole number of days, up to 730 either way.")).toBeInTheDocument();
     }
     expect(last("transactions:shiftDeadlines")).toBeUndefined();
-    state.failure = refused("Deal not found. It may have been deleted.");
+    state.failure = refusedLive("Deal not found. It may have been deleted.");
     fireEvent.change(screen.getByLabelText("Days"), { target: { value: "-3" } });
     click("Move the dates", within(dialog));
     await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith("Deal not found. It may have been deleted."));
@@ -297,7 +300,7 @@ describe("where the deal stands", () => {
   });
 
   it("says how many documents a delete takes, and that the uploaded ones go for good, and offers canceling instead, then goes back to the list", async () => {
-    state.documents = [{ _id: "d1", name: "A", url: "https://a.com", category: "other", uploadedAt: 1 }, { _id: "d2", name: "B", url: "https://b.com", category: "other", uploadedAt: 1, storageId: "s1" }];
+    state.documents = [{ _id: "d1", name: "A", url: "https://a.com", category: "other", uploadedAt: 1 }, { _id: "d2", name: "B", url: "https://b.com", category: "other", uploadedAt: 1, uploaded: true }];
     await open();
     click("Delete deal");
     const ask = within(screen.getByRole("alertdialog"));
@@ -414,13 +417,24 @@ describe("documents, notes and timeline", () => {
     expect(await screen.findByText("Deal not found. It may have been deleted.")).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Signed contract");
     expect(state.toast.error).not.toHaveBeenCalled();
+    // One about another box is said at that box.
+    for (const [message, label] of [
+      ["Keep the name to 200 characters.", "Name"],
+      ["That is not a web address that can be opened. Copy the document's link and paste it here.", "Signing page (optional)"],
+    ]) {
+      state.kept = { ok: false, message };
+      click("Upload file");
+      await waitFor(() => expect(screen.getByLabelText(label)).toHaveAccessibleDescription(expect.stringContaining(message)));
+      expect(screen.getByLabelText("File")).not.toHaveAccessibleDescription(expect.stringContaining(message));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Upload file" })).toBeEnabled());
+    }
     state.kept = { ok: true };
     click("Upload file");
     await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
   });
 
   it("an uploaded file says so, and that deleting it is for good; someone who may only look can open it and nothing else", async () => {
-    state.documents = [{ _id: "d1", name: "Contract", url: "https://files.test/1", storageId: "s1", category: "contract", uploadedAt: day("2026-12-09T12:00:00Z") }];
+    state.documents = [{ _id: "d1", name: "Contract", url: "", uploaded: true, category: "contract", uploadedAt: day("2026-12-09T12:00:00Z") }];
     await open();
     tab(/Documents \(1\)/);
     expect(screen.getByText(/^Contract · uploaded Dec 9, 2026$/)).toBeInTheDocument();
@@ -432,7 +446,8 @@ describe("documents, notes and timeline", () => {
     state.role = "assistant";
     await open();
     tab(/Documents \(1\)/);
-    expect(screen.getByRole("link", { name: "Contract (opens in a new tab)" })).toBeInTheDocument();
+    // Through our own address, which asks who is opening it; nobody is offered a storage address.
+    expect(screen.getByRole("link", { name: "Contract (opens in a new tab)" })).toHaveAttribute("href", "/dashboard/transactions/files/d1");
     expect(screen.queryByRole("button", { name: /Upload a file|Add a link|Delete/ })).not.toBeInTheDocument();
   });
 
@@ -471,7 +486,7 @@ describe("documents, notes and timeline", () => {
     tab(/Checklist/);
     tab(/Notes/);
     expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue("Gate code 99");
-    state.failure = refused("Keep the notes to 10,000 characters.");
+    state.failure = refusedLive("Keep the notes to 10,000 characters.");
     click("Save notes");
     await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith("Keep the notes to 10,000 characters."));
     expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue("Gate code 99");

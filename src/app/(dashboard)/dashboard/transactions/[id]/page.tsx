@@ -23,7 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { closingWords, dayOf, daysUntil, dealPrice, notDone, timelineLine } from "@/lib/deal-words";
 import { api } from "../../../../../../convex/_generated/api";
-import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
+import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { DEAL_LIMITS, DEAL_TYPE_WORDS, dealProgress, isOpenDeal } from "../../../../../../convex/lib/deals";
 
 type Deal = NonNullable<FunctionReturnType<typeof api.transactions.get>>;
@@ -39,7 +39,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   // late is worked out below.
   const deal = useAuthedQuery(api.transactions.get, { id: dealId }) as Deal | null | undefined;
   const documents = useAuthedQuery(api.documents.listByTransaction, { transactionId: dealId }) as
-    | Doc<"transactionDocuments">[]
+    | FunctionReturnType<typeof api.documents.listByTransaction>
     | undefined;
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -180,7 +180,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
             <DealDelete
               deal={deal}
               documentCount={documents?.length}
-              fileCount={documents?.filter((doc) => doc.storageId).length ?? 0}
+              fileCount={documents?.filter((doc) => doc.uploaded).length ?? 0}
               onDeleting={setDeleting}
               onDeleted={() => {
                 toast.success("Deal deleted.");

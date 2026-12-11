@@ -1,8 +1,10 @@
+import { ConvexError } from "convex/values";
 import { utcDay } from "./openHouseVisits";
 
 /**
- * The rules of a deal that the server and the screens share (no Convex imports): what may be typed, what its words
- * are, and when a checklist item is late. Dates on a deal are calendar days, stored as midnight UTC of that day.
+ * The rules of a deal that the server and the screens share (nothing here reads or writes): what may be typed, what its
+ * words are, and when a checklist item is late. Refusals are ConvexErrors, on the server too: the words of any other
+ * error never reach the screen of a live backend (src/lib/server-message.ts). Dates on a deal are calendar days, stored as midnight UTC of that day.
  * Nothing here works out a date or says what a contract or the law requires: the agent enters every date.
  */
 
@@ -61,6 +63,7 @@ export const DEAL_MESSAGES = {
   fileLarge: `That file is larger than ${DOCUMENT_FILE_MB} MB. Make it smaller, or add a link to it instead.`,
   fileEmpty: "That file is empty. Choose another one.",
   fileNotThere: "The file did not upload. Check your connection and try again.",
+  fileNotKept: "The file could not be kept. Try again in a minute.",
   fileInUse: "That file is already in use. Choose it again.",
   video: "A video cannot be kept as a deal document. Add a link to it instead.",
   shift: `Enter a whole number of days, up to ${SHIFT_DAYS_MAX} either way.`,
@@ -71,8 +74,8 @@ export const DEAL_MESSAGES = {
 /** Trimmed text that has to be there and fit; throws the plain refusal. */
 function required(text: string, max: number, missing: string, long: string): string {
   const clean = text.trim();
-  if (!clean) throw new Error(missing);
-  if (clean.length > max) throw new Error(long);
+  if (!clean) throw new ConvexError(missing);
+  if (clean.length > max) throw new ConvexError(long);
   return clean;
 }
 
@@ -85,14 +88,14 @@ export const cleanDocumentName = (text: string) =>
 
 /** The notes as typed, or undefined when there is nothing in them. */
 export function cleanNotes(text: string): string | undefined {
-  if (text.length > DEAL_LIMITS.notes) throw new Error(DEAL_MESSAGES.notesLong);
+  if (text.length > DEAL_LIMITS.notes) throw new ConvexError(DEAL_MESSAGES.notesLong);
   return text.trim() ? text : undefined;
 }
 
 /** A price in dollars, kept to the cent. */
 export function cleanPrice(price: number): number {
   const clean = Math.round(price * 100) / 100;
-  if (!Number.isFinite(clean) || clean <= 0 || clean > DEAL_PRICE_MAX) throw new Error(DEAL_MESSAGES.price);
+  if (!Number.isFinite(clean) || clean <= 0 || clean > DEAL_PRICE_MAX) throw new ConvexError(DEAL_MESSAGES.price);
   return clean;
 }
 
@@ -110,7 +113,7 @@ const inRange = (at: number) => {
 
 /** A date as the calendar day it falls on, between 2000 and 2100: midnight UTC. */
 export function cleanDay(at: number): number {
-  if (!inRange(at)) throw new Error(DEAL_MESSAGES.date);
+  if (!inRange(at)) throw new ConvexError(DEAL_MESSAGES.date);
   return Date.parse(utcDay(at));
 }
 
@@ -144,13 +147,13 @@ export function dealLink(text: string): string | null {
 
 export function cleanLink(text: string): string {
   const link = dealLink(text);
-  if (!link) throw new Error(DEAL_MESSAGES.link);
+  if (!link) throw new ConvexError(DEAL_MESSAGES.link);
   return link;
 }
 
-/** What kind of file it is: what the browser says, or by its name when the browser does not know. */
+/** What kind of file it is: what the browser says when that is a kind kept here, or by its name (some call a PDF "application/x-pdf"). */
 export function documentFileType(name: string, type: string): string {
-  if (type && type !== "application/octet-stream") return type;
+  if (Object.keys(DOCUMENT_FILES).includes(type)) return type;
   const end = name.toLowerCase().split(".").pop() ?? "";
   return Object.keys(DOCUMENT_FILES).find((known) => DOCUMENT_FILES[known].includes(end)) ?? type;
 }
@@ -161,6 +164,19 @@ export function documentFileProblem(type: string, bytes: number): string | null 
   if (!Object.keys(DOCUMENT_FILES).includes(type)) return DEAL_MESSAGES.fileType;
   if (bytes === 0) return DEAL_MESSAGES.fileEmpty;
   return bytes > DOCUMENT_FILE_MB * 1024 * 1024 ? DEAL_MESSAGES.fileLarge : null;
+}
+
+/**
+ * The header that opens a stored file in the browser under its saved name. The name was typed, so whatever could end
+ * the header, name a folder or hide the file's real kind is taken out, and the ending is the one of its kind.
+ */
+export function documentDisposition(name: string, type: string): string {
+  const ends = DOCUMENT_FILES[type] ?? [];
+  const clean = name.replace(/[\p{C}"\\/:*?<>|;%]/gu, " ").replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "") || "document";
+  const full = ends.length === 0 || ends.some((end) => clean.toLowerCase().endsWith(`.${end}`)) ? clean : `${clean}.${ends[0]}`;
+  const encoded = encodeURIComponent(full).replace(/['()*!]/g, (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`);
+  // A kind not kept any more (one from before they were checked) is saved, never shown.
+  return `${ends.length === 0 ? "attachment" : "inline"}; filename="${full.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encoded}`;
 }
 
 /** Closed and canceled deals are finished: nothing on them is late. */
