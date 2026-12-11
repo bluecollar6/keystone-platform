@@ -23,24 +23,34 @@ const state = vi.hoisted(() => ({
   role: "owner" as string,
   agent: {} as Record<string, unknown>,
   failure: null as Error | null,
+  // The sign-in is being checked again: every query reads as still loading.
+  rechecking: false,
+  // A save waits for this before the server answers.
+  wait: null as Promise<void> | null,
   calls: [] as Array<{ name: string; args: unknown }>,
   push: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
+// One router for good, as the real one is.
+vi.mock("next/navigation", () => {
+  const router = { push: state.push };
+  return { useRouter: () => router };
+});
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref);
     return async (args: unknown) => {
       state.calls.push({ name, args });
+      if (state.wait) await state.wait;
       if (state.failure) throw state.failure;
       return "t1";
     };
   },
 }));
 vi.mock("@/hooks/use-authed-query", () => ({
-  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args?: unknown) => {
+    if (state.rechecking || args === "skip") return undefined;
     const name = getFunctionName(ref);
     if (name === "organizations:getCurrent") return { ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
@@ -65,6 +75,8 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   state.failure = null;
+  state.wait = null;
+  state.rechecking = false;
   state.calls = [];
   state.template = undefined;
   state.list = undefined;
@@ -235,6 +247,52 @@ describe("new template", () => {
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Create template" })));
     expect(state.calls).toHaveLength(2);
     expect(state.push).toHaveBeenCalledTimes(1);
+  });
+
+  it("words typed while it is being created are kept and saved onto the same template, and only then does the page change", async () => {
+    let answer!: () => void;
+    state.wait = new Promise<void>((resolve) => (answer = resolve));
+    const view = await renderNew();
+    fill(" Welcome ", "Hi", "<p>Hello</p>");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Create template" })));
+    fireEvent.change(body(), { target: { value: "<p>Hello again</p>" } });
+    await act(async () => answer());
+    state.wait = null;
+    expect(state.push).not.toHaveBeenCalled();
+    // Until the one it made has come back, another press would make a second.
+    expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
+    const made = { _id: "t1", name: "Welcome", subject: "Hi", body: "<p>Hello</p>" };
+    state.template = made;
+    await act(async () => view.rerender(<NewTemplatePage searchParams={fromNowhere} />));
+    expect(body()).toHaveValue("<p>Hello again</p>");
+    expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/saved somewhere else/)).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
+    expect(state.calls.map((call) => call.name)).toEqual(["templates:create", "templates:update"]);
+    expect(state.calls[1].args).toEqual({ id: "t1", name: "Welcome", subject: "Hi", body: "<p>Hello again</p>", basedOn: templateVersion(made) });
+    expect(state.push).toHaveBeenCalledTimes(1);
+    expect(state.push).toHaveBeenCalledWith("/dashboard/templates/t1?made=1");
+  });
+
+  it("a sign-in recheck does not take the form away; losing the right to edit still does", async () => {
+    const view = await renderNew();
+    fill("Welcome", "Hi", "<p>Hello</p>");
+    state.rechecking = true;
+    await act(async () => view.rerender(<NewTemplatePage searchParams={fromNowhere} />));
+    expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
+    state.rechecking = false;
+    state.role = "assistant";
+    await act(async () => view.rerender(<NewTemplatePage searchParams={fromNowhere} />));
+    expect(screen.getByText("Only people who can edit can change templates.")).toBeInTheDocument();
+  });
+
+  it("once the next page is opening nothing more can be typed", async () => {
+    await renderNew();
+    fill("Welcome", "Hi", "<p>Hello</p>");
+    expect(body().closest("[inert]")).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Create template" })));
+    expect(document.querySelector("[inert] #template-name")).not.toBeNull();
   });
 
   it("shows the server's refusal plainly", async () => {
@@ -431,6 +489,63 @@ describe("edit template", () => {
       name: "templates:update",
       args: { id: "t1", name: "Open house 2", subject: template.subject, body: template.body, basedOn: templateVersion(template) },
     });
+  });
+
+  it("deleted somewhere else: with nothing typed it says so, and with words typed they can be saved as a new template", async () => {
+    state.template = template;
+    const view = await renderEdit();
+    state.template = null;
+    await act(async () => view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />));
+    expect(screen.getByText("This template is not here. It may have been deleted.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to templates" })).toBeInTheDocument();
+    view.unmount();
+    state.template = template;
+    const again = await renderEdit();
+    fill("Open house", "Great meeting you", "<p>My words</p>");
+    state.template = null;
+    await act(async () => again.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />));
+    expect(screen.getByText("This template was deleted somewhere else. What you wrote is still here: save it as a new template to keep it.")).toBeInTheDocument();
+    expect(body()).toHaveValue("<p>My words</p>");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save as a new template" })));
+    expect(state.calls).toEqual([{ name: "templates:create", args: { name: "Open house", subject: "Great meeting you", body: "<p>My words</p>" } }]);
+    expect(state.push).toHaveBeenCalledWith("/dashboard/templates/t1?made=1");
+  });
+
+  it("a sign-in recheck does not take the form away, nor what was typed", async () => {
+    state.template = template;
+    const view = await renderEdit();
+    fireEvent.change(body(), { target: { value: "<p>Mine</p>" } });
+    state.rechecking = true;
+    await act(async () => view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />));
+    expect(body()).toHaveValue("<p>Mine</p>");
+    state.rechecking = false;
+    await act(async () => view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />));
+    expect(body()).toHaveValue("<p>Mine</p>");
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+  });
+
+  it("words typed while a save is on its way stay here, not saved yet; taking them back by hand does not leave the page", async () => {
+    state.template = template;
+    const view = await renderEdit();
+    let answer!: () => void;
+    state.wait = new Promise<void>((resolve) => (answer = resolve));
+    // One the server takes: the field that cannot be filled in is out.
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Great meeting you" } });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
+    fireEvent.change(body(), { target: { value: "<p>Hi {{firstName}}, more</p>" } });
+    state.template = { ...template, subject: "Great meeting you" };
+    await act(async () => view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />));
+    await act(async () => answer());
+    state.wait = null;
+    expect(toast.success).toHaveBeenCalledWith("Template saved");
+    expect(body()).toHaveValue("<p>Hi {{firstName}}, more</p>");
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/saved somewhere else/)).toBeNull();
+    fireEvent.change(body(), { target: { value: template.body } });
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+    expect(state.push).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
+    expect(state.push).toHaveBeenCalledWith("/dashboard/templates");
   });
 
   it("the server's refusal of a save made on an older version is shown, and what was typed stays", async () => {

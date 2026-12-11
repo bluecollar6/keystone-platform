@@ -1,12 +1,10 @@
 "use client";
 
-import { use } from "react";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { use, useState } from "react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
-import { campaignFrom, TemplateForm } from "@/components/dashboard/template-form";
+import { campaignFrom, TemplateForm, type SavedTemplate } from "@/components/dashboard/template-form";
 import { useTemplateAccess } from "@/components/dashboard/template-access";
 
 export default function TemplateEditPage({
@@ -18,8 +16,14 @@ export default function TemplateEditPage({
 }) {
   const { id } = use(params);
   const { campaign, made } = use(searchParams);
-  const template = useAuthedQuery(api.templates.get, { id: id as Id<"emailTemplates"> });
-  const access = useTemplateAccess();
+  const templateNow = useAuthedQuery(api.templates.get, { id: id as Id<"emailTemplates"> }) as SavedTemplate | null | undefined;
+  const accessNow = useTemplateAccess();
+  // Once open, the form stays while the sign-in is being checked again: what is typed in it is not saved yet.
+  const [known, setKnown] = useState({ id, template: templateNow, access: accessNow });
+  const before = known.id === id ? known : undefined;
+  const template = templateNow === undefined ? before?.template : templateNow;
+  const access = accessNow ?? before?.access;
+  if (known.id !== id || known.template !== template || known.access !== access) setKnown({ id, template, access });
 
   if (template === undefined || access === undefined) {
     return (
@@ -29,17 +33,6 @@ export default function TemplateEditPage({
     );
   }
 
-  if (template === null) {
-    return (
-      <div className="mx-auto max-w-3xl py-20 text-center">
-        <p className="text-muted-foreground">This template is not here. It may have been deleted.</p>
-        <Link href="/dashboard/templates" className="mt-4 inline-flex min-h-10 items-center gap-2 text-sm text-primary hover:underline">
-          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Back to templates
-        </Link>
-      </div>
-    );
-  }
-
-  // Keyed by the template, so opening another one starts the form afresh.
-  return <TemplateForm key={template._id} template={template} canEdit={access} from={campaignFrom(campaign)} made={made === "1"} />;
+  // Keyed by the address, so opening another one starts the form afresh, and one deleted while open keeps its form.
+  return <TemplateForm key={id} template={template} canEdit={access} from={campaignFrom(campaign)} made={made === "1"} />;
 }

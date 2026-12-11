@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -46,9 +46,29 @@ export const campaignFrom = (value: string | string[] | undefined): string | nul
  * filled in, a preview with an example contact, and the same checks the server makes. Leaving with changes not saved
  * asks first. Someone who may not edit sees the template and its preview, read only. `from` is the campaign it was
  * opened from, gone back to once saved. `made`: this one was made a moment ago, and the new-template page led here.
+ *
+ * A save leaves this page, but never with words typed while it was on its way: the form then stays, with those words
+ * not saved yet. A new template goes on there as the one it made.
+ *
+ * `template`: undefined for a new one, null when it is not there. One deleted while it was open here keeps the form as
+ * long as there are words in it that were not saved, to save as a new template.
  */
-export function TemplateForm({ template, canEdit, from = null, made = false }: { template?: SavedTemplate; canEdit: boolean; from?: string | null; made?: boolean }) {
+export function TemplateForm({
+  template: given,
+  canEdit,
+  from = null,
+  made = false,
+}: {
+  template?: SavedTemplate | null;
+  canEdit: boolean;
+  from?: string | null;
+  made?: boolean;
+}) {
   const router = useRouter();
+  const [madeId, setMadeId] = useState<Id<"emailTemplates"> | null>(null);
+  const madeHere = useAuthedQuery(api.templates.get, madeId ? { id: madeId } : "skip") as SavedTemplate | null | undefined;
+  const template = madeId ? madeHere : given;
+  const gone = template === null;
   const listed = useAuthedQuery(api.templates.list, template ? {} : "skip") as
     | { templates: Array<{ _id: string; usedIn: string[] }>; usedInComplete: boolean }
     | undefined;
@@ -64,17 +84,25 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
   }, []);
   const create = useMutation(api.templates.create);
   const update = useMutation(api.templates.update);
-  const editing = template !== undefined;
+  const editing = Boolean(template);
   // What was last loaded or saved here, and what is typed now.
-  const [loaded, setLoaded] = useState<Copy>(() => copyOf(template));
-  const [form, setForm] = useState<Copy>(() => copyOf(template));
+  const [loaded, setLoaded] = useState<Copy>(() => copyOf(given));
+  const [form, setForm] = useState<Copy>(() => copyOf(given));
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
-  // Set at once, where `saving` waits for the next drawing: two quick presses make one template. Let go only when a save
-  // is refused: after one that worked, this page stays on the screen until the next has loaded.
+  // Set at once, where `saving` waits for the next drawing: two quick presses make one template.
   const working = useRef(false);
   const [error, setError] = useState("");
   const changed = !same(form, loaded);
+  // Where the last save leads, followed only when nothing was typed while it was on its way. After one that worked this
+  // page stays on the screen until the next has loaded, and nothing can be typed or saved in it.
+  const [next, setNext] = useState<string | null>(null);
+  const leaving = next !== null && !changed && !saving;
+  useEffect(() => {
+    if (leaving) router.push(next);
+  }, [leaving, next, router]);
+  // Until the template just made has come back, a save would make a second one.
+  const busy = saving || leaving || (madeId !== null && madeHere === undefined);
   // The rich editor reads its text only when it is made, so it is made afresh (a new key) whenever the form is
   // replaced from the server; otherwise it would keep showing, and then save, the old email.
   const [editorKey, setEditorKey] = useState(0);
@@ -91,7 +119,7 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
   // it is said, and nothing is written over it without the agent choosing to.
   const server = copyOf(template);
   // Not while this form's own save is on its way (its result arrives before the save finishes here).
-  const savedElsewhere = editing && !saving && !same(server, loaded);
+  const savedElsewhere = editing && !busy && !same(server, loaded);
   if (savedElsewhere && !changed) takeServer(server);
 
   const problems: Record<TemplateField, string | null> = {
@@ -108,8 +136,19 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
     event.preventDefault();
     setTried(true);
     setError("");
-    if (working.current || problems.name || problems.subject || problems.body) return;
+    if (working.current || busy || problems.name || problems.subject || problems.body) return;
     const sent = form;
+    /** The saved words are the ones to compare with now; what was typed while they saved is kept, as not saved yet. */
+    const keep = () => {
+      const stored = { ...sent, name: sent.name.trim(), subject: sent.subject.trim() };
+      setLoaded(stored);
+      setForm((now) => ({
+        ...now,
+        name: now.name === sent.name ? stored.name : now.name,
+        subject: now.subject === sent.subject ? stored.subject : now.subject,
+      }));
+    };
+    const ownPage = (id: string) => `${LIST}/${id}?made=1`;
     working.current = true;
     setSaving(true);
     try {
@@ -123,25 +162,25 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
           body: sent.body,
           basedOn: templateVersion(copyOf(template)),
         });
-        const stored = { ...sent, name: sent.name.trim(), subject: sent.subject.trim() };
-        setLoaded(stored);
-        setForm(stored);
+        keep();
         toast.success(usedLine ? `Template saved. ${usedLine}` : "Template saved");
-        router.push(from ?? LIST);
+        setNext(from ?? (madeId ? ownPage(madeId) : LIST));
       } else {
         const id = await create({ name: sent.name, subject: sent.subject, body: sent.body });
-        setLoaded(sent);
+        keep();
+        setMadeId(id);
         toast.success(from ? "Template created. Now choose it in your campaign." : "Template created");
-        router.push(from ?? `${LIST}/${id}?made=1`);
+        setNext(from ?? ownPage(id));
       }
     } catch (cause) {
       setError(serverMessage(cause, "The template could not be saved. Try again."));
+    } finally {
       working.current = false;
       setSaving(false);
     }
   }
 
-  const heading = editing ? (canEdit ? "Edit template" : template.name) : "New template";
+  const heading = given === undefined ? "New template" : canEdit ? "Edit template" : given?.name;
   const preview = (
     <div>
       <p className="mb-1 text-sm font-medium">Preview</p>
@@ -156,6 +195,15 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
     </Link>
   );
 
+  if (gone && (!changed || !canEdit)) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4 py-20 text-center">
+        <p className="text-muted-foreground">This template is not here. It may have been deleted.</p>
+        {back}
+      </div>
+    );
+  }
+
   if (!canEdit) {
     return (
       <div className="mx-auto max-w-3xl space-y-6">
@@ -167,7 +215,11 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
     );
   }
 
-  const set = (field: TemplateField) => (value: string) => setForm((now) => ({ ...now, [field]: value }));
+  const set = (field: TemplateField) => (value: string) => {
+    setForm((now) => ({ ...now, [field]: value }));
+    // Still writing after a save: only the next save leads away, never taking back what was typed since.
+    setNext(null);
+  };
   // Into the subject where the caret was last (the box keeps its place when a button is pressed), at the end when they
   // have not been in it yet, and back to typing.
   const insertInSubject = (token: string) => {
@@ -200,17 +252,24 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
           </p>
         ) : null}
       </div>
+      {gone ? (
+        <p role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
+          This template was deleted somewhere else. What you wrote is still here: save it as a new template to keep it.
+        </p>
+      ) : null}
       {savedElsewhere && changed ? (
         <div role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
           <p>This template was saved somewhere else since you opened it. Saving here replaces that version with yours.</p>
           <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => {
             takeServer(server);
+            // Asked to see it, so this does not lead away either.
+            setNext(null);
           }}>
             Show the saved version instead
           </Button>
         </div>
       ) : null}
-      <div className="space-y-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
+      <div className="space-y-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8" inert={leaving}>
         <div className="space-y-1.5">
           <Label htmlFor="template-name">Name</Label>
           <Input
@@ -265,11 +324,11 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={saving}>
-          {saving ? (editing ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : "Create template"}
+        <Button type="submit" disabled={busy}>
+          {busy ? (given ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : gone ? "Save as a new template" : "Create template"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
-          {saving ? "" : changed ? "Not saved yet." : editing && !error ? "Saved." : ""}
+          {busy ? "" : changed ? "Not saved yet." : editing && !error ? "Saved." : ""}
         </span>
       </div>
       {leaveWarning}
