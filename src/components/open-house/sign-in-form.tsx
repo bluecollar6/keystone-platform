@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useState, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { useAuth } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
@@ -15,7 +15,7 @@ import {
   type SignInBox,
   type SignInForm,
 } from "../../../convex/lib/openHouseSignIn";
-import { VISITOR_LIMITS } from "../../../convex/lib/openHouseVisits";
+import { VISITOR_LIMITS, utcDay } from "../../../convex/lib/openHouseVisits";
 import { consentPageDetails } from "@/components/portal/sms-consent-checkbox";
 import { BotChallenge } from "@/components/shared/bot-challenge";
 import { Button } from "@/components/ui/button";
@@ -23,12 +23,21 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { callPublic } from "@/lib/public-endpoint";
+import { reloadPage } from "@/lib/open-page";
+import { callPublic, type PublicAnswer } from "@/lib/public-endpoint";
 
 const CARD = "rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8";
 const UNAVAILABLE = "This open house link is unavailable.";
 /** On the agent's tablet, how long "you are signed in" stays before the page is ready for the next person. */
 export const NEXT_PERSON_MS = 15_000;
+/** On the agent's tablet, how long a half-filled form nobody touches stays, and how long before that they are warned. */
+export const IDLE_MS = 90_000;
+export const IDLE_WARNING_MS = 20_000;
+/** How long the page may load before a visitor is told what to do instead. */
+export const SLOW_MS = 10_000;
+/** How long a sign-in may take to be answered. Past it, it may or may not have arrived: sending it again is safe. */
+export const SEND_MS = 20_000;
+const SEND_SLOW = "This is taking too long. Please try again, or give your name to the agent at the open house.";
 
 const TIMELINE_LABELS: Record<BuyingTimeline, string> = {
   immediately: "Right away",
@@ -46,29 +55,38 @@ const TIMELINE_LABELS: Record<BuyingTimeline, string> = {
 export function OpenHouseSignIn({ code, tablet = false }: { code: string; tablet?: boolean }) {
   const page = useQuery(api.openHouseSignIn.page, { code });
   const { isSignedIn } = useAuth();
-  /** The form for one person: a new number is a new, empty form. */
-  const [person, setPerson] = useState(0);
-  const [signedIn, setSignedIn] = useState(false);
+  /**
+   * Whose turn it is: a new `person` is a new, empty form. `begun` once anything is filled in on it, `signedIn` once
+   * they are thanked; both only ever start again with the next person.
+   */
+  const [{ person, signedIn }, setTurn] = useState({ person: 0, begun: false, signedIn: false });
   const [now, setNow] = useState(() => Date.now());
 
-  const next = () => {
-    setSignedIn(false);
-    setPerson((one) => one + 1);
-  };
+  const next = useCallback(() => setTurn((turn) => ({ person: turn.person + 1, begun: false, signedIn: false })), []);
+  const begin = useCallback(() => setTurn((turn) => (turn.begun ? turn : { ...turn, begun: true })), []);
+  /**
+   * `who` was signed in. An answer that lands after the form went to the next person says nothing to them. On a
+   * visitor's own phone there is no next person while the form is untouched: they left while it was being sent, so
+   * the thank-you is theirs.
+   */
+  const thank = (who: number) =>
+    setTurn((turn) => (turn.person === who || (!tablet && !turn.begun) ? { ...turn, signedIn: true } : turn));
 
   useEffect(() => {
     // On a visitor's own phone it stays: an empty form would look as if it had not gone through.
     if (!signedIn || !tablet) return;
     const timer = setTimeout(next, NEXT_PERSON_MS);
     return () => clearTimeout(timer);
-  }, [signedIn, tablet]);
+  }, [signedIn, tablet, next]);
 
   useEffect(() => {
+    // Nothing anyone typed is left once they are signed in, so the thank-you can stay.
+    if (signedIn) return;
     // At once, not at the next drawing: the browser keeps the page as it is when this returns.
-    const left = () => flushSync(() => setPerson((one) => one + 1));
+    const left = () => flushSync(next);
     window.addEventListener("pagehide", left);
     return () => window.removeEventListener("pagehide", left);
-  }, []);
+  }, [signedIn, next]);
 
   // A page left open on a tablet opens, and closes, by itself.
   useEffect(() => {
@@ -76,7 +94,7 @@ export function OpenHouseSignIn({ code, tablet = false }: { code: string; tablet
     return () => clearInterval(timer);
   }, []);
 
-  if (page === undefined) return <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
+  if (page === undefined) return <Loading />;
   if (page === null) {
     return (
       <div className={CARD}>
@@ -114,15 +132,96 @@ export function OpenHouseSignIn({ code, tablet = false }: { code: string; tablet
             Sign in the next person
           </Button>
         </div>
-      ) : signInOpen(page.openHouseOn, now) ? (
-        <PersonForm key={person} code={code} tablet={tablet} emailWording={page.emailWording} textingWording={page.textingWording} onSignedIn={() => setSignedIn(true)} />
-      ) : (
+      ) : !signInOpen(page.openHouseOn, now) ? (
         <div className={CARD}>
-          <p className="font-display text-xl">{SIGN_IN_CLOSED}</p>
+          <p className="font-display text-xl">{page.openHouseOn > utcDay(now) ? `Sign-in is not open yet. This open house is on ${page.day}.` : SIGN_IN_CLOSED}</p>
         </div>
+      ) : !process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? (
+        // No bot check is set up, so no sign-in can go through: no form that only looks as if one could.
+        <div className={CARD}>
+          <p className="font-display text-xl">Online sign-in is not available right now.</p>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">Please give your name to the agent at the open house.</p>
+        </div>
+      ) : (
+        <PersonForm
+          key={person}
+          code={code}
+          tablet={tablet}
+          emailWording={page.emailWording}
+          textingWording={page.textingWording}
+          onBegun={begin}
+          onSignedIn={() => thank(person)}
+          onLeft={next}
+        />
       )}
     </>
   );
+}
+
+/** While the page is fetched; after a while with no answer (no internet, usually), what to do instead of waiting. */
+function Loading() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!slow) return <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
+  return (
+    <div className={CARD}>
+      <p role="alert" className="text-sm leading-6">This page is taking too long to load. Check the internet connection and try again, or give your name to the agent at the open house.</p>
+      <Button size="lg" variant="outline" className="mt-6 h-12 w-full" onClick={reloadPage}>Try again</Button>
+    </div>
+  );
+}
+
+/** Sends one sign-in. With no answer in SEND_MS it is a refusal, so the button never stays on "Signing in…". */
+async function sendSignIn(body: Record<string, unknown>): Promise<PublicAnswer> {
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<PublicAnswer>((resolve) => {
+    limit = setTimeout(() => resolve({ ok: false, message: SEND_SLOW }), SEND_MS);
+  });
+  const answer = await Promise.race([callPublic("/public/open-house", body), tooLong]);
+  clearTimeout(limit);
+  return answer;
+}
+
+/**
+ * On the agent's tablet: a form nobody has touched for IDLE_MS is emptied, so a visitor who walked away leaves nothing
+ * for the next one to read. True in the last part of that time, while it is announced. Not watched while it is being
+ * sent: then they are waiting for the answer, which comes well before (SEND_MS), and the time starts again after it.
+ */
+function useLeftAlone(watching: boolean, onLeft: () => void): boolean {
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!watching) return;
+    let warning: ReturnType<typeof setTimeout>;
+    let emptying: ReturnType<typeof setTimeout>;
+    let touchedAt = 0;
+    const touched = () => {
+      clearTimeout(warning);
+      clearTimeout(emptying);
+      setLeaving(false);
+      touchedAt = Date.now();
+      warning = setTimeout(() => setLeaving(true), IDLE_MS - IDLE_WARNING_MS);
+      emptying = setTimeout(onLeft, IDLE_MS);
+    };
+    // A tablet's timers stand still while its screen is off: what was left is gone as soon as it is on again.
+    const shown = () => {
+      if (document.visibilityState === "visible" && Date.now() - touchedAt >= IDLE_MS) onLeft();
+    };
+    const touches = ["pointerdown", "keydown", "input"] as const;
+    for (const touch of touches) document.addEventListener(touch, touched, true);
+    document.addEventListener("visibilitychange", shown);
+    touched();
+    return () => {
+      clearTimeout(warning);
+      clearTimeout(emptying);
+      for (const touch of touches) document.removeEventListener(touch, touched, true);
+      document.removeEventListener("visibilitychange", shown);
+      setLeaving(false);
+    };
+  }, [watching, onLeft]);
+  return leaving;
 }
 
 function PersonForm({
@@ -130,13 +229,19 @@ function PersonForm({
   tablet,
   emailWording,
   textingWording,
+  onBegun,
   onSignedIn,
+  onLeft,
 }: {
   code: string;
   tablet: boolean;
   emailWording: string;
   textingWording: string;
+  /** Something was filled in. */
+  onBegun: () => void;
   onSignedIn: () => void;
+  /** They walked away from the tablet with the form half filled. */
+  onLeft: () => void;
 }) {
   const [form, setForm] = useState<SignInForm>({ name: "", email: "", phone: "" });
   const [timeline, setTimeline] = useState("");
@@ -150,6 +255,12 @@ function PersonForm({
   const [sending, setSending] = useState(false);
   const [token, setToken] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const used =
+    Boolean(form.name || form.email || form.phone || timeline || preApproved || emailTick || smsTick || refused) || Object.values(problems).some(Boolean);
+  const leaving = useLeftAlone(tablet && used && !sending, onLeft);
+  useEffect(() => {
+    if (used) onBegun();
+  }, [used, onBegun]);
 
   const type = (box: SignInBox, value: string) => {
     setForm((current) => ({ ...current, [box]: value }));
@@ -173,7 +284,8 @@ function PersonForm({
     // A box counts only with the address or number it is about.
     const agreedToEmail = emailTick && form.email.trim() !== "";
     const agreedToTexts = smsTick && form.phone.trim() !== "";
-    const answer = await callPublic("/public/open-house", {
+    const sentAt = Date.now();
+    const answer = await sendSignIn({
       code,
       ...form,
       challengeToken: token,
@@ -187,6 +299,11 @@ function PersonForm({
     });
     if (answer.ok) {
       onSignedIn();
+      return;
+    }
+    // This long only when the tablet's screen was off meanwhile: whoever it was has gone.
+    if (tablet && Date.now() - sentAt >= IDLE_MS) {
+      onLeft();
       return;
     }
     // What was typed stays; the bot check is good for one try only.
@@ -273,6 +390,12 @@ function PersonForm({
           <p id="visitor-waiting" className="mt-2 text-sm text-muted-foreground">You can press this once the check above is done. If it does not finish, give your name to the agent.</p>
         ) : null}
       </div>
+      {leaving ? (
+        // Over the page, wherever it was left scrolled to. Any touch or key keeps the form, so it needs no button.
+        <p role="alert" className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg rounded-lg bg-warning-container p-4 text-center text-base text-warning shadow-soft">
+          Are you still there? This form will be emptied in {IDLE_WARNING_MS / 1000} seconds. Touch the screen to keep what you typed.
+        </p>
+      ) : null}
     </form>
   );
 }

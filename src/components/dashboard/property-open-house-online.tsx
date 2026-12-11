@@ -50,7 +50,8 @@ export function WhoIsThis({
     setProblem("");
     try {
       const { name } = await sayWho({ id: visit._id, answer: choice });
-      toast.success(`Done. The visit is now with ${name}.`);
+      // True also when they were on the list already, and this second sign-in of theirs went.
+      toast.success(`Done. ${name} is on the list for this open house.`);
     } catch (error) {
       setProblem((error instanceof Error ? error.message.match(/Uncaught Error: ([^\n]+)/)?.[1]?.trim() : undefined) || "Your answer could not be saved. Try again.");
     } finally {

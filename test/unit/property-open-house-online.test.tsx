@@ -127,10 +127,17 @@ describe("with the switch off, the screen is as it was, word for word", () => {
 describe("the sign-in page's card", () => {
   it("no page yet: made for the house and the day picked for the sheet", async () => {
     open();
-    expect(screen.getByRole("heading", { name: "Online sign-in page" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign-in page for this open house" })).toBeInTheDocument();
     expect(state.asked).toContainEqual({ name: "openHouseSignIn:codeFor", args: { propertyId: "p1", openHouseOn: "2026-12-19" } });
     await press("Make the sign-in page");
     expect(state.calls).toEqual([{ name: "openHouseSignIn:makeCode", args: { propertyId: "p1", openHouseOn: "2026-12-19" } }]);
+  });
+
+  it.each([["before the page is made", null], ["once it is made", "aB3dE6gH"]])("the screen has one filled button, Add visitor, %s", (_, code) => {
+    state.code = code;
+    open();
+    const filled = screen.getAllByRole("button").filter((one) => one.getAttribute("data-variant") === "default" || one.classList.contains("bg-primary"));
+    expect(filled.map((one) => one.textContent)).toEqual(["Add visitor"]);
   });
 
   it("a refusal is said under the button", async () => {
@@ -257,7 +264,7 @@ describe("visitors who signed in online", () => {
     expect(item()).not.toHaveTextContent(/texted/);
     await press(label);
     expect(state.calls).toEqual([{ name: "openHouseVisits:sayWho", args: { id: "v1", answer } }]);
-    expect(toast.success).toHaveBeenCalledWith(`Done. The visit is now with ${name}.`);
+    expect(toast.success).toHaveBeenCalledWith(`Done. ${name} is on the list for this open house.`);
   });
 
   it("an answer that was refused is said there; someone who may only look is not asked", async () => {

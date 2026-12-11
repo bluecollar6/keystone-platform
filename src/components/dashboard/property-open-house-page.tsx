@@ -19,7 +19,7 @@ export const ONLINE_WORDS = {
   textingOff:
     "Nobody on this list can be texted yet: texting is not switched on. Someone new to your contacts can agree to texts on the online sign-in page; a tick on paper does not count.",
   notAgreed: "Cannot be texted: they have not agreed. Only someone new to your contacts can agree, on the online sign-in page.",
-  about: "Visitors scan the sign at the door and type in their own details. The page takes sign-ins on the day of the open house only.",
+  about: "Visitors scan the sign at the door and type in their own details. The page takes sign-ins from the day before the open house until the morning after it.",
   pickDate: "Pick the open house date above first. Each open house has its own page.",
   passed: "That open house day has passed, so its page takes no more sign-ins. For the next open house, pick its date above.",
   archived: "This property is archived, so it has no sign-in page.",
@@ -29,7 +29,7 @@ export const ONLINE_WORDS = {
   ready: (date: string) => `The page for ${visitDateLabel(date)} is ready.`,
   noAddress: "Your website address is not set up yet, so a sign or a copied address would lead nowhere. These buttons turn on once it is.",
   tablet:
-    "On a tablet: open a private window there, so visitors cannot reach your account, and go to the tablet address. It shows an empty form again after each visitor.",
+    "On a tablet: open a private window there, so visitors cannot reach your account, and go to the tablet address. It shows an empty form again after each visitor, and empties a half-filled one that nobody has touched for a minute and a half.",
   look: "“See the page” opens the real page. Anyone who signs in there is added to your visitors and your contacts, so use it to look only.",
   copyRefused: "Your browser did not allow copying. Select the address and copy it by hand.",
   signFailed: "The sign could not be made. Try again.",
@@ -69,7 +69,7 @@ export function OpenHousePageCard({
             : null;
   return (
     <div className={className}>
-      <h3 className="font-display text-lg">Online sign-in page</h3>
+      <h3 className="font-display text-lg">Sign-in page for this open house</h3>
       <p className="mt-2 text-sm text-muted-foreground">{ONLINE_WORDS.about}</p>
       {refusal ? (
         <p className="mt-3 text-sm">{refusal}</p>
@@ -132,8 +132,10 @@ function PageOfDay({
     if (!canEdit) return <p className="mt-3 text-sm">{ONLINE_WORDS.viewerNone}</p>;
     return (
       <>
+        {/* Outlined, as every button in this card: the screen's one filled button is Add visitor (DESIGN.md). */}
         <Button
           type="button"
+          variant="outline"
           className={`mt-4 ${buttonClass}`}
           disabled={busy !== null}
           onClick={() => void run("make", () => makeCode({ propertyId: property._id, openHouseOn: date }), ONLINE_WORDS.makeFailed)}
@@ -184,6 +186,7 @@ function PageOfDay({
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button
           type="button"
+          variant="outline"
           className={buttonClass}
           disabled={busy !== null}
           {...off}

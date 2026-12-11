@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OpenHouseSignInPage from "@/app/open-house/[code]/page";
-import { NEXT_PERSON_MS } from "@/components/open-house/sign-in-form";
+import { IDLE_MS, IDLE_WARNING_MS, NEXT_PERSON_MS, SEND_MS, SLOW_MS } from "@/components/open-house/sign-in-form";
 import { OPEN_HOUSE_EMAIL_WORDING } from "../../convex/lib/emailConsent";
 import { SIGNED_IN, SIGN_IN_CLOSED, SIGN_IN_FULL, SIGN_IN_MESSAGES } from "../../convex/lib/openHouseSignIn";
 import { smsConsentDisclosure } from "@/lib/sms-consent";
@@ -21,6 +21,16 @@ const state = vi.hoisted(() => ({
   challenge: true,
   calls: [] as { path: string; body: Record<string, unknown> }[],
   answers: [] as unknown[],
+  /** The openHouseSignIn switch. */
+  on: true,
+  reloadPage: vi.fn(),
+}));
+vi.mock("@/lib/feature-readiness", () => ({ featureOn: (key: string) => key === "openHouseSignIn" && state.on }));
+vi.mock("@/lib/open-page", () => ({ reloadPage: state.reloadPage }));
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
 }));
 vi.mock("convex/react", () => ({
   useQuery: (_: unknown, args: unknown) => {
@@ -49,10 +59,13 @@ vi.mock("@/components/shared/bot-challenge", async () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-12-12T18:00:00Z") });
-  Object.assign(state, { page: PAGE, asked: [], signedIn: false, challenge: true, calls: [], answers: [] });
+  Object.assign(state, { page: PAGE, asked: [], signedIn: false, challenge: true, calls: [], answers: [], on: true });
+  state.reloadPage.mockReset();
+  vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "a-key");
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -65,6 +78,13 @@ const tick = (name: string) => screen.getByRole("checkbox", { name });
 const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
 const send = () => act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Sign in" })));
 const pass = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+/** The next sign-in gets its answer only when the test says so. */
+const held = () => {
+  let land = (_: unknown) => {};
+  state.answers.push(new Promise((resolve) => { land = resolve; }));
+  return (answer: unknown) => act(async () => land(answer));
+};
+const TOO_LONG = "This is taking too long. Please try again, or give your name to the agent at the open house.";
 const fill = () => {
   type("Name", "Ana Ruiz");
   type("Email", "ana@example.test");
@@ -102,16 +122,49 @@ describe("what the page shows", () => {
     expect(screen.getByRole("heading")).toHaveTextContent("This open house link is unavailable.");
     expect(screen.queryByRole("form")).toBeNull();
     unmount();
-    state.page = { ...PAGE, openHouseOn: "2026-12-19" };
-    await open();
+    state.page = { ...PAGE, openHouseOn: "2026-12-05", day: "Saturday, December 5, 2026" };
+    const past = await open();
     expect(screen.getByText(SIGN_IN_CLOSED)).toBeInTheDocument();
     expect(screen.queryByRole("form")).toBeNull();
+    past.unmount();
+    state.page = { ...PAGE, openHouseOn: "2026-12-19", day: "Saturday, December 19, 2026" };
+    await open();
+    expect(screen.getByText("Sign-in is not open yet. This open house is on Saturday, December 19, 2026.")).toBeInTheDocument();
+    expect(screen.queryByText(SIGN_IN_CLOSED)).toBeNull();
+    expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("without the bot check's key it says so in place of a form nobody could send", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "");
+    await open();
+    expect(screen.getByText("Online sign-in is not available right now.")).toBeInTheDocument();
+    expect(screen.getByText("Please give your name to the agent at the open house.")).toBeInTheDocument();
+    expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("with no answer after a while it says what to do; the page that still comes is shown", async () => {
+    state.page = undefined;
+    const { rerender } = await open();
+    await pass(SLOW_MS - 1);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    await pass(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("This page is taking too long to load. Check the internet connection and try again, or give your name to the agent at the open house.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(state.reloadPage).toHaveBeenCalledTimes(1);
+    state.page = PAGE;
+    rerender(await OpenHouseSignInPage({ params: Promise.resolve({ code: "aB3dE6gH" }), searchParams: Promise.resolve({}) }));
+    expect(screen.getByRole("form")).toBeInTheDocument();
+  });
+
+  it("while its switch is off there is no such page, whatever the address ends in", async () => {
+    state.on = false;
+    await expect(OpenHouseSignInPage({ params: Promise.resolve({ code: "x.png" }), searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   it("left open the evening before, it opens by itself when the day comes", async () => {
     vi.setSystemTime(new Date("2026-12-11T09:59:30Z"));
     await open();
-    expect(screen.getByText(SIGN_IN_CLOSED)).toBeInTheDocument();
+    expect(screen.getByText("Sign-in is not open yet. This open house is on Saturday, December 12, 2026.")).toBeInTheDocument();
     await pass(60_000);
     expect(screen.getByRole("form")).toBeInTheDocument();
   });
@@ -235,6 +288,162 @@ describe("nothing one person typed is left for the next", () => {
     type("Name", "Bo Lee");
     await pass(NEXT_PERSON_MS);
     expect(box("Name").value).toBe("Bo Lee");
+  });
+
+  const WARNING = "Are you still there? This form will be emptied in 20 seconds. Touch the screen to keep what you typed.";
+
+  it.each([["half filled", false], ["after a refusal", true]])("left alone on the agent's tablet, a form %s is emptied, with a warning first", async (_, refusal) => {
+    if (refusal) state.answers.push({ ok: false, message: SIGN_IN_FULL });
+    await open({ tablet: "1" });
+    fill();
+    if (refusal) await send();
+    await pass(IDLE_MS - IDLE_WARNING_MS - 1);
+    expect(screen.queryByText(WARNING)).toBeNull();
+    await pass(1);
+    expect(screen.getByText(WARNING)).toHaveAttribute("role", "alert");
+    expect(box("Name").value).toBe("Ana Ruiz");
+    await pass(IDLE_WARNING_MS);
+    emptyForm();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a touch or a key keeps what was typed, and the time starts again", async () => {
+    await open({ tablet: "1" });
+    fill();
+    for (const touch of [() => fireEvent.pointerDown(document.body), () => fireEvent.keyDown(box("Name"), { key: "Tab" })]) {
+      await pass(IDLE_MS - 1);
+      expect(screen.getByText(WARNING)).toBeInTheDocument();
+      act(() => void touch());
+      expect(screen.queryByText(WARNING)).toBeNull();
+    }
+    await pass(IDLE_MS - 1);
+    expect(box("Name").value).toBe("Ana Ruiz");
+    await pass(1);
+    emptyForm();
+  });
+
+  it("a tablet whose screen was off for longer than that shows an empty form when it is on again", async () => {
+    await open({ tablet: "1" });
+    fill();
+    // The clock goes on; the timers do not.
+    vi.setSystemTime(Date.now() + IDLE_MS);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    emptyForm();
+  });
+
+  it("an untouched form on the tablet is left as it is, and so is anyone's on their own phone", async () => {
+    const { unmount } = await open({ tablet: "1" });
+    await pass(2 * IDLE_MS);
+    expect(screen.queryByText(WARNING)).toBeNull();
+    unmount();
+    await open();
+    fill();
+    await pass(2 * IDLE_MS);
+    expect(screen.queryByText(WARNING)).toBeNull();
+    expect(box("Name").value).toBe("Ana Ruiz");
+  });
+
+  it.each([["sign-in", { ok: true }], ["refusal", { ok: false, message: SIGN_IN_FULL }]])("an answer (%s) that lands after the form went to the next person says nothing to them", async (_, answer) => {
+    const land = held();
+    await open({ tablet: "1" });
+    fill();
+    await send();
+    window.dispatchEvent(new Event("pagehide"));
+    type("Name", "Bo Lee");
+    await land(answer);
+    expect(screen.queryByText(SIGNED_IN)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(box("Name").value).toBe("Bo Lee");
+    // Bo's own sign-in is thanked.
+    type("Phone", "239-555-0102");
+    await send();
+    expect(screen.getByRole("status")).toHaveTextContent(SIGNED_IN);
+  });
+
+  it.each([["sign-in", { ok: true }], ["refusal", { ok: false, message: SIGN_IN_FULL }]])("an answer (%s) for the person before never takes away the next one's thank-you", async (_, answer) => {
+    const land = held();
+    await open({ tablet: "1" });
+    fill();
+    await send();
+    window.dispatchEvent(new Event("pagehide"));
+    type("Name", "Bo Lee");
+    type("Phone", "239-555-0102");
+    await send();
+    expect(screen.getByRole("status")).toHaveTextContent(SIGNED_IN);
+    await land(answer);
+    expect(screen.getByRole("status")).toHaveTextContent(SIGNED_IN);
+    expect(screen.queryByRole("form")).toBeNull();
+    // And Bo's still goes after its own time.
+    await pass(NEXT_PERSON_MS);
+    emptyForm();
+    // Nor is an untouched form on the tablet thanked for someone who left.
+    const late = held();
+    fill();
+    await send();
+    window.dispatchEvent(new Event("pagehide"));
+    await late(answer);
+    emptyForm();
+  });
+
+  it("on their own phone, whoever left while it was being sent is thanked when they come back; someone typing there since is not", async () => {
+    const land = held();
+    const { unmount } = await open();
+    fill();
+    await send();
+    window.dispatchEvent(new Event("pagehide"));
+    emptyForm();
+    await land({ ok: true });
+    expect(screen.getByRole("status")).toHaveTextContent(SIGNED_IN);
+    unmount();
+    const late = held();
+    await open();
+    fill();
+    await send();
+    window.dispatchEvent(new Event("pagehide"));
+    type("Name", "Bo Lee");
+    await late({ ok: true });
+    expect(box("Name").value).toBe("Bo Lee");
+  });
+
+  it("a sign-in with no answer becomes a refusal: never a warning while it is sent, what was typed stays, and it can be sent again", async () => {
+    const land = held();
+    await open({ tablet: "1" });
+    fill();
+    // Almost left alone when they press it: the time does not go on while it is sent.
+    await pass(IDLE_MS - IDLE_WARNING_MS - 1);
+    await send();
+    await pass(SEND_MS - 1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+    await pass(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(TOO_LONG);
+    expect(box("Name").value).toBe("Ana Ruiz");
+    // The answer that comes after all changes nothing: they were told to try again.
+    await land({ ok: true });
+    expect(screen.getByRole("alert")).toHaveTextContent(TOO_LONG);
+    await send();
+    expect(state.calls.map((call) => call.body.challengeToken)).toEqual(["token-0", "token-1"]);
+    expect(screen.getByRole("status")).toHaveTextContent(SIGNED_IN);
+  });
+
+  it("after such a refusal the tablet's form is emptied as any other, and at once when its screen was off meanwhile", async () => {
+    held();
+    await open({ tablet: "1" });
+    fill();
+    await send();
+    await pass(SEND_MS);
+    await pass(IDLE_MS - 1);
+    expect(screen.getByText(WARNING)).toBeInTheDocument();
+    await pass(1);
+    emptyForm();
+    held();
+    fill();
+    await send();
+    // The clock goes on; the timers do not.
+    vi.setSystemTime(Date.now() + IDLE_MS);
+    await pass(SEND_MS);
+    emptyForm();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("leaving the page empties a half-filled form before the browser keeps a copy of it", async () => {
