@@ -1,285 +1,133 @@
-import { query, mutation } from "./_generated/server";
-
+import { query, type QueryCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { SUBSCRIPTION_TIERS } from "../src/lib/constants";
 import { platformDetailRow, platformListRow, platformPerson } from "./lib/workspaceRow";
 
 /**
- * Verify that the caller is a platform admin.
- * Platform admins are identified by their Clerk metadata.
- * For now, we check if the user is the org owner — refine with a
- * dedicated platform-admin Clerk org/role in production.
+ * The platform's own screens (/admin): the only functions that read across workspaces for a person. Each one checks
+ * the caller first, whatever the site does: hiding a screen does not close its function. They only look; nothing here
+ * changes a workspace.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function requirePlatformAdmin(ctx: any) {
+
+/**
+ * The caller must be marked `platformAdmin` in the sign-in service (public metadata, which only the platform's own
+ * account there can set), carried in the token as a claim of its own or inside publicMetadata. An owner or admin of a
+ * workspace is not one.
+ */
+async function requirePlatformAdmin(ctx: QueryCtx): Promise<void> {
   const identity = await ctx.auth.getUserIdentity();
-  if (!identity) {
-    throw new Error("Not authenticated");
-  }
-
-  // Check for platform admin role in Clerk custom claims
-  // The `platformAdmin` claim should be set in Clerk dashboard for admin users
-  const isPlatformAdmin =
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (identity as any).platformAdmin === true ||
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (identity as any).publicMetadata?.platformAdmin === true;
-
-  if (!isPlatformAdmin) {
+  if (!identity) throw new Error("Not authenticated");
+  const metadata = identity.publicMetadata as { platformAdmin?: unknown } | null | undefined;
+  if (identity.platformAdmin !== true && metadata?.platformAdmin !== true) {
     throw new Error("Forbidden: platform admin access required");
   }
-
-  return identity;
 }
 
-// ─── Admin Query Wrappers ─────────────────────────────────────────────────
+/** The newest workspaces these screens look through; past it they say so. */
+export const WORKSPACES_READ = 1000;
+const CONTACTS_COUNTED = 1000;
+const HOUSES_COUNTED = 200;
+const PEOPLE_LISTED = 100;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** The newest workspaces, and whether that is all of them. */
+async function newestWorkspaces(ctx: QueryCtx) {
+  const rows = await ctx.db.query("organizations").order("desc").take(WORKSPACES_READ + 1);
+  return { workspaces: rows.slice(0, WORKSPACES_READ), complete: rows.length <= WORKSPACES_READ };
+}
+
+/** `more`: there are more than `count`. */
+const counted = (found: number, most: number) => ({ count: Math.min(found, most), more: found > most });
+
+/**
+ * Where a workspace stands at `now`. "ended": its trial ran out and it never had a payment account, so nothing was
+ * charged (as lib/billingCatalog endedUnpaid, which reads the clock itself). "paying" needs a real subscription, not
+ * only the word active. "other" is the rest: a late payment, or active with nothing paid.
+ */
+function standing(org: Doc<"organizations">, now: number): "trial" | "ended" | "paying" | "canceled" | "other" {
+  if (org.status === "canceled") return "canceled";
+  if (org.status === "active") return org.stripeSubscriptionId?.startsWith("sub_") ? "paying" : "other";
+  const passed = org.trialEndsAt !== undefined && org.trialEndsAt <= now;
+  if (passed && !org.stripeCustomerId && !org.stripeSubscriptionId) return "ended";
+  return org.status === "trialing" && !passed ? "trial" : "other";
+}
+
+/** The overview: how many workspaces there are and where each stands at `now`. */
 export const platformStats = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { now: v.number() },
+  handler: async (ctx, { now }) => {
     await requirePlatformAdmin(ctx);
-
-    const allOrgs = await ctx.db.query("organizations").collect();
-    const totalOrgs = allOrgs.length;
-    const activeOrgs = allOrgs.filter((o) => o.status === "active").length;
-    const trialingOrgs = allOrgs.filter((o) => o.status === "trialing").length;
-    const canceledOrgs = allOrgs.filter((o) => o.status === "canceled").length;
-    const pastDueOrgs = allOrgs.filter((o) => o.status === "past_due").length;
-    const soloCount = allOrgs.filter((o) => o.tier === "solo").length;
-    const teamCount = allOrgs.filter((o) => o.tier === "team").length;
-    const brokerageCount = allOrgs.filter((o) => o.tier === "brokerage").length;
-
-    const activeOrgsList = allOrgs.filter((o) => o.status === "active");
-    let mrr = 0;
-    for (const org of activeOrgsList) {
-      switch (org.tier) {
-        case "solo": mrr += SUBSCRIPTION_TIERS.solo.price; break;
-        case "team": mrr += SUBSCRIPTION_TIERS.team.basePrice; break;
-        case "brokerage": mrr += SUBSCRIPTION_TIERS.brokerage.basePrice; break;
-      }
-    }
-
-    const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
-    const recentSignups = allOrgs.filter((o) => o.createdAt >= thirtyDaysAgo).length;
-    const recentCancellations = allOrgs.filter(
-      (o) => o.status === "canceled" && o.subscriptionCanceledAt && o.subscriptionCanceledAt >= thirtyDaysAgo
-    ).length;
-
-    const allUsers = await ctx.db.query("users").collect();
-    const activeUsers = allUsers.length;
-    const allListings = await ctx.db.query("listings").collect();
-    const totalListings = allListings.length;
-    const activeListings = allListings.filter((l) => l.mlsStatus === "active").length;
-    const allContacts = await ctx.db.query("contacts").collect();
-    const totalContacts = allContacts.filter((c) => !c.deletedAt).length;
-
-    const twentyFourHoursAgo = Date.now() - 24 * 60 * 60 * 1000;
-    const allAlerts = await ctx.db.query("alerts").collect();
-    const recentErrors = allAlerts.filter(
-      (a) => a.type === "system" && a.createdAt >= twentyFourHoursAgo
-    ).length;
-
+    const { workspaces, complete } = await newestWorkspaces(ctx);
+    const standings = { trial: 0, ended: 0, paying: 0, canceled: 0, other: 0 };
+    for (const org of workspaces) standings[standing(org, now)]++;
     return {
-      totalOrgs, activeOrgs, trialingOrgs, canceledOrgs, pastDueOrgs,
-      soloCount, teamCount, brokerageCount, mrr,
-      recentSignups, recentCancellations, activeUsers,
-      totalListings, activeListings, totalContacts, recentErrors,
+      ...standings,
+      total: workspaces.length,
+      newIn30Days: workspaces.filter((org) => org.createdAt >= now - THIRTY_DAYS_MS).length,
+      complete,
     };
   },
 });
 
+/** The workspaces, newest first, narrowed by a search and two choices. `complete` is false when older ones were not looked at. */
 export const orgList = query({
   args: {
     search: v.optional(v.string()),
-    status: v.optional(v.string()),
-    tier: v.optional(v.string()),
+    status: v.optional(v.union(v.literal("active"), v.literal("trialing"), v.literal("past_due"), v.literal("canceled"))),
+    tier: v.optional(v.union(v.literal("solo"), v.literal("team"), v.literal("brokerage"))),
   },
   handler: async (ctx, args) => {
     await requirePlatformAdmin(ctx);
-
-    let orgs = await ctx.db.query("organizations").collect();
-    if (args.status) orgs = orgs.filter((o) => o.status === args.status);
-    if (args.tier) orgs = orgs.filter((o) => o.tier === args.tier);
-    if (args.search) {
-      const term = args.search.toLowerCase();
-      orgs = orgs.filter(
-        (o) =>
-          o.name.toLowerCase().includes(term) ||
-          o.subdomain.toLowerCase().includes(term) ||
-          (o.customDomain?.toLowerCase().includes(term) ?? false)
-      );
-    }
-    orgs.sort((a, b) => b.createdAt - a.createdAt);
-    return orgs.map(platformListRow);
+    const { workspaces, complete } = await newestWorkspaces(ctx);
+    const term = args.search?.trim().toLowerCase() ?? "";
+    const rows = workspaces
+      .filter(
+        (org) =>
+          (args.status === undefined || org.status === args.status) &&
+          (args.tier === undefined || org.tier === args.tier) &&
+          [org.name, org.subdomain, org.customDomain].some((text) => text?.toLowerCase().includes(term)),
+      )
+      .map(platformListRow);
+    return { rows, complete };
   },
 });
 
+/** One workspace, or null when there is none at that address (an address typed wrong is none). */
 export const orgDetail = query({
-  args: { orgId: v.id("organizations") },
+  args: { orgId: v.string(), now: v.number() },
   handler: async (ctx, args) => {
     await requirePlatformAdmin(ctx);
-
-    const org = await ctx.db.get(args.orgId);
+    const orgId = ctx.db.normalizeId("organizations", args.orgId);
+    const org = orgId && (await ctx.db.get(orgId));
     if (!org) return null;
 
     const contacts = await ctx.db
       .query("contacts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", args.orgId))
-      .collect();
-    const contactCount = contacts.filter((c) => !c.deletedAt).length;
-
+      .withIndex("by_organizationId_and_deletedAt_and_nameKey", (q) => q.eq("organizationId", org._id).eq("deletedAt", undefined))
+      .take(CONTACTS_COUNTED + 1);
     const users = await ctx.db
       .query("users")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", args.orgId))
-      .collect();
-
-    const listings = await ctx.db
-      .query("listings")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", args.orgId))
-      .collect();
-
-    const now = Date.now();
-    const monthStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1).getTime();
-    const usage = await ctx.db
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .take(PEOPLE_LISTED + 1);
+    const houses = await ctx.db
+      .query("properties")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+      .take(HOUSES_COUNTED + 1);
+    // The month as the ledger keeps it: from the first, UTC (communications incrementUsage).
+    const at = new Date(args.now);
+    const monthStart = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1);
+    const sent = await ctx.db
       .query("usageLedger")
-      .withIndex("by_organizationId_billingPeriodStart", (q) =>
-        q.eq("organizationId", args.orgId).gte("billingPeriodStart", monthStart)
-      )
+      .withIndex("by_organizationId_billingPeriodStart", (q) => q.eq("organizationId", org._id).gte("billingPeriodStart", monthStart))
       .first();
 
     return {
       ...platformDetailRow(org),
-      contactCount,
-      userCount: users.length,
-      users: users.map(platformPerson),
-      listingCount: listings.length,
-      activeListingCount: listings.filter((l) => l.mlsStatus === "active").length,
-      usage: usage ? {
-        emailsSent: usage.emailsSent, emailsLimit: usage.emailsLimit,
-        smsSent: usage.smsSent, smsLimit: usage.smsLimit,
-      } : null,
+      contacts: counted(contacts.length, CONTACTS_COUNTED),
+      people: counted(users.length, PEOPLE_LISTED),
+      houses: counted(houses.length, HOUSES_COUNTED),
+      users: users.slice(0, PEOPLE_LISTED).map(platformPerson),
+      sentThisMonth: { emails: sent?.emailsSent ?? 0, texts: sent?.smsSent ?? 0 },
     };
-  },
-});
-
-export const mlsConnections = query({
-  args: {},
-  handler: async (ctx) => {
-    await requirePlatformAdmin(ctx);
-
-    const allOrgs = await ctx.db.query("organizations").collect();
-    const connections: Array<{
-      orgId: string; orgName: string; tier: string;
-      mlsConnections: string[]; listingCount: number;
-      lastSyncedAt: number | null; status: string;
-    }> = [];
-
-    for (const org of allOrgs) {
-      if (!org.mlsConnections || org.mlsConnections.length === 0) continue;
-      const listings = await ctx.db
-        .query("listings")
-        .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-        .collect();
-      const lastSynced = listings.length ? Math.max(...listings.map((l) => l.lastSyncedAt)) : null;
-      connections.push({
-        orgId: org._id, orgName: org.name, tier: org.tier,
-        mlsConnections: org.mlsConnections, listingCount: listings.length,
-        lastSyncedAt: lastSynced, status: org.status,
-      });
-    }
-    return connections;
-  },
-});
-
-// ─── Feature Flag CRUD Wrappers ───────────────────────────────────────────
-
-export const flagList = query({
-  args: {},
-  handler: async (ctx) => {
-    await requirePlatformAdmin(ctx);
-    const flags = await ctx.db.query("featureFlags").collect();
-    flags.sort((a, b) => a.name.localeCompare(b.name));
-    return flags;
-  },
-});
-
-export const flagGet = query({
-  args: { id: v.id("featureFlags") },
-  handler: async (ctx, args) => {
-    await requirePlatformAdmin(ctx);
-    return await ctx.db.get(args.id);
-  },
-});
-
-export const flagCreate = mutation({
-  args: {
-    name: v.string(),
-    description: v.optional(v.string()),
-    isEnabled: v.boolean(),
-    scope: v.union(v.literal("global"), v.literal("tier"), v.literal("org"), v.literal("percentage")),
-    tiers: v.optional(v.array(v.union(v.literal("solo"), v.literal("team"), v.literal("brokerage")))),
-    orgIds: v.optional(v.array(v.id("organizations"))),
-    percentage: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    await requirePlatformAdmin(ctx);
-    const existing = await ctx.db
-      .query("featureFlags")
-      .withIndex("by_name", (q) => q.eq("name", args.name))
-      .unique();
-    if (existing) throw new Error(`Feature flag "${args.name}" already exists`);
-    return await ctx.db.insert("featureFlags", {
-      name: args.name, description: args.description, isEnabled: args.isEnabled,
-      scope: args.scope, tiers: args.tiers, orgIds: args.orgIds, percentage: args.percentage,
-    });
-  },
-});
-
-export const flagUpdate = mutation({
-  args: {
-    id: v.id("featureFlags"),
-    name: v.optional(v.string()),
-    description: v.optional(v.string()),
-    isEnabled: v.optional(v.boolean()),
-    scope: v.optional(v.union(v.literal("global"), v.literal("tier"), v.literal("org"), v.literal("percentage"))),
-    tiers: v.optional(v.array(v.union(v.literal("solo"), v.literal("team"), v.literal("brokerage")))),
-    orgIds: v.optional(v.array(v.id("organizations"))),
-    percentage: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    await requirePlatformAdmin(ctx);
-    const flag = await ctx.db.get(args.id);
-    if (!flag) throw new Error("Feature flag not found");
-    if (args.name && args.name !== flag.name) {
-      const name = args.name;
-      const existing = await ctx.db.query("featureFlags").withIndex("by_name", (q) => q.eq("name", name)).unique();
-      if (existing) throw new Error(`Feature flag "${args.name}" already exists`);
-    }
-    const { id: _id, ...updates } = args;
-    const cleanUpdates: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(updates)) {
-      if (value !== undefined) cleanUpdates[key] = value;
-    }
-    await ctx.db.patch(args.id, cleanUpdates);
-  },
-});
-
-export const flagToggle = mutation({
-  args: { id: v.id("featureFlags") },
-  handler: async (ctx, args) => {
-    await requirePlatformAdmin(ctx);
-    const flag = await ctx.db.get(args.id);
-    if (!flag) throw new Error("Feature flag not found");
-    await ctx.db.patch(args.id, { isEnabled: !flag.isEnabled });
-  },
-});
-
-export const flagRemove = mutation({
-  args: { id: v.id("featureFlags") },
-  handler: async (ctx, args) => {
-    await requirePlatformAdmin(ctx);
-    const flag = await ctx.db.get(args.id);
-    if (!flag) throw new Error("Feature flag not found");
-    await ctx.db.delete(args.id);
   },
 });

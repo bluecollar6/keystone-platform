@@ -8,7 +8,6 @@
  * @module
  */
 
-import type * as admin from "../admin.js";
 import type * as adminApi from "../adminApi.js";
 import type * as alertEngine from "../alertEngine.js";
 import type * as alertEngineActions from "../alertEngineActions.js";
@@ -40,11 +39,9 @@ import type * as dripProcessorActions from "../dripProcessorActions.js";
 import type * as emailBounces from "../emailBounces.js";
 import type * as emailOptOut from "../emailOptOut.js";
 import type * as emailSync from "../emailSync.js";
-import type * as emailSyncActions from "../emailSyncActions.js";
 import type * as enrollments from "../enrollments.js";
 import type * as favorites from "../favorites.js";
 import type * as featureFlags from "../featureFlags.js";
-import type * as featureFlagsCrud from "../featureFlagsCrud.js";
 import type * as flyerCopyActions from "../flyerCopyActions.js";
 import type * as http from "../http.js";
 import type * as lib_adCheck from "../lib/adCheck.js";
@@ -93,6 +90,7 @@ import type * as lib_propertyStages from "../lib/propertyStages.js";
 import type * as lib_propertyVideo from "../lib/propertyVideo.js";
 import type * as lib_publicForms from "../lib/publicForms.js";
 import type * as lib_publicListing from "../lib/publicListing.js";
+import type * as lib_recentActivity from "../lib/recentActivity.js";
 import type * as lib_reportCounts from "../lib/reportCounts.js";
 import type * as lib_resendSend from "../lib/resendSend.js";
 import type * as lib_showings from "../lib/showings.js";
@@ -152,7 +150,6 @@ import type * as sms from "../sms.js";
 import type * as smsActions from "../smsActions.js";
 import type * as smsRegistration from "../smsRegistration.js";
 import type * as social from "../social.js";
-import type * as socialActions from "../socialActions.js";
 import type * as stripe from "../stripe.js";
 import type * as stripeActions from "../stripeActions.js";
 import type * as subdomains from "../subdomains.js";
@@ -180,7 +177,6 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
-  admin: typeof admin;
   adminApi: typeof adminApi;
   alertEngine: typeof alertEngine;
   alertEngineActions: typeof alertEngineActions;
@@ -212,11 +208,9 @@ declare const fullApi: ApiFromModules<{
   emailBounces: typeof emailBounces;
   emailOptOut: typeof emailOptOut;
   emailSync: typeof emailSync;
-  emailSyncActions: typeof emailSyncActions;
   enrollments: typeof enrollments;
   favorites: typeof favorites;
   featureFlags: typeof featureFlags;
-  featureFlagsCrud: typeof featureFlagsCrud;
   flyerCopyActions: typeof flyerCopyActions;
   http: typeof http;
   "lib/adCheck": typeof lib_adCheck;
@@ -265,6 +259,7 @@ declare const fullApi: ApiFromModules<{
   "lib/propertyVideo": typeof lib_propertyVideo;
   "lib/publicForms": typeof lib_publicForms;
   "lib/publicListing": typeof lib_publicListing;
+  "lib/recentActivity": typeof lib_recentActivity;
   "lib/reportCounts": typeof lib_reportCounts;
   "lib/resendSend": typeof lib_resendSend;
   "lib/showings": typeof lib_showings;
@@ -324,7 +319,6 @@ declare const fullApi: ApiFromModules<{
   smsActions: typeof smsActions;
   smsRegistration: typeof smsRegistration;
   social: typeof social;
-  socialActions: typeof socialActions;
   stripe: typeof stripe;
   stripeActions: typeof stripeActions;
   subdomains: typeof subdomains;
