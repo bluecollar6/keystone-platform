@@ -274,6 +274,22 @@ it("deleted somewhere else: with nothing typed it says so, and with words typed 
   expect(state.push).toHaveBeenCalledWith("/dashboard/blog/new1?made=1");
 });
 
+it("a new post's form and words stay while the sign-in is checked again, and go when the person may no longer write", async () => {
+  state.role = null;
+  const view = await show(<NewPostPage />);
+  expect(screen.getByText("Loading…")).toBeTruthy();
+  state.role = "admin";
+  await act(async () => view.rerender(<NewPostPage />));
+  type("Title", "Mine");
+  state.role = null;
+  await act(async () => view.rerender(<NewPostPage />));
+  expect(box("Title").value).toBe("Mine");
+  state.role = "agent";
+  await act(async () => view.rerender(<NewPostPage />));
+  expect(screen.getByText("Only the owner or an admin can write posts.")).toBeTruthy();
+  expect(screen.queryByLabelText("Title")).toBeNull();
+});
+
 it("while the sign-in is checked again the form and its words stay", async () => {
   state.post = draft;
   const view = await show(edit());

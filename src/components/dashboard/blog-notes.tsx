@@ -37,6 +37,7 @@ export function BlogNotes({ title, content }: { title: string; content: string }
   return (
     <div role="status" className="space-y-1.5 text-xs leading-5">
       {links ? <p className="break-words">{links}</p> : null}
+      {flags.length > 0 ? <p>Wording to look at again. These are suggestions, and they never stop you saving.</p> : null}
       {flags.map((flag) => (
         <p key={flag.found}>
           <span className="font-medium">Look at &ldquo;{flag.found}&rdquo;.</span> {flag.why}
