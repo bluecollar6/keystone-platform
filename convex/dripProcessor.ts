@@ -526,7 +526,8 @@ export async function settleAfterClosing(ctx: MutationCtx, record: Doc<"dripEnro
 /**
  * Nobody will ever know whether this email went: its history row says so (never sent: not counted, and "Last
  * contacted" does not move), it is never sent again, the person moves on (a missing email beats two), and the agent
- * is told. Nothing when its answer has come meanwhile.
+ * is told, also when the campaign was deleted meanwhile (their record in it goes first). Nothing when its answer has
+ * come meanwhile.
  */
 async function settleUnconfirmed(
   ctx: MutationCtx,
@@ -536,44 +537,46 @@ async function settleUnconfirmed(
   if (!row || row.status !== "queued") return;
   await ctx.db.patch(args.rowId, { status: "unconfirmed", externalId: undefined });
   const enrollment = await ctx.db.get(args.enrollmentId);
-  if (!enrollment) return;
-  await ctx.db.patch(args.enrollmentId, {
-    retrying: undefined,
-    unconfirmedSteps: [...new Set([...(enrollment.unconfirmedSteps ?? []), args.step])],
-  });
-  await advance(ctx, args.enrollmentId, args.step, args.runStartedAt);
-  const campaign = await ctx.db.get(enrollment.campaignId);
-  const contact = await ctx.db.get(enrollment.contactId);
-  if (campaign) {
-    await alertUnconfirmed(ctx, campaign, { contactId: row.contactId, name: contact?.primaryName ?? "a contact", email: args.step + 1 });
+  if (enrollment) {
+    await ctx.db.patch(args.enrollmentId, {
+      retrying: undefined,
+      unconfirmedSteps: [...new Set([...(enrollment.unconfirmedSteps ?? []), args.step])],
+    });
+    await advance(ctx, args.enrollmentId, args.step, args.runStartedAt);
   }
+  const campaign = enrollment && (await ctx.db.get(enrollment.campaignId));
+  const contact = await ctx.db.get(row.contactId);
+  await alertUnconfirmed(ctx, row.organizationId, campaign?.name ?? null, {
+    contactId: row.contactId, name: contact?.primaryName ?? "a contact", email: args.step + 1,
+  });
 }
 
 /**
  * The agent is told once a day per campaign that emails could not be confirmed: the first names the person, and more
- * that day raise the count in the same notification (unread again).
+ * that day raise the count in the same notification (unread again). `campaignName` is null for one deleted since.
  */
 async function alertUnconfirmed(
   ctx: MutationCtx,
-  campaign: Doc<"dripCampaigns">,
+  organizationId: Id<"organizations">,
+  campaignName: string | null,
   person: { contactId: Id<"contacts">; name: string; email: number },
 ) {
   const since = Date.now() - DAY_MS;
   for await (const alert of ctx.db
     .query("alerts")
-    .withIndex("by_organizationId", (q) => q.eq("organizationId", campaign.organizationId))
+    .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))
     .order("desc")) {
     if (alert.createdAt < since) break;
-    const count = alert.type === "system" ? unconfirmedCount(campaign.name, alert.message) : null;
+    const count = alert.type === "system" ? unconfirmedCount(campaignName, alert.message) : null;
     if (count === null) continue;
-    await ctx.db.patch(alert._id, { message: unconfirmedAlert(campaign.name, count + 1, person), contactId: undefined, isRead: false });
+    await ctx.db.patch(alert._id, { message: unconfirmedAlert(campaignName, count + 1, person), contactId: undefined, isRead: false });
     return;
   }
   await ctx.db.insert("alerts", {
-    organizationId: campaign.organizationId,
+    organizationId,
     contactId: person.contactId,
     type: "system",
-    message: unconfirmedAlert(campaign.name, 1, person),
+    message: unconfirmedAlert(campaignName, 1, person),
     isRead: false,
     createdAt: Date.now(),
   });

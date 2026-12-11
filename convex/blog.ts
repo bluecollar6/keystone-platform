@@ -101,7 +101,8 @@ export const create = mutation({
     isPublished: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    // The blog is part of the website, which "Can edit" cannot change (lib/team.ts ACCESS_CHOICES).
+    const { org } = await getWritableOrg(ctx, "admin");
     const now = Date.now();
     return await ctx.db.insert("blogPosts", {
       organizationId: org._id,

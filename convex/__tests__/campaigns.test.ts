@@ -3,7 +3,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { REMOVE_RECORDS_MAX, STEP_TEMPLATE_NOT_HERE } from "../campaigns";
 import { DUE_PAGE_SIZE, sendMark } from "../dripProcessor";
-import { CAMPAIGN_CHANGED_WHILE_SAVING, CAMPAIGNS_MAX, TEXT_STEP_ALERT, campaignVersion } from "../lib/campaignText";
+import { CAMPAIGN_CHANGED_WHILE_SAVING, CAMPAIGNS_MAX, TEXT_STEP_ALERT, campaignVersion, unconfirmedAlert } from "../lib/campaignText";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
 // The product's own web address, set up (a test may put the stand-in back): without it no campaign email goes.
@@ -221,6 +221,10 @@ describe("H10a: a campaign's name and emails", () => {
     expect(await a.mutation(api.campaigns.remove, { id: small, takeOut: true })).toEqual({ done: true });
     await settle(t);
     expect((await t.run((ctx) => ctx.db.get(row)))?.status).toBe("unconfirmed");
+    // And the agent is told, once, by who it was for: the campaign's name is gone.
+    const told = () => t.run(async (ctx) => (await ctx.db.query("alerts").collect()).map((alert) => [alert.message, alert.contactId]));
+    const once = [[unconfirmedAlert(null, 1, { name: "Ana", email: 1 }), contactId]];
+    expect(await told()).toEqual(once);
 
     const big = await a.mutation(api.campaigns.create, { name: "Big", steps: [email(tpl)] });
     await t.run(async (ctx) => {
@@ -233,7 +237,7 @@ describe("H10a: a campaign's name and emails", () => {
     await settle(t);
     expect(await t.run((ctx) => ctx.db.get(big))).toBeNull();
     expect(await t.run((ctx) => ctx.db.query("dripEnrollments").collect())).toEqual([]);
-    expect(await t.run((ctx) => ctx.db.query("alerts").collect())).toEqual([]);
+    expect(await told()).toEqual(once);
   });
 
   it(`delete with records for more than ${REMOVE_RECORDS_MAX} people goes in batches; one finding someone still in it stops and says so`, async () => {

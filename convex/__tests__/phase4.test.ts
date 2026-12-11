@@ -254,6 +254,24 @@ describe("blog:create and list", () => {
     expect(posts[0].isPublished).toBe(false);
     expect(posts[0].publishedAt).toBeUndefined();
   });
+
+  it("is part of the website: an admin can write a post, someone who can only edit or look cannot", async () => {
+    const t = createTestConvex();
+    const orgId = await createTestOrg(t, { clerkOrgId: "org_blog3", subdomain: "blog-org3" });
+    await t.run(async (ctx) => {
+      for (const role of ["admin", "agent", "assistant"] as const) {
+        await ctx.db.insert("users", { organizationId: orgId, clerkUserId: `user_${role}`, role, name: role, email: `${role}@example.test`, createdAt: 1 });
+      }
+    });
+    const post = { title: "A", slug: "a", content: "x", isPublished: true };
+    for (const role of ["agent", "assistant"]) {
+      await expect(t.withIdentity(makeIdentity("org_blog3", `user_${role}`)).mutation(api.blog.create, post)).rejects.toThrow();
+    }
+    const admin = t.withIdentity(makeIdentity("org_blog3", "user_admin"));
+    expect(await admin.query(api.blog.list, {})).toEqual([]);
+    await admin.mutation(api.blog.create, post);
+    expect(await admin.query(api.blog.list, {})).toHaveLength(1);
+  });
 });
 
 describe("blog:getBySlug", () => {

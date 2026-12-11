@@ -352,6 +352,20 @@ describe("invitations", () => {
     expect(state.toast.success).not.toHaveBeenCalled();
   });
 
+  it.each(["Send again to", "Remove invitation to"])(
+    "one that ran out only by this computer's clock: a refused cancel stops there, for its link may still work (%s)",
+    async (press) => {
+      state.invites = [{ email: "wren@example.test", access: "edit" }];
+      state.invitations = list([invitation("wren@example.test", "org:member", new Date(Date.now() - 40 * DAY))]);
+      state.fail["clerk cancel"] = { status: 422 };
+      render(<TeamPage />);
+      fireEvent.click(screen.getByRole("button", { name: `${press} wren@example.test` }));
+      await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
+      expect(state.calls.map(([name]) => name)).toEqual(["clerk cancel"]);
+      expect(state.toast.success).not.toHaveBeenCalled();
+    },
+  );
+
   it("an open one the sign-in service refuses to cancel is never called cancelled", async () => {
     state.invitations = list([invitation("wren@example.test")]);
     state.fail["clerk cancel"] = { status: 422 };

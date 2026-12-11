@@ -47,8 +47,9 @@ export function cleanDetails(details: TextingDetails): TextingDetails {
 export type DetailNeeds = Partial<Record<keyof TextingDetails, string>>;
 
 /**
- * Numbers typed only to get past the box. Just the ones that can never be real: no tax ID starts with 00, and no US
- * phone number has an area code, or the three digits after it, starting with 0 or 1.
+ * Numbers typed only to get past the box. Two kinds can never be real: no tax ID starts with 00, and no US phone
+ * number has an area code, or the three digits after it, starting with 0 or 1. One digit repeated is refused too: such
+ * a number could be somebody's (11-1111111 to 99-9999999 start as real tax IDs do), but is far likelier made up.
  */
 const oneDigit = (digits: string) => /^(.)\1*$/.test(digits);
 const neverATaxId = (digits: string) => digits.startsWith("00") || oneDigit(digits);

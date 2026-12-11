@@ -452,7 +452,9 @@ function Invitations({
       await one.revoke();
     } catch (error) {
       // A link that has run out lets nobody in, so it need not be cancelled, and the sign-in service may refuse to.
-      if (!(ended && cannotBeCancelled(error))) {
+      // Only when that service says it has run out: this computer's clock may be wrong, and a link that still works
+      // is never passed over as one that does not.
+      if (!(one.status === "expired" && cannotBeCancelled(error))) {
         setBusy(null);
         toast.error(signInProblem(error, again ? TEAM_WORDS.inviteFailed : notCancelled, most));
         return;
