@@ -10,6 +10,9 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import type { FlyerAgent } from "@/lib/flyer-content";
+import { featureOn } from "@/lib/feature-readiness";
+import { ONLINE_WORDS, OpenHousePageCard, type SignInProperty } from "@/components/dashboard/property-open-house-page";
+import { OnlineDetails, WhoIsThis, type OnlineAnswers } from "@/components/dashboard/property-open-house-online";
 import {
   clearOpenHouseDraft,
   hasVisitorTyped,
@@ -63,7 +66,12 @@ type Visitor = {
   sheetEmail: string | null;
   sheetPhone: string | null;
   texting: VisitorTexting;
+  /** Set when they signed in online. */
+  online?: OnlineAnswers | null;
 };
+/** Who the line is about: someone who signed in under another name than the contact's is not that contact yet. */
+const shownName = (visitor: Visitor) => (visitor.online?.askWho ? (visitor.sheetName ?? visitor.name) : visitor.name);
+
 type Added = {
   contactId: Id<"contacts">;
   name: string;
@@ -178,7 +186,7 @@ export function OpenHouseSection({
   agent,
   canEdit,
 }: {
-  property: OpenHouseProperty;
+  property: SignInProperty;
   agent?: FlyerAgent | null;
   canEdit: boolean;
 }) {
@@ -193,7 +201,7 @@ export function OpenHouseSection({
       <h2 id="open-house-heading" tabIndex={-1} className="scroll-mt-24 text-2xl focus:outline-none">
         Open house
       </h2>
-      <p className="mt-2 text-sm text-muted-foreground">{canEdit ? OPEN_HOUSE_WORDS.intro : OPEN_HOUSE_WORDS.introViewer}</p>
+      <p className="mt-2 text-sm text-muted-foreground">{!canEdit ? OPEN_HOUSE_WORDS.introViewer : featureOn("openHouseSignIn") ? ONLINE_WORDS.intro : OPEN_HOUSE_WORDS.intro}</p>
       {list === undefined || user === undefined ? (
         <p role="status" className="mt-6 text-sm text-muted-foreground">
           Loading the visitors…
@@ -212,12 +220,14 @@ function OpenHouseBoard({
   list,
   userId,
 }: {
-  property: OpenHouseProperty;
+  property: SignInProperty;
   agent?: FlyerAgent | null;
   canEdit: boolean;
   list: { visitors: Visitor[]; full: boolean; textingSetUp: boolean };
   userId: string | null;
 }) {
+  // While it is off, everything here reads and works as it did before there was an online page.
+  const onlinePage = featureOn("openHouseSignIn");
   const addVisitor = useMutation(api.openHouseVisits.addFromPaper);
   const removeVisit = useMutation(api.openHouseVisits.remove);
   const draftKey = canEdit && userId ? userId : null;
@@ -376,7 +386,7 @@ function OpenHouseBoard({
     setBusy(true);
     try {
       await removeVisit({ id: removing._id });
-      toast.success(OPEN_HOUSE_WORDS.removed(removing.contactId ? removing.name : null));
+      toast.success(OPEN_HOUSE_WORDS.removed(removing.contactId && !removing.online?.askWho ? removing.name : null));
       setRemoving(null);
     } catch (error) {
       toast.error(errorText(error, "The visitor could not be taken off the list. Try again."));
@@ -485,10 +495,22 @@ function OpenHouseBoard({
         ) : null}
       </div>
 
-      <div className={card}>
-        <h3 className="font-display text-lg">Sign with a scan code</h3>
-        <p className="mt-2 text-sm text-muted-foreground">{OPEN_HOUSE_WORDS.sign}</p>
-      </div>
+      {onlinePage ? (
+        <OpenHousePageCard
+          property={property}
+          agent={agent}
+          date={sheetProblem ? "" : sheetDate}
+          today={today}
+          canEdit={canEdit}
+          className={card}
+          buttonClass={small}
+        />
+      ) : (
+        <div className={card}>
+          <h3 className="font-display text-lg">Sign with a scan code</h3>
+          <p className="mt-2 text-sm text-muted-foreground">{OPEN_HOUSE_WORDS.sign}</p>
+        </div>
+      )}
 
       {canEdit ? (
         <form onSubmit={submit} noValidate aria-labelledby="open-house-type-heading" className={card}>
@@ -613,17 +635,25 @@ function OpenHouseBoard({
       <div className={card}>
         <h3 className="font-display text-lg">Who came</h3>
         {groups.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">{canEdit ? OPEN_HOUSE_WORDS.empty : OPEN_HOUSE_WORDS.emptyViewer}</p>
+          <p className="mt-2 text-sm text-muted-foreground">{!canEdit ? OPEN_HOUSE_WORDS.emptyViewer : onlinePage ? ONLINE_WORDS.empty : OPEN_HOUSE_WORDS.empty}</p>
         ) : (
           <>
           {/* Said once for the whole list, not under every visitor who agreed. */}
-          {textingOffShown ? <p className="mt-2 text-sm text-muted-foreground">{TEXTING_OFF_LINE}</p> : null}
+          {textingOffShown ? <p className="mt-2 text-sm text-muted-foreground">{onlinePage ? ONLINE_WORDS.textingOff : TEXTING_OFF_LINE}</p> : null}
           {groups.map((group) => (
             <div key={group.date} className="mt-5">
               <h4 className="text-sm font-medium">{visitorCountLine(group.date, group.visitors.length)}</h4>
               <ul className="mt-2 divide-y divide-border border-y border-border">
                 {group.visitors.map((visitor) => (
                   <li key={visitor._id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
+                    {visitor.online?.askWho && visitor.contactId ? (
+                      // Nothing of the contact's is shown as this visitor's until the agent says they are the same person.
+                      <div className="min-w-0">
+                        <span className="font-medium">{shownName(visitor)}</span>
+                        <OnlineDetails online={visitor.online} />
+                        <WhoIsThis visit={{ ...visitor, contactId: visitor.contactId, sheetName: shownName(visitor) }} canEdit={canEdit} buttonClass={small} />
+                      </div>
+                    ) : (
                     <div className="min-w-0">
                       {visitor.contactId ? (
                         <Link href={`/dashboard/contacts/${visitor.contactId}`} className="font-medium text-primary hover:underline">
@@ -632,7 +662,11 @@ function OpenHouseBoard({
                       ) : (
                         <span className="font-medium text-muted-foreground">{visitor.name}</span>
                       )}
-                      {visitor.sheetName ? <p className="text-sm text-muted-foreground">{OPEN_HOUSE_WORDS.signedAs(visitor.sheetName)}</p> : null}
+                      {visitor.sheetName ? (
+                        <p className="text-sm text-muted-foreground">
+                          {visitor.online ? `Signed in as ${visitor.sheetName}.` : OPEN_HOUSE_WORDS.signedAs(visitor.sheetName)}
+                        </p>
+                      ) : null}
                       {visitor.email || visitor.phone ? (
                         <p className="break-words text-sm text-muted-foreground">
                           {[visitor.email, visitor.phone ? displayPhone(visitor.phone) : null].filter(Boolean).join(" · ")}
@@ -645,19 +679,23 @@ function OpenHouseBoard({
                           email={visitor.sheetEmail}
                           phone={visitor.sheetPhone}
                           canEdit={canEdit}
+                          online={Boolean(visitor.online)}
                         />
                       ) : null}
+                      {visitor.online ? <OnlineDetails online={visitor.online} /> : null}
                       {(() => {
                         const line = visitorTextingLine(visitor.texting, list.textingSetUp, Boolean(visitor.phone));
-                        return line ? <p className="text-sm text-muted-foreground">{line}</p> : null;
+                        const said = line && onlinePage && visitor.texting === "notAgreed" ? ONLINE_WORDS.notAgreed : line;
+                        return said ? <p className="text-sm text-muted-foreground">{said}</p> : null;
                       })()}
                     </div>
+                    )}
                     {canEdit ? (
                       <Button
                         type="button"
                         variant="ghost"
                         className={small}
-                        aria-label={`Take ${visitor.name} off the list`}
+                        aria-label={`Take ${shownName(visitor)} off the list`}
                         onClick={() => setRemoving(visitor)}
                       >
                         Remove
@@ -675,8 +713,10 @@ function OpenHouseBoard({
       <AlertDialog open={removing !== null} onOpenChange={(open) => (!open && !busy ? setRemoving(null) : undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Take {removing?.name} off this list?</AlertDialogTitle>
-            <AlertDialogDescription>The contact stays in your contacts.</AlertDialogDescription>
+            <AlertDialogTitle>Take {removing ? shownName(removing) : ""} off this list?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removing?.online?.askWho ? "They are not in your contacts under this name, so what they typed goes with it." : "The contact stays in your contacts."}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Keep them</AlertDialogCancel>
@@ -727,6 +767,7 @@ function SheetDifferences({
   email,
   phone,
   canEdit = true,
+  online = false,
   className = "text-sm text-muted-foreground",
 }: {
   contactId: Id<"contacts">;
@@ -735,8 +776,11 @@ function SheetDifferences({
   phone: string | null;
   /** Someone who cannot change the contact is not told to. */
   canEdit?: boolean;
+  /** They typed it themselves, on the sign-in page: there is no sheet. */
+  online?: boolean;
   className?: string;
 }) {
+  const says = online ? "They typed" : "The sheet has";
   // Where the agent goes to put it right (in this tab: a half-typed row is kept by the draft).
   const open = canEdit ? (
     <>
@@ -751,12 +795,12 @@ function SheetDifferences({
     <>
       {email ? (
         <p className={className}>
-          The sheet has a different email: {email}.{open}
+          {says} a different email: {email}.{open}
         </p>
       ) : null}
       {phone ? (
         <p className={className}>
-          The sheet has a different phone: {displayPhone(phone)}.{open}
+          {says} a different phone: {displayPhone(phone)}.{open}
         </p>
       ) : null}
     </>
