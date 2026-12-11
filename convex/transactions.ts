@@ -24,7 +24,7 @@ import {
   statusProblem,
 } from "./lib/deals";
 import { logger } from "./lib/logger";
-import { isRealDate } from "./lib/openHouseVisits";
+import { isRealDate, utcDay } from "./lib/openHouseVisits";
 
 // A deal is a "transaction" in the code and the database, and a "deal" everywhere a person reads it.
 
@@ -41,6 +41,8 @@ const REMOVE_CHECK_MS = 60 * 60 * 1000;
 const REMOVE_GIVE_UP_MS = 24 * 60 * 60 * 1000;
 /** Deals being deleted that a short list reads past, at most, to fill itself. */
 const GONE_PASSED = 100;
+/** Closing dates shown in one stretch of time, of active deals and of pending ones. */
+const CLOSINGS_SHOWN = 100;
 /** A contact's deals shown on their page, and the documents shown under each. */
 const CONTACT_DEALS = 25;
 const CONTACT_DOCUMENTS = 20;
@@ -519,6 +521,10 @@ export const shiftDeadlines = mutation({
 
 // ─── Queries ──────────────────────────────────────────────────────────────────
 
+function requirePageSize(rows: number, what: "deals" | "dates") {
+  if (!Number.isInteger(rows) || rows < 1 || rows > DEAL_PAGE_ROWS) throw new Error(`Ask for 1 to ${DEAL_PAGE_ROWS} ${what} at a time`);
+}
+
 const dealRow = v.object({
   _id: v.id("transactions"),
   propertyAddress: v.string(),
@@ -567,10 +573,7 @@ export const listPage = query({
   returns: paginationResultValidator(dealRow),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    const { numItems } = args.paginationOpts;
-    if (!Number.isInteger(numItems) || numItems < 1 || numItems > DEAL_PAGE_ROWS) {
-      throw new Error(`Ask for 1 to ${DEAL_PAGE_ROWS} deals at a time`);
-    }
+    requirePageSize(args.paginationOpts.numItems, "deals");
     requireToday(args.today);
 
     const result = await ctx.db
@@ -590,6 +593,93 @@ export const listPage = query({
       ? rows.filter((row) => row.propertyAddress.toLowerCase().includes(term) || row.contactName.toLowerCase().includes(term))
       : rows;
     return { ...result, page };
+  },
+});
+
+/** Days as "YYYY-MM-DD", both ends counted. Without `from` it is everything up to `to`, and the latest comes first. */
+const stretch = { from: v.optional(v.string()), to: v.string() };
+
+/** The stretch as dates are stored, midnight UTC of their day: from the first day's start to before the day after the last. */
+function bounds({ from, to }: { from?: string; to: string }) {
+  for (const day of from === undefined ? [to] : [from, to]) requireToday(day);
+  // From 0, not from nothing: one with no date is never in it.
+  return { start: from === undefined ? 0 : Date.parse(from), end: movedDay(Date.parse(to), 1), order: from === undefined ? ("desc" as const) : ("asc" as const) };
+}
+
+const openDate = {
+  transactionId: v.id("transactions"),
+  /** "YYYY-MM-DD": a plain day, so no time zone can move it. */
+  day: v.string(),
+  propertyAddress: v.string(),
+  contactName: v.string(),
+};
+
+/**
+ * One page of the checklist items not ticked yet, on every open deal of the workspace, by date. An item does not know
+ * its deal's status, so those of other deals are left out after the page is read, and it can come back short.
+ */
+export const openItemDates = query({
+  args: { paginationOpts: paginationOptsValidator, ...stretch },
+  returns: paginationResultValidator(v.object({ _id: v.id("transactionChecklistItems"), title: v.string(), ...openDate })),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    requirePageSize(args.paginationOpts.numItems, "dates");
+    const { start, end, order } = bounds(args);
+    const result = await ctx.db
+      .query("transactionChecklistItems")
+      .withIndex("by_organizationId_and_completed_and_dueDate", (q) =>
+        q.eq("organizationId", org._id).eq("completed", false).gte("dueDate", start).lt("dueDate", end),
+      )
+      .order(order)
+      .paginate(args.paginationOpts);
+
+    // Each deal once, however many of its items are on the page.
+    const ids = [...new Set(result.page.map((item) => item.transactionId))];
+    const open = new Map(
+      await Promise.all(
+        ids.map(async (id) => {
+          const deal = await findDeal(ctx, org._id, id);
+          return [id, deal && isOpenDeal(deal.status) ? { propertyAddress: deal.propertyAddress, contactName: (await clientOf(ctx, deal)).contactName } : null] as const;
+        }),
+      ),
+    );
+    const page = result.page.flatMap((item) => {
+      const deal = open.get(item.transactionId);
+      if (!deal || item.dueDate === undefined) return [];
+      return [{ _id: item._id, title: item.title, transactionId: item.transactionId, day: utcDay(item.dueDate), ...deal }];
+    });
+    return { ...result, page };
+  },
+});
+
+/** The closing dates of open deals in a stretch of days. `more` says that some are left out. */
+export const openClosings = query({
+  args: stretch,
+  returns: v.object({ closings: v.array(v.object(openDate)), more: v.boolean() }),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const { start, end, order } = bounds(args);
+    const found = await Promise.all(
+      (["active", "pending"] as const).map((status) =>
+        ctx.db
+          .query("transactions")
+          .withIndex("by_organizationId_and_status_and_closingDate", (q) =>
+            q.eq("organizationId", org._id).eq("status", status).gte("closingDate", start).lt("closingDate", end),
+          )
+          .order(order)
+          .take(CLOSINGS_SHOWN + 1),
+      ),
+    );
+    const deals = found.flatMap((rows) => rows.slice(0, CLOSINGS_SHOWN)).filter((deal) => !isDealGone(deal));
+    const closings = await Promise.all(
+      deals.map(async (deal) => ({
+        transactionId: deal._id,
+        day: utcDay(deal.closingDate ?? 0),
+        propertyAddress: deal.propertyAddress,
+        contactName: (await clientOf(ctx, deal)).contactName,
+      })),
+    );
+    return { closings, more: found.some((rows) => rows.length > CLOSINGS_SHOWN) };
   },
 });
 

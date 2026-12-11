@@ -69,6 +69,8 @@ describe("opening a file uploaded to a deal", () => {
     answers.push(await open(a, id));
     await a.mutation(api.documents.remove, { id });
     answers.push(await open(a, id));
+    // And of any file, for someone signed in who has no workspace, or one not set up here.
+    answers.push(await open(t.withIdentity({ subject: "user_new", issuer: "https://clerk.test" }), id), await open(t.withIdentity(makeIdentity("org_unknown")), id));
     for (const answer of answers) expect([answer.status, await answer.text()]).toEqual([404, "Not found"]);
   });
 
@@ -92,6 +94,7 @@ describe("the name a file is saved under", () => {
   it("keeps the saved name, with the ending of its kind", () => {
     expect(named("Offer.PDF")).toBe(`inline; filename="Offer.PDF"; filename*=UTF-8''Offer.PDF`);
     expect(named("Photo.jpeg", "image/jpeg")).toContain('filename="Photo.jpeg"');
+    for (const type of ["constructor", "__proto__", "hasOwnProperty", ""]) expect(named("a.pdf", type)).toMatch(/^attachment; filename="a\.pdf";/);
     expect(named("offer.exe")).toContain('filename="offer.exe.pdf"');
     expect(named("Contrat d'été")).toBe(`inline; filename="Contrat d'_t_.pdf"; filename*=UTF-8''Contrat%20d%27%C3%A9t%C3%A9.pdf`);
   });

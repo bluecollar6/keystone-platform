@@ -802,6 +802,7 @@ export default defineSchema({
     order: v.number(),
   })
     .index("by_transactionId", ["transactionId"])
+    .index("by_organizationId_and_completed_and_dueDate", ["organizationId", "completed", "dueDate"]) // the open dates of every deal, in order
     .index("by_organizationId", ["organizationId"]),
 
   // ─── Transaction Timeline Events ──────────────────────────────────
@@ -991,6 +992,7 @@ export default defineSchema({
     updatedAt: v.optional(v.number()),
   })
     .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_and_isPublished_and_publishedAt", ["organizationId", "isPublished", "publishedAt"]) // the public list
     .index("by_organizationId_slug", ["organizationId", "slug"]),
 
   // ─── Tasks ─────────────────────────────────────────────────────────

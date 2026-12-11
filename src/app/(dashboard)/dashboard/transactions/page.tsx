@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Building2, Plus } from "lucide-react";
+import { DealDates } from "@/components/dashboard/deal-dates";
 import { DealCard } from "@/components/dashboard/deal-card";
 import { useDealPages } from "@/hooks/use-deal-pages";
 import { useEditAccess } from "@/hooks/use-edit-access";
@@ -17,6 +18,7 @@ const VIEWS = [
   { key: "open", label: "Open" },
   { key: "closed", label: "Closed" },
   { key: "canceled", label: "Canceled" },
+  { key: "dates", label: "Dates" },
 ] as const;
 type View = (typeof VIEWS)[number]["key"];
 
@@ -57,7 +59,7 @@ export default function DealsPage() {
       ) : null}
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div role="group" aria-label="Which deals" className="flex flex-wrap gap-x-7 gap-y-1 border-b border-border">
+        <div role="group" aria-label="What to show" className="flex flex-wrap gap-x-7 gap-y-1 border-b border-border">
           {VIEWS.map(({ key, label }) => (
             <button
               key={key}
@@ -72,7 +74,8 @@ export default function DealsPage() {
             </button>
           ))}
         </div>
-        <div className="w-full sm:w-72">
+        {/* It looks through deals, not dates. */}
+        <div className={view === "dates" ? "hidden" : "w-full sm:w-72"}>
           <Label htmlFor="deal-search">Search by address or client</Label>
           <Input
             id="deal-search"
@@ -85,7 +88,9 @@ export default function DealsPage() {
         </div>
       </div>
 
-      {view === "open" ? (
+      {view === "dates" ? (
+        <DealDates today={today} />
+      ) : view === "open" ? (
         <OpenDeals key={`open|${search}`} search={search} today={today} canStart={access === true} />
       ) : (
         <FinishedDeals key={`${view}|${search}`} status={view} search={search} today={today} />

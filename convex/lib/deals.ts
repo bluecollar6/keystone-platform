@@ -171,7 +171,8 @@ export function documentFileProblem(type: string, bytes: number): string | null 
  * the header, name a folder or hide the file's real kind is taken out, and the ending is the one of its kind.
  */
 export function documentDisposition(name: string, type: string): string {
-  const ends = DOCUMENT_FILES[type] ?? [];
+  // By its own names only: "constructor" is on every object.
+  const ends = Object.keys(DOCUMENT_FILES).includes(type) ? DOCUMENT_FILES[type] : [];
   const clean = name.replace(/[\p{C}"\\/:*?<>|;%]/gu, " ").replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "") || "document";
   const full = ends.length === 0 || ends.some((end) => clean.toLowerCase().endsWith(`.${end}`)) ? clean : `${clean}.${ends[0]}`;
   const encoded = encodeURIComponent(full).replace(/['()*!]/g, (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`);

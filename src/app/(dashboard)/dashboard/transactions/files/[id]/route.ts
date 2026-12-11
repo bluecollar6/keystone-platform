@@ -7,7 +7,7 @@ const said = (status: number, words: string) =>
 const NOT_FOUND = "This file was not found. It may have been deleted, or it belongs to another workspace.";
 const NOT_NOW = "This file could not be opened right now. Try again in a minute.";
 /** What the file's answer may carry on to the browser; nothing else of it does. */
-const PASSED_ON = ["Content-Type", "Content-Length", "Content-Disposition"];
+const PASSED_ON = ["Content-Type", "Content-Disposition"];
 
 /**
  * Opens a file uploaded to a deal. Only a signed-in member of its workspace gets it, each time it is opened: the
@@ -28,7 +28,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   let answer: Response;
   try {
-    answer = await fetch(`${site}/deal-file?id=${id}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", redirect: "error" });
+    answer = await fetch(`${site}/deal-file?id=${id}`, { headers: { Authorization: `Bearer ${token}`, "Accept-Encoding": "identity" }, cache: "no-store", redirect: "error" });
   } catch {
     return said(502, NOT_NOW);
   }
@@ -38,7 +38,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!answer.ok) return said(502, NOT_NOW);
 
   const headers = new Headers({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
-  for (const name of PASSED_ON) {
+  // The length is of what was sent. One packed on the way is unpacked by fetch, and a wrong length cuts the download off.
+  const untouched = (answer.headers.get("Content-Encoding") ?? "identity") === "identity";
+  for (const name of untouched ? [...PASSED_ON, "Content-Length"] : PASSED_ON) {
     const value = answer.headers.get(name);
     if (value) headers.set(name, value);
   }

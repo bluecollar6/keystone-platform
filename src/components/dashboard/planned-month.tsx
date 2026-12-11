@@ -8,11 +8,11 @@ import { Button } from "@/components/ui/button";
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const two = (value: number) => String(value).padStart(2, "0");
 /** "2026-12" some months on or back. */
-const monthFrom = (month: string, by: number) => {
+export const monthFrom = (month: string, by: number) => {
   const [year, number] = month.split("-").map(Number);
   return new Date(Date.UTC(year, number - 1 + by, 1)).toISOString().slice(0, 7);
 };
-const monthName = (month: string) =>
+export const monthName = (month: string) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The month in weeks from Sunday: each day as "YYYY-MM-DD", null before the first and after the last. */

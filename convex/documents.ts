@@ -3,7 +3,7 @@ import { components } from "./_generated/api";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
-import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg, tryGetAuthenticatedOrg } from "./auth";
 import { findDeal, ownedDeal } from "./lib/dealRecords";
 import { cleanDocumentName, cleanLink, dealLink, DEAL_MESSAGES, documentFileProblem, DOCUMENTS_MAX } from "./lib/deals";
 import { logger } from "./lib/logger";
@@ -80,7 +80,7 @@ const openLimits = new RateLimiter(components.rateLimiter, {
 /**
  * For the HTTP route that sends an uploaded file ("/deal-file" in http.ts): the file, when the person asking may see
  * it. Who they are, and their workspace, come from their token alone. One that is not there, is only a link, is on a
- * deleted deal or belongs to another workspace is the same "gone". Every open is counted, per person.
+ * deleted deal or belongs to another workspace is the same "gone", as is any for someone with no workspace. Every open is counted, per person.
  */
 export const fileToOpen = internalMutation({
   args: { id: v.string() },
@@ -90,12 +90,14 @@ export const fileToOpen = internalMutation({
     v.object({ is: v.literal("limited") }),
   ),
   handler: async (ctx, args) => {
-    const { org, identity } = await getAuthenticatedOrg(ctx);
+    const gone = { is: "gone" as const };
+    const person = await tryGetAuthenticatedOrg(ctx);
+    if (!person) return gone;
+    const { org, identity } = person;
     const allowed = await openLimits.limit(ctx, "openFile", { key: `${org._id}:${identity.subject}` });
     if (!allowed.ok) return { is: "limited" as const };
     const id = ctx.db.normalizeId("transactionDocuments", args.id);
     const doc = id && (await ctx.db.get(id));
-    const gone = { is: "gone" as const };
     if (!doc || doc.organizationId !== org._id || doc.storageId === undefined || !(await findDeal(ctx, org._id, doc.transactionId))) return gone;
     const storageId = ctx.db.system.normalizeId("_storage", doc.storageId);
     const file = storageId && (await ctx.db.system.get("_storage", storageId));

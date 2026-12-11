@@ -33,7 +33,7 @@ describe("the address an uploaded deal file opens at", () => {
   it("sends Convex the person's token and the document's id, and nothing else of the request", async () => {
     await open();
     expect(state.asked).toEqual([{ template: "convex" }]);
-    expect(fetched).toHaveBeenCalledExactlyOnceWith("https://site.test/deal-file?id=doc1", { headers: { Authorization: "Bearer person-token" }, cache: "no-store", redirect: "error" });
+    expect(fetched).toHaveBeenCalledExactlyOnceWith("https://site.test/deal-file?id=doc1", { headers: { Authorization: "Bearer person-token", "Accept-Encoding": "identity" }, cache: "no-store", redirect: "error" });
   });
 
   it("gives the browser the file with its name, never to be kept, and no other header of the answer", async () => {
@@ -42,6 +42,14 @@ describe("the address an uploaded deal file opens at", () => {
     expect(Object.fromEntries(answer.headers)).toEqual({
       "cache-control": "private, no-store", "content-disposition": 'inline; filename="a.pdf"', "content-type": "application/pdf", "x-content-type-options": "nosniff",
     });
+  });
+
+  it("passes on the length only of a file that came as it is", async () => {
+    for (const [encoding, length] of [[null, "12"], ["identity", "12"], ["gzip", null]]) {
+      fetched.mockResolvedValueOnce(new Response("the contract", { headers: { "Content-Length": "12", ...(encoding ? { "Content-Encoding": encoding } : {}) } }));
+      const answer = await open();
+      expect([answer.headers.get("content-length"), answer.headers.get("content-encoding")]).toEqual([length, null]);
+    }
   });
 
   it("asks nothing of Convex for someone not signed in, or an id that is none", async () => {

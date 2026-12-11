@@ -32,6 +32,13 @@ export function closingWords(
   return { text: `Closing ${date} (${left === 0 ? "today" : left === 1 ? "tomorrow" : `in ${days(left)}`})`, passed: false };
 }
 
+/** Why an open date is late, or null: late only once its whole day is over where the agent is. */
+export function lateWords({ day, closing }: { day: string; closing: boolean }, today: string): string | null {
+  if (day >= today) return null;
+  const at = Date.parse(day);
+  return closing ? `The closing date, ${dealDate(at)}, has passed` : `Late: was due ${dealDate(at)} (${days(-daysUntil(today, at))} ago)`;
+}
+
 /** A change that was refused without a reason the live service lets through: trying again helps only sometimes. */
 export const notDone = (what: string) =>
   `${what} Try once more. If it still does not work, reload the page: someone else may have changed or deleted this.`;
