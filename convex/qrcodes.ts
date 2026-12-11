@@ -115,6 +115,9 @@ export const remove = mutation({
     if (!qr || qr.organizationId !== org._id) {
       throw new Error("QR code not found");
     }
+    // An open house's sign may be printed already. Deleted, the next one made for that day would have another code: the
+    // printed sign would lead nowhere, and its one notification would come again.
+    if (qr.propertyId) throw new Error("This code is on an open house's sign, so it cannot be deleted.");
     await ctx.db.delete(args.id);
   },
 });

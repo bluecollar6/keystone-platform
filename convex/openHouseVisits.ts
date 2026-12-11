@@ -160,8 +160,8 @@ export async function addVisitorContact(
  * house has happened ticks "First open house held". `visits`: the list before this visitor. While such a visitor is on
  * the list, later ones never tick it again, so an untick is not overruled; with every one of them removed, the next
  * one ticks it. One put on the list before the day came ticked nothing, so the day's own first visitor still does.
- * The day has come once it has everywhere (about seven in the morning in Florida): one clock for this visitor and the
- * earlier ones, so one who ticked it always counts as having done so.
+ * The day has come once it has everywhere (seven in the morning in Florida in winter, eight in summer): one clock
+ * for this visitor and the earlier ones, so one who ticked it always counts as having done so.
  * Never unticked here. True when this visitor ticked it.
  */
 export async function tickFirstHeld(

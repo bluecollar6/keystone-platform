@@ -668,7 +668,7 @@ describe("open house visitors: \"First open house held\" ticks itself, once", ()
     expect(await steps(base)).toEqual([OPEN_HOUSE_HELD_STEP]);
   });
 
-  it("before seven in the morning in Florida the day has not come: nothing is ticked, and after an untick nothing ticks it again", async () => {
+  it("before seven on a winter morning in Florida (eight in summer) the day has not come: nothing is ticked, and after an untick nothing ticks it again", async () => {
     const base = await setup();
     vi.setSystemTime(new Date("2026-12-13T11:00:00Z"));
     expect(await add(base, "Ana Ruiz", "2026-12-13", "2026-12-13")).not.toHaveProperty("heldTicked");

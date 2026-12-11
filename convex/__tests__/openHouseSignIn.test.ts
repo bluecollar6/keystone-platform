@@ -391,6 +391,19 @@ describe("what the sign-in refuses", () => {
   });
 });
 
+it("its code cannot be deleted as a QR code: the sign may be printed. Another code still can", async () => {
+  const s = await setup();
+  const codes = () => s.t.run((ctx) => ctx.db.query("qrCodes").collect());
+  const [sign] = await codes();
+  await expect(s.owner.mutation(api.qrcodes.remove, { id: sign._id })).rejects.toThrow("This code is on an open house's sign, so it cannot be deleted.");
+  // To another workspace it is simply not there.
+  await expect(s.stranger.mutation(api.qrcodes.remove, { id: sign._id })).rejects.toThrow("QR code not found");
+  expect(await s.owner.mutation(api.openHouseSignIn.makeCode, { propertyId: s.house, openHouseOn: DAY })).toBe(s.code);
+  const id = await s.owner.mutation(api.qrcodes.create, { type: "contact", destinationUrl: "https://a.test" });
+  await s.owner.mutation(api.qrcodes.remove, { id });
+  expect((await codes()).map((code) => code.code)).toEqual([s.code]);
+});
+
 describe("what the agent sees of it", () => {
   it("one notification for the open house's day, naming no visitor", async () => {
     const s = await setup();
