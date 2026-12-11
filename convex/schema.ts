@@ -782,6 +782,8 @@ export default defineSchema({
     overdueCount: v.optional(v.number()),
     // Set while what belongs to it is deleted in batches: hidden everywhere until it is gone.
     deletingAt: v.optional(v.number()),
+    // The closing date there was last a notice of, and the day it was raised (dealNotices.ts).
+    told: v.optional(v.object({ date: v.number(), on: v.string() })),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
@@ -800,6 +802,8 @@ export default defineSchema({
     completed: v.boolean(),
     completedAt: v.optional(v.number()),
     order: v.number(),
+    // The due date there was last a notice of, and the day it was raised (dealNotices.ts).
+    told: v.optional(v.object({ date: v.number(), on: v.string() })),
   })
     .index("by_transactionId", ["transactionId"])
     .index("by_organizationId_and_completed_and_dueDate", ["organizationId", "completed", "dueDate"]) // the open dates of every deal, in order

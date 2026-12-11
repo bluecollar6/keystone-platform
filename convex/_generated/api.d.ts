@@ -30,6 +30,7 @@ import type * as contacts from "../contacts.js";
 import type * as content from "../content.js";
 import type * as crons from "../crons.js";
 import type * as dashboardStats from "../dashboardStats.js";
+import type * as dealNotices from "../dealNotices.js";
 import type * as designActions from "../designActions.js";
 import type * as documents from "../documents.js";
 import type * as domainActions from "../domainActions.js";
@@ -203,6 +204,7 @@ declare const fullApi: ApiFromModules<{
   content: typeof content;
   crons: typeof crons;
   dashboardStats: typeof dashboardStats;
+  dealNotices: typeof dealNotices;
   designActions: typeof designActions;
   documents: typeof documents;
   domainActions: typeof domainActions;
