@@ -370,6 +370,12 @@ it("a workspace that holds a contact or a house is in use, not one to finish", a
     ctx.db.insert("properties", { organizationId: withHouse, address: "48 Heron Lane", stage: "live", stageChangedAt: 1, photoCount: 0, photosReadCount: 0, createdAt: 1 } as never),
   );
   expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual(["org_empty"]);
+  // Still in use once the contact is deleted and the house archived: someone worked there, and both are kept.
+  await t.run(async (ctx) => {
+    for (const contact of await ctx.db.query("contacts").collect()) await ctx.db.patch(contact._id, { deletedAt: 1 });
+    for (const house of await ctx.db.query("properties").collect()) await ctx.db.patch(house._id, { archivedAt: 1 });
+  });
+  expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual(["org_empty"]);
 });
 
 it("a sign-up message sent again for someone in two workspaces is accepted and changes nothing", async () => {

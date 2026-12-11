@@ -332,6 +332,21 @@ describe("Behavioral Scoring", () => {
       expect([await s.points(little), await s.points(before), await s.points(gone)]).toEqual([4, 6, undefined]);
     });
 
+    it("searches alone never bring a notice, nor tip one over; they are still counted and said", async () => {
+      const s = await people();
+      const ana = await s.add("Ana Ruiz");
+      for (let at = 0; at < 20; at++) await s.did(ana, "search");
+      await s.tick();
+      expect(await s.notices()).toEqual([]);
+      await s.did(ana, "showing_request", { listingId: "1" });
+      await s.tick();
+      expect(await s.notices()).toEqual([]);
+      expect(await s.points(ana)).toBe(30);
+      await s.did(ana, "showing_request", { listingId: "2" });
+      await s.tick();
+      expect((await s.notices())[0][0]).toBe("Ana Ruiz asked to see 2 homes and searched homes 20 times in the last 7 days.");
+    });
+
     it("goes through more people than one run takes, in every workspace, and tells each about its own", async () => {
       const s = await people();
       const orgB = await createTestOrg(s.t, { clerkOrgId: "org_b", subdomain: "b" });

@@ -25,7 +25,10 @@ export const WEIGHTS: Record<CountedKind, number> = {
   search: 1,
 };
 
-/** The agent is told about a person who did this much in a week (any one of them is enough). */
+/**
+ * The agent is told about a person who did this much in a week (any one of them is enough). Searches are left out of
+ * the points here: one sitting can hold twenty, so they never bring a notice, or tip one over.
+ */
 export const WORTH_TELLING = { listing_view: 5, favorite: 3, points: 15 };
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -90,7 +93,7 @@ export const pointsOf = (counts: Counts): number =>
 export const worthTelling = (week: Counts): boolean =>
   week.listing_view.count >= WORTH_TELLING.listing_view ||
   week.favorite.count >= WORTH_TELLING.favorite ||
-  pointsOf(week) >= WORTH_TELLING.points;
+  pointsOf(week) - week.search.count * WEIGHTS.search >= WORTH_TELLING.points;
 
 /** "a home", "2 homes", "at least 100 homes". */
 const some = ({ count, more }: Counts[CountedKind], one: string, many: string) =>
