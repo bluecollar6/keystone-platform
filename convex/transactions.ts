@@ -799,6 +799,8 @@ export const get = query({
       progressPercent: percentDone(items),
       // An old count no longer kept up: never handed out.
       overdueCount: undefined,
+      // The server's own note of which date it last gave notice of (dealNotices.ts).
+      told: undefined,
       checklist: items.map((row) => ({
         id: row.itemId,
         title: row.title,

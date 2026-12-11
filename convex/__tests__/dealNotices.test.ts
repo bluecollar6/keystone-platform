@@ -49,15 +49,33 @@ describe("the notices of deal dates", () => {
     );
     await deal([], { closingDate: at("2026-12-09"), status: "pending", propertyAddress: "9 Bay Rd" });
     await deal([], { closingDate: at("2026-12-13"), propertyAddress: "Too early" });
+    await deal([], { closingDate: at("2026-12-03"), propertyAddress: "Longer ago" });
+    await deal([["Of a pending deal", "2026-12-12"]], { status: "pending", propertyAddress: "3 Cove Ln" });
     expect(await run()).toEqual([
       "Closing date Dec 12: 12 Palm St.",
+      "Due Dec 12 on 3 Cove Ln: “Of a pending deal”.",
+      "Due Dec 12 on 12 Palm St: “Tomorrow”.",
+      "Due Dec 11 on 12 Palm St: “Today”.",
       "The closing date of 9 Bay Rd was Dec 9, and the deal is still open.",
       "Was due Dec 4 on 12 Palm St: “A week ago”.",
-      "Due Dec 11 on 12 Palm St: “Today”.",
-      "Due Dec 12 on 12 Palm St: “Tomorrow”.",
     ]);
     const [alert] = await t.run((ctx) => ctx.db.query("alerts").take(1));
     expect(alert).toMatchObject({ organizationId: org, type: "system", isRead: false });
+  });
+
+  it("by Hawaii's day at any hour, so a date that is still today for someone is never said to be past", async () => {
+    for (const [now, told] of [
+      ["2026-12-11T01:00:00Z", "Due Dec 10 on 12 Palm St: “Today in Florida”."],
+      ["2026-12-11T09:59:59Z", "Due Dec 10 on 12 Palm St: “Today in Florida”."],
+      ["2026-12-11T10:00:00Z", "Was due Dec 10 on 12 Palm St: “Today in Florida”."],
+    ]) {
+      const { t, deal } = await setup();
+      await deal([["Today in Florida", "2026-12-10"]]);
+      vi.setSystemTime(new Date(now));
+      await t.mutation(internal.dealNotices.startDaily, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect((await t.run((ctx) => ctx.db.query("alerts").collect())).map((alert) => alert.message)).toEqual([told]);
+    }
   });
 
   it("tell of a date once, also when run twice or day after day; one moved gets one more", async () => {
@@ -97,13 +115,18 @@ describe("the notices of deal dates", () => {
     const { t, org, deal, run } = await setup();
     const other = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
     const ended = await createTestOrg(t, { clerkOrgId: "org_c", subdomain: "c", ownerId: "user_c" });
+    const unpaid = await createTestOrg(t, { clerkOrgId: "org_d", subdomain: "d", ownerId: "user_d" });
     await t.run(async (ctx) => {
       await ctx.db.patch(other, { status: "trialing" });
       await ctx.db.patch(ended, { status: "canceled" });
+      await ctx.db.patch(unpaid, { status: "past_due" });
     });
     const mine = await deal([["Mine", "2026-12-12"]]);
     await deal([["Theirs", "2026-12-12"]], { propertyAddress: "2 Bay Rd" }, other);
     await deal([["Ended", "2026-12-12"]], { closingDate: at("2026-12-12") }, ended);
+    await deal([["Unpaid", "2026-12-12"]], { closingDate: at("2026-12-12") }, unpaid);
+    // The plan ended between the start of the run and its turn.
+    for (const organizationId of [ended, unpaid]) await t.mutation(internal.dealNotices.forWorkspace, { organizationId, day: TODAY, step: 0, raised: 0 });
     // An item of another workspace that points at this one's deal tells nobody of it.
     await t.run((ctx) => ctx.db.insert("transactionChecklistItems", { organizationId: other, transactionId: mine, itemId: "x", title: "Stray", dueDate: at("2026-12-12"), completed: false, order: 0 }));
     await run();
@@ -114,21 +137,61 @@ describe("the notices of deal dates", () => {
     expect(alerts).toHaveLength(2);
   });
 
-  it("are one for a deal's items of one day, and at most 20 a day with one line for the rest, which are then told of", async () => {
+  it("are one for a deal's items of one day, and a run of more than one page goes to the last of them", async () => {
     const { t, deal, run } = await setup();
     await deal([["A", "2026-12-12"], ["B", "2026-12-12"], ["C", "2026-12-12"], ["D", "2026-12-12"], ["E", "2026-12-12"], ["Other day", TODAY]]);
-    expect(await run()).toEqual(["Due Dec 11 on 12 Palm St: “Other day”.", "Due Dec 12 on 12 Palm St: “A”, “B”, “C” and 2 more."]);
-    // Over more than one page of each.
-    for (let n = 0; n < 15; n++) await deal([["One", "2026-12-13"]], { closingDate: at("2026-12-13"), propertyAddress: `${n} St` });
-    for (let n = 0; n < 105; n++) await deal([["Two", "2026-12-13"]], { propertyAddress: `${n} Rd` });
-    const after = (await run("2026-12-12")).slice(2);
-    expect(after).toHaveLength(NOTICES_A_DAY + 1);
-    expect(after.filter((message) => message === MORE_NOTICE)).toHaveLength(1);
-    expect(after[NOTICES_A_DAY]).toBe(MORE_NOTICE);
-    // To the last of them, on the second page.
-    const told = await t.run(async (ctx) => (await ctx.db.query("transactionChecklistItems").collect()).filter((item) => item.told === undefined));
-    expect(told).toEqual([]);
-    expect(await run("2026-12-13")).toHaveLength(2 + NOTICES_A_DAY + 1);
+    expect(await run()).toEqual(["Due Dec 12 on 12 Palm St: “A”, “B”, “C” and 2 more.", "Due Dec 11 on 12 Palm St: “Other day”."]);
+    // More than a page of items told of before, or of a deal not open, and one after them.
+    await deal([["Last", "2026-12-12"]], { propertyAddress: "First made" });
+    for (let n = 0; n < 2; n++) await deal(Array.from({ length: 60 }, (_, at) => [`${at}`, "2026-12-12"]), { status: "closed" });
+    expect((await run()).slice(2)).toEqual(["Due Dec 12 on First made: “Last”."]);
+    expect((await t.run((ctx) => ctx.db.query("transactionChecklistItems").collect())).filter((item) => item.told).length).toBe(7);
+  });
+
+  it("are one also when a page ends between two of a deal's items", async () => {
+    const { deal, run } = await setup();
+    await deal([["First", "2026-12-12"], ["Second", "2026-12-12"], ["Ticked", "2026-12-12", true], ["Other day", TODAY]], { propertyAddress: "A" });
+    await deal(Array.from({ length: 99 }, (_, n) => [`b${n}`, "2026-12-12"]), { propertyAddress: "B" });
+    const all = await run();
+    expect(all).toHaveLength(3);
+    expect(all).toEqual(expect.arrayContaining(["Due Dec 12 on A: “First” and “Second”.", "Due Dec 12 on B: “b0”, “b1”, “b2” and 96 more.", "Due Dec 11 on A: “Other day”."]));
+  });
+
+  it("are at most 20 a day, what is ahead before what is late, with one line for the rest, which are named another day", async () => {
+    const { t, deal, run } = await setup();
+    for (let n = 0; n < 12; n++) await deal([["Old", "2026-12-06"]], { closingDate: at("2026-12-06"), propertyAddress: `${n} Old Rd` });
+    for (let n = 0; n < 3; n++) await deal([["Less old", "2026-12-09"]], { propertyAddress: `${n} Mid Rd` });
+    for (let n = 0; n < 3; n++) await deal([["Soon", "2026-12-12"]], { propertyAddress: `${n} New Rd` });
+    const count = (messages: string[], words: string) => messages.filter((message) => message.includes(words)).length;
+    const first = await run();
+    expect(first).toHaveLength(NOTICES_A_DAY + 1);
+    // The items of tomorrow before even the closing dates gone by; of those gone by, the newest first in each.
+    expect([count(first.slice(0, 3), "New Rd"), count(first.slice(3, 15), "closing date of"), count(first.slice(15, 18), "Mid Rd"), count(first.slice(18, 20), "“Old”")]).toEqual([3, 12, 3, 2]);
+    expect(first[NOTICES_A_DAY]).toBe(MORE_NOTICE);
+    const owed = async () => (await t.run((ctx) => ctx.db.query("transactionChecklistItems").collect())).filter((item) => item.told === undefined).length;
+    expect(await owed()).toBe(10);
+    const second = (await run("2026-12-12")).slice(first.length);
+    expect([second.length, count(second, "“Old”"), count(second, MORE_NOTICE), await owed()]).toEqual([10, 10, 0, 0]);
+    expect((await run("2026-12-13")).length).toBe(first.length + second.length);
+  });
+
+  it("exactly 20 have no line after them, and more have one", async () => {
+    const { deal, run } = await setup();
+    for (let n = 0; n < NOTICES_A_DAY; n++) await deal([], { closingDate: at("2026-12-12"), propertyAddress: `${n} St` });
+    const all = await run();
+    expect([all.length, all.includes(MORE_NOTICE)]).toEqual([NOTICES_A_DAY, false]);
+    // Closing dates alone can be too many as well: one line, and the run ends there.
+    for (let n = 0; n < NOTICES_A_DAY + 3; n++) await deal([["Item", "2026-12-13"]], { closingDate: at("2026-12-13"), propertyAddress: `${n} Rd` });
+    const more = (await run("2026-12-12")).slice(NOTICES_A_DAY);
+    expect(more.length).toBe(NOTICES_A_DAY + 1);
+    expect(more.filter((message) => message === MORE_NOTICE)).toEqual([more[NOTICES_A_DAY]]);
+  });
+
+  it("what is kept of them does not reach the browser with the deal", async () => {
+    const { a, deal, run } = await setup();
+    const id = await deal([["One", "2026-12-12"]], { closingDate: at("2026-12-12") });
+    expect(await run()).toHaveLength(2);
+    expect(JSON.stringify(await a.query(api.transactions.get, { id }))).not.toContain("told");
   });
 
   it("reach every workspace, past the first page of them", async () => {
@@ -157,5 +220,8 @@ describe("the words of a notice", () => {
     expect(closingNotice(at("2027-01-01"), "1 St", "2026-12-31")).toBe("Closing date Jan 1, 2027: 1 St.");
     const long = itemNotice(["🏡".repeat(300)], at("2026-12-12"), "x".repeat(300), "2026-12-11");
     expect(long).toBe(`Due Dec 12 on ${"x".repeat(99)}…: “${"🏡".repeat(79)}…”.`);
+    // Not on the sign that joins two pictures into one.
+    const welder = "👩‍🔧";
+    expect(closingNotice(at("2026-12-12"), `x${welder.repeat(40)}`, "2026-12-11")).toBe(`Closing date Dec 12: x${welder.repeat(32)}👩….`);
   });
 });
