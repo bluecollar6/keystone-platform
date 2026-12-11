@@ -1,5 +1,5 @@
 import { internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { isRealDate } from "./lib/openHouseVisits";
@@ -14,6 +14,7 @@ const platformValidator = v.union(v.literal("facebook"), v.literal("instagram"),
 //
 // What the agent means to post by hand, and when (lib/plannedPosts). Nothing here posts. In the table, "published" only
 // means that somebody said they posted it, or sample data from before; every other status is still to be posted.
+// Refusals are ConvexErrors: the words of any other error never reach the screen of a live backend (src/lib/server-message.ts).
 
 type Row = Doc<"socialPosts">;
 const TO_POST = ["scheduled", "draft", "publishing", "failed"] as const;
@@ -46,20 +47,20 @@ const COPIED_MAX = 10_000;
 const typed = { words: v.string(), places: v.array(platformValidator), day: v.string() };
 function checked(post: { words: string; places: Row["platforms"]; day: string }) {
   const problem = Object.values(plannedProblems(post))[0];
-  if (problem) throw new Error(problem);
+  if (problem) throw new ConvexError(problem);
   return { content: post.words.trim(), platforms: [...new Set(post.places)], plannedFor: post.day, status: "scheduled" as const };
 }
 
 async function ownPost(ctx: MutationCtx, id: Id<"socialPosts">) {
   const { org, identity } = await getWritableOrg(ctx);
   const post = await ctx.db.get(id);
-  if (!post || post.organizationId !== org._id) throw new Error("Post not found");
+  if (!post || post.organizationId !== org._id) throw new ConvexError("Post not found");
   return { post, identity };
 }
 /** A post still to be posted, to change or delete. */
 async function postToPost(ctx: MutationCtx, id: Id<"socialPosts">) {
   const { post } = await ownPost(ctx, id);
-  if (post.status === "published") throw new Error("This post is marked as posted. Press Undo on it first.");
+  if (post.status === "published") throw new ConvexError("This post is marked as posted. Press Undo on it first.");
   return post;
 }
 
@@ -122,9 +123,9 @@ export const plan = mutation({
   handler: async (ctx, { propertyId, from, ...post }) => {
     const { org } = await getWritableOrg(ctx);
     const row = checked(post);
-    if ((await toPost(ctx, org._id)).length >= PLANNED_MAX) throw new Error(PLANNED_FULL);
+    if ((await toPost(ctx, org._id)).length >= PLANNED_MAX) throw new ConvexError(PLANNED_FULL);
     const property = propertyId && (await propertyIn(ctx, org._id, propertyId));
-    if (from && from.text.length > COPIED_MAX) throw new Error("That post is too long to copy.");
+    if (from && from.text.length > COPIED_MAX) throw new ConvexError("That post is too long to copy.");
     return await ctx.db.insert("socialPosts", {
       organizationId: org._id,
       ...row,
@@ -154,7 +155,7 @@ export const change = mutation({
   returns: v.null(),
   handler: async (ctx, { id, basedOn, ...post }) => {
     const saved = await postToPost(ctx, id);
-    if (basedOn !== plannedVersion({ words: saved.content, places: saved.platforms, day: saved.plannedFor ?? "" })) throw new Error(PLANNED_CHANGED);
+    if (basedOn !== plannedVersion({ words: saved.content, places: saved.platforms, day: saved.plannedFor ?? "" })) throw new ConvexError(PLANNED_CHANGED);
     await ctx.db.patch(id, { ...checked(post), errorMessage: undefined });
     return null;
   },
@@ -182,8 +183,8 @@ export const markPosted = mutation({
     const { post, identity } = await ownPost(ctx, id);
     if (post.status === "published") return null;
     // A day either side of the server's own: wherever the agent is, it may be tomorrow there already, or still yesterday.
-    if (!isRealDate(day) || day > dayOf(Date.now() + DAY_MS)) throw new Error("That day has not come yet.");
-    if (day < dayOf(post.createdAt - DAY_MS)) throw new Error("That day is before this post was planned.");
+    if (!isRealDate(day) || day > dayOf(Date.now() + DAY_MS)) throw new ConvexError("That day has not come yet.");
+    if (day < dayOf(post.createdAt - DAY_MS)) throw new ConvexError("That day is before this post was planned.");
     await ctx.db.patch(id, { status: "published", postedOn: day, postedAt: Date.now(), markedBy: identity.subject });
     return null;
   },
@@ -196,7 +197,7 @@ export const undoPosted = mutation({
   handler: async (ctx, { id }) => {
     const { post } = await ownPost(ctx, id);
     if (post.status !== "published") return null;
-    if ((await toPost(ctx, post.organizationId)).length >= PLANNED_MAX) throw new Error(PLANNED_FULL);
+    if ((await toPost(ctx, post.organizationId)).length >= PLANNED_MAX) throw new ConvexError(PLANNED_FULL);
     const hasDay = post.plannedFor !== undefined || post.scheduledAt !== undefined;
     await ctx.db.patch(id, { status: hasDay ? "scheduled" : "draft", postedOn: undefined, postedAt: undefined, markedBy: undefined });
     return null;

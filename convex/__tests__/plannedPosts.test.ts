@@ -1,4 +1,6 @@
+import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
+import { serverMessage } from "../../src/lib/server-message";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { PLANNED_CHANGED, PLANNED_FULL, PLANNED_MAX, PLANNED_WORDS_MAX, dayLabel, placeNames, plannedProblems, plannedVersion } from "../lib/plannedPosts";
@@ -181,11 +183,37 @@ describe("changing, deleting and posting", () => {
   });
 
   it("not for a day still to come, but for the agent's today where that is already tomorrow here", async () => {
-    const { me } = await setup();
+    const { me, row } = await setup();
     const id = await me.mutation(api.social.plan, POST);
     for (const wrong of [day(2), "someday"]) await expect(me.mutation(api.social.markPosted, { id, day: wrong })).rejects.toThrow("That day has not come yet.");
     await expect(me.mutation(api.social.markPosted, { id, day: day(-2) })).rejects.toThrow("That day is before this post was planned.");
     await me.mutation(api.social.markPosted, { id, day: day(1) });
+    // Where the agent is it may still be yesterday.
+    const second = await me.mutation(api.social.plan, POST);
+    await me.mutation(api.social.markPosted, { id: second, day: day(-1) });
+    expect((await row(second))?.postedOn).toBe(day(-1));
+  });
+
+  it("every refusal carries its words as data, the only way they reach the screen of a live backend", async () => {
+    const { t, me, orgA } = await setup();
+    // As a live backend passes them on: a ConvexError keeps its data, any other error loses its words.
+    const live = (error: unknown) => (error instanceof ConvexError ? Object.assign(new ConvexError(error.data), { message: "Server Error" }) : new Error("Server Error"));
+    const said = (work: Promise<unknown>) => work.then(() => "not refused", (error: unknown) => serverMessage(live(error), "fallback"));
+    const id = await me.mutation(api.social.plan, POST);
+    const long = { occasion: "open_house" as const, platform: "facebook" as const, text: "x".repeat(10_001) };
+    expect(await said(me.mutation(api.social.plan, { ...POST, words: " " }))).toBe("Write the words first.");
+    expect(await said(me.mutation(api.social.plan, { ...POST, words: "x".repeat(PLANNED_WORDS_MAX + 1) }))).toMatch(/^At most 5,000 characters\./);
+    expect(await said(me.mutation(api.social.plan, { ...POST, from: long }))).toBe("That post is too long to copy.");
+    expect(await said(me.mutation(api.social.change, { id, ...POST, basedOn: "older" }))).toBe(PLANNED_CHANGED);
+    expect(await said(me.mutation(api.social.markPosted, { id, day: day(3) }))).toBe("That day has not come yet.");
+    expect(await said(me.mutation(api.social.markPosted, { id, day: day(-3) }))).toBe("That day is before this post was planned.");
+    await me.mutation(api.social.markPosted, { id, day: day() });
+    expect(await said(me.mutation(api.social.remove, { id }))).toBe("This post is marked as posted. Press Undo on it first.");
+    await t.run(async (ctx) => {
+      for (let i = 0; i < PLANNED_MAX; i++) await ctx.db.insert("socialPosts", old(orgA, { status: "scheduled", plannedFor: day() }));
+    });
+    expect(await said(me.mutation(api.social.plan, POST))).toBe(PLANNED_FULL);
+    expect(await said(me.mutation(api.social.undoPosted, { id }))).toBe(PLANNED_FULL);
   });
 
   it("Undo is refused when there is no room for it, so nothing drops off the screen", async () => {

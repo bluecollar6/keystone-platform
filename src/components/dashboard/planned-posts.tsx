@@ -97,6 +97,7 @@ export function PlannedPosts() {
       canEdit={access}
       changing={changing?._id === post._id}
       formOpen={open !== null}
+      full={planned.full}
       onChange={() => change(post)}
       onDelete={() => setDeleting(post)}
     />
@@ -151,9 +152,9 @@ export function PlannedPosts() {
           <div aria-hidden="true" className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
             <CalendarDays className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
           </div>
-          <h2 className="font-display text-xl font-normal">No posts planned yet</h2>
+          <h2 className="font-display text-xl font-normal">No posts planned</h2>
           <p className="mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">
-            {access ? "Choose one you wrote for a property, or type your own, and pick the day." : "Nobody in this workspace has planned one yet."}
+            {access ? "Choose one you wrote for a property, or type your own, and pick the day." : "When somebody in this workspace plans one, it is shown here."}
           </p>
           {access ? (
             <Button type="button" className="mt-6" onClick={() => planFor()}>
@@ -233,6 +234,7 @@ function PostRow({
   canEdit,
   changing,
   formOpen,
+  full,
   onChange,
   onDelete,
 }: {
@@ -242,6 +244,8 @@ function PostRow({
   /** It is the one in the form above. */
   changing: boolean;
   formOpen: boolean;
+  /** There is no room for one more to post, so none can be put back. */
+  full: boolean;
   onChange: () => void;
   onDelete: () => void;
 }) {
@@ -295,9 +299,25 @@ function PostRow({
       {post.sourceChanged ? <p className="mt-2 text-xs font-medium">This property&apos;s post has been changed since you planned this one. These are the words from before.</p> : null}
       {post.posted ? (
         canEdit ? (
-          <Button type="button" variant="outline" size="sm" className="mt-4" disabled={busy} aria-label={`Undo: ${about} is not posted`} onClick={() => void undo()}>
-            Undo
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-4"
+              disabled={busy || full}
+              aria-label={`Undo: ${about} is not posted`}
+              aria-describedby={full ? `no-undo-${post._id}` : undefined}
+              onClick={() => void undo()}
+            >
+              Undo
+            </Button>
+            {full ? (
+              <p id={`no-undo-${post._id}`} className="mt-2 text-xs text-muted-foreground">
+                This cannot be undone while your list of planned posts is full.
+              </p>
+            ) : null}
+          </>
         ) : null
       ) : (
         <>

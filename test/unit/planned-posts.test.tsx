@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import PlannedPostsPage from "@/app/(dashboard)/dashboard/social/page";
 import { weeksOf } from "@/components/dashboard/planned-month";
-import { PLANNED_DELETED, PLANNED_FULL, plannedVersion } from "../../convex/lib/plannedPosts";
+import { PLANNED_CHANGED, PLANNED_DELETED, PLANNED_FULL, plannedVersion } from "../../convex/lib/plannedPosts";
 
 const state = vi.hoisted(() => ({
   planned: undefined as unknown,
@@ -12,7 +13,7 @@ const state = vi.hoisted(() => ({
   social: undefined as unknown,
   access: true as boolean | undefined,
   calls: [] as Array<{ name: string; args: unknown }>,
-  failure: "",
+  failure: "" as string | Error,
   asked: [] as Array<{ name: string; args: unknown }>,
   /** The window is wide enough for a month; false on a phone. */
   wide: true,
@@ -24,7 +25,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     state.calls.push({ name: getFunctionName(ref), args });
-    if (state.failure) throw new Error(state.failure);
+    if (state.failure) throw typeof state.failure === "string" ? new Error(state.failure) : state.failure;
     return null;
   },
 }));
@@ -138,6 +139,27 @@ describe("the list", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it("a refusal of a live backend is said in its own words, beside the list and on the form", async () => {
+    state.failure = Object.assign(new ConvexError(PLANNED_CHANGED), { message: "[Request ID: 1] Server Error" });
+    open([post()]);
+    await press(/^I posted it/);
+    expect(toast.error).toHaveBeenCalledWith(PLANNED_CHANGED);
+    await press(/^Change/);
+    await press("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent(PLANNED_CHANGED);
+  });
+
+  it("while the list is full, Undo is off and says why; with room again it is on", () => {
+    const posted = [post({ _id: "p9", posted: { day: "2026-12-08", at: null, byYou: true } })];
+    const view = open([post()], posted, { full: true });
+    expect(screen.getByRole("button", { name: /^Undo/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Undo/ })).toHaveAccessibleDescription("This cannot be undone while your list of planned posts is full.");
+    view.unmount();
+    open([post()], posted);
+    expect(screen.getByRole("button", { name: /^Undo/ })).toBeEnabled();
+    expect(screen.queryByText(/cannot be undone while/)).toBeNull();
+  });
+
   it("asks before deleting", async () => {
     open([post()]);
     await press(/^Delete/);
@@ -156,12 +178,12 @@ describe("the list", () => {
 
   it("with none planned: says what to do, with one button; someone who may only look gets no button", () => {
     const view = open();
-    expect(screen.getByRole("heading", { name: "No posts planned yet" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "No posts planned" })).toBeInTheDocument();
     expect(screen.getAllByRole("button").map((one) => one.textContent)).toEqual(["Plan a post"]);
     view.unmount();
     state.access = false;
     open();
-    expect(screen.getByText("Nobody in this workspace has planned one yet.")).toBeInTheDocument();
+    expect(screen.getByText("When somebody in this workspace plans one, it is shown here.")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -335,6 +357,9 @@ describe("what is open stays open, whatever a teammate does to it", () => {
   it("moved to another day, or marked as posted: the form and its words stay, and nothing says it was deleted", async () => {
     const { now } = await changeIt();
     now([post({ day: "2026-12-20" })]);
+    // Still in the list: the server is not asked whether it is there.
+    const asked = () => state.asked.filter((one) => one.name === "social:exists" && one.args !== "skip");
+    expect(asked()).toEqual([]);
     expect(screen.getByLabelText("What to post")).toHaveValue("Mine");
     now([], [post({ posted: { day: "2026-12-10", at: null, byYou: false } })]);
     expect(screen.getByLabelText("What to post")).toHaveValue("Mine");
@@ -343,6 +368,7 @@ describe("what is open stays open, whatever a teammate does to it", () => {
     for (const exists of [undefined, true]) {
       state.exists = exists;
       now([], [post({ _id: "p3", posted: { day: "2026-12-10", at: null, byYou: false } })]);
+      expect(asked()[0].args).toEqual({ id: "p1" });
       expect(screen.queryByText(PLANNED_DELETED)).toBeNull();
       expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
     }
