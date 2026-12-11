@@ -26,7 +26,7 @@ export const NAVIGATION_GROUPS = [
       { href: "/dashboard/templates", label: "Email templates" },
       { href: "/dashboard/newsletters", label: "Newsletters" },
       { href: "/dashboard/qrcodes", label: "QR codes" },
-      { href: "/dashboard/social", label: "Social" },
+      { href: "/dashboard/social", label: "Planned posts" },
       { href: "/dashboard/audiences", label: "Audiences" },
     ],
   },

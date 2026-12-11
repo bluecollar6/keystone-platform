@@ -917,10 +917,13 @@ export default defineSchema({
     ),
     message: v.string(),
     isRead: v.boolean(),
+    // The tag change it says was given up part way (tags.changeStopped).
+    tagChangeId: v.optional(v.id("tagChanges")),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_organizationId_isRead", ["organizationId", "isRead"]),
+    .index("by_organizationId_isRead", ["organizationId", "isRead"])
+    .index("by_tagChangeId", ["tagChangeId"]),
 
   // ─── Usage Ledger ──────────────────────────────────────────────────
   usageLedger: defineTable({
@@ -1288,6 +1291,8 @@ export default defineSchema({
     stoppedEarly: v.optional(v.boolean()),
     // It went through everyone, and fewer were left to send to than were counted when it started.
     fewerLeft: v.optional(v.boolean()),
+    // Tags it was going to that were removed while it was under way: they reach nobody, and say who it went to.
+    removedTags: v.optional(v.array(v.string())),
     stopReason: v.optional(
       v.union(
         v.literal("stopped"), // by hand
@@ -1448,10 +1453,20 @@ export default defineSchema({
         clicks: v.optional(v.number()),
       })
     ),
+    // Planned to be posted by hand (lib/plannedPosts): the calendar day, "YYYY-MM-DD", and the house it is about.
+    plannedFor: v.optional(v.string()),
+    propertyId: v.optional(v.id("properties")),
+    // The property's own post its words were copied from, and what that said then.
+    copiedFrom: v.optional(v.object({ occasion: socialOccasion, platform: socialPlatform, text: v.string() })),
+    // "I posted it": the day they said, when they said it, and who (a Clerk user id).
+    postedOn: v.optional(v.string()),
+    postedAt: v.optional(v.number()),
+    markedBy: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_status", ["status"])
+    .index("by_organizationId_and_status_and_postedAt", ["organizationId", "status", "postedAt"])
     .index("by_scheduledAt", ["scheduledAt"]),
 
   // ─── Social Account Connections ────────────────────────────────────

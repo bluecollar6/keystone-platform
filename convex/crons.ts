@@ -13,12 +13,20 @@ crons.daily(
   (internal as any).dripProcessorActions.processDueEnrollments
 );
 
-// Behavioral scoring: evaluate thresholds every 15 minutes
+// Every 10 minutes: count again what the people who did something in the last 15 have done lately
 crons.interval(
-  "evaluate-behavioral-thresholds",
-  { minutes: 15 },
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (internal as any).scoring.processRecentActivity
+  "count-recent-activity",
+  { minutes: 10 },
+  internal.scoring.processRecentActivity,
+  {}
+);
+
+// Once a day: take what is more than 30 days old off everyone's count
+crons.cron(
+  "recount-activity-daily",
+  "15 7 * * *",
+  internal.scoring.recountEveryone,
+  {}
 );
 
 // Daily: check for new listing alerts matching saved searches
@@ -42,22 +50,6 @@ crons.interval(
   "process-scheduled-newsletters",
   { minutes: 5 },
   internal.newsletters.startDue
-);
-
-// Process scheduled social posts every minute
-crons.interval(
-  "process-social-posts",
-  { minutes: 1 },
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (internal as any).socialActions.processScheduledPosts
-);
-
-// Email sync: sync Gmail/Outlook accounts every 15 minutes
-crons.interval(
-  "email-sync",
-  { minutes: 15 },
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (internal as any).emailSyncActions.processEmailSync
 );
 
 // Quarterly re-verification of contacts (run on 1st of each month)

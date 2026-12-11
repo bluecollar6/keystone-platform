@@ -673,9 +673,9 @@ async function seedHandler(ctx: MutationCtx, args: { organizationId: Id<"organiz
     // ═══════════════════════════════════════════════════════
     // 18. SOCIAL POSTS
     // ═══════════════════════════════════════════════════════
-    await ctx.db.insert("socialPosts", { organizationId: orgId, content: "Just listed! Stunning 5BR estate in Pelican Bay. $4.25M. DM for a private tour! 🏠✨ #NaplesRealEstate #LuxuryLiving", platforms: ["facebook", "instagram"], status: "published", publishedAt: now - 3 * day, engagement: { likes: 47, comments: 8, shares: 12, clicks: 23 }, createdAt: now - 3 * day });
+    await ctx.db.insert("socialPosts", { organizationId: orgId, content: "Just listed! Stunning 5BR estate in Pelican Bay. $4.25M. DM for a private tour! 🏠✨ #NaplesRealEstate #LuxuryLiving", platforms: ["facebook", "instagram"], status: "published", publishedAt: now - 3 * day, createdAt: now - 3 * day });
     await ctx.db.insert("socialPosts", { organizationId: orgId, content: "Open House this Saturday! 124 Willow Lane, Naples. 11AM-2PM. Modern farmhouse charm meets coastal living. See you there! 🏡", platforms: ["facebook", "instagram", "linkedin"], status: "scheduled", scheduledAt: now + 2 * day, createdAt: now - day });
-    await ctx.db.insert("socialPosts", { organizationId: orgId, content: "Q4 market update: Naples median home price up 8% YoY. Demand for 4BR family homes surging. Is it time to make your move?", platforms: ["linkedin"], status: "published", publishedAt: now - 10 * day, engagement: { likes: 31, comments: 5, shares: 8, clicks: 15 }, createdAt: now - 10 * day });
+    await ctx.db.insert("socialPosts", { organizationId: orgId, content: "Q4 market update: Naples median home price up 8% YoY. Demand for 4BR family homes surging. Is it time to make your move?", platforms: ["linkedin"], status: "published", publishedAt: now - 10 * day, createdAt: now - 10 * day });
 
     // ═══════════════════════════════════════════════════════
     // 19. AUDIENCE SEGMENTS

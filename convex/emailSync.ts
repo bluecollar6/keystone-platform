@@ -1,9 +1,4 @@
-import {
-  query,
-  mutation,
-  internalMutation,
-  internalQuery,
-} from "./_generated/server";
+import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 
@@ -109,38 +104,5 @@ export const updateSyncMode = mutation({
     const user = await ctx.db.get(account.userId);
     if (!user || user.clerkUserId !== identity.subject) throw new Error("Account not found");
     await ctx.db.patch(args.id, { syncMode: args.syncMode });
-  },
-});
-
-// ─── Internal (for cron sync) ────────────────────────────────────────
-
-/**
- * Get all connected and sync-enabled accounts.
- */
-export const getActiveAccounts = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const accounts = await ctx.db
-      .query("emailSyncAccounts")
-      .collect();
-
-    return accounts.filter((a) => a.isConnected && a.syncEnabled);
-  },
-});
-
-/**
- * Update last sync timestamp and cursor.
- */
-export const updateSyncState = internalMutation({
-  args: {
-    id: v.id("emailSyncAccounts"),
-    lastSyncAt: v.number(),
-    lastSyncCursor: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    await ctx.db.patch(args.id, {
-      lastSyncAt: args.lastSyncAt,
-      lastSyncCursor: args.lastSyncCursor,
-    });
   },
 });

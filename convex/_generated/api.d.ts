@@ -84,6 +84,7 @@ import type * as lib_photoOrder from "../lib/photoOrder.js";
 import type * as lib_photoReplace from "../lib/photoReplace.js";
 import type * as lib_photoRights from "../lib/photoRights.js";
 import type * as lib_pinnedFetch from "../lib/pinnedFetch.js";
+import type * as lib_plannedPosts from "../lib/plannedPosts.js";
 import type * as lib_platformDomain from "../lib/platformDomain.js";
 import type * as lib_priceChange from "../lib/priceChange.js";
 import type * as lib_propertyStages from "../lib/propertyStages.js";
@@ -253,6 +254,7 @@ declare const fullApi: ApiFromModules<{
   "lib/photoReplace": typeof lib_photoReplace;
   "lib/photoRights": typeof lib_photoRights;
   "lib/pinnedFetch": typeof lib_pinnedFetch;
+  "lib/plannedPosts": typeof lib_plannedPosts;
   "lib/platformDomain": typeof lib_platformDomain;
   "lib/priceChange": typeof lib_priceChange;
   "lib/propertyStages": typeof lib_propertyStages;
