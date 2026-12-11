@@ -321,3 +321,8 @@ Found, not fixed, for a later item:
 - Mail records kept for an agent's own address drop the MX priority (needs a schema field).
 - Before Deals is switched on: one real try of opening an uploaded file with a real sign-in, and one file near 20 MB through the web host.
 - Before texting is switched on: check the area-code table against the official numbering list.
+- `rateLimit.cleanupExpired` says "Called by cron" but no scheduled job calls it: expired rate-limit rows are never cleared. One line in `convex/crons.ts`.
+- `/twilio-webhook` handles incoming texts only, no delivery status: a text the service took but could not deliver stays "sent" on the Timeline. Before texting is switched on.
+- `withRetry` treats a 429 as permanent and does not retry it (rule 3 says it should).
+- Nothing acts on a START text: a stopped number stays stopped. Decide how someone is re-allowed.
+- Texting: codes 522 to 529 and the newest overlays are from the builder's own knowledge; check the whole table against the official numbering list.
