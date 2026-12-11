@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { DEAL_MESSAGES, documentFileProblem, documentFileType, DOCUMENTS_MAX } from "../lib/deals";
 import { createTestConvex, createTestOrg, createTestContact, makeIdentity } from "./helpers.test";
 
 async function setup() {
@@ -14,9 +15,9 @@ async function setup() {
   return { t, orgA, orgB, asA, asB, transactionId };
 }
 
-async function storeFile(t: ReturnType<typeof createTestConvex>, type: string) {
+async function storeFile(t: ReturnType<typeof createTestConvex>, type: string, size = 10) {
   return await t.run(async (ctx) => {
-    const storageId = await ctx.storage.store(new Blob([new Uint8Array(10)], { type }));
+    const storageId = await ctx.storage.store(new Blob([new Uint8Array(size)], { type }));
     // convex-test does not record the upload's Content-Type; write it the way production would have.
     await (ctx.db as unknown as { patch: (id: string, value: { contentType: string }) => Promise<void> }).patch(storageId, {
       contentType: type,
@@ -28,16 +29,11 @@ async function storeFile(t: ReturnType<typeof createTestConvex>, type: string) {
 const exists = async (t: ReturnType<typeof createTestConvex>, id: Id<"_storage">) =>
   (await t.run((ctx) => ctx.db.system.get("_storage", id))) !== null;
 
-const doc = (transactionId: Id<"transactions">, storageId?: string) => ({
-  transactionId,
-  name: "Contract.pdf",
-  url: "https://example.com/what-the-browser-said.pdf",
-  category: "contract" as const,
-  ...(storageId === undefined ? {} : { storageId }),
-});
+const link = (transactionId: Id<"transactions">) => ({ transactionId, name: "Contract.pdf", url: "https://example.com/contract", category: "contract" as const });
+const upload = (transactionId: Id<"transactions">, storageId: Id<"_storage">) => ({ transactionId, name: "Contract.pdf", storageId, category: "contract" as const });
 
-describe("deal documents: only a workspace's own fresh upload can be recorded", () => {
-  it("will not record another workspace's photo, logo or film as a deal document, and deletes none of them", async () => {
+describe("deal documents: only a fresh upload that belongs to nothing can be kept", () => {
+  it("will not keep another workspace's photo, logo or film as a deal document, and deletes none of them", async () => {
     const { t, orgB, asA, asB, transactionId } = await setup();
     const house = await asB.mutation(api.properties.create, { address: "2 B St" });
     const photo = await storeFile(t, "image/jpeg");
@@ -52,44 +48,77 @@ describe("deal documents: only a workspace's own fresh upload can be recorded", 
     });
 
     for (const taken of [photo, logo, film]) {
-      await expect(asA.mutation(api.documents.create, doc(transactionId, taken))).rejects.toThrow("That file is already in use");
+      expect(await asA.mutation(api.documents.addFile, upload(transactionId, taken))).toEqual({ ok: false, message: "That file is already in use. Choose it again." });
       expect(await exists(t, taken)).toBe(true);
     }
     expect(await asA.query(api.documents.listByTransaction, { transactionId })).toEqual([]);
   });
 
-  it("refuses a made-up id and a file that is not there, and the same upload twice", async () => {
+  it("refuses a file that is not there, and the same upload twice without losing it", async () => {
     const { t, asA, transactionId } = await setup();
-    await expect(asA.mutation(api.documents.create, doc(transactionId, "not-a-file"))).rejects.toThrow("That is not an uploaded file");
     const gone = await storeFile(t, "application/pdf");
     await t.run((ctx) => ctx.storage.delete(gone));
-    await expect(asA.mutation(api.documents.create, doc(transactionId, gone))).rejects.toThrow("The file did not finish uploading");
+    expect(await asA.mutation(api.documents.addFile, upload(transactionId, gone))).toEqual({ ok: false, message: DEAL_MESSAGES.fileNotThere });
 
     const file = await storeFile(t, "application/pdf");
-    await asA.mutation(api.documents.create, doc(transactionId, file));
-    await expect(asA.mutation(api.documents.create, doc(transactionId, file))).rejects.toThrow("That file is already in use");
+    expect(await asA.mutation(api.documents.addFile, upload(transactionId, file))).toEqual({ ok: true });
+    expect(await asA.mutation(api.documents.addFile, upload(transactionId, file))).toMatchObject({ ok: false, message: DEAL_MESSAGES.fileInUse });
+    expect(await exists(t, file)).toBe(true);
+    expect(await asA.query(api.documents.listByTransaction, { transactionId })).toHaveLength(1);
   });
 
-  it("records a genuine upload, opens it from its own file, and keeps a typed link as typed", async () => {
+  it("opens an uploaded one from its own file, and a link at the address that was typed", async () => {
     const { t, asA, transactionId } = await setup();
     const file = await storeFile(t, "application/pdf");
-    await asA.mutation(api.documents.create, doc(transactionId, file));
-    await asA.mutation(api.documents.create, { ...doc(transactionId), name: "Link.pdf", url: "https://drive.example.com/link" });
+    await asA.mutation(api.documents.addFile, upload(transactionId, file));
+    await asA.mutation(api.documents.create, { ...link(transactionId), name: "Link.pdf", url: "https://drive.example.com/link" });
     const docs = await asA.query(api.documents.listByTransaction, { transactionId });
     const uploaded = docs.find((d) => d.name === "Contract.pdf");
-    const typed = docs.find((d) => d.name === "Link.pdf");
-    const stored = await t.run((ctx) => ctx.storage.getUrl(file));
     expect(uploaded?.storageId).toBe(file);
-    expect(uploaded?.url).toBe(stored);
-    expect(uploaded?.url).not.toBe("https://example.com/what-the-browser-said.pdf");
-    expect(typed?.url).toBe("https://drive.example.com/link");
+    expect(uploaded?.url).toBe(await t.run((ctx) => ctx.storage.getUrl(file)));
+    expect(docs.find((d) => d.name === "Link.pdf")?.url).toBe("https://drive.example.com/link");
+  });
+
+  it("a refused upload is deleted, with the reason: the wrong kind, too large, empty", async () => {
+    const { t, asA, transactionId } = await setup();
+    const refused = async (type: string, size: number) => {
+      const file = await storeFile(t, type, size);
+      const answer = await asA.mutation(api.documents.addFile, upload(transactionId, file));
+      expect(await exists(t, file)).toBe(false);
+      return answer.ok ? "kept" : answer.message;
+    };
+    expect(await refused("text/html", 10)).toBe(DEAL_MESSAGES.fileType);
+    expect(await refused("image/svg+xml", 10)).toBe(DEAL_MESSAGES.fileType);
+    expect(await refused("application/pdf", 20 * 1024 * 1024 + 1)).toBe("That file is larger than 20 MB. Make it smaller, or add a link to it instead.");
+    expect(await refused("application/pdf", 0)).toBe(DEAL_MESSAGES.fileEmpty);
+    expect(await asA.query(api.documents.listByTransaction, { transactionId })).toEqual([]);
+  });
+
+  it("a refused upload is deleted, with the reason: no name, a bad signing page, a full deal, a deal that is gone or another workspace's", async () => {
+    const { t, orgA, asA, asB, transactionId } = await setup();
+    const refused = async (more: object, who = asA) => {
+      const file = await storeFile(t, "application/pdf");
+      const answer = await who.mutation(api.documents.addFile, { ...upload(transactionId, file), ...more });
+      expect(await exists(t, file)).toBe(false);
+      return answer.ok ? "kept" : answer.message;
+    };
+    expect(await refused({ name: " " })).toBe(DEAL_MESSAGES.documentNameMissing);
+    expect(await refused({ externalSignUrl: "javascript:alert(1)" })).toBe(DEAL_MESSAGES.link);
+    expect(await refused({}, asB)).toBe(DEAL_MESSAGES.notFound);
+    await t.run(async (ctx) => {
+      for (let n = 0; n < DOCUMENTS_MAX; n++) await ctx.db.insert("transactionDocuments", { ...link(transactionId), organizationId: orgA, uploadedAt: n });
+    });
+    expect(await refused({})).toBe(DEAL_MESSAGES.documentsFull);
+    await asA.mutation(api.transactions.remove, { id: transactionId });
+    expect(await refused({})).toBe(DEAL_MESSAGES.notFound);
   });
 
   it("removing a document deletes its own file and nothing else", async () => {
     const { t, orgA, asA, transactionId } = await setup();
     const file = await storeFile(t, "application/pdf");
-    const withFile = await asA.mutation(api.documents.create, doc(transactionId, file));
-    const linkOnly = await asA.mutation(api.documents.create, doc(transactionId));
+    await asA.mutation(api.documents.addFile, upload(transactionId, file));
+    const [{ _id: withFile }] = await asA.query(api.documents.listByTransaction, { transactionId });
+    const linkOnly = await asA.mutation(api.documents.create, link(transactionId));
     const bystander = await storeFile(t, "application/pdf");
 
     await asA.mutation(api.documents.remove, { id: withFile });
@@ -103,8 +132,8 @@ describe("deal documents: only a workspace's own fresh upload can be recorded", 
     await asA.mutation(api.properties.addPhotos, { propertyId: house, storageIds: [photo] });
     const film = await storeFile(t, "video/mp4");
     const [old, oldFilm] = await t.run(async (ctx) => [
-      await ctx.db.insert("transactionDocuments", { ...doc(transactionId, photo), organizationId: orgA, uploadedAt: 1 }),
-      await ctx.db.insert("transactionDocuments", { ...doc(transactionId, film), organizationId: orgA, uploadedAt: 1 }),
+      await ctx.db.insert("transactionDocuments", { ...link(transactionId), storageId: photo, organizationId: orgA, uploadedAt: 1 }),
+      await ctx.db.insert("transactionDocuments", { ...link(transactionId), storageId: film, organizationId: orgA, uploadedAt: 1 }),
     ]);
     await asA.mutation(api.documents.remove, { id: old });
     await asA.mutation(api.documents.remove, { id: oldFilm });
@@ -113,12 +142,30 @@ describe("deal documents: only a workspace's own fresh upload can be recorded", 
   });
 
   it("keeps each workspace to its own documents and needs someone who may change them", async () => {
-    const { t, asA, asB, transactionId } = await setup();
+    const { t, orgA, asA, asB, transactionId } = await setup();
     const file = await storeFile(t, "application/pdf");
-    const id = await asA.mutation(api.documents.create, doc(transactionId, file));
+    await asA.mutation(api.documents.addFile, upload(transactionId, file));
+    const [{ _id: id }] = await asA.query(api.documents.listByTransaction, { transactionId });
     await expect(asB.mutation(api.documents.remove, { id })).rejects.toThrow("Document not found");
+    expect(await asB.query(api.documents.listByTransaction, { transactionId })).toEqual([]);
     expect(await exists(t, file)).toBe(true);
     await expect(t.mutation(api.documents.generateUploadUrl, {})).rejects.toThrow();
     expect(typeof (await asA.mutation(api.documents.generateUploadUrl, {}))).toBe("string");
+
+    await t.run((ctx) => ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_looks", role: "assistant", name: "L", email: "l@example.test", createdAt: 1 }));
+    const looks = t.withIdentity(makeIdentity("org_a", "user_looks"));
+    const theirs = await storeFile(t, "application/pdf");
+    await expect(looks.mutation(api.documents.generateUploadUrl, {})).rejects.toThrow();
+    await expect(looks.mutation(api.documents.addFile, upload(transactionId, theirs))).rejects.toThrow();
+    expect(await looks.query(api.documents.listByTransaction, { transactionId })).toHaveLength(1);
+  });
+
+  it("knows a file by what the browser says, or by its name when the browser does not know", () => {
+    expect(documentFileType("a.pdf", "application/pdf")).toBe("application/pdf");
+    expect(documentFileType("Scan 1.JPEG", "")).toBe("image/jpeg");
+    expect(documentFileType("a.pdf", "application/octet-stream")).toBe("application/pdf");
+    expect(documentFileType("a.pdf", "text/html")).toBe("text/html");
+    for (const [name, type] of [["offer.docx", ""], ["constructor", ""], ["pdf.exe", ""]]) expect(documentFileProblem(documentFileType(name, type), 10)).toBe(DEAL_MESSAGES.fileType);
+    expect(documentFileProblem("application/pdf", 20 * 1024 * 1024)).toBeNull();
   });
 });

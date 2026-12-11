@@ -228,9 +228,12 @@ getAuthenticatedOrg(ctx) → { identity, org }
 
 | Function | Type | Description |
 |----------|------|-------------|
-| `documents.list` | query | List documents for a transaction |
-| `documents.upload` | mutation | Upload a document |
-| `documents.remove` | mutation | Delete a document |
+| `documents.listByTransaction` | query | A deal's documents, newest first |
+| `documents.create` | mutation | Add a link to a document kept somewhere else |
+| `documents.generateUploadUrl` | mutation | Where the browser sends a file |
+| `documents.addFile` | mutation | Keep an uploaded file on a deal, or delete it and say why not |
+| `documents.update` | mutation | Change a document's name, kind or signing link |
+| `documents.remove` | mutation | Delete a document, with its uploaded file |
 
 ### Tasks (`convex/tasksCrud.ts`)
 

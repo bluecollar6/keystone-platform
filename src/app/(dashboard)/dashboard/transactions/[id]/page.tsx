@@ -180,6 +180,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
             <DealDelete
               deal={deal}
               documentCount={documents?.length}
+              fileCount={documents?.filter((doc) => doc.storageId).length ?? 0}
               onDeleting={setDeleting}
               onDeleted={() => {
                 toast.success("Deal deleted.");

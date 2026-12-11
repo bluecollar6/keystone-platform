@@ -18,9 +18,18 @@ export const DEAL_STATUS_WORDS: Record<DealStatus, string> = {
 };
 
 export const DEAL_LIMITS = { address: 300, notes: 10_000, item: 300, documentName: 200, link: 2000 } as const;
-/** The most checklist items and document links one deal holds. */
+/** The most checklist items and documents one deal holds. */
 export const CHECKLIST_MAX = 200;
 export const DOCUMENTS_MAX = 200;
+/** The largest file kept as a deal document, and the kinds: ones every browser opens by itself. */
+export const DOCUMENT_FILE_MB = 20;
+const DOCUMENT_FILES: Record<string, readonly string[]> = {
+  "application/pdf": ["pdf"],
+  "image/jpeg": ["jpg", "jpeg"],
+  "image/png": ["png"],
+};
+/** For the file box: what it offers to choose. */
+export const DOCUMENT_FILE_ACCEPT = Object.entries(DOCUMENT_FILES).flatMap(([type, ends]) => [type, ...ends.map((end) => `.${end}`)]).join(",");
 /** The highest price that can be typed, in dollars (the same as a property's asking price). */
 export const DEAL_PRICE_MAX = 999_999_999;
 /** The furthest the open dates can be moved at once, in days. */
@@ -45,8 +54,14 @@ export const DEAL_MESSAGES = {
   checklistFull: `A deal's checklist holds ${CHECKLIST_MAX} items at most. Delete one you do not need first.`,
   documentNameMissing: "Enter a name for the document.",
   documentNameLong: `Keep the name to ${DEAL_LIMITS.documentName} characters.`,
-  documentsFull: `A deal holds ${DOCUMENTS_MAX} document links at most. Delete one you do not need first.`,
+  documentsFull: `A deal holds ${DOCUMENTS_MAX} documents at most. Delete one you do not need first.`,
   link: "That is not a web address that can be opened. Copy the document's link and paste it here.",
+  fileMissing: "Choose a file.",
+  fileType: "Only PDF, JPG and PNG files can be kept here. Save a Word file as a PDF first, or add a link to it.",
+  fileLarge: `That file is larger than ${DOCUMENT_FILE_MB} MB. Make it smaller, or add a link to it instead.`,
+  fileEmpty: "That file is empty. Choose another one.",
+  fileNotThere: "The file did not upload. Check your connection and try again.",
+  fileInUse: "That file is already in use. Choose it again.",
   video: "A video cannot be kept as a deal document. Add a link to it instead.",
   shift: `Enter a whole number of days, up to ${SHIFT_DAYS_MAX} either way.`,
   shiftTooFar: "That would move a date outside the years 2000 to 2100. Use fewer days.",
@@ -131,6 +146,21 @@ export function cleanLink(text: string): string {
   const link = dealLink(text);
   if (!link) throw new Error(DEAL_MESSAGES.link);
   return link;
+}
+
+/** What kind of file it is: what the browser says, or by its name when the browser does not know. */
+export function documentFileType(name: string, type: string): string {
+  if (type && type !== "application/octet-stream") return type;
+  const end = name.toLowerCase().split(".").pop() ?? "";
+  return Object.keys(DOCUMENT_FILES).find((known) => DOCUMENT_FILES[known].includes(end)) ?? type;
+}
+
+/** Why a file cannot be kept as a deal document, or null when it can. The same check before it is uploaded and after. */
+export function documentFileProblem(type: string, bytes: number): string | null {
+  if (type.startsWith("video/")) return DEAL_MESSAGES.video;
+  if (!Object.keys(DOCUMENT_FILES).includes(type)) return DEAL_MESSAGES.fileType;
+  if (bytes === 0) return DEAL_MESSAGES.fileEmpty;
+  return bytes > DOCUMENT_FILE_MB * 1024 * 1024 ? DEAL_MESSAGES.fileLarge : null;
 }
 
 /** Closed and canceled deals are finished: nothing on them is late. */

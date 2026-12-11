@@ -219,7 +219,7 @@ describe("a deal's checklist", () => {
   });
 });
 
-describe("a deal's document links", () => {
+describe("a deal's documents", () => {
   it("keeps only a web address, on create and on change, and blanks an unsafe one kept from before", async () => {
     const s = await setup();
     const id = await s.deal();
@@ -244,9 +244,10 @@ describe("a deal's document links", () => {
     const s = await setup();
     const id = await s.deal();
     const film = await storeFile(s.t, "video/mp4");
-    await expect(
-      s.a.mutation(api.documents.create, { transactionId: id, storageId: film, name: "Film", url: "https://example.com", category: "other" }),
-    ).rejects.toThrow("A video cannot be kept as a deal document. Add a link to it instead.");
+    expect(await s.a.mutation(api.documents.addFile, { transactionId: id, storageId: film, name: "Film", category: "other" })).toEqual({
+      ok: false,
+      message: "A video cannot be kept as a deal document. Add a link to it instead.",
+    });
     expect(await s.t.run((ctx) => ctx.db.system.get("_storage", film))).not.toBeNull();
 
     await s.t.run((ctx) =>
@@ -266,7 +267,7 @@ describe("a deal's document links", () => {
     });
     await expect(
       s.a.mutation(api.documents.create, { transactionId: id, name: "One more", url: "https://example.com", category: "other" }),
-    ).rejects.toThrow("holds 200 document links at most");
+    ).rejects.toThrow("holds 200 documents at most");
   });
 });
 
@@ -288,7 +289,7 @@ describe("deleting a deal", () => {
     const other = await s.deal("2 A St");
     const [file, otherFile] = [await storeFile(s.t), await storeFile(s.t)];
     for (const [transactionId, storageId] of [[id, file], [other, otherFile]] as const) {
-      await s.a.mutation(api.documents.create, { transactionId, storageId, name: "Contract", url: "https://example.com/c", category: "contract" });
+      await s.a.mutation(api.documents.addFile, { transactionId, storageId, name: "Contract", category: "contract" });
     }
     const task = await s.a.mutation(api.tasksCrud.create, { title: "Call", linkedTransactionId: id });
     const otherTask = await s.a.mutation(api.tasksCrud.create, { title: "Call", linkedTransactionId: other });

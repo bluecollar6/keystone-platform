@@ -1,27 +1,11 @@
 import { query, mutation } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { v } from "convex/values";
+import { v, type ObjectType } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { findDeal, ownedDeal } from "./lib/dealRecords";
-import { cleanDocumentName, cleanLink, dealLink, DEAL_MESSAGES, DOCUMENTS_MAX } from "./lib/deals";
+import { cleanDocumentName, cleanLink, dealLink, DEAL_MESSAGES, documentFileProblem, DOCUMENTS_MAX } from "./lib/deals";
 import { alreadyAttached } from "./personalize";
-
-/**
- * A stored file named by the browser, as a deal document: it must be a real
- * upload that belongs to nothing yet, so no one can record another workspace's
- * photo, logo or film as their own document (and later have it deleted with it).
- */
-async function looseUpload(ctx: MutationCtx, storageId: string): Promise<Id<"_storage">> {
-  const id = ctx.db.system.normalizeId("_storage", storageId);
-  if (!id) throw new Error("That is not an uploaded file");
-  const file = await ctx.db.system.get("_storage", id);
-  if (!file) throw new Error("The file did not finish uploading");
-  if (await alreadyAttached(ctx, id)) throw new Error("That file is already in use");
-  // A video may be a property's phone reel, which cannot be looked up (see alreadyAttached): refused, never deleted.
-  if (/^video\//.test(file.contentType ?? "")) throw new Error(DEAL_MESSAGES.video);
-  return id;
-}
 
 /** The workspace's own document, on a deal that is still there. */
 async function ownedDocument(ctx: MutationCtx, organizationId: Id<"organizations">, id: Id<"transactionDocuments">) {
@@ -34,7 +18,7 @@ async function ownedDocument(ctx: MutationCtx, organizationId: Id<"organizations
 
 /**
  * Delete a document and its uploaded file, unless something else still uses the file. A video is never deleted here:
- * one can only be on a row from before videos were refused, and it may be a property's reel (see looseUpload).
+ * one can only be on a row from before videos were refused, and it may be a property's reel (see addFile).
  */
 export async function deleteDocument(ctx: MutationCtx, doc: Doc<"transactionDocuments">): Promise<void> {
   await ctx.db.delete(doc._id);
@@ -72,39 +56,74 @@ const categoryValidator = v.union(
   v.literal("other")
 );
 
-/**
- * Create a document record linked to a deal.
- */
+const typed = {
+  transactionId: v.id("transactions"),
+  name: v.string(),
+  category: categoryValidator,
+  externalSignUrl: v.optional(v.string()),
+};
+
+/** What was typed, checked, for a deal of this workspace that has room for one more; throws the plain refusal. */
+async function checked(ctx: MutationCtx, organizationId: Id<"organizations">, args: ObjectType<typeof typed>) {
+  const deal = await ownedDeal(ctx, organizationId, args.transactionId);
+  const held = await ctx.db
+    .query("transactionDocuments")
+    .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+    .take(DOCUMENTS_MAX);
+  if (held.length >= DOCUMENTS_MAX) throw new Error(DEAL_MESSAGES.documentsFull);
+  return {
+    organizationId,
+    transactionId: deal._id,
+    name: cleanDocumentName(args.name),
+    category: args.category,
+    externalSignUrl: args.externalSignUrl?.trim() ? cleanLink(args.externalSignUrl) : undefined,
+    uploadedAt: Date.now(),
+  };
+}
+
+/** Add a link to a document the agent keeps somewhere else. */
 export const create = mutation({
-  args: {
-    transactionId: v.id("transactions"),
-    name: v.string(),
-    url: v.string(),
-    storageId: v.optional(v.string()),
-    category: categoryValidator,
-    externalSignUrl: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
+  args: { ...typed, url: v.string() },
+  returns: v.id("transactionDocuments"),
+  handler: async (ctx, { url, ...args }) => {
     const { org } = await getWritableOrg(ctx);
-    const deal = await ownedDeal(ctx, org._id, args.transactionId);
+    return await ctx.db.insert("transactionDocuments", { ...(await checked(ctx, org._id, args)), url: cleanLink(url) });
+  },
+});
 
-    const held = await ctx.db
-      .query("transactionDocuments")
-      .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
-      .take(DOCUMENTS_MAX);
-    if (held.length >= DOCUMENTS_MAX) throw new Error(DEAL_MESSAGES.documentsFull);
-    const storageId = args.storageId === undefined ? undefined : await looseUpload(ctx, args.storageId);
-
-    return await ctx.db.insert("transactionDocuments", {
-      organizationId: org._id,
-      transactionId: deal._id,
-      name: cleanDocumentName(args.name),
-      url: cleanLink(args.url),
-      storageId,
-      category: args.category,
-      externalSignUrl: args.externalSignUrl?.trim() ? cleanLink(args.externalSignUrl) : undefined,
-      uploadedAt: Date.now(),
-    });
+/**
+ * Keep a file that was just uploaded (generateUploadUrl) as a document of a deal, or delete it and say why not. The
+ * refusal is returned, never thrown: a thrown one would undo the delete and leave a file that belongs to nothing.
+ *
+ * The file must belong to nothing yet, so no one can record another workspace's photo, logo or film as their own
+ * document (and later have it deleted with it). Convex does not say who uploaded a file: its id is only ever given to
+ * the browser that did. One in use is left alone, and so is a video: it may be a property's phone reel, which cannot be
+ * looked up (see alreadyAttached).
+ */
+export const addFile = mutation({
+  args: { ...typed, storageId: v.id("_storage") },
+  returns: v.union(v.object({ ok: v.literal(true) }), v.object({ ok: v.literal(false), message: v.string() })),
+  handler: async (ctx, { storageId, ...args }) => {
+    const { org } = await getWritableOrg(ctx);
+    const refused = (message: string) => ({ ok: false as const, message });
+    const file = await ctx.db.system.get("_storage", storageId);
+    if (!file) return refused(DEAL_MESSAGES.fileNotThere);
+    if (await alreadyAttached(ctx, storageId)) return refused(DEAL_MESSAGES.fileInUse);
+    const type = file.contentType ?? "";
+    if (type.startsWith("video/")) return refused(DEAL_MESSAGES.video);
+    let problem = documentFileProblem(type, file.size);
+    if (!problem) {
+      try {
+        // `url` is empty: it opens from its own stored file (withOpenLink).
+        await ctx.db.insert("transactionDocuments", { ...(await checked(ctx, org._id, args)), url: "", storageId });
+        return { ok: true as const };
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        problem = error.message;
+      }
+    }
+    await ctx.storage.delete(storageId);
+    return refused(problem);
   },
 });
 
@@ -162,10 +181,12 @@ export const listByTransaction = query({
 });
 
 /**
- * Generate an upload URL for Convex file storage.
+ * Where the browser sends a file, before addFile keeps it. If the browser is closed between the two, the file stays in
+ * storage and belongs to nothing: nothing clears those away yet (the same for photos).
  */
 export const generateUploadUrl = mutation({
   args: {},
+  returns: v.string(),
   handler: async (ctx) => {
     await getWritableOrg(ctx);
     return await ctx.storage.generateUploadUrl();

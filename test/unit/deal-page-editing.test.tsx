@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   linkTasks: false,
   role: "owner",
   failure: null as Error | null,
+  /** What the server says to an uploaded file. */
+  kept: { ok: true } as { ok: boolean; message?: string },
   calls: [] as { name: string; args: Record<string, unknown> }[],
   asked: [] as { name: string; args: unknown }[],
   push: vi.fn(),
@@ -39,8 +41,11 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: Record<string, unknown>) => {
-    state.calls.push({ name: getFunctionName(ref), args });
+    const name = getFunctionName(ref);
+    state.calls.push({ name, args });
     if (state.failure) throw state.failure;
+    if (name === "documents:generateUploadUrl") return "https://upload.test/1";
+    if (name === "documents:addFile") return state.kept;
     return { done: true };
   },
 }));
@@ -68,7 +73,8 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
-  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, calls: [], asked: [] });
+  vi.unstubAllGlobals();
+  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, kept: { ok: true }, calls: [], asked: [] });
 });
 
 async function open(deal?: Record<string, unknown>) {
@@ -267,7 +273,7 @@ describe("where the deal stands", () => {
     click("Cancel the deal");
     expect(last("transactions:updateStatus")).toBeUndefined();
     const ask = within(screen.getByRole("alertdialog"));
-    expect(ask.getByText(/moves to your Canceled list and keeps its checklist, notes and document links. You can reopen it./)).toBeInTheDocument();
+    expect(ask.getByText(/moves to your Canceled list and keeps its checklist, notes and documents. You can reopen it./)).toBeInTheDocument();
     click("Cancel the deal", ask);
     await waitFor(() => expect(last("transactions:updateStatus")).toEqual({ id: "t1", status: "canceled" }));
     cleanup();
@@ -290,14 +296,14 @@ describe("where the deal stands", () => {
     await waitFor(() => expect(last("transactions:updateStatus")).toEqual({ id: "t1", status: "active" }));
   });
 
-  it("says how many document links a delete takes and offers canceling instead, then goes back to the list", async () => {
-    state.documents = [{ _id: "d1", name: "A", url: "https://a.com", category: "other", uploadedAt: 1 }, { _id: "d2", name: "B", url: "https://b.com", category: "other", uploadedAt: 1 }];
+  it("says how many documents a delete takes, and that the uploaded ones go for good, and offers canceling instead, then goes back to the list", async () => {
+    state.documents = [{ _id: "d1", name: "A", url: "https://a.com", category: "other", uploadedAt: 1 }, { _id: "d2", name: "B", url: "https://b.com", category: "other", uploadedAt: 1, storageId: "s1" }];
     await open();
     click("Delete deal");
     const ask = within(screen.getByRole("alertdialog"));
     expect(
       ask.getByText(
-        "Its checklist, notes, timeline and 2 document links go with it. This cannot be undone. To keep a record of it, cancel the deal instead. Canceled deals stay on your list.",
+        "Its checklist, notes, timeline and 2 documents go with it. The file uploaded here is deleted too. This cannot be undone. To keep a record of it, cancel the deal instead. Canceled deals stay on your list.",
       ),
     ).toBeInTheDocument();
     click("Delete for good", ask);
@@ -305,7 +311,7 @@ describe("where the deal stands", () => {
     expect(last("transactions:remove")).toEqual({ id: "t1" });
   });
 
-  it("keeps the deal on the screen when a delete is refused, and waits for the true number of links", async () => {
+  it("keeps the deal on the screen when a delete is refused, and waits for the true number of documents", async () => {
     state.documents = undefined;
     await open();
     expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
@@ -325,8 +331,8 @@ describe("documents, notes and timeline", () => {
   it("adds only a web address, with the reason beside the box, and no grey text in any box", async () => {
     await open();
     tab(/Documents/);
-    expect(screen.getByText(/only the link is kept here/)).toBeInTheDocument();
-    click("Add a document link");
+    expect(screen.getByText(/^Upload a file here, or add a link/)).toBeInTheDocument();
+    click("Add a link");
     for (const label of ["Name", "Web address", "Signing page (optional)"]) expect(screen.getByLabelText(label)).not.toHaveAttribute("placeholder");
     click("Save link");
     expect(screen.getByText("Enter a name for the document.")).toBeInTheDocument();
@@ -340,6 +346,104 @@ describe("documents, notes and timeline", () => {
     await waitFor(() =>
       expect(last("documents:create")).toEqual({ transactionId: "t1", name: "Signed contract", url: "https://drive.example.com/1", category: "contract", externalSignUrl: undefined }),
     );
+  });
+
+  const pdf = (name = "Signed contract.pdf", size = 5) => new File([new Uint8Array(size)], name, { type: "application/pdf" });
+  const chooseFile = (file: File) => fireEvent.change(screen.getByLabelText("File"), { target: { files: [file] } });
+  const sent = (answer: () => Promise<Partial<Response>>) => {
+    const fetched = vi.fn(answer);
+    vi.stubGlobal("fetch", fetched);
+    return fetched;
+  };
+  const stored = async () => ({ ok: true, json: async () => ({ storageId: "s1" }) });
+
+  it("uploads a file: the limits are said first, its name is filled in, and it is kept on the deal", async () => {
+    const fetched = sent(stored);
+    await open();
+    tab(/Documents/);
+    click("Upload a file");
+    expect(screen.getByLabelText("File")).toHaveAccessibleDescription("One PDF, JPG or PNG, up to 20 MB. For a Word file, save it as a PDF first.");
+    click("Upload file");
+    expect(screen.getByText("Choose a file.")).toBeInTheDocument();
+    chooseFile(pdf());
+    expect(screen.queryByText("Choose a file.")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Signed contract");
+    // Another file, another name; a name they typed stays.
+    chooseFile(pdf("Offer.pdf"));
+    expect(screen.getByLabelText("Name")).toHaveValue("Offer");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Our offer" } });
+    const file = pdf();
+    chooseFile(file);
+    click("Upload file");
+    await waitFor(() => expect(last("documents:addFile")).toEqual({ transactionId: "t1", name: "Our offer", category: "contract", externalSignUrl: undefined, storageId: "s1" }));
+    expect(fetched).toHaveBeenCalledExactlyOnceWith("https://upload.test/1", { method: "POST", headers: { "Content-Type": "application/pdf" }, body: file });
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    expect(last("documents:create")).toBeUndefined();
+  });
+
+  it("sends nothing for a file that cannot be kept, and says why beside the box", async () => {
+    const fetched = sent(stored);
+    await open();
+    tab(/Documents/);
+    click("Upload a file");
+    chooseFile(new File(["x"], "offer.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Only PDF, JPG and PNG files can be kept here. Save a Word file as a PDF first, or add a link to it.");
+    chooseFile(pdf("big.pdf", 20 * 1024 * 1024 + 1));
+    expect(screen.getByRole("alert")).toHaveTextContent("That file is larger than 20 MB.");
+    click("Upload file");
+    expect(fetched).not.toHaveBeenCalled();
+    expect(state.calls).toEqual([]);
+  });
+
+  it("an upload that fails, or is refused, says why and keeps what was typed to try again", async () => {
+    sent(async () => { throw new TypeError("Failed to fetch"); });
+    await open();
+    tab(/Documents/);
+    click("Upload a file");
+    chooseFile(pdf());
+    click("Upload file");
+    expect(await screen.findByText("The file did not upload. Check your connection and try again.")).toBeInTheDocument();
+    expect(last("documents:addFile")).toBeUndefined();
+    sent(async () => ({ ok: false }));
+    click("Upload file");
+    await waitFor(() => expect(state.calls.filter((call) => call.name === "documents:generateUploadUrl")).toHaveLength(2));
+    expect(await screen.findByText("The file did not upload. Check your connection and try again.")).toBeInTheDocument();
+    sent(stored);
+    state.kept = { ok: false, message: "Deal not found. It may have been deleted." };
+    click("Upload file");
+    expect(await screen.findByText("Deal not found. It may have been deleted.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Signed contract");
+    expect(state.toast.error).not.toHaveBeenCalled();
+    state.kept = { ok: true };
+    click("Upload file");
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+  });
+
+  it("an uploaded file says so, and that deleting it is for good; someone who may only look can open it and nothing else", async () => {
+    state.documents = [{ _id: "d1", name: "Contract", url: "https://files.test/1", storageId: "s1", category: "contract", uploadedAt: day("2026-12-09T12:00:00Z") }];
+    await open();
+    tab(/Documents \(1\)/);
+    expect(screen.getByText(/^Contract · uploaded Dec 9, 2026$/)).toBeInTheDocument();
+    click("Delete the file Contract");
+    expect(screen.getByText("It was uploaded here, so it is deleted for good. This cannot be undone.")).toBeInTheDocument();
+    click("Delete file");
+    await waitFor(() => expect(last("documents:remove")).toEqual({ id: "d1" }));
+    cleanup();
+    state.role = "assistant";
+    await open();
+    tab(/Documents \(1\)/);
+    expect(screen.getByRole("link", { name: "Contract (opens in a new tab)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Upload a file|Add a link|Delete/ })).not.toBeInTheDocument();
+  });
+
+  it("a deal with the most there can be takes no more, either way, and says why", async () => {
+    state.documents = Array.from({ length: 200 }, (_, n) => ({ _id: `d${n}`, name: `${n}`, url: "https://a.com", category: "other", uploadedAt: 1 }));
+    await open();
+    tab(/Documents \(200\)/);
+    for (const name of ["Upload a file", "Add a link"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+      expect(screen.getByRole("button", { name })).toHaveAccessibleDescription("A deal holds 200 documents at most. Delete one you do not need first.");
+    }
   });
 
   it("names every link, says when one cannot be opened, and asks before deleting", async () => {

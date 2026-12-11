@@ -83,7 +83,7 @@ export function DealStatusCard({ deal, notTicked, canEdit }: { deal: Deal; notTi
                 ? `Do this once the sale has closed. It moves to your Closed list and nothing on it is called late any more.${
                     notTicked > 0 ? ` ${notTicked} checklist item${notTicked === 1 ? " is" : "s are"} not ticked.` : ""
                   } You can reopen it.`
-                : "It moves to your Canceled list and keeps its checklist, notes and document links. You can reopen it."}
+                : "It moves to your Canceled list and keeps its checklist, notes and documents. You can reopen it."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -110,12 +110,15 @@ export function DealStatusCard({ deal, notTicked, canEdit }: { deal: Deal; notTi
 export function DealDelete({
   deal,
   documentCount,
+  fileCount,
   onDeleting,
   onDeleted,
 }: {
   deal: Deal;
-  /** Undefined until the links are loaded: the question waits for the true number. */
+  /** Undefined until they are loaded: the question waits for the true number. */
   documentCount: number | undefined;
+  /** How many of them are files uploaded here, which are deleted too. */
+  fileCount: number;
   /** True as the delete starts, false if it was refused. The deal leaves the page before the answer comes back. */
   onDeleting: (deleting: boolean) => void;
   onDeleted: () => void;
@@ -135,8 +138,9 @@ export function DealDelete({
   }
 
   const goes = documentCount
-    ? `Its checklist, notes, timeline and ${documentCount} document link${documentCount === 1 ? "" : "s"}`
+    ? `Its checklist, notes, timeline and ${documentCount} document${documentCount === 1 ? "" : "s"}`
     : "Its checklist, notes and timeline";
+  const files = fileCount === 0 ? "" : fileCount === 1 ? " The file uploaded here is deleted too." : ` The ${fileCount} files uploaded here are deleted too.`;
   const instead =
     deal.status === "canceled"
       ? "Canceled deals stay on your list, so you can also leave it as it is."
@@ -159,7 +163,7 @@ export function DealDelete({
           <AlertDialogHeader>
             <AlertDialogTitle className="min-w-0 max-w-full break-words">Delete &ldquo;{deal.propertyAddress}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              {goes} go with it. This cannot be undone. {instead}
+              {goes} go with it.{files} This cannot be undone. {instead}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

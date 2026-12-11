@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
-import { FileText, Plus, Trash2 } from "lucide-react";
+import { FileText, Plus, Trash2, Upload } from "lucide-react";
 import { useRun } from "@/hooks/use-run";
 import {
   AlertDialog,
@@ -21,7 +21,16 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { notDone } from "@/lib/deal-words";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
-import { DEAL_LIMITS, DEAL_MESSAGES, dealLink, DOCUMENTS_MAX } from "../../../convex/lib/deals";
+import {
+  DEAL_LIMITS,
+  DEAL_MESSAGES,
+  dealLink,
+  DOCUMENT_FILE_ACCEPT,
+  DOCUMENT_FILE_MB,
+  documentFileProblem,
+  documentFileType,
+  DOCUMENTS_MAX,
+} from "../../../convex/lib/deals";
 
 type DealDocument = Doc<"transactionDocuments">;
 type Kind = DealDocument["category"];
@@ -37,11 +46,26 @@ const KINDS: Record<Kind, string> = {
   other: "Other",
 };
 
-const EMPTY = { name: "", url: "", kind: "contract" as Kind, sign: "" };
+/** `way`: a file to upload, or a link to one kept somewhere else. */
+const EMPTY = { way: "link" as "file" | "link", file: null as File | null, name: "", url: "", kind: "contract" as Kind, sign: "" };
 type Box = "name" | "url" | "sign";
+const BOXES = ["file", "name", "url", "sign"] as const;
 const LINK = "font-medium text-primary underline underline-offset-2";
 
-/** Links to a deal's documents, wherever the agent keeps them. Nothing is uploaded here. */
+/** "Signed contract.pdf" as a name to start from. */
+const nameOf = (file: File) => file.name.replace(/\.[^.]+$/, "").trim().slice(0, DEAL_LIMITS.documentName);
+
+/** Send a file to storage. Its id there, or null when it did not arrive. */
+async function send(address: string, file: File): Promise<Id<"_storage"> | null> {
+  try {
+    const response = await fetch(address, { method: "POST", headers: { "Content-Type": documentFileType(file.name, file.type) }, body: file });
+    return response.ok ? ((await response.json()) as { storageId: Id<"_storage"> }).storageId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A deal's documents: files uploaded here, and links to ones the agent keeps somewhere else. */
 export function DealDocuments({
   dealId,
   documents,
@@ -52,39 +76,61 @@ export function DealDocuments({
   canEdit: boolean;
 }) {
   const create = useMutation(api.documents.create);
+  const generateUploadUrl = useMutation(api.documents.generateUploadUrl);
+  const addFile = useMutation(api.documents.addFile);
   const removeDocument = useMutation(api.documents.remove);
   const { busy, run } = useRun();
   const [form, setForm] = useState<typeof EMPTY | null>(null);
-  const [problems, setProblems] = useState<Partial<Record<Box, string>>>({});
+  const [problems, setProblems] = useState<Partial<Record<(typeof BOXES)[number], string>>>({});
   const [removing, setRemoving] = useState<DealDocument | null>(null);
   const full = documents !== undefined && documents.length >= DOCUMENTS_MAX;
+
+  const fileProblem = (file: File | null) =>
+    file ? documentFileProblem(documentFileType(file.name, file.type), file.size) : DEAL_MESSAGES.fileMissing;
+
+  function open(way: "file" | "link") {
+    setProblems({});
+    setForm({ ...EMPTY, way });
+  }
+
+  function choose(file: File | null) {
+    const problem = file && fileProblem(file);
+    setProblems((current) => ({ ...current, file: problem || undefined, ...(file ? { name: undefined } : {}) }));
+    // The file's own name, unless they have typed another.
+    setForm((current) =>
+      current ? { ...current, file, name: file && (!current.name.trim() || (current.file && current.name === nameOf(current.file))) ? nameOf(file) : current.name } : current,
+    );
+  }
 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!form) return;
+    const { file } = form;
+    const badFile = form.way === "file" ? fileProblem(file) : null;
     const wrong: typeof problems = {
       ...(form.name.trim() ? {} : { name: DEAL_MESSAGES.documentNameMissing }),
-      ...(dealLink(form.url) ? {} : { url: DEAL_MESSAGES.link }),
+      ...(badFile ? { file: badFile } : {}),
+      ...(form.way === "file" || dealLink(form.url) ? {} : { url: DEAL_MESSAGES.link }),
       ...(!form.sign.trim() || dealLink(form.sign) ? {} : { sign: "Paste the signing page's web address, or leave this empty." }),
     };
     setProblems(wrong);
-    const first = (["name", "url", "sign"] as const).find((box) => wrong[box]);
+    const first = BOXES.find((box) => wrong[box]);
     if (first) {
       document.getElementById(`document-${first}`)?.focus();
       return;
     }
-    const saved = await run(
-      () =>
-        create({
-          transactionId: dealId,
-          name: form.name,
-          url: form.url,
-          category: form.kind,
-          externalSignUrl: form.sign.trim() || undefined,
-        }),
-      notDone("The link was not saved."),
-    );
-    if (saved) setForm(null);
+    const typed = { transactionId: dealId, name: form.name, category: form.kind, externalSignUrl: form.sign.trim() || undefined };
+    if (!file) {
+      if (await run(() => create({ ...typed, url: form.url }), notDone("The link was not saved."))) setForm(null);
+      return;
+    }
+    await run(async () => {
+      const storageId = await send(await generateUploadUrl({}), file);
+      const kept = storageId ? await addFile({ ...typed, storageId }) : { ok: false as const, message: DEAL_MESSAGES.fileNotThere };
+      // Beside the box, and what was typed stays, to try again.
+      if (kept.ok) setForm(null);
+      else setProblems({ file: kept.message });
+    }, notDone("The file was not kept."));
   }
 
   const box = (name: Box, label: string, hint: string) => (
@@ -114,18 +160,18 @@ export function DealDocuments({
   return (
     <div className="space-y-4">
       <p className="max-w-xl text-sm text-muted-foreground">
-        Links to this deal&rsquo;s documents, wherever you keep them: Google Drive, Dropbox, your signing service. The files
-        stay there; only the link is kept here.
+        Upload a file here, or add a link to one you keep somewhere else, like Google Drive, Dropbox or your signing
+        service.
       </p>
 
       {documents === undefined ? (
         <p role="status" className="text-sm text-muted-foreground">
-          Loading the links…
+          Loading the documents…
         </p>
       ) : documents.length === 0 ? (
-        <p className="py-2 text-sm text-muted-foreground">No document links yet.</p>
+        <p className="py-2 text-sm text-muted-foreground">No documents yet.</p>
       ) : (
-        <ul aria-label="Document links" className="space-y-2">
+        <ul aria-label="Documents" className="space-y-2">
           {documents.map((doc) => (
             <li key={doc._id} className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3">
               <FileText className="mt-0.5 h-5 w-5 shrink-0 text-gold-deep" strokeWidth={1.5} aria-hidden="true" />
@@ -138,12 +184,14 @@ export function DealDocuments({
                   <p className="break-words font-medium">{doc.name}</p>
                 )}
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {KINDS[doc.category]} · added{" "}
+                  {KINDS[doc.category]} · {doc.storageId ? "uploaded" : "link added"}{" "}
                   {new Date(doc.uploadedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                 </p>
                 {doc.url ? null : (
                   <p className="mt-1 text-xs text-error">
-                    This link cannot be opened.{canEdit ? " Delete it, then add it again with its web address." : ""}
+                    {doc.storageId
+                      ? `This file cannot be opened.${canEdit ? " Delete it, then upload it again." : ""}`
+                      : `This link cannot be opened.${canEdit ? " Delete it, then add it again with its web address." : ""}`}
                   </p>
                 )}
                 {doc.externalSignUrl ? (
@@ -153,7 +201,7 @@ export function DealDocuments({
                 ) : null}
               </div>
               {canEdit ? (
-                <Button type="button" variant="ghost" size="sm" aria-label={`Delete the link to ${doc.name}`} onClick={() => setRemoving(doc)}>
+                <Button type="button" variant="ghost" size="sm" aria-label={`Delete the ${doc.storageId ? "file" : "link to"} ${doc.name}`} onClick={() => setRemoving(doc)}>
                   <Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 </Button>
               ) : null}
@@ -165,11 +213,34 @@ export function DealDocuments({
       {!canEdit ? null : form ? (
         <form
           onSubmit={(event) => void save(event)}
-          aria-label="Add a document link"
+          aria-label={form.way === "file" ? "Upload a document" : "Add a document link"}
           className="space-y-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]"
         >
+          {form.way === "file" ? (
+            <div>
+              <Label htmlFor="document-file">File</Label>
+              <input
+                id="document-file"
+                type="file"
+                accept={DOCUMENT_FILE_ACCEPT}
+                disabled={busy}
+                className="mt-1.5 block w-full text-sm text-muted-foreground file:mr-4 file:h-10 file:cursor-pointer file:rounded-lg file:border file:border-solid file:border-input file:bg-paper file:px-4 file:text-sm file:font-medium file:text-foreground file:transition-colors hover:file:border-gold/60"
+                onChange={(event) => choose(event.target.files?.[0] ?? null)}
+                aria-invalid={problems.file ? true : undefined}
+                aria-describedby={`${problems.file ? "document-file-problem " : ""}document-file-hint`}
+              />
+              {problems.file ? (
+                <p id="document-file-problem" role="alert" className="mt-1.5 text-sm text-error">
+                  {problems.file}
+                </p>
+              ) : null}
+              <p id="document-file-hint" className="mt-1.5 text-xs text-muted-foreground">
+                One PDF, JPG or PNG, up to {DOCUMENT_FILE_MB} MB. For a Word file, save it as a PDF first.
+              </p>
+            </div>
+          ) : null}
           {box("name", "Name", "For example: Signed contract")}
-          {box("url", "Web address", "In Google Drive or Dropbox, choose Share, copy the link and paste it here.")}
+          {form.way === "link" ? box("url", "Web address", "In Google Drive or Dropbox, choose Share, copy the link and paste it here.") : null}
           <div>
             <Label htmlFor="document-kind">Kind</Label>
             <NativeSelect
@@ -188,7 +259,7 @@ export function DealDocuments({
           {box("sign", "Signing page (optional)", "If it still has to be signed, paste the link from your signing service.")}
           <div className="flex flex-wrap gap-3">
             <Button type="submit" disabled={busy}>
-              {busy ? "Saving…" : "Save link"}
+              {form.way === "file" ? (busy ? "Uploading…" : "Upload file") : busy ? "Saving…" : "Save link"}
             </Button>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setForm(null)}>
               Cancel
@@ -197,18 +268,14 @@ export function DealDocuments({
         </form>
       ) : (
         <div>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={full}
-            aria-describedby={full ? "documents-full" : undefined}
-            onClick={() => {
-              setProblems({});
-              setForm(EMPTY);
-            }}
-          >
-            <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Add a document link
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button type="button" variant="outline" disabled={full} aria-describedby={full ? "documents-full" : undefined} onClick={() => open("file")}>
+              <Upload className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Upload a file
+            </Button>
+            <Button type="button" variant="outline" disabled={full} aria-describedby={full ? "documents-full" : undefined} onClick={() => open("link")}>
+              <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Add a link
+            </Button>
+          </div>
           {full ? (
             <p id="documents-full" className="mt-1.5 text-sm text-muted-foreground">
               {DEAL_MESSAGES.documentsFull}
@@ -220,10 +287,10 @@ export function DealDocuments({
       <AlertDialog open={removing !== null} onOpenChange={(open) => (open || busy ? undefined : setRemoving(null))}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="min-w-0 max-w-full break-words">Delete the link to &ldquo;{removing?.name}&rdquo;?</AlertDialogTitle>
+            <AlertDialogTitle className="min-w-0 max-w-full break-words">Delete the {removing?.storageId ? "file" : "link to"} &ldquo;{removing?.name}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
               {removing?.storageId
-                ? "Its file was uploaded here, so the file is deleted too. This cannot be undone."
+                ? "It was uploaded here, so it is deleted for good. This cannot be undone."
                 : "Only the link goes. The document stays where you keep it."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -237,10 +304,10 @@ export function DealDocuments({
               onClick={(event) => {
                 event.preventDefault();
                 if (!removing) return;
-                void run(() => removeDocument({ id: removing._id }), notDone("The link was not deleted.")).then(() => setRemoving(null));
+                void run(() => removeDocument({ id: removing._id }), notDone(`The ${removing.storageId ? "file" : "link"} was not deleted.`)).then(() => setRemoving(null));
               }}
             >
-              {busy ? "Deleting…" : "Delete link"}
+              {busy ? "Deleting…" : removing?.storageId ? "Delete file" : "Delete link"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
