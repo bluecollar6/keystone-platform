@@ -18,7 +18,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref);
     if (name === "templates:list") return { templates, full: false, usedInComplete: true };
-    if (name === "organizations:getCurrent") return { ownerId: "owner" };
+    if (name === "organizations:getCurrent") return { _id: "o1", ownerId: "owner" };
     if (name === "users:getCurrent") return { role: "owner" };
     if (name === "campaigns:sendingProblems") return [];
     return state.campaigns;

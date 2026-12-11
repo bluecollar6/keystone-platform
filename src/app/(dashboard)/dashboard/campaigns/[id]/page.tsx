@@ -44,10 +44,18 @@ function goToAddPeople() {
 export default function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const campaign = useAuthedQuery(api.campaigns.get, { id: id as Id<"dripCampaigns"> }) as Doc<"dripCampaigns"> | null | undefined;
-  const access = useEditAccess();
+  const campaignNow = useAuthedQuery(api.campaigns.get, { id: id as Id<"dripCampaigns"> }) as Doc<"dripCampaigns"> | null | undefined;
+  const accessNow = useEditAccess();
   const problems = useSendingProblems();
-  const people = useAuthedQuery(api.enrollments.people, { campaignId: id as Id<"dripCampaigns"> }) as People | null | undefined;
+  const peopleNow = useAuthedQuery(api.enrollments.people, { campaignId: id as Id<"dripCampaigns"> }) as People | null | undefined;
+  // Once open, the page stays while the sign-in is being checked again: what is changed in its form is not saved yet.
+  // The people stay with it, so a save still asks before it changes what they get.
+  const [known, setKnown] = useState({ id, campaign: campaignNow, access: accessNow, people: peopleNow });
+  const before = known.id === id ? known : undefined;
+  const campaign = campaignNow === undefined ? before?.campaign : campaignNow;
+  const access = accessNow ?? before?.access;
+  const people = peopleNow === undefined ? before?.people : peopleNow;
+  if (known.id !== id || known.campaign !== campaign || known.access !== access || known.people !== people) setKnown({ id, campaign, access, people });
   const setOn = useMutation(api.campaigns.toggleActive);
   const removeCampaign = useMutation(api.campaigns.remove);
   const [asking, setAsking] = useState<"on" | "delete" | null>(null);

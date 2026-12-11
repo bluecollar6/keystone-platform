@@ -134,9 +134,12 @@ function TemplateLinks({
  * wait before each), with the same checks the server makes. Leaving with changes not saved asks first; one not made
  * yet is kept in the tab instead, so the agent can go off to write a template and find it as it was. A save made
  * elsewhere is shown or said as on templates. Someone who may not edit sees the emails, read only.
+ *
+ * What is changed while a save is on its way stays in the form, not saved yet. A new campaign then goes on here as the
+ * one it made (nothing is kept in the tab any more, so leaving asks), and its page opens once everything is saved.
  */
 export function CampaignForm({
-  campaign,
+  campaign: given,
   canEdit,
   partWay,
   rows: personRows,
@@ -161,43 +164,64 @@ export function CampaignForm({
   draftFor?: string;
 }) {
   const router = useRouter();
+  const [madeId, setMadeId] = useState<Id<"dripCampaigns"> | null>(null);
+  const madeHere = useAuthedQuery(api.campaigns.get, madeId ? { id: madeId } : "skip") as SavedCampaign | null | undefined;
+  const campaign = madeId ? (madeHere ?? undefined) : given;
   const create = useMutation(api.campaigns.create);
   const update = useMutation(api.campaigns.update);
   const listed = useAuthedQuery(api.templates.list, {}) as { templates: TemplateChoice[] } | undefined;
   const templates = listed?.templates;
   const editing = campaign !== undefined;
 
-  const [loaded, setLoaded] = useState<Copy>(() => copyOf(campaign));
+  const [loaded, setLoaded] = useState<Copy>(() => copyOf(given));
   const [form, setForm] = useState<Copy>(() => {
     const draft = draftFor ? readCampaignDraft(draftFor) : null;
-    return draft ? fromDraft(draft) : copyOf(campaign);
+    return draft ? fromDraft(draft) : copyOf(given);
   });
   const [tried, setTried] = useState(false);
   /** Just saved, and nothing changed since: what that did to people already waiting. */
   const [saved, setSaved] = useState<{ rewaited: boolean } | null>(null);
   const [reading, setReading] = useState<TemplateChoice | null>(null);
   const [saving, setSaving] = useState(false);
-  // Set at once, where `saving` waits for the next drawing: two quick presses make one campaign. Not let go once one is
-  // made: this page stays on the screen until the campaign's own has loaded.
+  // Set at once, where `saving` waits for the next drawing: two quick presses make one campaign.
   const working = useRef(false);
   const [error, setError] = useState("");
   const nextKey = useRef(1000);
   const changed = asText(form) !== asText(loaded);
+  // A new one was saved: its own page opens when nothing was changed while that was on its way. This page then stays on
+  // the screen until it has loaded, and nothing can be changed or saved in it.
+  const [opening, setOpening] = useState(false);
+  // How many changes have been made here: a save sees whether there were any while it was on its way.
+  const edits = useRef(0);
+  const edit = (change: (now: Copy) => Copy) => {
+    edits.current += 1;
+    setForm(change);
+    // Still changing after a save: only the next save leads away.
+    setOpening(false);
+  };
+  const leaving = opening && madeId !== null && !changed && !saving;
+  useEffect(() => {
+    if (leaving) router.push(`${LIST}/${madeId}`);
+  }, [leaving, madeId, router]);
+  // Until the campaign just made has come back, a save would make a second one.
+  const busy = saving || leaving || (madeId !== null && madeHere === undefined);
 
   // Saved somewhere else since it was opened: shown at once with nothing changed here; said, with changes here.
   const server = copyOf(campaign);
-  const savedElsewhere = editing && !saving && asText(server) !== asText(loaded);
+  const savedElsewhere = editing && !busy && asText(server) !== asText(loaded);
   if (savedElsewhere && !changed) {
     setLoaded(server);
     setForm(server);
   }
-  // One not made yet is kept in the tab, through a reload too, so nothing is lost and nothing is asked.
-  const leaveWarning = useLeaveWarning(changed && editing, "What you changed in this campaign is lost if you leave now.");
+  // One not made yet is kept in the tab, through a reload too, so nothing is lost and nothing is asked. Once made it is
+  // not: New campaign would open filled in with it, and make a second one.
+  const toKeep = madeId === null;
+  const leaveWarning = useLeaveWarning(changed && (editing || !toKeep), "What you changed in this campaign is lost if you leave now.");
   useEffect(() => {
     if (!draftFor) return;
-    if (changed) writeCampaignDraft(draftFor, { name: form.name, rows: form.rows.map(({ templateId, delay }) => ({ templateId, delay })) });
+    if (changed && toKeep) writeCampaignDraft(draftFor, { name: form.name, rows: form.rows.map(({ templateId, delay }) => ({ templateId, delay })) });
     else clearCampaignDraft(draftFor);
-  }, [draftFor, changed, form]);
+  }, [draftFor, changed, toKeep, form]);
 
   const byId = (id: string) => templates?.find((template) => template._id === id);
   const nameProblem = campaignNameProblem(form.name);
@@ -221,11 +245,11 @@ export function CampaignForm({
   const only = dated.length === 1 ? dated[0] : null;
   const dateOf = (n: number) => only?.dates.find((one) => one.email === n)?.date;
   /** Where "Write a template" and "Edit" come back to. */
-  const back = `?campaign=${campaign?._id ?? "new"}`;
+  const back = `?campaign=${campaign?._id ?? madeId ?? "new"}`;
 
-  const setRows = (rows: Row[]) => setForm((now) => ({ ...now, rows }));
+  const setRows = (rows: Row[]) => edit((now) => ({ ...now, rows }));
   const setRow = (key: number, change: Partial<Row>) =>
-    setForm((now) => ({ ...now, rows: now.rows.map((row) => (row.key === key ? { ...row, ...change } : row)) }));
+    edit((now) => ({ ...now, rows: now.rows.map((row) => (row.key === key ? { ...row, ...change } : row)) }));
   const move = (at: number, by: -1 | 1) => {
     const rows = [...form.rows];
     [rows[at], rows[at + by]] = [rows[at + by], rows[at]];
@@ -237,17 +261,17 @@ export function CampaignForm({
   };
   const startOver = () => {
     const typed = form;
-    setForm(copyOf(undefined));
+    edit(() => copyOf(undefined));
     setTried(false);
     setError("");
-    toast.success("Cleared.", { action: { label: "Undo", onClick: () => setForm(typed) } });
+    toast.success("Cleared.", { action: { label: "Undo", onClick: () => edit(() => typed) } });
   };
 
   function submit(event: FormEvent) {
     event.preventDefault();
     setTried(true);
     setError("");
-    if (anyProblem) return;
+    if (busy || anyProblem) return;
     if (campaign && partWay && partWay.people > 0 && reshapes(campaign.steps, form.rows)) {
       setConfirmingReshape(true);
       return;
@@ -259,9 +283,19 @@ export function CampaignForm({
     setConfirmingReshape(false);
     if (working.current) return;
     working.current = true;
-    let leaving = false;
     const sent = form;
+    const before = edits.current;
     const rewaited = rewaiting;
+    /** The saved ones are what to compare with now; what was changed while they saved is kept, as not saved yet. */
+    const keep = () => {
+      const stored = { name: sent.name.trim(), rows: sent.rows.map((row) => ({ ...row, wasText: false })) };
+      const were = new Set(sent.rows.map((row) => row.key));
+      setLoaded(stored);
+      setForm((now) => ({
+        name: now.name === sent.name ? stored.name : now.name,
+        rows: now.rows.map((row) => (were.has(row.key) ? { ...row, wasText: false } : row)),
+      }));
+    };
     setSaving(true);
     try {
       if (campaign) {
@@ -272,25 +306,25 @@ export function CampaignForm({
           // Based on the saved version on screen now: if another save lands first, the server refuses this one.
           basedOn: campaignVersion(campaign),
         });
-        const stored = { name: sent.name.trim(), rows: sent.rows.map((row) => ({ ...row, wasText: false })) };
-        setLoaded(stored);
-        setForm(stored);
+        keep();
         setSaved({ rewaited });
-        toast.success("Campaign saved");
+        toast.success(edits.current === before ? "Campaign saved" : "Campaign saved. What you changed since is not saved yet.");
       } else {
         const id = await create({ name: sent.name, steps: toSteps(sent.rows) });
-        setLoaded(sent);
-        toast.success("Campaign made. Next: add people, then turn it on.");
-        leaving = true;
-        router.push(`${LIST}/${id}`);
+        // Here too, for when this page was left before the answer came.
+        if (draftFor) clearCampaignDraft(draftFor);
+        keep();
+        setMadeId(id);
+        toast.success(
+          edits.current === before ? "Campaign made. Next: add people, then turn it on." : "Campaign made. What you changed since is not saved yet.",
+        );
       }
+      if (!given && edits.current === before) setOpening(true);
     } catch (cause) {
       setError(serverMessage(cause, "The campaign could not be saved. Try again."));
     } finally {
-      if (!leaving) {
-        working.current = false;
-        setSaving(false);
-      }
+      working.current = false;
+      setSaving(false);
     }
   }
 
@@ -319,6 +353,8 @@ export function CampaignForm({
     );
   }
 
+  /** A new one is being made, or its page is on its way. Saving it again from here is only a save. */
+  const making = busy && !given && !(saving && editing);
   const noTemplates = templates !== undefined && templates.length === 0;
   const full = form.rows.length >= CAMPAIGN_LIMITS.steps;
   const addReason = noTemplates
@@ -346,12 +382,12 @@ export function CampaignForm({
           </Button>
         </div>
       ) : null}
-      <div className="space-y-1.5">
+      <div className="space-y-1.5" inert={leaving}>
         <Label htmlFor="campaign-name">Name</Label>
         <Input
           id="campaign-name"
           value={form.name}
-          onChange={(event) => setForm((now) => ({ ...now, name: event.target.value }))}
+          onChange={(event) => edit((now) => ({ ...now, name: event.target.value }))}
           aria-invalid={tried && nameProblem ? true : undefined}
           aria-describedby={["campaign-name-example", tried && nameProblem ? "campaign-name-problem" : ""].filter(Boolean).join(" ")}
         />
@@ -365,7 +401,7 @@ export function CampaignForm({
         ) : null}
       </div>
 
-      <fieldset className="space-y-3">
+      <fieldset className="space-y-3" inert={leaving}>
         <legend className="text-sm font-medium">Emails</legend>
         <p className="text-xs text-muted-foreground">
           Each email is one of your templates. The first waits from when a person is added; each one after waits from the
@@ -501,19 +537,19 @@ export function CampaignForm({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={saving}>
-          {saving ? (editing ? "Saving…" : "Making…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save campaign") : "Make campaign"}
+        <Button type="submit" disabled={busy}>
+          {busy ? (making ? "Making…" : "Saving…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save campaign") : "Make campaign"}
         </Button>
-        {!editing && changed ? (
+        {!editing && !busy && changed ? (
           <Button type="button" variant="ghost" onClick={startOver}>
             Start over
           </Button>
         ) : null}
         <span role="status" className="text-sm text-muted-foreground">
-          {saving && !editing
+          {making
             ? "Making your campaign. It opens by itself; this can take a moment."
             : changed
-            ? editing
+            ? editing || !toKeep
               ? "Not saved yet."
               : "Not made yet. It is kept in this tab while you look around or write a template."
             : saved

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useUser } from "@clerk/nextjs";
 import { ArrowLeft } from "lucide-react";
@@ -12,9 +13,15 @@ import { CampaignSendingNotice } from "@/components/dashboard/campaign-sending-n
 import { campaignDraftOwner } from "@/lib/campaign-drafts";
 
 export default function NewCampaignPage() {
-  const access = useEditAccess();
+  const accessNow = useEditAccess();
   const { user } = useUser();
   const org = useAuthedQuery(api.organizations.getCurrent, {}) as Doc<"organizations"> | null | undefined;
+  const orgIdNow = org === undefined ? undefined : (org?._id ?? null);
+  // Once open, the form stays while the sign-in is being checked again: one just made is not kept in the tab.
+  const [known, setKnown] = useState({ access: accessNow, orgId: orgIdNow });
+  const access = accessNow ?? known.access;
+  const orgId = orgIdNow === undefined ? known.orgId : orgIdNow;
+  if (known.access !== access || known.orgId !== orgId) setKnown({ access, orgId });
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Link href="/dashboard/campaigns" className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary">
@@ -29,12 +36,12 @@ export default function NewCampaignPage() {
         </p>
       </div>
       <CampaignSendingNotice />
-      {access === undefined || !user || org === undefined ? (
+      {access === undefined || !user || orgId === undefined ? (
         <p role="status" className="text-sm text-muted-foreground">
           Loading…
         </p>
-      ) : access && org ? (
-        <CampaignForm key={org._id} canEdit draftFor={campaignDraftOwner(user.id, org._id)} />
+      ) : access && orgId ? (
+        <CampaignForm key={orgId} canEdit draftFor={campaignDraftOwner(user.id, orgId)} />
       ) : (
         <p className="text-sm text-muted-foreground">Only people who can edit can change campaigns.</p>
       )}
