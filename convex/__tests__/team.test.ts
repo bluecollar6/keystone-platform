@@ -5,7 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { LOOK_ONLY_READ } from "../brandWebsite";
 import { BRAND_READS_PER_HOUR } from "../lib/brandWebsite";
 import { INVITE_DAYS, OWNS_THE_MOST, REFUSAL_WORDS, TEAM_INVITES_MAX, TEAM_WORDS, WORKSPACES_OWNED_MAX, roleFor } from "../lib/team";
-import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
+import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 /** Who may do what in a workspace: what Clerk's events do to people's roles, and the Team page's reads and changes. */
 
@@ -355,6 +355,21 @@ it("a person is told which of their own other workspaces they never finished set
   await createTestOrg(t, { clerkOrgId: "org_later", ownerId: "user_agent", subdomain: "later" });
   expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual(["org_later"]);
   await expect(t.query(api.organizations.unfinishedWorkspaces, {})).rejects.toThrow("Not authenticated");
+});
+
+it("a workspace that holds a contact or a house is in use, not one to finish", async () => {
+  const { t, agent, orgA } = await team();
+  const add = (name: string) => createTestOrg(t, { clerkOrgId: `org_${name}`, ownerId: "user_agent", subdomain: name });
+  const [withContact, withHouse] = [await add("people"), await add("houses")];
+  await add("empty");
+  // What the workspace they work in holds says nothing about their own.
+  await createTestContact(t, orgA, { primaryName: "Ana", primaryEmail: "ana@example.test" });
+  expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual(["org_people", "org_houses", "org_empty"]);
+  await createTestContact(t, withContact, { primaryName: "Bo", primaryEmail: "bo@example.test" });
+  await t.run((ctx) =>
+    ctx.db.insert("properties", { organizationId: withHouse, address: "48 Heron Lane", stage: "live", stageChangedAt: 1, photoCount: 0, photosReadCount: 0, createdAt: 1 } as never),
+  );
+  expect(await agent.query(api.organizations.unfinishedWorkspaces, {})).toEqual(["org_empty"]);
 });
 
 it("a sign-up message sent again for someone in two workspaces is accepted and changes nothing", async () => {

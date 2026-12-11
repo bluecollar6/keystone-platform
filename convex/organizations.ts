@@ -97,7 +97,8 @@ export const canStartWorkspace = query({
 
 /**
  * The other workspaces this person owns and never finished setting up, as the sign-in service's ids, oldest first:
- * Settings, Team offers to finish one before starting another.
+ * Settings, Team offers to finish one before starting another. One that holds a contact or a house is in use, whether
+ * or not its first steps were finished: it is not offered as something to finish.
  */
 export const unfinishedWorkspaces = query({
   args: {},
@@ -109,9 +110,14 @@ export const unfinishedWorkspaces = query({
       .withIndex("by_ownerId", (q) => q.eq("ownerId", identity.subject))
       // Wider than anyone can own now: some were made before there was a most, and finished or cancelled ones count.
       .take(10 * WORKSPACES_OWNED_MAX);
-    return owned
-      .filter((one) => one._id !== org._id && one.status !== "canceled" && one.onboardingCompletedAt === undefined)
-      .map((one) => one.clerkOrgId);
+    const unfinished: string[] = [];
+    for (const one of owned) {
+      if (one._id === org._id || one.status === "canceled" || one.onboardingCompletedAt !== undefined) continue;
+      const contact = await ctx.db.query("contacts").withIndex("by_organizationId", (q) => q.eq("organizationId", one._id)).first();
+      const house = contact ?? (await ctx.db.query("properties").withIndex("by_organizationId", (q) => q.eq("organizationId", one._id)).first());
+      if (!house) unfinished.push(one.clerkOrgId);
+    }
+    return unfinished;
   },
 });
 
