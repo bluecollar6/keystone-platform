@@ -21,7 +21,7 @@ const state = vi.hoisted(() => ({
   held: [] as unknown[],
   /** Whether the sign-in service has loaded at all. */
   loaded: true,
-  openPage: vi.fn(),
+  reloadPage: vi.fn(),
 }));
 // Clerk's list hook is left out on purpose: offline it cannot be told from "none", so the screen must not use it.
 vi.mock("@clerk/nextjs", () => {
@@ -41,7 +41,7 @@ vi.mock("@clerk/nextjs", () => {
     useClerk: () => clerk,
   };
 });
-vi.mock("@/lib/open-page", () => ({ openPage: state.openPage }));
+vi.mock("@/lib/open-page", () => ({ reloadPage: state.reloadPage }));
 const router = { replace: state.replace };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => state.path }));
 vi.mock("convex/react", () => ({ useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }), useQuery: () => state.org }));
@@ -61,7 +61,7 @@ function later(...data: unknown[]) {
 
 beforeEach(() => {
   Object.assign(state, { orgId: null, path: "/dashboard", org: null, memberships: answers(), invitations: answers(), loaded: true, asked: 0, userId: "user_me", held: [] });
-  state.openPage.mockReset();
+  state.reloadPage.mockReset();
   state.setActive.mockReset().mockResolvedValue(undefined);
   state.replace.mockReset();
 });
@@ -187,7 +187,7 @@ it("an owner whose browser is offline is never sent to make a new one: it says i
   expect(screen.getByRole("status")).toHaveTextContent("Loading your workspace…");
   await act(async () => undefined);
   expect(state.asked).toBe(2);
-  expect(state.openPage).not.toHaveBeenCalled();
+  expect(state.reloadPage).not.toHaveBeenCalled();
   expect(state.setActive).toHaveBeenCalledWith({ organization: "org_a" });
   expect(state.replace).not.toHaveBeenCalled();
 });
@@ -248,7 +248,6 @@ it.each([["their workspaces never come", true], ["the sign-in service itself nev
     vi.useFakeTimers();
     const slow = later(member("org_a", "Reyes Realty"));
     Object.assign(state, { loaded, memberships: slow.ask });
-    window.history.replaceState(null, "", "/dashboard/contacts?tag=Buyer");
     const { rerender } = await show();
     await after(9_000);
     expect(screen.getByRole("status")).toHaveTextContent("Loading your workspace…");
@@ -256,7 +255,7 @@ it.each([["their workspaces never come", true], ["the sign-in service itself nev
     expect(screen.getByRole("alert")).toHaveTextContent(COULD_NOT);
     expect(button("Start a new workspace")).toBeNull();
     fireEvent.click(button("Try again")!);
-    expect(state.openPage).toHaveBeenCalledWith("/dashboard/contacts?tag=Buyer");
+    expect(state.reloadPage).toHaveBeenCalledTimes(1);
     // The answer still comes: it is used.
     state.loaded = true;
     rerender(guard());
@@ -307,11 +306,22 @@ it("the invitations can be asked for again beside that line; one that is there c
 it("when the invitations never came, trying again loads the page afresh", async () => {
   vi.useFakeTimers();
   Object.assign(state, { memberships: answers(member("org_a", "Reyes Realty")), invitations: never });
-  window.history.replaceState(null, "", "/dashboard/contacts?tag=Buyer");
   await show();
   await after(10_000);
   fireEvent.click(button("Try again")!);
-  expect(state.openPage).toHaveBeenCalledWith("/dashboard/contacts?tag=Buyer");
+  expect(state.reloadPage).toHaveBeenCalledTimes(1);
+});
+
+it("invitations that fail before the workspaces have answered raise no alarm while those are still waited for", async () => {
+  vi.useFakeTimers();
+  const slow = later(member("org_a", "Reyes Realty"));
+  Object.assign(state, { memberships: slow.ask, invitations: offline });
+  await show();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("Loading your workspace…");
+  await slow.come();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(button("Open Reyes Realty")).toBeInTheDocument();
 });
 
 it("opening failed, then tried again with nothing to join: their workspace opens, and the page is not left loading", async () => {

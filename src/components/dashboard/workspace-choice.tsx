@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useClerk, useUser } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
-import { openPage } from "@/lib/open-page";
+import { reloadPage } from "@/lib/open-page";
 
 /** How long the sign-in service is waited for before the person is given a way on. */
 const ANSWER_MS = 10_000;
@@ -81,7 +81,8 @@ export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpe
   const started = useRef(false);
   const joined = useRef(new Set<string>());
 
-  const failed = mine === "failed" || invited === "failed";
+  // The invitations alone failing says nothing until their workspaces have answered: those are still waited for.
+  const failed = mine === "failed" || (invited === "failed" && mine !== null);
   const ready = Array.isArray(mine) && Array.isArray(invited);
   const nothing = none(mine) && none(invited);
   const [first] = rows(mine);
@@ -128,7 +129,7 @@ export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpe
   // After a failure it is asked again. With no answer at all that would only wait behind the same question, so the
   // page is loaded afresh, at the address it has.
   const again = () => {
-    if (!failed) return openPage(window.location.pathname + window.location.search);
+    if (!failed) return reloadPage();
     // As if just arrived: what they pressed before, and what came of it, no longer decides.
     started.current = false;
     setProblem("");
