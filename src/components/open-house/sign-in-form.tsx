@@ -321,12 +321,16 @@ function PersonForm({
     setSending(false);
   }
 
+  // While it is being sent nothing on the form can change: what they see there is what was sent, above all what they
+  // agreed to. The words can still be read and keep the cursor; a tick box would take a click in a switched-off group,
+  // so each is switched off itself.
   /** On a shared tablet the browser must neither offer nor keep what anyone typed; on their own phone it may help. */
   const fills = (what: string): ComponentProps<"input"> =>
     tablet ? { autoComplete: "off", autoCorrect: "off", spellCheck: false } : { autoComplete: what };
   const box = (name: SignInBox, hint?: string) => ({
     id: `visitor-${name}`,
     value: form[name],
+    readOnly: sending,
     className: "mt-1.5 h-12 text-base md:text-base",
     "aria-invalid": problems[name] ? true : undefined,
     "aria-describedby": [hint, problems[name] && `visitor-${name}-problem`].filter(Boolean).join(" ") || undefined,
@@ -368,6 +372,7 @@ function PersonForm({
           id="visitor-timeline"
           className="mt-1.5 h-12 text-base"
           autoComplete="off"
+          disabled={sending}
           value={timeline}
           onChange={(event) => setTimeline(event.target.value)}
         >
@@ -375,15 +380,15 @@ function PersonForm({
           {BUYING_TIMELINES.map((one) => <option key={one} value={one}>{TIMELINE_LABELS[one]}</option>)}
         </NativeSelect>
       </div>
-      <Tick id="visitor-pre-approved" checked={preApproved} onChange={setPreApproved}>I am pre-approved for a mortgage.</Tick>
+      <Tick id="visitor-pre-approved" checked={preApproved} onChange={setPreApproved} disabled={sending}>I am pre-approved for a mortgage.</Tick>
 
       <fieldset className="space-y-4 border-t border-border pt-5">
         <legend className="sr-only">What you agree to (optional)</legend>
         <p className="text-sm text-muted-foreground">These two are optional. You can sign in without them.</p>
-        <Tick id="visitor-email-tick" checked={emailTick} onChange={setEmailTick} missing={form.email.trim() ? null : "This counts only with your email, above."}>
+        <Tick id="visitor-email-tick" checked={emailTick} onChange={setEmailTick} disabled={sending} missing={form.email.trim() ? null : "This counts only with your email, above."}>
           {emailWording}
         </Tick>
-        <Tick id="visitor-sms-tick" checked={smsTick} onChange={setSmsTick} missing={form.phone.trim() ? null : "This counts only with your phone number, above."}>
+        <Tick id="visitor-sms-tick" checked={smsTick} onChange={setSmsTick} disabled={sending} missing={form.phone.trim() ? null : "This counts only with your phone number, above."}>
           {textingWording}
         </Tick>
       </fieldset>
@@ -412,12 +417,14 @@ function Tick({
   id,
   checked,
   onChange,
+  disabled,
   missing,
   children,
 }: {
   id: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled: boolean;
   /** Said once it is ticked while it cannot count. */
   missing?: string | null;
   children: React.ReactNode;
@@ -426,7 +433,7 @@ function Tick({
   return (
     <div>
       <div className="flex items-start gap-3">
-        <Checkbox id={id} className="mt-1" checked={checked} onCheckedChange={(value) => onChange(value === true)} aria-describedby={said ? `${id}-missing` : undefined} />
+        <Checkbox id={id} className="mt-1" checked={checked} disabled={disabled} onCheckedChange={(value) => onChange(value === true)} aria-describedby={said ? `${id}-missing` : undefined} />
         <label htmlFor={id} className="text-sm leading-6">{children}</label>
       </div>
       {said ? <p id={`${id}-missing`} role="status" className="mt-1 pl-7 text-sm text-muted-foreground">{said}</p> : null}

@@ -31,7 +31,9 @@ vi.mock("@/components/shared/bot-challenge", async () => {
   };
 });
 vi.mock("@/components/portal/sms-consent-checkbox", () => ({
-  SmsConsentCheckbox: () => null,
+  SmsConsentCheckbox: ({ checked, onCheckedChange }: { checked: boolean; onCheckedChange: (checked: boolean) => void }) => (
+    <input type="checkbox" aria-label="Text me" checked={checked} onChange={(event) => onCheckedChange(event.target.checked)} />
+  ),
   consentPageDetails: () => ({}),
 }));
 vi.mock("@/components/providers/portal-tenant-provider", () => ({ usePortalOrganizationId: () => "org_site" }));
@@ -85,6 +87,26 @@ describe("open-house sign-in page", () => {
     expect(state.calls[0].body.qrCodeId).toBeUndefined();
   });
 
+  it("nothing agreed to can change while it is being sent; refused, it can again", async () => {
+    let land = (_: unknown) => {};
+    state.answers.push(new Promise((resolve) => (land = resolve)));
+    await open();
+    await fill();
+    const ticks = () => ["Text me", /marketing emails/, /pre-approved/].map((name) => screen.getByRole("checkbox", { name }));
+    const shown = () => ticks().map((box) => (box instanceof HTMLInputElement ? box.checked : box.getAttribute("aria-checked") === "true"));
+    ticks().forEach((box) => fireEvent.click(box));
+    expect(shown()).toEqual([true, true, true]);
+    await act(async () => void fireEvent.submit(screen.getByLabelText(/Name/).closest("form")!));
+    expect(state.calls[0].body).toMatchObject({ smsConsent: true, marketingConsent: true, preApproved: true });
+    ticks().forEach((box) => fireEvent.click(box));
+    expect(shown()).toEqual([true, true, true]);
+    for (const name of [/Name/, /Email/, /Phone/]) expect(screen.getByLabelText(name)).toHaveAttribute("readonly");
+    await act(async () => land({ ok: false, message: LIMIT }));
+    expect(screen.getByLabelText(/Name/)).not.toHaveAttribute("readonly");
+    ticks().forEach((box) => fireEvent.click(box));
+    expect(shown()).toEqual([false, false, false]);
+  });
+
   it("at the limit says so in plain words and keeps what was typed", async () => {
     state.answers.push({ ok: false, message: LIMIT });
     await open();
@@ -111,6 +133,29 @@ describe("agent-site contact form", () => {
     expect(state.calls[0]).toMatchObject({ path: "/public/contact", body: { organizationId: "org_site", name: "Ana Ruiz", email: "ana@example.test" } });
     expect(name.value).toBe("Ana Ruiz");
     expect(email.value).toBe("ana@example.test");
+  });
+
+  it("nothing agreed to can change while it is being sent; refused, it can again", async () => {
+    let land = (_: unknown) => {};
+    state.answers.push(new Promise((resolve) => (land = resolve)));
+    const { container } = render(<ContactPage />);
+    const boxes = () => Array.from(container.querySelectorAll<HTMLInputElement>("input:not(#website):not([type=checkbox]), textarea"));
+    for (const [index, value] of ["Ana Ruiz", "ana@example.test", "555-0100", "Hello"].entries()) fireEvent.change(boxes()[index], { target: { value } });
+    const texts = () => screen.getByRole("checkbox", { name: "Text me" });
+    fireEvent.click(texts());
+    await waitFor(() => expect(screen.getByRole("button", { name: /send/i })).toBeEnabled());
+    await act(async () => void fireEvent.submit(boxes()[0].closest("form")!));
+    expect(state.calls[0].body).toMatchObject({ smsConsent: true, message: "Hello" });
+    fireEvent.click(texts());
+    expect(texts()).toBeChecked();
+    expect(boxes()).toHaveLength(4);
+    for (const box of boxes()) expect(box).toHaveAttribute("readonly");
+    await act(async () => land({ ok: false, message: MESSAGE }));
+    for (const box of boxes()) expect(box).not.toHaveAttribute("readonly");
+    fireEvent.click(texts());
+    expect(texts()).not.toBeChecked();
+    await act(async () => void fireEvent.submit(boxes()[0].closest("form")!));
+    expect(state.calls[1].body).not.toHaveProperty("smsConsent");
   });
 });
 

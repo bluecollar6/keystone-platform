@@ -202,6 +202,30 @@ describe("what is sent", () => {
     expect(screen.getByRole("status")).toHaveTextContent(SIGNED_IN);
   });
 
+  it("nothing on it can change while it is being sent, so no agreement is sent that the page then shows as unticked", async () => {
+    const boxes = ["I am pre-approved for a mortgage.", OPEN_HOUSE_EMAIL_WORDING, TEXTING];
+    const land = held();
+    await open();
+    fill();
+    fireEvent.click(tick(OPEN_HOUSE_EMAIL_WORDING));
+    await send();
+    expect(state.calls[0].body).toMatchObject({ marketingConsent: true, smsConsent: false, preApproved: false });
+    // Pressed on the box itself, and on its words: looked at after each, since two presses would undo each other.
+    for (const press of [tick, (name: string) => screen.getByText(name)]) {
+      for (const name of boxes) fireEvent.click(press(name));
+      expect(boxes.map((name) => tick(name).getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    }
+    for (const name of ["Name", "Email", "Phone"]) expect(box(name)).toHaveAttribute("readonly");
+    expect(screen.getByRole("combobox")).toBeDisabled();
+    // Refused, it is theirs to change again, and only what it then shows is sent.
+    await land({ ok: false, message: SIGN_IN_FULL });
+    for (const name of ["Name", "Email", "Phone"]) expect(box(name)).not.toHaveAttribute("readonly");
+    expect(screen.getByRole("combobox")).toBeEnabled();
+    fireEvent.click(tick(OPEN_HOUSE_EMAIL_WORDING));
+    await send();
+    expect(state.calls[1].body).toMatchObject({ marketingConsent: false, smsConsent: false });
+  });
+
   it("a tick without the email or number it is about says so, and is not sent", async () => {
     await open();
     type("Name", "Ana Ruiz");

@@ -151,6 +151,7 @@ export default function OpenHouseRegistrationPage({
         </p>
       </div>
 
+      {/* While it is being sent nothing on it can change: what is seen here is what was sent, above all what was agreed to. */}
       <form onSubmit={handleSubmit} className="space-y-5 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
         {/* Honeypot field — hidden from humans */}
         <div className="absolute -left-[9999px] opacity-0" aria-hidden="true">
@@ -173,6 +174,7 @@ export default function OpenHouseRegistrationPage({
           <Input
             type="text"
             id="name"
+            readOnly={submitting}
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -189,6 +191,7 @@ export default function OpenHouseRegistrationPage({
           <Input
             type="email"
             id="email"
+            readOnly={submitting}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -205,6 +208,7 @@ export default function OpenHouseRegistrationPage({
           <Input
             type="tel"
             id="phone"
+            readOnly={submitting}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             required
@@ -218,7 +222,7 @@ export default function OpenHouseRegistrationPage({
           <Label htmlFor="buyingTimeline">
             Buying Timeline
           </Label>
-          <Select value={buyingTimeline} onValueChange={(v) => v !== null && setBuyingTimeline(v)}>
+          <Select value={buyingTimeline} disabled={submitting} onValueChange={(v) => v !== null && setBuyingTimeline(v)}>
             <SelectTrigger className="mt-1.5 w-full">
               <SelectValue placeholder="Select..." />
             </SelectTrigger>
@@ -237,6 +241,7 @@ export default function OpenHouseRegistrationPage({
           <Checkbox
             id="preApproved"
             checked={preApproved}
+            disabled={submitting}
             onCheckedChange={(checked) => setPreApproved(checked === true)}
           />
           <Label htmlFor="preApproved" className="text-sm">
@@ -250,8 +255,8 @@ export default function OpenHouseRegistrationPage({
           </div>
         )}
 
-        <label className="flex items-center gap-2 text-sm"><Checkbox checked={marketingConsent} onCheckedChange={(checked) => setMarketingConsent(checked === true)} />I agree to receive follow-up marketing emails from this agent.</label>
-        <SmsConsentCheckbox organizationId={context?.organizationId} checked={smsConsent} onCheckedChange={setSmsConsent} />
+        <label className="flex items-center gap-2 text-sm"><Checkbox checked={marketingConsent} disabled={submitting} onCheckedChange={(checked) => setMarketingConsent(checked === true)} />I agree to receive follow-up marketing emails from this agent.</label>
+        <SmsConsentCheckbox organizationId={context?.organizationId} checked={smsConsent} onCheckedChange={(checked) => (submitting ? undefined : setSmsConsent(checked))} />
             <BotChallenge action="open-house" onToken={setChallengeToken} resetKey={challengeAttempt} />
             <Button
           type="submit"

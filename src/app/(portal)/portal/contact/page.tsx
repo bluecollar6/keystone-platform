@@ -112,6 +112,7 @@ export default function PortalContactPage() {
         and we will be in touch.
       </p>
 
+      {/* While it is being sent nothing on it can change: what is seen here is what was sent, above all what was agreed to. */}
       <form onSubmit={handleSubmit} className="mt-10 space-y-5 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
         <div>
           <Label className="mb-1.5">
@@ -120,6 +121,7 @@ export default function PortalContactPage() {
           <Input
       type="text"
       value={name}
+      readOnly={submitting}
       onChange={(e) => setName(e.target.value)}
       required
       
@@ -133,6 +135,7 @@ export default function PortalContactPage() {
           <Input
       type="email"
       value={email}
+      readOnly={submitting}
       onChange={(e) => setEmail(e.target.value)}
       required
       
@@ -144,19 +147,21 @@ export default function PortalContactPage() {
           <Input
       type="tel"
       value={phone}
+      readOnly={submitting}
       onChange={(e) => setPhone(e.target.value)}
       
           />
         </div>
 
         {phone.trim() && (
-          <SmsConsentCheckbox organizationId={DEMO_ORG_ID} checked={smsConsent} onCheckedChange={setSmsConsent} />
+          <SmsConsentCheckbox organizationId={DEMO_ORG_ID} checked={smsConsent} onCheckedChange={(checked) => (submitting ? undefined : setSmsConsent(checked))} />
         )}
 
         <div>
           <Label className="mb-1.5">Message</Label>
           <Textarea
             value={message}
+            readOnly={submitting}
             onChange={(e) => setMessage(e.target.value)}
             rows={4}
             placeholder="How can we help you?"
