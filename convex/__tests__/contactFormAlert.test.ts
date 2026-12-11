@@ -63,6 +63,18 @@ describe("the website's contact form tells the agent", () => {
     });
   });
 
+  it("a known contact's address with nothing typed: it does not point to notes that are not there", async () => {
+    const { t, org, store, alerts, addKnown } = await setup();
+    await addKnown();
+    await store("pat@example.test", { message: "  \n " });
+    expect((await alerts()).at(-1)?.message).toBe(
+      "Someone filled in the contact form on your website with the email address of Pat Client. They left the message empty.",
+    );
+    // No message, but a phone number the contact does not have: that is kept, so it says where.
+    await t.mutation(internal.portalData.storeContactForm, { organizationId: org, name: "Dana", email: "pat@example.test", phone: "239-555-0199" });
+    expect((await alerts()).at(-1)?.message).toContain("What they typed is in the notes on that contact's page.");
+  });
+
   it("the same address in two workspaces: each is told only of its own contact", async () => {
     const { store, alerts, other } = await setup();
     const here = await store("dana@example.test");
@@ -117,8 +129,29 @@ describe("a typed name in a notification", () => {
     expect(newInquiryAlert("Dana”\n\n“Estate‮ Vision")).toBe(
       "“Dana Estate Vision” filled in the contact form on your website and is now in your contacts.",
     );
-    expect(newInquiryAlert("🏠".repeat(80))).toContain(`“${"🏠".repeat(60)}…”`);
-    expect(newInquiryAlert('""')).toBe("Someone filled in the contact form on your website and is now in your contacts.");
-    expect(knownInquiryAlert("  ")).toContain("the email address of one of your contacts.");
+    // Counted in whole letters, also the ones a computer keeps as two halves.
+    expect(newInquiryAlert("𠮷".repeat(80))).toContain(`“${"𠮷".repeat(60)}…”`);
+    expect(knownInquiryAlert("  ", true)).toContain("the email address of one of your contacts.");
+  });
+
+  it("no mark that looks like a quote gets through, whichever it is", () => {
+    for (const mark of "\"'`´“”„‟‘’‚‛«»‹›〝〞〟＂＇「」『』″‶ʺˮ˝״❝❞❜") {
+      expect(newInquiryAlert(`Dana${mark} is`), mark).toContain("“Dana is” filled in");
+    }
+  });
+
+  it("a name with nothing to see in it reads Someone", () => {
+    // By number, as they cannot be seen: a blank Korean letter, a blank braille cell, two zero-width signs, a lone accent.
+    const unseen = [[0x3164], [0x2800], [0x200b, 0x2060], [0x30b]].map((codes) => String.fromCodePoint(...codes));
+    for (const name of ['""', "...", ...unseen]) {
+      expect(newInquiryAlert(name), escape(name)).toBe("Someone filled in the contact form on your website and is now in your contacts.");
+    }
+  });
+
+  it("real names keep their accents, apostrophes and signs", () => {
+    for (const name of ["Seán O'Brien", "D'Angelo, Jr.", "Anne-Marie & José", "マリー", "Pat / Kim (buyers)"]) {
+      expect(newInquiryAlert(name)).toContain(`“${name}” filled in`);
+    }
+    expect(newInquiryAlert("Seán O’Brien")).toContain("“Seán O'Brien” filled in");
   });
 });

@@ -101,12 +101,13 @@ export const storeContactForm = internalMutation({
     // can type a client's email. The message goes on their Timeline, with what was typed for the agent to judge.
     const existing = await findPublicContactByEmail(ctx, args.organizationId, args.email);
     if (existing) {
+      const typed = [args.message, ...typedByKnown(existing, args)].filter((words) => words?.trim());
       await ctx.db.insert("communications", {
         organizationId: args.organizationId, contactId: existing._id,
-        channel: "note", direction: "inbound", body: `[Website inquiry]: ${[args.message, ...typedByKnown(existing, args)].filter(Boolean).join("\n\n")}`,
+        channel: "note", direction: "inbound", body: `[Website inquiry]: ${typed.join("\n\n")}`,
         createdAt: Date.now(),
       });
-      await tellAgent(ctx, org._id, existing._id, knownInquiryAlert(existing.primaryName));
+      await tellAgent(ctx, org._id, existing._id, knownInquiryAlert(existing.primaryName, typed.length > 0));
       return existing._id;
     }
 
@@ -157,9 +158,20 @@ async function tellAgent(ctx: MutationCtx, organizationId: Id<"organizations">, 
   }
 }
 
-/** A name inside a notification: one short line with no marks of its own, so it cannot read as the product's words. */
+/**
+ * What a name may hold: letters (not the small raised signs, some of which look like quotes) with their accents,
+ * numbers, the few signs names use, and an apostrophe only between two letters, as in O'Brien.
+ */
+const NAME_PARTS = /(?:(?![\u{2B0}-\u{2FF}])[\p{L}\p{N}]\p{M}*|[.,&/()#+\p{Pd}]|(?<=\p{L}\p{M}*)['’ʻʼ](?=\p{L}))+/gu;
+
+/**
+ * A name inside a notification: one short line that cannot read as the product's own words. It keeps what names are
+ * made of rather than taking quote marks out, as there are too many that look like one. Empty when nothing is visible.
+ */
 function shortName(name: string): string {
-  const line = name.replace(/[\p{Cc}\p{Cf}“”"]+/gu, " ").replace(/\s+/g, " ").trim();
+  const parts = name.replace(/\p{Default_Ignorable_Code_Point}+/gu, "").match(NAME_PARTS) ?? [];
+  const line = parts.join(" ").replace(/[’ʻʼ]/g, "'");
+  if (!/[\p{L}\p{N}]/u.test(line)) return "";
   const letters = [...line];
   return letters.length > 60 ? `${letters.slice(0, 60).join("").trimEnd()}…` : line;
 }
@@ -170,9 +182,10 @@ export function newInquiryAlert(typedName: string): string {
   return `${name ? `“${name}”` : "Someone"} filled in the contact form on your website and is now in your contacts.`;
 }
 
-/** Anyone can type a client's email, so this never says the client wrote. */
-export function knownInquiryAlert(contactName: string): string {
-  return `Someone filled in the contact form on your website with the email address of ${shortName(contactName) || "one of your contacts"}. What they typed is in the notes on that contact's page.`;
+/** Anyone can type a client's email, so this never says the client wrote. `typed`: something they typed was kept. */
+export function knownInquiryAlert(contactName: string, typed: boolean): string {
+  const who = shortName(contactName) || "one of your contacts";
+  return `Someone filled in the contact form on your website with the email address of ${who}. ${typed ? "What they typed is in the notes on that contact's page." : "They left the message empty."}`;
 }
 
 export const MANY_INQUIRIES_ALERT =
