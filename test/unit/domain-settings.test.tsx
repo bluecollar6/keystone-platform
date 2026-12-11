@@ -78,12 +78,27 @@ describe("Settings → Domain, before it can be used", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  it("an address saved earlier is shown as not in use, even one marked as connected, and can be removed", () => {
+  it("an address saved earlier but never proven is shown as not in use, and can be removed", () => {
     state.websiteOn = false;
-    open({ ...CONNECTED, canConnect: false, canSendFrom: false });
+    open({ ...SAVED, canConnect: false, canSendFrom: false });
     expect(screen.getByText("www.sam.test")).toBeInTheDocument();
     expect(screen.getByText(/^Saved, but not in use\./)).toBeInTheDocument();
     expect(screen.getAllByRole("button").map((one) => one.textContent)).toEqual(["Remove this address"]);
+  });
+
+  it.each([
+    [true, "Connected when it was last checked. It opens your website.", /It stops opening your website\. Links and QR codes made with it stop working\. Emails stop going out from it\./],
+    [false, "Connected when it was last checked. Your links and QR codes use it. Your website is not on the internet yet.", /^Links and QR codes made with it stop working\. Emails stop going out from it\./],
+  ])("a proven address stays in use when something goes missing later (website on: %s), and Remove says what stops", async (websiteOn, says, stops) => {
+    state.websiteOn = websiteOn;
+    open({ ...CONNECTED, resendDomainId: "mail", resendDomainVerified: true, emailDnsRecords: RECORDS, canConnect: false, canSendFrom: false });
+    expect(screen.getByText(says)).toBeInTheDocument();
+    expect(screen.queryByText(/not in use/)).toBeNull();
+    expect(screen.getByText("noreply@www.sam.test")).toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((one) => one.textContent)).toEqual(["Remove this address"]);
+    await press("Remove this address");
+    expect(within(screen.getByRole("alertdialog")).getByText(stops)).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog")).not.toHaveTextContent("nothing stops working");
   });
 
   it("someone who cannot change it sees nothing to press, and while it loads nothing is claimed", () => {
@@ -126,6 +141,52 @@ describe("Settings → Domain, connecting an address", () => {
     };
     await press("Connect this address");
     expect(screen.getByRole("alert")).toHaveTextContent("That address could not be connected. Try again.");
+  });
+
+  it("a failure after the address was saved is still said, beside the button that tries again, and goes with the next press", async () => {
+    const words = "The address could not be connected just now. Try again in a few minutes.";
+    const view = open();
+    const saves = (change: Partial<typeof base>) => {
+      state.settings = { ...base, ...change };
+      view.rerender(<DomainSettingsPage />);
+    };
+    state.answers["domainActions:configureWebsite"] = () => {
+      // Saved first, so the page already shows the steps when the refusal arrives.
+      saves({ customDomain: "www.sam.test" });
+      throw new ConvexError(words);
+    };
+    fireEvent.change(box(), { target: { value: "www.sam.test" } });
+    await press("Connect this address");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+
+    state.answers["domainActions:configureWebsite"] = () => undefined;
+    state.answers["domainActions:verifyWebsite"] = () => ({ verified: false });
+    await press("Check the address");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/^Not ready yet\./)).toBeInTheDocument();
+  });
+
+  it("removing an address clears what was said about it and what was typed; the question keeps its name to the end", async () => {
+    const view = open();
+    state.answers["domainActions:configureWebsite"] = () => {
+      state.settings = { ...base, customDomain: "www.sam.test" };
+      view.rerender(<DomainSettingsPage />);
+      throw new ConvexError("The address could not be connected just now. Try again in a few minutes.");
+    };
+    fireEvent.change(box(), { target: { value: "www.sam.test" } });
+    await press("Connect this address");
+    await press("Remove this address");
+    let titleWhenGone: string | null = null;
+    state.answers["domains:removeCustomDomain"] = () => {
+      state.settings = base;
+      act(() => view.rerender(<DomainSettingsPage />));
+      titleWhenGone = screen.getByRole("alertdialog").querySelector("h2")!.textContent;
+    };
+    await press("Remove it");
+    expect(titleWhenGone).toBe("Remove www.sam.test?");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(box()).toHaveValue("");
   });
 
   it("shows the whole record to add, each part with its own Copy", async () => {
@@ -173,12 +234,12 @@ describe("Settings → Domain, email and removing", () => {
     expect(screen.getByText(/^Not ready yet\./)).toBeInTheDocument();
   });
 
-  it("names the address emails go out from only when they can really be sent", () => {
+  it("names the address emails go out from only once its records are proven", () => {
     const done = { ...CONNECTED, resendDomainId: "mail", resendDomainVerified: true, emailDnsRecords: RECORDS };
     const first = open(done);
     expect(screen.getByText("noreply@www.sam.test")).toBeInTheDocument();
     first.unmount();
-    open({ ...done, canSendFrom: false });
+    open({ ...done, resendDomainVerified: false, canSendFrom: false });
     expect(screen.queryByText("noreply@www.sam.test")).toBeNull();
     expect(screen.getByText(/^Emails cannot be sent from your own address yet\./)).toBeInTheDocument();
   });
@@ -187,7 +248,7 @@ describe("Settings → Domain, email and removing", () => {
     open({ ...CONNECTED, resendDomainId: "mail", resendDomainVerified: true });
     await press("Remove this address");
     const box = within(screen.getByRole("alertdialog", { name: "Remove www.sam.test?" }));
-    expect(box.getByText(/It stops opening your website\. Emails stop going out from it\./)).toBeInTheDocument();
+    expect(box.getByText(/It stops opening your website\. Links and QR codes made with it stop working\. Emails stop going out from it\./)).toBeInTheDocument();
     await act(async () => fireEvent.click(box.getByRole("button", { name: "Keep it" })));
     expect(state.calls).toEqual([]);
     await press("Remove this address");

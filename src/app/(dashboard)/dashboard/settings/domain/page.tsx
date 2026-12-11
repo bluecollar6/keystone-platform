@@ -111,13 +111,17 @@ function Address({ settings }: { settings: Settings }) {
   const [problem, setProblem] = useState("");
   const [notReady, setNotReady] = useState<"website" | "email" | null>(null);
   const [asking, setAsking] = useState(false);
+  // What the question is about, kept from when it was asked: once removed, the address is gone before the question closes.
+  const [asked, setAsked] = useState({ address: "", stops: "" });
 
   const websiteOn = featureOn("agentWebsite");
   // Both are needed: an address is only worth connecting when there is a website for it to open.
   const open = websiteOn && settings.canConnect;
   const address = settings.customDomain;
-  const inUse = open && settings.customDomainVerified;
-  const emailInUse = settings.canSendFrom && settings.resendDomainVerified;
+  // Links, QR codes and the sender of emails use an address from the moment it is proven, also when a new one could not
+  // be connected today. So what is in use, and what stops when it goes, is never judged by `open` or `canSendFrom`.
+  const inUse = settings.customDomainVerified;
+  const emailInUse = settings.resendDomainVerified;
   const cannotYet = `You cannot connect your own web address yet.${websiteOn ? "" : " Your website is not on the internet yet."}`;
 
   function submit(event: FormEvent) {
@@ -136,6 +140,7 @@ function Address({ settings }: { settings: Settings }) {
   }
 
   async function press(which: "check" | "email", work: () => Promise<unknown>, fallback: string) {
+    setProblem("");
     setNotReady(null);
     setDoing(which);
     await run(work, fallback);
@@ -154,7 +159,22 @@ function Address({ settings }: { settings: Settings }) {
         }, "The email records could not be checked. Try again in a few minutes.")
       : press("email", () => setUpEmail({}), "Email from your address could not be set up. Try again in a few minutes.");
 
-  const stops = [inUse ? "It stops opening your website." : "", emailInUse ? "Emails stop going out from it." : ""].filter(Boolean).join(" ");
+  const stops = [
+    inUse ? `${websiteOn ? "It stops opening your website. " : ""}Links and QR codes made with it stop working.` : "",
+    emailInUse ? "Emails stop going out from it." : "",
+  ].filter(Boolean).join(" ");
+  function ask(about: string) {
+    setAsked({ address: about, stops });
+    setAsking(true);
+  }
+  async function removeIt() {
+    setNotReady(null);
+    if (await run(() => remove({}), "The address was not removed. Try again.")) {
+      setProblem("");
+      setTyped("");
+    }
+    setAsking(false);
+  }
 
   return (
     <>
@@ -203,7 +223,7 @@ function Address({ settings }: { settings: Settings }) {
               <p className="break-all font-medium">{address}</p>
               <p className={`mt-1 ${WORDS}`}>
                 {inUse
-                  ? "Connected when it was last checked. It opens your website."
+                  ? `Connected when it was last checked. ${websiteOn ? "It opens your website." : "Your links and QR codes use it. Your website is not on the internet yet."}`
                   : open
                     ? "Not connected yet. Two steps are left."
                     : `Saved, but not in use. ${cannotYet}`}
@@ -220,13 +240,19 @@ function Address({ settings }: { settings: Settings }) {
                   <Button type="button" disabled={busy} onClick={() => void checkAddress(address)}>
                     {doing === "check" ? "Checking…" : "Check the address"}
                   </Button>
+                  {/* The address was saved and the step after it failed: the form that would have said so is gone by now. */}
+                  {problem ? (
+                    <p role="alert" className="mt-2 text-sm text-error">
+                      {problem}
+                    </p>
+                  ) : null}
                   <p role="status" className="mt-2 text-sm text-muted-foreground">
                     {notReady === "website" ? NOT_READY : ""}
                   </p>
                 </li>
               </ol>
             ) : null}
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setAsking(true)}>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => ask(address)}>
               Remove this address
             </Button>
           </>
@@ -238,13 +264,13 @@ function Address({ settings }: { settings: Settings }) {
           <h2 id="email" className="text-lg">
             Email from your address
           </h2>
-          {!settings.canSendFrom ? (
-            <p className={WORDS}>Emails cannot be sent from your own address yet. There is nothing for you to do here for now.</p>
-          ) : emailInUse ? (
+          {emailInUse ? (
             <p className={WORDS}>
               The records were right when they were last checked. Emails sent from here go out from{" "}
               <span className="break-all font-medium text-foreground">noreply@{address}</span>.
             </p>
+          ) : !settings.canSendFrom ? (
+            <p className={WORDS}>Emails cannot be sent from your own address yet. There is nothing for you to do here for now.</p>
           ) : (
             <>
               <p className={WORDS}>
@@ -267,9 +293,9 @@ function Address({ settings }: { settings: Settings }) {
       <AlertDialog open={asking} onOpenChange={(next) => (next || busy ? undefined : setAsking(false))}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="min-w-0 max-w-full break-words">Remove {address}?</AlertDialogTitle>
+            <AlertDialogTitle className="min-w-0 max-w-full break-words">Remove {asked.address}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {stops || "It is not in use, so nothing stops working."} You can connect it again later, with new records. Any records you
+              {asked.stops || "It is not in use, so nothing stops working."} You can connect it again later, with new records. Any records you
               added at your domain company stay there until you delete them.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -282,8 +308,7 @@ function Address({ settings }: { settings: Settings }) {
               disabled={busy}
               onClick={(event) => {
                 event.preventDefault();
-                setNotReady(null);
-                void run(() => remove({}), "The address was not removed. Try again.").then(() => setAsking(false));
+                void removeIt();
               }}
             >
               {busy ? "Removing…" : "Remove it"}

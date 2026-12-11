@@ -1,21 +1,14 @@
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { verifiedWebsite, verifiedEmail } from "./lib/verifiedDomains";
+import { connectingReady, verifiedWebsite, verifiedEmail } from "./lib/verifiedDomains";
 import { managesWorkspace } from "./lib/workspaceRow";
 import { query, mutation, internalMutation } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
-import { PLATFORM_DOMAIN, isStandInAddress } from "./lib/platformDomain";
 import { emailServiceReady } from "./lib/marketingReady";
 
 // Refusals are ConvexErrors: the words of any other error never reach the screen of a live backend (src/lib/server-message.ts).
-
-/** Whether an agent's own web address can be connected at all: every account behind it is set up, and the platform has its real address. */
-function connectingReady(env: Record<string, string | undefined> = process.env): boolean {
-  const accounts = [env.CLOUDFLARE_API_TOKEN, env.CLOUDFLARE_ZONE_ID, env.CLOUDFLARE_CNAME_TARGET];
-  return accounts.every((one) => one?.trim()) && !isStandInAddress(PLATFORM_DOMAIN);
-}
 
 async function scheduleProviderCleanup(ctx: MutationCtx, org: Doc<"organizations">) {
   if (org.customDomain && (org.managedHostnameId || org.managedEmailDomainId)) {

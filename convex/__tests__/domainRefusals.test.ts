@@ -100,6 +100,21 @@ describe("refusals are our own plain words; what the outside service said is onl
     expect((await row())?.customDomain).toBeUndefined();
   });
 
+  it("connecting: refused whenever the page is told it cannot, before anything is saved or called", async () => {
+    const words = "A web address cannot be connected yet. That is ours to set up, not yours.";
+    const { owner, row } = await setup();
+    const tryIt = () => told(owner.action(api.domainActions.configureWebsite, { domain: "www.agent.test" }));
+    for (const key of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ZONE_ID", "CLOUDFLARE_CNAME_TARGET"] as const) {
+      vi.stubEnv(key, " ");
+      expect(await tryIt(), key).toBe(words);
+      vi.stubEnv(key, KEYS[key]);
+    }
+    platform.domain = "realplatform.com";
+    expect(await tryIt()).toBe(words);
+    expect(fetch).not.toHaveBeenCalled();
+    expect((await row())?.customDomain).toBeUndefined();
+  });
+
   it("checking: nothing to check yet, then the service says no", async () => {
     const none = await setup();
     expect(await told(none.owner.action(api.domainActions.verifyWebsite, {}))).toBe("Connect your web address first.");

@@ -8,6 +8,7 @@ import { createCustomHostname, checkHostnameStatus, deleteCustomHostname } from 
 import { getResendClient } from "../src/lib/resend";
 import type { ActionCtx } from "./_generated/server";
 import { logger } from "./lib/logger";
+import { connectingReady } from "./lib/verifiedDomains";
 
 const NOT_CONNECTED = "The address could not be connected just now. Try again in a few minutes.";
 const NOT_CHECKED = "The address could not be checked just now. Try again in a few minutes.";
@@ -42,7 +43,8 @@ export const configureWebsite = action({
   args: { domain: v.string() },
   handler: async (ctx, args): Promise<void> => {
     const org = await adminOrg(ctx);
-    if (!process.env.CLOUDFLARE_API_TOKEN || !process.env.CLOUDFLARE_ZONE_ID) throw new ConvexError("A web address cannot be connected yet. That is ours to set up, not yours.");
+    // The same rule the page is told (canConnect), so it never saves an address that cannot be finished.
+    if (!connectingReady()) throw new ConvexError("A web address cannot be connected yet. That is ours to set up, not yours.");
     await ctx.runMutation(api.domains.setCustomDomain, { domain: args.domain });
     const domain = args.domain.trim().toLowerCase();
     if (org.customDomain === domain && org.cloudflareHostnameId) return;
