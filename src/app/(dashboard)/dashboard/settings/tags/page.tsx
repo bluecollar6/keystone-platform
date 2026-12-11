@@ -51,6 +51,11 @@ export default function TagManagerPage() {
   }, [running, background, stopped]);
   // What the last change did to the campaigns that start from the tag: on the page, not in a message that goes away.
   const [campaignsSaid, setCampaignsSaid] = useState<string[]>([]);
+  /** What was said of the change before: not of the next one, which may fail. */
+  const startAfresh = () => {
+    setBackground(null);
+    setCampaignsSaid([]);
+  };
   const finished = (result: { done: boolean; changeId?: Id<"tagChanges">; campaigns?: StartingTagChange[] }, change: TagChange, message: string) => {
     setCampaignsSaid(TAG_RENAME.campaigns(result.campaigns ?? [], change.from, change.to));
     if (!result.changeId) return void toast.success(message);
@@ -75,7 +80,7 @@ export default function TagManagerPage() {
     setSaving(true);
     setError("");
     try {
-      setBackground(null);
+      startAfresh();
       const result = await renameMutation({ oldName, newName: target.name });
       finished(
         result,
@@ -99,7 +104,7 @@ export default function TagManagerPage() {
     setSaving(true);
     setError("");
     try {
-      setBackground(null);
+      startAfresh();
       const to = reassignTo !== "none" ? reassignTo : undefined;
       const result = await removeMutation({ tagName, reassignTo: to });
       finished(

@@ -52,7 +52,10 @@ function standing(newsletter: Newsletter): { title: string; line: string } {
 function whoLine(newsletter: Newsletter): string {
   if (newsletter.recipientFilter === "all") return "All contacts";
   if (newsletter.recipientFilter === "manual") return "People chosen one by one";
-  const tags = [...(newsletter.recipientTags ?? []), ...(newsletter.removedTags ?? []).map((tag) => `${tag} (removed since)`)];
+  const now = newsletter.recipientTags ?? [];
+  // One removed, and given again by a rename since, is simply one of its tags.
+  const removed = (newsletter.removedTags ?? []).filter((tag) => !now.includes(tag));
+  const tags = [...now, ...removed.map((tag) => `${tag} (removed since)`)];
   return newsletter.recipientFilter === "tags" && tags.length > 0 ? `People with the ${tags.length === 1 ? "tag" : "tags"} ${tags.join(", ")}` : "Not chosen yet";
 }
 

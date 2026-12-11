@@ -20,6 +20,7 @@ export const getSent = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     const since = getMonthStart(args.now);
+    if (Number.isNaN(since)) throw new Error("That is not a time.");
     const ledger = await ctx.db
       .query("usageLedger")
       .withIndex("by_organizationId_billingPeriodStart", (q) => q.eq("organizationId", org._id).gte("billingPeriodStart", since))

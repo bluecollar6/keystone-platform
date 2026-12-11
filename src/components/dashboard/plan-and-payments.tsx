@@ -67,7 +67,7 @@ function UsageBar({
 /**
  * The plan, the prices and the payments. Only for a server that can take payments (usage.getSent says so): the settings
  * page never renders it otherwise. `trialEndsAt` may have passed, also while the page is open: the clock here says.
- * `neverPaid`: nothing was ever paid, so once the trial has passed no payment has failed.
+ * `neverPaid`: nothing was ever paid, so no payment can have failed.
  */
 export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: number | null; neverPaid: boolean }) {
   const [now, setNow] = useState(() => Date.now());
@@ -76,7 +76,6 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
     return () => clearInterval(timer);
   }, []);
   const trialPassed = trialEndsAt !== null && trialEndsAt <= now;
-  const trialEnded = trialPassed && neverPaid;
   const usage = useAuthedQuery(api.usage.getCurrent);
   const org = useAuthedQuery(api.organizations.getCurrent);
   const createCheckout = useAction(api.stripeActions.createCheckoutSession);
@@ -107,6 +106,9 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
   if (!usage || !org) {
     return <p className="text-sm text-muted-foreground">Loading...</p>;
   }
+
+  // Past due with nothing ever paid is a trial that ended, also where this computer's clock has not got there yet.
+  const trialEnded = neverPaid && (trialPassed || org.status === "past_due");
 
   const tierInfo =
     usage.tier === "team"

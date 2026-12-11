@@ -304,6 +304,18 @@ describe("E-f1: Settings → Tags renames for real, one name at a time", () => {
       expect(screen.queryByRole("status")).toBeNull();
     });
 
+    it("the next change, refused: nothing said of the one before stands beside the reason", async () => {
+      state.on = ["campaigns"];
+      state.tags = twoTags;
+      state.mutate = vi.fn().mockResolvedValueOnce(merged).mockRejectedValue(new Error("no"));
+      render(<TagManagerPage />);
+      await merge();
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      await merge();
+      expect(screen.getByRole("alert")).toHaveTextContent("The tag could not be renamed. Please try again.");
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
     it("a removal: the campaign has none now; said at once, also while the contacts are still changing", async () => {
       state.on = ["campaigns"];
       state.tags = twoTags;

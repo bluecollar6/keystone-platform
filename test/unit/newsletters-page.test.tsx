@@ -531,6 +531,15 @@ describe("once it is on its way", () => {
     expect(state.calls).toEqual([{ name: "newsletters:carryOn", args: { id: "n1" } }]);
   });
 
+  it("who it went to: a removed tag is said to be gone, and one it has again is named once", async () => {
+    const went = { ...base, status: "sent", recipientFilter: "tags", recipientCount: 12, stats: stats(12), sentAt: 5 };
+    await openOne({ ...went, recipientTags: ["Buyer"], removedTags: ["Lead"] });
+    expect(screen.getByText("People with the tags Buyer, Lead (removed since)")).toBeInTheDocument();
+    cleanup();
+    await openOne({ ...went, recipientTags: ["Lead"], removedTags: ["Lead"] });
+    expect(screen.getByText("People with the tag Lead")).toBeInTheDocument();
+  });
+
   it("sent to everyone: no buttons, only how it went", async () => {
     state.missed = { people: [], more: false };
     await openOne({ ...base, status: "sent", recipientCount: 12, stats: stats(12), sentAt: new Date(2026, 11, 1, 9, 0).getTime() });

@@ -40,6 +40,12 @@ describe("what has been sent this month", () => {
     await expect(t.query(api.usage.getSent, { now: Date.now() })).rejects.toThrow("Not authenticated");
   });
 
+  it("a time that is not one is refused, never answered with a month that is not one", async () => {
+    const { t } = await setup();
+    const me = t.withIdentity(makeIdentity("org_a"));
+    for (const now of [Number.NaN, Infinity, -Infinity, 1e20]) await expect(me.query(api.usage.getSent, { now })).rejects.toThrow("That is not a time.");
+  });
+
   it("says billing is set up only when the server has a key", async () => {
     const { ask } = await setup();
     vi.stubEnv("STRIPE_SECRET_KEY", "test");

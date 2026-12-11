@@ -128,9 +128,10 @@ async function applyPage(
  * up to 8 MB of contacts already, and Convex stops one at 16 MB. */
 const AIM_ROWS = 100;
 const AIM_CHARACTERS = 1_500_000;
-/** The ones that can still go to somebody, in the order they are re-aimed: first those that go by themselves. A
- * scheduled one may start meanwhile, and one being sent may stop or fail: each is looked for again where it would be then. */
-const AIMED = ["scheduled", "sending", "stopped", "failed", "draft"] as const;
+/** The ones that can still go to somebody, in the order they are re-aimed. First those under way: the first call takes
+ * only so many, and should the rest of the change never run, a removed tag must be off those that are going out now. A
+ * scheduled one may start meanwhile, and one being sent may stop or fail: STEPS looks for those again. */
+const AIMED = ["sending", "stopped", "scheduled", "failed", "draft"] as const;
 /** When they take more than one call, a draft may be scheduled or sent in between, behind the place reached: those again. */
 const STEPS: readonly (typeof AIMED)[number][] = [...AIMED, "scheduled", "sending", "stopped"];
 type NewsletterPlace = { step: number; after: number };
@@ -174,7 +175,7 @@ async function aimNewsletters(
       const keeps = status === "failed" && sentAny(newsletter);
       const tags = keeps ? null : aimedTags(newsletter.recipientTags, { kind, from, to }, finished);
       if (tags) {
-        const removed = underWay && to === undefined ? { removedTags: [...(newsletter.removedTags ?? []), from] } : {};
+        const removed = underWay && to === undefined ? { removedTags: [...new Set([...(newsletter.removedTags ?? []), from])] } : {};
         await ctx.db.patch(newsletter._id, { recipientTags: tags, ...removed });
       }
       after = newsletter._creationTime;
@@ -207,6 +208,26 @@ export const aimAtBothNames = internalMutation({
     if (!change || newslettersPlace(change.cursor)) return null;
     const next = await aimNewsletters(ctx, change.organizationId, change, false, { step, after });
     if (next) await ctx.scheduler.runAfter(0, internal.tags.aimAtBothNames, { changeId, ...next });
+    return null;
+  },
+});
+
+/**
+ * After a change is given up, with some contacts changed and some not: every newsletter once more, a batch at a time, as
+ * its background steps may never have reached them. A removed tag comes off them all; after a rename they go to both
+ * names, so nobody is missed, unless every contact was done (`finished`). Its own step, so that if it fails too the
+ * change is still given up. Holds the change itself: its row is gone.
+ */
+export const aimAfterGivingUp = internalMutation({
+  args: {
+    organizationId: v.id("organizations"), kind: v.union(v.literal("rename"), v.literal("remove")), from: v.string(), to: v.optional(v.string()),
+    finished: v.boolean(), step: v.number(), after: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { organizationId, kind, from, to, finished, step, after }) => {
+    const change = { kind, from, ...(to !== undefined ? { to } : {}) };
+    const next = await aimNewsletters(ctx, organizationId, change, finished, { step, after });
+    if (next) await ctx.scheduler.runAfter(0, internal.tags.aimAfterGivingUp, { organizationId, ...change, finished, ...next });
     return null;
   },
 });
@@ -389,6 +410,10 @@ export const resumeStalledTagChanges = internalMutation({
           createdAt: now,
         });
         await ctx.db.delete(change._id);
+        const { organizationId, kind, from, to } = change;
+        await ctx.scheduler.runAfter(0, internal.tags.aimAfterGivingUp, {
+          organizationId, kind, from, ...(to !== undefined ? { to } : {}), finished: newslettersPlace(change.cursor) !== null, step: 0, after: 0,
+        });
         continue;
       }
       logger.error("A tag change stalled and is being resumed", { changeId: change._id, organizationId: change.organizationId });

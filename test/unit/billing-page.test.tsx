@@ -63,6 +63,12 @@ describe("the settings page about what was sent", () => {
     expect(page()).toContain(`Your trial ends on ${new Date(last).toLocaleDateString()}`);
   });
 
+  it("past due with nothing ever paid is an ended trial, also where this computer's clock is behind", () => {
+    open({ billingSetUp: true, trialEndsAt: Date.now() + DAY, neverPaid: true }, { status: "past_due" });
+    expect(screen.getByText("Your free trial has ended")).toBeInTheDocument();
+    expect(page()).not.toMatch(/payment failed|trial ends on/i);
+  });
+
   it("the trial's end passing while the page is open: its date is no longer given as one to come", () => {
     vi.useFakeTimers();
     try {

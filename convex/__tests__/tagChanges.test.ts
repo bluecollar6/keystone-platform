@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { REPLIES_TO, createTestConvex, createTestOrg, makeIdentity, signInOnline, stubMarketingEnv } from "./helpers.test";
 import { TAG_CHANGE_BUSY, TAG_CHANGE_FIRST_ROWS, TAG_CHANGE_MAX_RESUMES, TAG_CHANGE_STUCK_MS, stoppedTagChangeMessage } from "../tags";
 
@@ -167,6 +168,46 @@ describe("tag rename and removal", () => {
       await t.run((ctx) => ctx.db.patch(stopped, { status: "sending", stoppedEarly: undefined, stopReason: undefined })); // as Carry on does
       expect(await reached(stopped)).toEqual([]);
       expect(await row(stopped)).toMatchObject({ status: "sent", removedTags: ["Lead"], fewerLeft: true });
+    });
+
+    /** A change whose background steps never run, given up; 130 newsletters wait ahead of one being sent. */
+    const givenUp = async (work: (asA: Awaited<ReturnType<typeof going>>["asA"]) => Promise<{ changeId?: Id<"tagChanges"> }>) => {
+      const all = await going(1299);
+      const waiting = await all.t.run(async (ctx) => {
+        const ids = [];
+        for (let i = 0; i < 130; i++) {
+          ids.push(await ctx.db.insert("newsletters", {
+            organizationId: all.org, name: "N", subject: "S", body: "", recipientFilter: "tags", recipientTags: ["Lead"], status: "scheduled", scheduledAt: Date.now() + 1e9, createdAt: i,
+          }));
+        }
+        return ids;
+      });
+      const under = await all.newsletter("sending");
+      const { changeId } = await work(all.asA);
+      await all.t.run(async (ctx) => {
+        for (const job of await ctx.db.system.query("_scheduled_functions").collect()) if (job.state.kind === "pending") await ctx.scheduler.cancel(job._id);
+        await ctx.db.patch(changeId!, { resumes: TAG_CHANGE_MAX_RESUMES });
+      });
+      vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
+      await all.t.mutation(internal.tags.resumeStalledTagChanges, {});
+      expect(await changes(all.t)).toHaveLength(0);
+      const aimed = () => all.t.run(async (ctx) => Promise.all(waiting.map(async (id) => (await ctx.db.get(id))?.recipientTags)));
+      return { ...all, under, aimed };
+    };
+
+    it("a removal given up after its first step alone: the one being sent is safe at once, and then every one that waits", { timeout: HEAVY_TEST_MS }, async () => {
+      const { row, under, reached, aimed, settle } = await givenUp((asA) => asA.mutation(api.tags.remove, { tagName: "Lead" }));
+      expect(await row(under)).toMatchObject({ recipientTags: [], removedTags: ["Lead"] });
+      expect(await reached(under)).toEqual([]);
+      expect((await aimed()).filter((tags) => tags?.length)).not.toHaveLength(0);
+      await settle();
+      expect((await aimed()).filter((tags) => tags?.length)).toEqual([]);
+    });
+
+    it("a rename given up: each goes to both names, as some contacts have the one and some the other", { timeout: HEAVY_TEST_MS }, async () => {
+      const { aimed, settle } = await givenUp((asA) => asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" }));
+      await settle();
+      expect((await aimed()).every((tags) => tags?.join() === "Lead,Prospect")).toBe(true);
     });
 
     it("a renamed one reaches someone the rename has passed, also before it is the newsletter's turn", { timeout: HEAVY_TEST_MS }, async () => {
