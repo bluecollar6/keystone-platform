@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   asked: [] as Array<{ name: string; args: unknown }>,
   /** The window is wide enough for a month; false on a phone. */
   wide: true,
+  /** Whether the post being changed is still there, when the list no longer has it. */
+  exists: undefined as boolean | undefined,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -32,6 +34,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     const name = getFunctionName(ref);
     state.asked.push({ name, args });
     if (args === "skip") return undefined;
+    if (name === "social:exists") return state.exists;
     return name === "social:planned" ? state.planned : name === "content:list" ? state.properties : state.social;
   },
 }));
@@ -50,7 +53,7 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 const writeText = vi.fn();
 
 beforeEach(() => {
-  Object.assign(state, { planned: undefined, properties: [], social: undefined, access: true, calls: [], failure: "", asked: [], wide: true });
+  Object.assign(state, { planned: undefined, properties: [], social: undefined, access: true, calls: [], failure: "", asked: [], wide: true, exists: undefined });
   vi.stubGlobal("matchMedia", () => ({ matches: state.wide, addEventListener: () => undefined, removeEventListener: () => undefined }));
   writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -151,6 +154,22 @@ describe("the list", () => {
     expect(screen.getAllByRole("button").map((one) => one.textContent)).toEqual(["List", "Month", "Copy the words"]);
   });
 
+  it("with none planned: says what to do, with one button; someone who may only look gets no button", () => {
+    const view = open();
+    expect(screen.getByRole("heading", { name: "No posts planned yet" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((one) => one.textContent)).toEqual(["Plan a post"]);
+    view.unmount();
+    state.access = false;
+    open();
+    expect(screen.getByText("Nobody in this workspace has planned one yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("one main button on the page: Plan a post", () => {
+    open([post(), post({ _id: "p2" })]);
+    expect(screen.getAllByRole("button").filter((one) => /(^| )bg-primary( |$)/.test(one.className)).map((one) => one.textContent)).toEqual(["Plan a post"]);
+  });
+
   it("with the most there can be, Plan a post is off and says why", () => {
     open([post()], [], { full: true });
     expect(screen.getByRole("button", { name: "Plan a post" })).toBeDisabled();
@@ -205,7 +224,7 @@ describe("planning one", () => {
     expect(screen.getByRole("checkbox", { name: "Facebook" })).toBeChecked();
     await press("Plan this post");
     expect(state.calls[0].args).toEqual({
-      words: "Come on Saturday.", places: ["facebook"], day: "2026-12-10", propertyId: "h1", from: { occasion: "open_house", platform: "facebook" },
+      words: "Come on Saturday.", places: ["facebook"], day: "2026-12-10", propertyId: "h1", from: { occasion: "open_house", platform: "facebook", text: "Come on Saturday." },
     });
   });
 
@@ -296,8 +315,17 @@ describe("what is open stays open, whatever a teammate does to it", () => {
 
   it("deleted: says so, keeps the words, and saves them as a new post for the same property", async () => {
     const { now } = await changeIt();
+    // Refused first for another reason: that is not said of a post that is gone.
+    state.failure = "Not now.";
+    await press("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("Not now.");
+    state.exists = false;
     now([post({ _id: "p2", words: "Other" })]);
     expect(screen.getByRole("alert")).toHaveTextContent(PLANNED_DELETED);
+    await press("Save as a new post");
+    expect(screen.getAllByRole("alert").map((one) => one.textContent)).toEqual([PLANNED_DELETED, "Not now."]);
+    state.failure = "";
+    state.calls = [];
     expect(screen.getByLabelText("What to post")).toHaveValue("Mine");
     await press("Save as a new post");
     expect(state.calls).toEqual([{ name: "social:plan", args: { words: "Mine", places: ["facebook"], day: "2026-12-10", propertyId: "h1" } }]);
@@ -311,6 +339,13 @@ describe("what is open stays open, whatever a teammate does to it", () => {
     now([], [post({ posted: { day: "2026-12-10", at: null, byYou: false } })]);
     expect(screen.getByLabelText("What to post")).toHaveValue("Mine");
     expect(screen.queryByText(PLANNED_DELETED)).toBeNull();
+    // Posted, and pushed off the list by newer ones: still there, so it was not deleted.
+    for (const exists of [undefined, true]) {
+      state.exists = exists;
+      now([], [post({ _id: "p3", posted: { day: "2026-12-10", at: null, byYou: false } })]);
+      expect(screen.queryByText(PLANNED_DELETED)).toBeNull();
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    }
   });
 
   it("one form at a time: the others say to finish this one first, and its own row says it is open above", async () => {
@@ -361,6 +396,17 @@ describe("the month", () => {
     await press("This month");
     expect(screen.getByRole("heading", { name: "December 2026" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "This month" })).toBeNull();
+  });
+
+  it("says when late ones are in an earlier month, and goes to the first of them", async () => {
+    const DONE_BEFORE = post({ _id: "z", posted: { day: "2026-10-02", at: null, byYou: true } });
+    open([post({ _id: "a", day: "2026-12-01" }), post({ _id: "b", words: "Autumn", day: "2026-10-05" }), post({ _id: "c", day: "2026-11-30" })], [DONE_BEFORE]);
+    await press("Month");
+    expect(screen.getByText(/^2 late posts are in earlier months\./)).toBeInTheDocument();
+    await press("Show the first");
+    expect(screen.getByRole("heading", { name: "October 2026" })).toBeInTheDocument();
+    expect(part("Mon, Oct 5").getByText("Autumn")).toBeInTheDocument();
+    expect(screen.queryByText(/late post/)).toBeNull();
   });
 
   it("plans one for the day picked, never for one that has passed", async () => {

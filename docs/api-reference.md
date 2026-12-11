@@ -216,8 +216,10 @@ getAuthenticatedOrg(ctx) → { identity, org }
 
 | Function | Type | Description |
 |----------|------|-------------|
-| `transactions.list` | query | List transactions with status filter |
-| `transactions.getById` | query | Get transaction details |
+| `transactions.listPage` | query | One page of the workspace's deals |
+| `transactions.forContact` | query | One person's deals, newest first, with their documents |
+| `transactions.clientFromAddress` | query | The person a new deal is started for, from the page's address |
+| `transactions.get` | query | Get transaction details |
 | `transactions.create` | mutation | Create a new transaction |
 | `transactions.update` | mutation | Update transaction fields |
 | `transactions.updateStatus` | mutation | Move transaction to next stage |
@@ -370,6 +372,10 @@ All three only read, and need the platform administrator mark (deployment guide,
 | `social.planned` | query | Posts to put on social pages by hand, and the newest marked as posted |
 | `social.plan`, `social.change`, `social.remove` | mutation | Plan a post, change or delete one not posted yet |
 | `social.markPosted`, `social.undoPosted` | mutation | "I posted it", and taking that back |
+| `social.exists` | query | Whether a planned post is still there |
+| `social.listAccounts` | query | Connected social accounts: platform, name and whether connected |
+| `social.connectAccount` | mutation | Refuses until there is a real sign-in with Facebook, Instagram or LinkedIn |
+| `social.disconnectAccount` | mutation | Disconnect an account and forget its tokens |
 
 ---
 
@@ -377,8 +383,10 @@ All three only read, and need the platform administrator mark (deployment guide,
 
 | Function | Type | Description |
 |----------|------|-------------|
-| `emailSync.getStatus` | query | Get email sync status |
-| `emailSync.enable` | mutation | Enable Gmail/Outlook sync |
+| `emailSync.listAccounts` | query | The signed-in person's own connected mailboxes |
+| `emailSync.connectAccount` | mutation | Refuses until there is a real sign-in with Google or Microsoft |
+| `emailSync.disconnectAccount` | mutation | Disconnect a mailbox and forget its tokens |
+| `emailSync.toggleSync`, `emailSync.updateSyncMode` | mutation | Settings of a connected mailbox; nothing syncs yet |
 
 ---
 

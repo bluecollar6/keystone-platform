@@ -76,7 +76,7 @@ describe("planning a post", () => {
     const { t, me, property, written, orgA, list } = await setup();
     const home = await property(orgA);
     const source = await written(home, "Come and see it.");
-    const from = { occasion: "open_house" as const, platform: "facebook" as const };
+    const from = { occasion: "open_house" as const, platform: "facebook" as const, text: "Come and see it." };
     await me.mutation(api.social.plan, { ...POST, words: "Come and see it. Bring a friend.", propertyId: home, from });
     const changed = async () => (await list()).toPost[0].sourceChanged;
     // Her own change to the planned words is not a change of the property's post.
@@ -92,10 +92,27 @@ describe("planning a post", () => {
     const { me, property, orgA, list, t } = await setup();
     const posts = { occasion: "just_listed" as const, facebook: "Just listed.", instagram: "New!", short: "New", generatedAt: 1 };
     const home = await property(orgA, { socialPosts: posts });
-    await me.mutation(api.social.plan, { ...POST, propertyId: home, from: { occasion: "just_listed", platform: "instagram" } });
+    await me.mutation(api.social.plan, { ...POST, propertyId: home, from: { occasion: "just_listed", platform: "instagram", text: "New!" } });
     expect((await list()).toPost[0].sourceChanged).toBe(false);
     await t.run((ctx) => ctx.db.patch(home, { socialPosts: { ...posts, instagram: "Newer!" } }));
     expect((await list()).toPost[0].sourceChanged).toBe(true);
+  });
+
+  it("rewritten between choosing and saving: said, as the words here are the ones from before", async () => {
+    const { me, property, written, orgA, list } = await setup();
+    const home = await property(orgA);
+    await written(home, "The newer words.");
+    const from = { occasion: "open_house" as const, platform: "facebook" as const, text: "The words she chose." };
+    await me.mutation(api.social.plan, { ...POST, words: from.text, propertyId: home, from });
+    expect((await list()).toPost[0].sourceChanged).toBe(true);
+    await expect(me.mutation(api.social.plan, { ...POST, propertyId: home, from: { ...from, text: "x".repeat(10_001) } })).rejects.toThrow("too long to copy");
+  });
+
+  it("a property that is another workspace's is never named, whatever the row says", async () => {
+    const { t, property, orgA, orgB, list } = await setup();
+    const theirs = await property(orgB);
+    await t.run((ctx) => ctx.db.insert("socialPosts", old(orgA, { status: "scheduled", plannedFor: day(), propertyId: theirs })));
+    expect((await list()).toPost[0].property).toBeNull();
   });
 
   it("refuses what the screen would, and more than the most there can be", async () => {
@@ -167,7 +184,34 @@ describe("changing, deleting and posting", () => {
     const { me } = await setup();
     const id = await me.mutation(api.social.plan, POST);
     for (const wrong of [day(2), "someday"]) await expect(me.mutation(api.social.markPosted, { id, day: wrong })).rejects.toThrow("That day has not come yet.");
+    await expect(me.mutation(api.social.markPosted, { id, day: day(-2) })).rejects.toThrow("That day is before this post was planned.");
     await me.mutation(api.social.markPosted, { id, day: day(1) });
+  });
+
+  it("Undo is refused when there is no room for it, so nothing drops off the screen", async () => {
+    const { t, me, orgA, row } = await setup();
+    const id = await me.mutation(api.social.plan, POST);
+    await me.mutation(api.social.markPosted, { id, day: day() });
+    const last = await t.run(async (ctx) => {
+      let one: Id<"socialPosts"> | undefined;
+      for (let i = 0; i < PLANNED_MAX; i++) one = await ctx.db.insert("socialPosts", old(orgA, { status: "scheduled", plannedFor: day() }));
+      return one!;
+    });
+    await expect(me.mutation(api.social.undoPosted, { id })).rejects.toThrow(PLANNED_FULL);
+    expect((await row(id))?.status).toBe("published");
+    await me.mutation(api.social.remove, { id: last });
+    await me.mutation(api.social.undoPosted, { id });
+    expect((await row(id))?.status).toBe("scheduled");
+  });
+
+  it("says whether one is still there, also when it is posted; to another workspace none is", async () => {
+    const { me, other } = await setup();
+    const id = await me.mutation(api.social.plan, POST);
+    await me.mutation(api.social.markPosted, { id, day: day() });
+    expect([await me.query(api.social.exists, { id }), await other.query(api.social.exists, { id })]).toEqual([true, false]);
+    await me.mutation(api.social.undoPosted, { id });
+    await me.mutation(api.social.remove, { id });
+    expect(await me.query(api.social.exists, { id })).toBe(false);
   });
 
   it("nothing marks one by itself: a late post is simply late", async () => {

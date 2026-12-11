@@ -34,7 +34,9 @@ export function PlannedPostForm({ post, gone = false, today, startDay = today, o
   const change = useMutation(api.social.change);
   const working = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  /** Why a save was refused, and whether the post was gone by then: what was said before it went is not said after. */
+  const [refused, setRefused] = useState<{ why: string; gone: boolean } | null>(null);
+  const error = refused?.gone === gone ? refused.why : "";
   const [words, setWords] = useState(post?.words ?? "");
   const [places, setPlaces] = useState<Place[]>(post?.places ?? []);
   const [day, setDay] = useState(post?.day ?? startDay);
@@ -73,7 +75,7 @@ export function PlannedPostForm({ post, gone = false, today, startDay = today, o
   async function submit(event: FormEvent) {
     event.preventDefault();
     setTried(true);
-    setError("");
+    setRefused(null);
     if (working.current || Object.keys(problems).length > 0) return;
     working.current = true;
     setBusy(true);
@@ -84,13 +86,13 @@ export function PlannedPostForm({ post, gone = false, today, startDay = today, o
         await plan({
           words, places, day,
           ...(propertyId ? { propertyId } : {}),
-          ...(propertyId && copied && chosen === keyOf(copied) ? { from: { occasion: copied.occasion, platform: copied.platform } } : {}),
+          ...(propertyId && copied && chosen === keyOf(copied) ? { from: { occasion: copied.occasion, platform: copied.platform, text: copied.text } } : {}),
         });
       }
       toast.success(post && !gone ? "Saved." : "Planned.");
       onDone();
     } catch (cause) {
-      setError(serverMessage(cause, "The post could not be saved. Your words are still here: try again, or copy them first."));
+      setRefused({ gone, why: serverMessage(cause, "The post could not be saved. Your words are still here: try again, or copy them first.") });
       working.current = false;
       setBusy(false);
     }
@@ -207,7 +209,7 @@ export function PlannedPostForm({ post, gone = false, today, startDay = today, o
           {PLANNED_DELETED}
         </p>
       ) : null}
-      {error && !gone ? (
+      {error ? (
         <p role="alert" className="rounded-lg border border-error/30 bg-error-container p-3 text-sm text-on-error-container">
           {error}
         </p>

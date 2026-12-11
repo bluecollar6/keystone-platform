@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Plus } from "lucide-react";
+import { CalendarDays, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import { PLANNED_FULL, dayLabel, placeNames, plannedVersion } from "../../../convex/lib/plannedPosts";
@@ -64,6 +64,10 @@ export function PlannedPosts() {
   const [deleting, setDeleting] = useState<Post | null>(null);
   const remove = useMutation(api.social.remove);
   const { busy, run } = useRun();
+  const changing = open === null || open === "new" ? null : open;
+  // Not among those shown any more: deleted, or marked as posted long enough ago that newer ones are shown instead.
+  const missing = changing !== null && planned !== undefined && ![...planned.toPost, ...planned.posted].some((post) => post._id === changing._id);
+  const gone = useAuthedQuery(api.social.exists, missing ? { id: changing._id } : "skip") === false;
 
   if (!planned || access === undefined) return <p role="status" className="text-sm text-muted-foreground">Loading your planned posts…</p>;
 
@@ -80,9 +84,6 @@ export function PlannedPosts() {
     setStartDay(day);
     setOpen("new");
   };
-  const changing = open === null || open === "new" ? null : open;
-  // Deleted by somebody else while it is being changed (one they marked as posted is among those posted).
-  const gone = changing !== null && ![...planned.toPost, ...planned.posted].some((post) => post._id === changing._id);
   const change = (post: Post) =>
     setOpen({
       _id: post._id, words: post.words, places: post.places, day: dayOf(post) ?? "", propertyId: post.property?._id,
@@ -122,7 +123,7 @@ export function PlannedPosts() {
             Nothing is posted for you. On the day, copy the words and paste them yourself.
           </p>
         </div>
-        {access && open === null ? (
+        {access && open === null && groups.length > 0 ? (
           <Button type="button" className="gap-2" disabled={planned.full} aria-describedby={planned.full ? "planned-full" : undefined} onClick={() => planFor()}>
             <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             Plan a post
@@ -146,9 +147,20 @@ export function PlannedPosts() {
       )}
 
       {groups.length === 0 && open === null ? (
-        <p className="rounded-xl border border-dashed border-input p-8 text-center text-sm leading-6 text-muted-foreground">
-          No posts planned yet.{access ? " Choose one you wrote for a property, or type your own, and pick the day." : ""}
-        </p>
+        <div className="flex flex-col items-center px-4 py-16 text-center">
+          <div aria-hidden="true" className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
+            <CalendarDays className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
+          </div>
+          <h2 className="font-display text-xl font-normal">No posts planned yet</h2>
+          <p className="mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">
+            {access ? "Choose one you wrote for a property, or type your own, and pick the day." : "Nobody in this workspace has planned one yet."}
+          </p>
+          {access ? (
+            <Button type="button" className="mt-6" onClick={() => planFor()}>
+              Plan a post
+            </Button>
+          ) : null}
+        </div>
       ) : null}
 
       {groups.length > 0 ? (
@@ -295,7 +307,7 @@ function PostRow({
             </Button>
             {canEdit && !changing ? (
               <>
-                <Button type="button" size="sm" disabled={busy} aria-label={`I posted it: ${about}`} onClick={() => void posted()}>
+                <Button type="button" variant="outline" size="sm" disabled={busy} aria-label={`I posted it: ${about}`} onClick={() => void posted()}>
                   {busy ? "Saving…" : "I posted it"}
                 </Button>
                 <Button type="button" variant="ghost" size="sm" aria-label={`Change: ${about}`} disabled={formOpen} aria-describedby={formOpen ? "planned-one-open" : undefined} onClick={onChange}>

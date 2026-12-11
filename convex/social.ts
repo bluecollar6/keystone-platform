@@ -40,6 +40,9 @@ async function wordsOf(ctx: QueryCtx, property: Doc<"properties">, { occasion, p
   return property.socialPosts?.occasion === occasion ? property.socialPosts[platform] : null;
 }
 
+/** More than a property's own post can be (propertySocial saves at most its platform's own limit). */
+const COPIED_MAX = 10_000;
+
 const typed = { words: v.string(), places: v.array(platformValidator), day: v.string() };
 function checked(post: { words: string; places: Row["platforms"]; day: string }) {
   const problem = Object.values(plannedProblems(post))[0];
@@ -85,7 +88,8 @@ export const planned = query({
     const show = async (row: Row) => {
       const id = row.propertyId;
       if (id && !properties.has(id)) properties.set(id, await ctx.db.get(id));
-      const property = id ? (properties.get(id) ?? null) : null;
+      const found = id ? (properties.get(id) ?? null) : null;
+      const property = found?.organizationId === org._id ? found : null;
       const posted = row.status === "published";
       const now = property && row.copiedFrom && !posted ? await wordsOf(ctx, property, row.copiedFrom) : null;
       return {
@@ -108,23 +112,39 @@ export const planned = query({
   },
 });
 
-/** Plan a post. `from`: the property's own post its words were copied from, kept so the screen can say when that changes. */
+/**
+ * Plan a post. `from`: the property's own post its words were copied from, with what it said when the agent chose it, so
+ * the screen can say when that changes, also between choosing and saving.
+ */
 export const plan = mutation({
-  args: { ...typed, propertyId: v.optional(v.id("properties")), from: v.optional(v.object({ occasion: socialOccasion, platform: socialPlatform })) },
+  args: { ...typed, propertyId: v.optional(v.id("properties")), from: v.optional(v.object({ occasion: socialOccasion, platform: socialPlatform, text: v.string() })) },
   returns: v.id("socialPosts"),
   handler: async (ctx, { propertyId, from, ...post }) => {
     const { org } = await getWritableOrg(ctx);
     const row = checked(post);
     if ((await toPost(ctx, org._id)).length >= PLANNED_MAX) throw new Error(PLANNED_FULL);
     const property = propertyId && (await propertyIn(ctx, org._id, propertyId));
-    const text = property && from ? await wordsOf(ctx, property, from) : null;
+    if (from && from.text.length > COPIED_MAX) throw new Error("That post is too long to copy.");
     return await ctx.db.insert("socialPosts", {
       organizationId: org._id,
       ...row,
       ...(property ? { propertyId: property._id } : {}),
-      ...(from && text !== null ? { copiedFrom: { ...from, text } } : {}),
+      ...(property && from ? { copiedFrom: from } : {}),
       createdAt: Date.now(),
     });
+  },
+});
+
+/**
+ * Whether a post is still there. The screen asks only about the one being changed when `planned` no longer has it: deleted,
+ * or marked as posted with more than POSTED_SHOWN marked since.
+ */
+export const exists = query({
+  args: { id: v.id("socialPosts") },
+  returns: v.boolean(),
+  handler: async (ctx, { id }) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    return (await ctx.db.get(id))?.organizationId === org._id;
   },
 });
 
@@ -152,6 +172,7 @@ export const remove = mutation({
 });
 
 const DAY_MS = 86_400_000;
+const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 /** "I posted it": what the person says, on their own calendar day. Said twice, the first stays. */
 export const markPosted = mutation({
@@ -160,20 +181,22 @@ export const markPosted = mutation({
   handler: async (ctx, { id, day }) => {
     const { post, identity } = await ownPost(ctx, id);
     if (post.status === "published") return null;
-    // A day past the server's own: wherever the agent is, it may be tomorrow there already.
-    if (!isRealDate(day) || day > new Date(Date.now() + DAY_MS).toISOString().slice(0, 10)) throw new Error("That day has not come yet.");
+    // A day either side of the server's own: wherever the agent is, it may be tomorrow there already, or still yesterday.
+    if (!isRealDate(day) || day > dayOf(Date.now() + DAY_MS)) throw new Error("That day has not come yet.");
+    if (day < dayOf(post.createdAt - DAY_MS)) throw new Error("That day is before this post was planned.");
     await ctx.db.patch(id, { status: "published", postedOn: day, postedAt: Date.now(), markedBy: identity.subject });
     return null;
   },
 });
 
-/** Take "I posted it" back: it is still to be posted, on the day it was planned for. */
+/** Take "I posted it" back: it is still to be posted, on the day it was planned for. Refused when there is no room for it. */
 export const undoPosted = mutation({
   args: { id: v.id("socialPosts") },
   returns: v.null(),
   handler: async (ctx, { id }) => {
     const { post } = await ownPost(ctx, id);
     if (post.status !== "published") return null;
+    if ((await toPost(ctx, post.organizationId)).length >= PLANNED_MAX) throw new Error(PLANNED_FULL);
     const hasDay = post.plannedFor !== undefined || post.scheduledAt !== undefined;
     await ctx.db.patch(id, { status: hasDay ? "scheduled" : "draft", postedOn: undefined, postedAt: undefined, markedBy: undefined });
     return null;

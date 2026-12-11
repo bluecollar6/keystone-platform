@@ -55,6 +55,8 @@ export function PlannedMonth<Post extends Shown>({
     setDay(to === today.slice(0, 7) ? today : `${to}-01`);
   };
   const chosen = on(day);
+  // Late ones of the months before have no box here, so they are said.
+  const late = posts.flatMap((one) => (one.day !== null && !one.post.posted && one.day < today && one.day.slice(0, 7) < month ? [one.day] : [])).sort();
 
   return (
     <div className="space-y-6">
@@ -74,6 +76,23 @@ export function PlannedMonth<Post extends Shown>({
           <ChevronRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
         </Button>
       </div>
+
+      {late.length > 0 ? (
+        <p className="flex flex-wrap items-center gap-x-3 text-sm">
+          {late.length === 1 ? "1 late post is in an earlier month." : `${late.length} late posts are in earlier months.`}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setMonth(late[0].slice(0, 7));
+              setDay(late[0]);
+            }}
+          >
+            Show the first
+          </Button>
+        </p>
+      ) : null}
 
       <table aria-label={`Planned posts in ${monthName(month)}`} className="w-full table-fixed border-collapse overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
         <thead>
