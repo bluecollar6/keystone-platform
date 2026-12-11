@@ -365,6 +365,9 @@ export default defineSchema({
     smsConsent: v.optional(v.union(v.literal("granted"), v.literal("revoked"))),
     smsConsentAt: v.optional(v.number()),
     behavioralScore: v.optional(v.number()), // Rolling 30-day score
+    // When the agent was last told what this person did lately (scoring.ts): kept here, so dismissing the notice does
+    // not bring another inside the week.
+    activityToldAt: v.optional(v.number()),
     portalLinked: v.optional(v.boolean()),
     portalClerkUserId: v.optional(v.string()),
     lastContactedAt: v.optional(v.number()),
@@ -574,6 +577,8 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_contactId", ["contactId"])
     .index("by_contactId_timestamp", ["contactId", "timestamp"])
+    // One kind across all workspaces, as it was written down: scoring's timer reads only the kinds it counts.
+    .index("by_activityType", ["activityType"])
     // One kind on one contact, newest first: the contact page's Activity reads only the kinds it shows.
     .index("by_contactId_and_activityType_and_timestamp", ["contactId", "activityType", "timestamp"])
     .index("by_organizationId_timestamp", ["organizationId", "timestamp"])

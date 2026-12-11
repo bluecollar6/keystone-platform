@@ -33,6 +33,7 @@ import { ContactActivity } from "./contact-activity";
 import { ContactTextingConsent, useTextingConsent } from "./contact-texting-consent";
 import { ContactComposeEmail } from "./contact-compose-email";
 import { ContactEmailChoice } from "./contact-email-choice";
+import { ContactRecent } from "./contact-recent";
 const ContactForm = dynamic(
   () => import("./contact-form").then((m) => m.ContactForm),
   { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading contact form…</p> },
@@ -40,6 +41,10 @@ const ContactForm = dynamic(
 const Timeline = dynamic(
   () => import("./communication-timeline").then((m) => m.CommunicationTimeline),
   { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading timeline…</p> },
+);
+const Deals = dynamic(
+  () => import("./contact-deals").then((m) => m.ContactDeals),
+  { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading their deals…</p> },
 );
 const SMSCompose = dynamic(() =>
   import("./sms-compose-panel").then((m) => m.SMSComposePanel),
@@ -231,7 +236,8 @@ const SOURCE_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
+/** `onDeals` opens the page on the Deals tab, when there is one: back from starting a deal. */
+export function ContactDetails({ contactId, onDeals = false }: { contactId: Id<"contacts">; onDeals?: boolean }) {
   const router = useRouter();
   // The workspace's own tags: suggested in the New tag box, and the spelling a typed tag is saved in (E-f3).
   const tagList = useAuthedQuery(api.tags.list) as { tags: { name: string; count: number }[] } | undefined;
@@ -241,7 +247,7 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
     | undefined;
   const textingConsent = useTextingConsent(contactId);
   const canEdit = useCanEdit();
-  const [tab, setTab] = useState("household");
+  const [tab, setTab] = useState(onDeals && featureOn("contactTabs") && featureOn("transactions") ? "deals" : "household");
   // "See all notes" opens the Timeline on its notes; each press counts, so it starts afresh even when already open.
   const [notesAsked, setNotesAsked] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -469,13 +475,8 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 <TabsTrigger value="household">Household</TabsTrigger>
                 <TabsTrigger value="timeline">Timeline</TabsTrigger>
                 <TabsTrigger value="activity">Activity</TabsTrigger>
-                {/* Both only lead to the transactions screen, so they are here only when it is. */}
-                {featureOn("transactions") && (
-                  <>
-                    <TabsTrigger value="transactions">Transactions</TabsTrigger>
-                    <TabsTrigger value="documents">Documents</TabsTrigger>
-                  </>
-                )}
+                {/* Every deal leads to the Deals screens, so they are here only when those are. */}
+                {featureOn("transactions") && <TabsTrigger value="deals">Deals</TabsTrigger>}
               </TabsList>
             </div>
           )}
@@ -523,15 +524,8 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
                 <p className={`${LABEL} mb-1.5`}>Added</p>
                 <span className={contact.createdAt ? "tabular-nums" : "text-muted-foreground/80"}>{date(contact.createdAt)}</span>
               </div>
-              {featureOn("behaviouralScore") && (
-                <div>
-                  <p className={`${LABEL} mb-1.5`}>
-                    Behavioral score
-                  </p>
-                  {contact.behavioralScore ?? "Not available"}
-                </div>
-              )}
             </div>
+            {featureOn("behaviouralScore") && <ContactRecent contactId={contactId} labelClass={LABEL} />}
             {contact.notes && (
               <section className="border-t pt-8">
                 <h3 className={`${LABEL} mb-3`}>
@@ -552,29 +546,8 @@ export function ContactDetails({ contactId }: { contactId: Id<"contacts"> }) {
           <TabsContent value="activity" className="pt-6">
             {tab === "activity" && <ContactActivity contactId={contactId} />}
           </TabsContent>
-          <TabsContent value="transactions" className="pt-6">
-            <p className="mb-3 text-sm text-muted-foreground">
-              Manage linked transactions and their deadlines in the transaction
-              workspace.
-            </p>
-            <Link
-              className="text-sm font-medium text-primary underline decoration-gold/60"
-              href="/dashboard/transactions"
-            >
-              Open transactions
-            </Link>
-          </TabsContent>
-          <TabsContent value="documents" className="pt-6">
-            <p className="mb-3 text-sm text-muted-foreground">
-              Documents are stored with their transaction. Open the relevant
-              transaction to view or upload files.
-            </p>
-            <Link
-              className="text-sm font-medium text-primary underline decoration-gold/60"
-              href="/dashboard/transactions"
-            >
-              Find a transaction
-            </Link>
+          <TabsContent value="deals" className="pt-6">
+            {tab === "deals" && <Deals contactId={contactId} />}
           </TabsContent>
         </Tabs>
       </article>

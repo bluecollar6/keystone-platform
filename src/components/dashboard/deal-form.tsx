@@ -45,14 +45,17 @@ export function NotesFull({ length }: { length: number }) {
 
 /**
  * Start a deal, or change the details of one. `onSaved` gets the deal's id, and its closing date as saved. Notes are
- * asked for only at the start: after that they have a place of their own on the deal's page.
+ * asked for only at the start: after that they have a place of their own on the deal's page. `person` is already
+ * chosen as the client of a new deal, and can still be changed.
  */
 export function DealForm({
   deal,
+  person,
   onSaved,
   onCancel,
 }: {
   deal?: DealDetails;
+  person?: PickedContact;
   onSaved: (id: Id<"transactions">, closingDate: number | undefined) => void;
   onCancel: () => void;
 }) {
@@ -62,7 +65,7 @@ export function DealForm({
   // A contact found through "Search all your contacts", kept as a choice once picked.
   const [found, setFound] = useState<PickedContact | null>(null);
   const [form, setForm] = useState(() => ({
-    client: deal?.contactId ?? "",
+    client: deal?.contactId ?? person?._id ?? "",
     address: deal?.propertyAddress ?? "",
     price: deal?.price === undefined ? "" : centsForBox(centsOf(deal.price)),
     closing: deal?.closingDate === undefined ? "" : dayOf(deal.closingDate),
@@ -77,7 +80,8 @@ export function DealForm({
   const listed = pickList?.contacts ?? [];
   const extra: PickedContact[] = [
     ...(deal ? [{ _id: deal.contactId, primaryName: deal.contactGone ? `${deal.contactName} (no longer in your contacts)` : deal.contactName }] : []),
-    ...(found && found._id !== deal?.contactId ? [found] : []),
+    ...(person && !deal ? [person] : []),
+    ...(found && found._id !== (deal?.contactId ?? person?._id) ? [found] : []),
   ].filter((contact) => !listed.some((one) => one._id === contact._id));
   const nobody = pickList !== undefined && listed.length === 0 && extra.length === 0;
 

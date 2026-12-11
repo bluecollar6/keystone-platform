@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, expect, it, vi } from "vitest";
@@ -19,6 +20,9 @@ const state = vi.hoisted(() => ({
   contact: {} as Record<string, unknown>,
   tags: undefined as unknown,
   notes: [] as unknown[],
+  asked: [] as string[],
+  /** What the person did in the last 30 days, as the server words it. */
+  did: [] as string[],
 }));
 vi.mock("@/lib/feature-readiness", () => ({
   get developmentFeaturesEnabled() { return state.development; },
@@ -39,6 +43,9 @@ vi.mock("@/components/dashboard/communication-timeline", () => ({
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref);
+    state.asked.push(name);
+    if (name === "transactions:forContact") return { deals: [], more: false };
+    if (name === "scoring:recentFor") return state.did;
     if (name === "tags:list") return state.tags;
     if (name === "communicationLog:recentNotes") return state.notes;
     if (name === "contacts:get")
@@ -90,6 +97,8 @@ afterEach(() => {
   state.contact = {};
   state.tags = undefined;
   state.notes = [];
+  state.asked = [];
+  state.did = [];
   vi.clearAllMocks();
 });
 it("shows both people and both addresses without inventing communication consent", () => {
@@ -248,8 +257,9 @@ it("withholds unfinished actions from Jennifer's contact view", () => {
   render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
   expect(screen.queryByRole("button", { name: "Write an email" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Compose SMS" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("tab", { name: "Transactions" })).not.toBeInTheDocument();
-  expect(screen.queryByText("Behavioral score")).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Deals" })).not.toBeInTheDocument();
+  expect(screen.queryByText("What they did in the last 30 days")).not.toBeInTheDocument();
+  expect(state.asked).not.toContain("scoring:recentFor");
   expect(screen.queryByRole("link", { name: "Open showings" })).not.toBeInTheDocument();
 });
 
@@ -259,10 +269,26 @@ it("restores development-only contact controls when the master switch is enabled
   expect(screen.getByRole("button", {name:"Write an email"})).toBeEnabled();
   expect(screen.getByRole("button", {name:"Compose SMS"})).toBeInTheDocument();
   expect(screen.getByRole("tab", {name:"Timeline"})).toBeInTheDocument();
-  expect(screen.getByRole("tab", {name:"Transactions"})).toBeInTheDocument();
+  expect(screen.getByRole("tab", {name:"Deals"})).toBeInTheDocument();
   expect(screen.getByText("Verification controls")).toBeInTheDocument();
   // Logged showings name the other agent, not this contact: no link to them here.
   expect(document.querySelector('a[href="/dashboard/showings"]')).toBeNull();
+});
+
+it("says in words what the person did lately and what that does not mean, and never a score", () => {
+  state.development = true;
+  state.contact = { behavioralScore: 47 };
+  const { container, unmount } = render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  const section = () => screen.getByRole("heading", { name: "What they did in the last 30 days" }).closest("section")!;
+  expect(section()).toHaveTextContent("Nothing counted in the last 30 days.");
+  expect(section()).toHaveTextContent(
+    "This counts what they did on your website and in your emails, and an online open house sign-in that added them to your contacts. Other open house visits are not counted. It does not say whether they will buy or sell.",
+  );
+  expect(container).not.toHaveTextContent(/score|47/i);
+  unmount();
+  state.did = ["asked to see a home", "saved 2 homes"];
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  expect(within(section()).getAllByRole("listitem").map((one) => one.textContent)).toEqual(["Asked to see a home", "Saved 2 homes"]);
 });
 
 it("writing an email can be on while texting is off", () => {
@@ -274,17 +300,42 @@ it("writing an email can be on while texting is off", () => {
   expect(screen.queryByRole("heading", { name: "Texting" })).toBeNull();
 });
 
-it("with the tabs on but transactions off, the two tabs that only lead there are left out", () => {
+it("with the tabs on but transactions off, the Deals tab is left out; opened, it shows this person's deals", async () => {
   state.development = true;
   const names = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
   const { unmount } = render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
-  expect(names()).toEqual(["Household", "Timeline", "Activity", "Transactions", "Documents"]);
+  expect(names()).toEqual(["Household", "Timeline", "Activity", "Deals"]);
+  // Asked for only once the tab is opened.
+  expect(state.asked).not.toContain("transactions:forContact");
+  fireEvent.click(screen.getByRole("tab", { name: "Deals" }));
+  expect(await screen.findByRole("link", { name: "Start a deal" })).toHaveAttribute("href", "/dashboard/transactions/new?contact=contact");
   unmount();
+  // Back from starting a deal it opens there; without that tab, on the first.
+  const back = render(<ContactDetails contactId={"contact" as Id<"contacts">} onDeals />);
+  expect(screen.getByRole("tab", { name: "Deals" })).toHaveAttribute("aria-selected", "true");
+  back.unmount();
   state.off = ["transactions"];
-  render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+  render(<ContactDetails contactId={"contact" as Id<"contacts">} onDeals />);
+  expect(screen.getByRole("tab", { name: "Household" })).toHaveAttribute("aria-selected", "true");
   expect(names()).toEqual(["Household", "Timeline", "Activity"]);
-  expect(document.querySelector('a[href="/dashboard/transactions"]')).toBeNull();
+  expect(document.querySelector('a[href^="/dashboard/transactions"]')).toBeNull();
 });
+
+it.each([["both", []], ["only transactions on", ["contactTabs"]]])(
+  "with the tabs off (%s) the page has no tab, no word of deals, and asks for none",
+  (_, off) => {
+    state.development = off.length > 0;
+    state.off = off;
+    const { container } = render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
+    // The exact list of tab names, as it was before there was a Deals tab: none.
+    expect(screen.queryAllByRole("tab").map((tab) => tab.textContent)).toEqual([]);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByRole("heading", { name: "People & contact details" })).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/deal|transaction/i);
+    expect(container.querySelector('a[href^="/dashboard/transactions"]')).toBeNull();
+    expect(state.asked.filter((name) => name.startsWith("transactions:"))).toEqual([]);
+  },
+);
 
 it("records marketing emails in its own section after Tags, in place of the old development toggle", () => {
   state.development = true;

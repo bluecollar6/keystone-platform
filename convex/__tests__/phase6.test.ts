@@ -500,9 +500,10 @@ describe("phase6:multi-tenant isolation", () => {
       type: "seller",
     });
 
-    const aList = await asOrgA.query(api.transactions.list, {});
-    expect(aList).toHaveLength(1);
-    expect(aList[0].propertyAddress).toBe("Org A Property");
+    const aList = await asOrgA.query(api.transactions.listPage, {
+      today: "2026-12-10", status: "active", paginationOpts: { numItems: 25, cursor: null },
+    });
+    expect(aList.page.map((deal) => deal.propertyAddress)).toEqual(["Org A Property"]);
 
     // Org A cannot get Org B's transaction
     const result = await asOrgA.query(api.transactions.get, { id: txnB });

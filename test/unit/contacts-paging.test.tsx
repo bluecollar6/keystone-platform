@@ -5,7 +5,9 @@ import { getFunctionName } from "convex/server";
 import { ContactWorkspace } from "@/components/dashboard/contact-workspace";
 import TagManagerPage from "@/app/(dashboard)/dashboard/settings/tags/page";
 import type * as Hook from "@/hooks/use-contact-pages";
+import type * as Readiness from "@/lib/feature-readiness";
 import { contactSearchText } from "../../convex/lib/contactPaging";
+import { ACTIVITY_MEANING } from "../../convex/lib/recentActivity";
 import { REMEMBERED_LISTS, arrivalSettled, contactListFromAddress, forgetContactLists, recallContactList, rememberContactList } from "@/lib/contact-list-memory";
 
 const state = vi.hoisted(() => ({
@@ -26,7 +28,13 @@ const state = vi.hoisted(() => ({
   // How many times the open person's pane started afresh (an open edit form or delete question goes with it).
   detailsMounts: 0,
   signedIn: true,
+  /** The behaviouralScore switch: the order by activity. */
+  activity: false,
 }));
+vi.mock("@/lib/feature-readiness", async (importOriginal) => {
+  const actual = await importOriginal<typeof Readiness>();
+  return { ...actual, featureOn: (key: Readiness.SwitchKey) => (key === "behaviouralScore" ? state.activity : actual.featureOn(key)) };
+});
 
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: state.signedIn ? { id: "owner" } : null, isLoaded: true, isSignedIn: state.signedIn }) }));
 vi.mock("next/navigation", () => ({
@@ -37,11 +45,11 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/dashboard/contact-details", async () => {
   const { useEffect } = await import("react");
   return {
-    ContactDetails: ({ contactId }: { contactId: string }) => {
+    ContactDetails: ({ contactId, onDeals }: { contactId: string; onDeals: boolean }) => {
       useEffect(() => {
         state.detailsMounts++;
       }, []);
-      return <p>Open contact: {contactId}</p>;
+      return <p>Open contact: {contactId}{onDeals ? ", on their deals" : ""}</p>;
     },
   };
 });
@@ -105,6 +113,7 @@ afterEach(() => {
   state.orgId = undefined;
   state.detailsMounts = 0;
   state.signedIn = true;
+  state.activity = false;
   realHook.use = false;
   // Each test starts with nothing remembered and, unless it says otherwise, a browser without the Navigation API.
   forgetContactLists();
@@ -180,6 +189,38 @@ describe("the Contacts list counts and pages truthfully", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reverse contact sort order" }));
     fireEvent.change(screen.getByLabelText("Email status"), { target: { value: "unsubscribed" } });
     expect(state.calls.at(-1)).toMatchObject({ sort: "createdAt", descending: true, unsubscribedOnly: true });
+  });
+
+  it("an address that asks for a person's deals opens that person there, and nobody else", () => {
+    state.params = "show=deals";
+    state.list = { ...state.list, results: people(3) };
+    const { unmount } = render(<ContactWorkspace selectedId={"c1" as never} />);
+    expect(screen.getByText("Open contact: c1, on their deals")).toBeInTheDocument();
+    unmount();
+    // The list alone shows its first person, who was not asked for.
+    render(<ContactWorkspace />);
+    expect(screen.getByText("Open contact: c0")).toBeInTheDocument();
+  });
+
+  it("'Most active lately' puts the most active first, and the order chosen after it starts from its own beginning", () => {
+    const choices = () => within(screen.getByLabelText("Sort contacts")).getAllByRole("option").map((one) => one.textContent);
+    render(<ContactWorkspace />);
+    expect(choices()).toEqual(["Name", "Date added", "Last contact"]);
+    cleanup();
+    state.activity = true;
+    render(<ContactWorkspace />);
+    expect(choices()).toEqual(["Name", "Date added", "Last contact", "Most active lately"]);
+    const sort = (value: string) => fireEvent.change(screen.getByLabelText("Sort contacts"), { target: { value } });
+    sort("behavioralScore");
+    expect(state.calls.at(-1)).toMatchObject({ sort: "behavioralScore", descending: true });
+    expect(screen.getByText(ACTIVITY_MEANING)).toBeInTheDocument();
+    sort("name");
+    expect(state.calls.at(-1)).toMatchObject({ sort: "name", descending: false });
+    expect(screen.queryByText(ACTIVITY_MEANING)).toBeNull();
+    // Between the others the order they reversed stays reversed, as before.
+    fireEvent.click(screen.getByRole("button", { name: "Reverse contact sort order" }));
+    sort("createdAt");
+    expect(state.calls.at(-1)).toMatchObject({ sort: "createdAt", descending: true });
   });
 
   it("loads enough for the page in the link (page numbers count from 0, so ?page=3 is the fourth page)", () => {

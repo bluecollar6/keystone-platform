@@ -540,8 +540,8 @@ describe("open house visitors: typing in the paper sheet", () => {
 describe("open house visitors: never scored, never an alert", () => {
   it("after the scoring job runs, a new and a matched contact are exactly as they were, and there are no alerts", async () => {
     const { t, orgA, house, owner } = await setup();
-    // A contact the job would score 15 (a Hot Lead) if it looked at them again: three visits signed in on the page
-    // last week, a score not yet brought up to date.
+    // A contact the job would count 15 for, and tell the agent about, if it looked at them again: three visits signed
+    // in on the page last week, a count not yet brought up to date.
     const known = await createTestContact(t, orgA, { primaryName: "Known Buyer", primaryEmail: "known@example.com" });
     await t.run(async (ctx) => {
       for (const daysAgo of [3, 4, 5]) {

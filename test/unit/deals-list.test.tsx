@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import DealsPage from "@/app/(dashboard)/dashboard/transactions/page";
 import NewDealPage from "@/app/(dashboard)/dashboard/transactions/new/page";
+import { ContactDeals } from "@/components/dashboard/contact-deals";
+import type { Id } from "../../convex/_generated/dataModel";
 
 const day = (iso: string) => Date.parse(iso);
 type Args = { status: string; dated?: boolean; search?: string; today: string };
@@ -16,10 +18,14 @@ const state = vi.hoisted(() => ({
   failure: null as Error | null,
   calls: [] as { name: string; args: unknown }[],
   push: vi.fn(),
+  /** What follows the "?" of the new deal page's address, the person it names, and a person's own deals. */
+  address: "",
+  person: undefined as unknown,
+  theirs: undefined as unknown,
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: state.toast }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }), useSearchParams: () => new URLSearchParams(state.address) }));
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
@@ -35,8 +41,11 @@ vi.mock("convex/react", () => ({
   },
 }));
 vi.mock("@/hooks/use-authed-query", () => ({
-  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+  useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    if (args === "skip") return undefined;
     const name = getFunctionName(ref);
+    if (name === "transactions:clientFromAddress") return state.person;
+    if (name === "transactions:forContact") return state.theirs;
     if (name === "organizations:getCurrent") return { ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "contacts:pickList") return state.pick;
@@ -51,7 +60,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
-  Object.assign(state, { serve: () => ({ results: [], status: "Exhausted" }), loads: [], asked: [], role: "owner", pick: undefined, failure: null, calls: [] });
+  Object.assign(state, { serve: () => ({ results: [], status: "Exhausted" }), loads: [], asked: [], role: "owner", pick: undefined, failure: null, calls: [], address: "", person: undefined, theirs: undefined });
 });
 
 const deal = (id: string, more: object = {}) => ({
@@ -147,6 +156,51 @@ describe("the deals list", () => {
   });
 });
 
+describe("a person's deals, on their page", () => {
+  const person = () => <ContactDeals contactId={"c1" as Id<"contacts">} />;
+
+  it("shows each with its status, dates, what is late and its document links", () => {
+    state.theirs = {
+      more: false,
+      deals: [
+        {
+          ...deal("Soon", { closingDate: day("2026-12-12"), price: 410000, late: 2 }), moreDocuments: true,
+          documents: [{ _id: "d1", name: "Contract", url: "https://files.test/1" }, { _id: "d2", name: "Old scan", url: "" }],
+        },
+        { ...deal("Done", { status: "closed", type: "seller", closingDate: day("2026-11-01") }), moreDocuments: false, documents: [] },
+      ],
+    };
+    render(person());
+    const [soon, done] = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.closest("li") as HTMLElement);
+    expect(soon).toHaveTextContent("Pending · Buyer");
+    expect(soon).toHaveTextContent("Closing Dec 12, 2026 (in 2 days)");
+    expect(soon).toHaveTextContent("2 late");
+    expect(within(soon).getByRole("link", { name: "Soon St" })).toHaveAttribute("href", "/dashboard/transactions/Soon");
+    expect(within(soon).getByRole("link", { name: "Contract (opens in a new tab)" })).toHaveAttribute("href", "https://files.test/1");
+    expect(within(soon).queryByRole("link", { name: /Old scan/ })).toBeNull();
+    expect(soon).toHaveTextContent("Old scan (this link cannot be opened)");
+    expect(soon).toHaveTextContent("These are the newest 2. The rest are on the deal’s page.");
+    expect(done).toHaveTextContent("Closed · Seller");
+    expect(within(done).queryByRole("heading", { name: "Documents" })).toBeNull();
+    expect(screen.queryByText(/to see the rest/)).toBeNull();
+  });
+
+  it("says when there are none or more, and only someone who can edit can start one", () => {
+    const { rerender } = render(person());
+    expect(screen.getByRole("status")).toHaveTextContent("Loading their deals…");
+    state.theirs = { more: false, deals: [] };
+    rerender(person());
+    expect(screen.getByText("No deals with this person yet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start a deal" })).toHaveAttribute("href", "/dashboard/transactions/new?contact=c1");
+    state.theirs = { more: true, deals: [{ ...deal("Soon"), moreDocuments: false, documents: [] }] };
+    state.role = "assistant";
+    rerender(person());
+    expect(screen.getByText(/^These are the newest 1\./)).toHaveTextContent("Search for this person in Deals to see the rest.");
+    expect(screen.queryByRole("link", { name: "Start a deal" })).toBeNull();
+    expect(screen.getByText("Only people who can edit can start a deal.")).toBeInTheDocument();
+  });
+});
+
 describe("starting a deal", () => {
   const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   const start = () => fireEvent.click(screen.getByRole("button", { name: "Start the deal" }));
@@ -180,6 +234,31 @@ describe("starting a deal", () => {
     expect(state.calls).toEqual([
       { name: "transactions:create", args: { contactId: "c1", propertyAddress: "1 Palm Way", type: "seller", price: 410000, closingDate: day("2027-01-15"), notes: undefined } },
     ]);
+  });
+
+  it("from a person's page they are already chosen, even past the first 500 in the list, and Back and Cancel go to them", async () => {
+    Object.assign(state, { address: "contact=c9", pick: { contacts: [{ _id: "c1", primaryName: "Dana" }], more: true } });
+    const { rerender } = render(<NewDealPage />);
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    state.person = { _id: "c9", primaryName: "Zoe Park" };
+    rerender(<NewDealPage />);
+    expect(screen.getByLabelText("Client")).toHaveValue("c9");
+    expect(within(screen.getByLabelText("Client")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a person", "Zoe Park", "Dana"]);
+    expect(screen.getByRole("link", { name: "Back to Zoe Park" })).toHaveAttribute("href", "/dashboard/contacts/c9?show=deals");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(state.push).toHaveBeenLastCalledWith("/dashboard/contacts/c9?show=deals");
+    fill("Property address", "1 Palm Way");
+    start();
+    await waitFor(() => expect(state.push).toHaveBeenLastCalledWith("/dashboard/transactions/t9"));
+    expect(state.calls).toMatchObject([{ name: "transactions:create", args: { contactId: "c9", propertyAddress: "1 Palm Way" } }]);
+  });
+
+  it("from the page of a person deleted since, it says so and nobody is chosen", () => {
+    Object.assign(state, { address: "contact=c9", person: null, pick: { contacts: [{ _id: "c1", primaryName: "Dana" }], more: false } });
+    render(<NewDealPage />);
+    expect(screen.getByText("That person is no longer in your contacts. Choose someone else.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Client")).toHaveValue("");
+    expect(screen.getByRole("link", { name: "Back to deals" })).toHaveAttribute("href", "/dashboard/transactions");
   });
 
   it("keeps what was typed when it is refused, and points to Contacts when the person is not there", async () => {

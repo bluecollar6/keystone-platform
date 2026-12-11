@@ -334,7 +334,6 @@ describe("deleting a deal", () => {
     // Half done underneath, and gone on every screen.
     expect((await rows(s, id)).deal).toBe(true);
     expect(await s.a.query(api.transactions.get, { id })).toBeNull();
-    expect(await s.a.query(api.transactions.list, {})).toEqual([]);
     expect((await page(s, { status: "active" })).page).toEqual([]);
     expect(await s.a.query(api.transactions.pickList, {})).toEqual({ deals: [], more: false });
     expect(await s.a.query(api.transactions.forContact, { contactId: s.dana, today: TODAY })).toEqual({ deals: [], more: false });
@@ -491,6 +490,17 @@ describe("the list of deals", () => {
     expect([many.deals.length, many.more]).toEqual([25, true]);
   });
 
+  it("names the person a new deal is started for, and nobody for someone gone, of another workspace, or no id at all", async () => {
+    const s = await setup();
+    const eve = await createTestContact(s.t, s.orgA, { primaryName: "Eve" });
+    expect(await s.a.query(api.transactions.clientFromAddress, { id: eve })).toEqual({ _id: eve, primaryName: "Eve" });
+    expect(await s.b.query(api.transactions.clientFromAddress, { id: eve })).toBeNull();
+    for (const id of ["not-an-id", "", s.orgA]) expect(await s.a.query(api.transactions.clientFromAddress, { id })).toBeNull();
+    await expect(s.t.query(api.transactions.clientFromAddress, { id: eve })).rejects.toThrow("Not authenticated");
+    await s.t.run((ctx) => ctx.db.patch(eve, { deletedAt: 1 }));
+    expect(await s.a.query(api.transactions.clientFromAddress, { id: eve })).toBeNull();
+  });
+
   it("offers a task only the open deals, by address, and says when there are more", async () => {
     const s = await setup();
     await s.deal("Zed St");
@@ -519,7 +529,6 @@ describe("who can see and change a deal", () => {
     const { b } = s;
 
     expect(await b.query(api.transactions.get, { id })).toBeNull();
-    expect(await b.query(api.transactions.list, {})).toEqual([]);
     expect((await b.query(api.transactions.listPage, { today: TODAY, status: "active", paginationOpts: { numItems: 5, cursor: null } })).page).toEqual([]);
     expect(await b.query(api.transactions.pickList, {})).toEqual({ deals: [], more: false });
     expect(await b.query(api.transactions.forContact, { contactId: s.dana, today: TODAY })).toEqual({ deals: [], more: false });

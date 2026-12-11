@@ -11,6 +11,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useContactPages } from "@/hooks/use-contact-pages";
 import { CONTACT_COUNT_CEILING, contactSearchText } from "../../../convex/lib/contactPaging";
+import { ACTIVITY_MEANING } from "../../../convex/lib/recentActivity";
 import { NativeSelect } from "@/components/ui/native-select";
 import { featureOn } from "@/lib/feature-readiness";
 import { Input } from "@/components/ui/input";
@@ -469,7 +470,10 @@ export function ContactWorkspace({
                 value={at.sort}
                 onChange={(e) => {
                   touch();
-                  setSort(e.target.value as Sort);
+                  const next = e.target.value as Sort;
+                  setSort(next);
+                  // "Most active" means those first; any other order starts from its own beginning again after it.
+                  if ((next === "behavioralScore") !== (at.sort === "behavioralScore")) setDescending(next === "behavioralScore");
                   setPage(0);
                 }}
                 className="w-full text-base sm:text-sm"
@@ -478,10 +482,11 @@ export function ContactWorkspace({
                 <option value="createdAt">Date added</option>
                 <option value="lastContactedAt">Last contact</option>
                 {featureOn("behaviouralScore") && (
-                  <option value="behavioralScore">Score</option>
+                  <option value="behavioralScore">Most active lately</option>
                 )}
               </NativeSelect>
             </div>
+            {featureOn("behaviouralScore") && at.sort === "behavioralScore" ?<p className="text-xs leading-5 text-muted-foreground">{ACTIVITY_MEANING}</p> : null}
             <div className="flex items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
               <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.16em]">All contacts</span>
               <button
@@ -660,7 +665,7 @@ export function ContactWorkspace({
             </div>
           ) : active ? (
             // Keyed by the page too, so an open edit or delete question closes on Back, as it did on separate pages.
-            <ContactDetails key={`${selectedId ?? ""}:${active}`} contactId={active} />
+            <ContactDetails key={`${selectedId ?? ""}:${active}`} contactId={active} onDeals={active === selectedId && params.get("show") === "deals"} />
           ) : noContactsAtAll ? (
             <div className="flex flex-col items-start px-2 py-10 sm:px-8 sm:py-16">
               <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold/25">

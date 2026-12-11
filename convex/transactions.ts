@@ -41,8 +41,6 @@ const REMOVE_CHECK_MS = 60 * 60 * 1000;
 const REMOVE_GIVE_UP_MS = 24 * 60 * 60 * 1000;
 /** Deals being deleted that a short list reads past, at most, to fill itself. */
 const GONE_PASSED = 100;
-/** The old whole list, until the new screens replace it. */
-const LIST_MAX = 500;
 /** A contact's deals shown on their page, and the documents shown under each. */
 const CONTACT_DEALS = 25;
 const CONTACT_DOCUMENTS = 20;
@@ -640,6 +638,22 @@ export const forContact = query({
   },
 });
 
+/**
+ * The person a new deal is started for, named by the page's address (?contact=). Any text can stand there, so what is
+ * no contact's id is answered as someone who is gone (null), never with an error that takes the page down.
+ */
+export const clientFromAddress = query({
+  args: { id: v.string() },
+  returns: v.union(v.null(), v.object({ _id: v.id("contacts"), primaryName: v.string() })),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const id = ctx.db.normalizeId("contacts", args.id);
+    const contact = id && (await ctx.db.get(id));
+    if (!contact || contact.organizationId !== org._id || contact.deletedAt !== undefined) return null;
+    return { _id: contact._id, primaryName: contact.primaryName };
+  },
+});
+
 /** The open deals a task can be linked to, by address: at most 100 active and 100 pending, the newest. */
 export const pickList = query({
   args: {},
@@ -666,45 +680,6 @@ export const pickList = query({
         .sort((a, b) => a.propertyAddress.localeCompare(b.propertyAddress)),
       more: both.some((found) => found.more),
     };
-  },
-});
-
-/**
- * The whole list as the old screens ask for it, at most 500 of the newest. It goes when they do: listPage, pickList
- * and forContact take its place. It says nothing about late items, which it has no date to judge by.
- */
-export const list = query({
-  args: {
-    status: v.optional(dealStatus),
-    type: v.optional(dealType),
-    search: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
-    const status = args.status;
-    const newest = status
-      ? ctx.db
-          .query("transactions")
-          .withIndex("by_organizationId_status", (q) => q.eq("organizationId", org._id).eq("status", status))
-      : ctx.db.query("transactions").withIndex("by_organizationId", (q) => q.eq("organizationId", org._id));
-    const term = args.search?.toLowerCase();
-    const deals = (await newest.order("desc").take(LIST_MAX)).filter(
-      (deal) =>
-        !isDealGone(deal) &&
-        (!args.type || deal.type === args.type) &&
-        (!term || deal.propertyAddress.toLowerCase().includes(term)),
-    );
-    const enriched = await Promise.all(
-      deals.map(async (deal) => ({ ...deal, overdueCount: undefined, contactName: (await clientOf(ctx, deal)).contactName })),
-    );
-
-    // Sort by closing date (soonest first), then by createdAt
-    return enriched.sort((a, b) => {
-      if (a.closingDate && b.closingDate) return a.closingDate - b.closingDate;
-      if (a.closingDate) return -1;
-      if (b.closingDate) return 1;
-      return b.createdAt - a.createdAt;
-    });
   },
 });
 
