@@ -89,8 +89,8 @@ const numberRefusedAlert = (name: string) => `A text to ${name} did not go: the 
 
 /**
  * A text that certainly did not go: it gives its place back, and the workspace is told, once a day for the same thing.
- * `fault`: the number's or ours. A text that was too long, or to someone who texted STOP, is "none": the person writing
- * is told at once, and nobody has anything to fix.
+ * `fault`: the number's or ours. A text that was too long is "none": the person writing is told at once, and nobody has
+ * anything to fix. One to a number that asked for no texts goes to textStopped instead.
  */
 export const textRefused = internalMutation({
   args: { place: v.id("smsSends"), contactId: v.id("contacts"), fault: v.union(v.literal("number"), v.literal("ours"), v.literal("none")) },
@@ -104,6 +104,28 @@ export const textRefused = internalMutation({
     if (contact && contact.organizationId === row.organizationId) {
       await alertOnceADay(ctx, row.organizationId, numberRefusedAlert(contact.primaryName), contact._id);
     }
+    return null;
+  },
+});
+
+/** On the record of a stop that came as a refused send, not as a message from the person. */
+export const NETWORK_STOP = "The phone network says this number asked to stop texts.";
+
+/**
+ * The phone network refused a text because its number asked this workspace's number for no texts: a STOP that never
+ * reached us. It is kept just as one that did (applyStop), but no message is made up for the Timeline. The workspace
+ * and the number are those reserveText judged, read from the place. `mayHaveGone`: an earlier try of the same text had no
+ * clear answer, so it keeps its place in the count.
+ */
+export const textStopped = internalMutation({
+  args: { place: v.id("smsSends"), mayHaveGone: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.place);
+    if (!row) return null;
+    if (!args.mayHaveGone) await ctx.db.delete(row._id);
+    const said: InboundText = { from: `+1${row.phoneKey}`, body: NETWORK_STOP, twilioSid: "", receivedAt: Date.now() };
+    await applyStop(ctx, row.organizationId, row.phoneKey, said, false);
     return null;
   },
 });
@@ -255,6 +277,24 @@ async function startScan(
 }
 
 /**
+ * A number asked this workspace for no texts. `sender` is its digits, and it and the workspace have been checked by the
+ * caller. `isMessage`: the person's own text, to be put on the Timeline; when it is not, nothing is.
+ */
+async function applyStop(ctx: MutationCtx, organizationId: Id<"organizations">, sender: string, text: InboundText, isMessage: boolean) {
+  const { exact, extension } = await contactsByKey(ctx, organizationId, sender, true);
+  // Kept for the number itself first, whether or not a contact has it: no later form turns it back on.
+  await recordNumberStop(ctx, organizationId, text.from, "stop_reply", text.receivedAt);
+  // A STOP reply withdraws texting consent, and is kept as a record.
+  for (const contact of [...exact, ...extension]) {
+    await revokeSmsConsent(ctx, { contact, source: "stop_reply", phone: text.from, detail: text.body });
+    logger.info(`Contact ${contact.primaryName} opted out of texts via STOP keyword`);
+  }
+  if (isMessage && exact[0]) await recordText(ctx, exact[0], text);
+  // Always: a contact on this number whose keys are missing or stale must be stopped too.
+  await startScan(ctx, organizationId, sender, "stop", text, !isMessage || exact.length > 0);
+}
+
+/**
  * Handle inbound SMS: match to contact, create record, alert agent.
  *
  * A STOP is kept for the number itself (smsStops), even when no contact has it, and
@@ -306,23 +346,12 @@ export const handleInboundSMS = internalMutation({
       return null;
     }
     const text: InboundText = { from: args.from, body: args.body, twilioSid: args.twilioSid, receivedAt: Date.now() };
-    const stop = isStopMessage(args.body);
-    const { exact, extension } = await contactsByKey(ctx, org._id, sender, stop);
-
-    if (stop) {
-      // Kept for the number itself first, whether or not a contact has it: no later form turns it back on.
-      await recordNumberStop(ctx, org._id, args.from, "stop_reply", text.receivedAt);
-      // A STOP reply withdraws texting consent, and is kept as a record.
-      for (const contact of [...exact, ...extension]) {
-        await revokeSmsConsent(ctx, { contact, source: "stop_reply", phone: args.from, detail: args.body });
-        logger.info(`Contact ${contact.primaryName} opted out of texts via STOP keyword`);
-      }
-      if (exact[0]) await recordText(ctx, exact[0], text);
-      // Always: a contact on this number whose keys are missing or stale must be stopped too.
-      await startScan(ctx, org._id, sender, "stop", text, exact.length > 0);
+    if (isStopMessage(args.body)) {
+      await applyStop(ctx, org._id, sender, text, true);
       return null;
     }
 
+    const { exact } = await contactsByKey(ctx, org._id, sender, false);
     if (exact[0]) {
       await recordText(ctx, exact[0], text);
       return null;

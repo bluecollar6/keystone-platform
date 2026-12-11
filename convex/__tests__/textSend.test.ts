@@ -192,7 +192,6 @@ describe("when the text does not go through", () => {
     ["not a valid number", 400, 21211, NUMBER, ["A text to Pat did not go: the phone network refused their number. Check it on their contact page."]],
     ["not a mobile", 400, 21614, NUMBER, ["A text to Pat did not go: the phone network refused their number. Check it on their contact page."]],
     ["a landline", 400, 21635, NUMBER, ["A text to Pat did not go: the phone network refused their number. Check it on their contact page."]],
-    ["they texted STOP", 400, 21610, "That text did not go: this number asked to stop texts.", []],
     ["too long", 400, 21617, "That text did not go: it is too long. Shorten it, then try again.", []],
     ["our keys", 401, 20003, OURS, [TEXTS_NOT_WORKING_ALERT]],
     ["no permission", 403, 21408, OURS, [TEXTS_NOT_WORKING_ALERT]],
@@ -209,6 +208,62 @@ describe("when the text does not go through", () => {
     const raised = await t.run((ctx) => ctx.db.query("alerts").collect());
     expect(raised.map((alert) => alert.message)).toEqual(alerts);
     for (const alert of raised) expect(alert).toMatchObject({ organizationId: org, type: "system", isRead: false });
+  });
+
+  describe("because the phone network says they asked to stop (21610)", () => {
+    const stoppedThere = () => Object.assign(refused(400, "Attempt to send to unsubscribed recipient"), { code: 21610 });
+
+    it("is kept as a STOP from that number: everyone on it is stopped, also where a key is missing or it has an extension, and nobody else", async () => {
+      const { t, org, other, asB, add, send, sends } = await setup();
+      const keys = { phoneKey: "2395550101" };
+      const pat = await add(keys);
+      const unkeyed = await add({ primaryName: "Old Pat", primaryPhone: "(239) 555-0101", phoneKey: undefined });
+      const spouseOf = await add({ primaryPhone: "239-555-0120", spousePhone: PHONE, phoneKey: "2395550120", spousePhoneKey: "2395550101" });
+      const office = await add({ primaryPhone: "239-555-0101 x12", phoneKey: "239555010112" });
+      const someone = await add({ primaryPhone: "239-555-0130", phoneKey: "2395550130" });
+      const theirs = await add(keys, other);
+      create.mockRejectedValue(stoppedThere());
+      expect(await told(send(pat))).toEqual({ message: "That text did not go: this number asked to stop texts." });
+      expect(await sends()).toEqual([]);
+      await t.finishAllScheduledFunctions(() => undefined);
+
+      const { people, stops, records, rest } = await t.run(async (ctx) => ({
+        people: await Promise.all([pat, unkeyed, spouseOf, office, someone, theirs].map(async (id) => (await ctx.db.get(id))?.smsConsent)),
+        stops: await ctx.db.query("smsStops").collect(),
+        records: await ctx.db.query("consentRecords").collect(),
+        // Nothing made up on a Timeline, nobody told to fix anything, and the background look is finished.
+        rest: [await ctx.db.query("communications").collect(), await ctx.db.query("alerts").collect(), await ctx.db.query("textScans").collect()],
+      }));
+      expect(people).toEqual(["revoked", "revoked", "revoked", "revoked", "granted", "granted"]);
+      expect(stops).toEqual([expect.objectContaining({ organizationId: org, phoneKey: "2395550101", source: "stop_reply", stoppedAt: NOON.getTime() })]);
+      expect(new Set(records.map((record) => record.contactId))).toEqual(new Set([pat, unkeyed, spouseOf, office]));
+      expect(records).toHaveLength(4);
+      for (const record of records) {
+        expect(record).toMatchObject({
+          action: "revoked", source: "stop_reply", phone: "+12395550101", detail: "The phone network says this number asked to stop texts.",
+        });
+      }
+      expect(rest).toEqual([[], [], []]);
+
+      // From now on it is refused here, before the phone network is asked; another workspace's own number is not stopped.
+      create.mockClear().mockResolvedValue({ sid: "SM3" });
+      expect(await told(send(pat))).toEqual({ message: "This contact asked not to be texted." });
+      const later = await add(keys);
+      expect(await told(send(later))).toEqual({ message: "This number asked to stop texts." });
+      expect(create).not.toHaveBeenCalled();
+      expect(await send(theirs, PHONE, asB)).toMatchObject({ sid: "SM3" });
+    });
+
+    it("is kept as well when an earlier try may have gone, which keeps its place and its warning", async () => {
+      const { t, add, send, sends } = await setup();
+      const pat = await add({ phoneKey: "2395550101" });
+      create.mockRejectedValueOnce(new Error("socket hang up")).mockRejectedValue(stoppedThere());
+      expect(await told(send(pat))).toMatchObject({ unsure: true });
+      await t.finishAllScheduledFunctions(() => undefined);
+      expect(await sends()).toHaveLength(1);
+      expect(await told(send(pat))).toEqual({ message: "This contact asked not to be texted." });
+      expect(create).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("a text that went but could not be put on the Timeline is never said to have failed, and stays counted", async () => {

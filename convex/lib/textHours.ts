@@ -68,8 +68,13 @@ const NOT_US = new Set(
     441 450 468 473 474 506 514 519 548 579 581 584 587 604 613 639 647 649 658 664 672 683 705 709 721 742 753 758 767
     778 780 782 784 807 809 819 825 829 849 867 868 869 873 876 879 902 905 942`.split(/\s+/),
 );
-/** Toll-free codes, and codes for paid calls, calling services and the government: no one's own phone. */
-const NO_ONES_PHONE = new Set("800 822 833 844 855 866 877 880 881 882 883 884 885 886 887 888 889 500 700 710 900".split(" "));
+/**
+ * No one's own phone: toll-free codes, and codes for paid calls, calling services, the government, personal-service
+ * numbers (500 and the 5s after it) and Canada's of that kind (600, 622). They belong to no place, so have no hour either.
+ */
+const NO_ONES_PHONE = new Set(
+  "800 822 833 844 855 866 877 880 881 882 883 884 885 886 887 888 889 500 521 522 533 544 566 577 588 600 622 700 710 900".split(" "),
+);
 /** Never given out as area codes: 211 to 911, those with 9 in the middle, and 370 to 379 and 960 to 969. */
 const NEVER_A_CODE = /^(?:\d11|\d9\d|37\d|96\d)$/;
 

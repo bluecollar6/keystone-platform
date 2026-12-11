@@ -114,12 +114,14 @@ export const sendSMS = action({
         organizationId: org._id, contactId: args.contactId, mayHaveGone, code: numberIn(cause, "code"), status: numberIn(cause, "status"),
         said: cause instanceof Error ? cause.message : String(cause),
       });
+      const fault = faultOf(cause);
+      // They asked for no texts, and that holds whatever became of an earlier try.
+      if (fault === "stopped") await ctx.runMutation(internal.sms.textStopped, { place, mayHaveGone });
       // It keeps its place in the day's count unless it certainly did not go. `unsure`: sending again may send it twice.
       if (mayHaveGone) throw new ConvexError({ message: TEXT_UNCONFIRMED, unsure: true });
-      const fault = faultOf(cause);
-      await ctx.runMutation(internal.sms.textRefused, {
-        place, contactId: args.contactId, fault: fault === "number" || fault === "ours" ? fault : "none",
-      });
+      if (fault !== "stopped") {
+        await ctx.runMutation(internal.sms.textRefused, { place, contactId: args.contactId, fault: fault === "words" ? "none" : fault });
+      }
       throw new ConvexError(NOT_SENT[fault]);
     });
 

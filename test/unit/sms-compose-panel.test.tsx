@@ -104,6 +104,21 @@ it("a text that went but is not on the Timeline says so, and nothing is left to 
   expect(send).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ["the contact's", false, true, "Both texts have gone, but the one to Pat Client could not be added to Pat Client’s Timeline."],
+  ["the spouse's", true, false, "Both texts have gone, but the one to their spouse could not be added to Pat Client’s Timeline."],
+  ["either", false, false, "Both texts have gone, but neither could be added to Pat Client’s Timeline."],
+])("with two texts, it says which one is not on the Timeline: %s", async (_which, first, spouse, words) => {
+  send.mockResolvedValueOnce({ sid: "SM1", onTimeline: first }).mockResolvedValueOnce({ sid: "SM2", onTimeline: spouse });
+  open();
+  type("Hello both");
+  fireEvent.click(screen.getByRole("checkbox", { name: /Also send to spouse/ }));
+  await press("Send Text");
+  expect(screen.getByText(words)).toBeInTheDocument();
+  expect(to()).toEqual(["239-555-0101", "239-555-0102"]);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
 it("when only the spouse's text is refused, sending again never texts the first person twice", async () => {
   send.mockResolvedValueOnce({ success: true, sid: "SM1" }).mockRejectedValueOnce(new ConvexError("This number asked to stop texts."));
   open();

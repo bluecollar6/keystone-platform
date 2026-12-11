@@ -107,7 +107,10 @@ describe("the number itself", () => {
     expect(zones("239-555-0101, 239-555-0102", FLORIDA)).toBe("not_us");
   });
 
-  it.each(["800", "833", "844", "855", "866", "877", "888", "900", "500", "700", "710"])("a %s number is no one's own phone, whatever the address", (code) => {
+  it.each([
+    "800", "833", "844", "855", "866", "877", "888", "900", "500", "700", "710",
+    "521", "522", "533", "544", "566", "577", "588", "600", "622",
+  ])("a %s number is no one's own phone, whatever the address", (code) => {
     expect(refusal(`${code}-555-0101`, "2026-12-10T17:00:00Z", FLORIDA)).toEqual({ message: NO_ONES_PHONE_NUMBER });
     expect(refusal(`1-${code}-555-0101`, "2026-12-10T17:00:00Z")).toEqual({ message: NO_ONES_PHONE_NUMBER });
   });

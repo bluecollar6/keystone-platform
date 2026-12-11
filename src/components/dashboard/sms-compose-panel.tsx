@@ -60,16 +60,25 @@ export function SMSComposePanel({
   // Everything has gone, with something to say about it: there is nothing left to send.
   const [allGone, setAllGone] = useState("");
   const [error, setError] = useState<string | null>(null);
-  // A text that went but could not be put on the Timeline.
-  const offTimeline = useRef(false);
+  // The texts that went but could not be put on the Timeline.
+  const offTimeline = useRef({ first: false, spouse: false });
 
   const sendSMS = useAction(api.smsActions.sendSMS);
 
   const segmentInfo = useMemo(() => estimateSegments(body), [body]);
 
-  const sendTo = async (to: string) => {
+  const sendTo = async (to: string, who: "first" | "spouse") => {
     const { onTimeline } = await sendSMS({ contactId, to, body });
-    if (onTimeline === false) offTimeline.current = true;
+    if (onTimeline === false) offTimeline.current[who] = true;
+  };
+
+  /** Once everything has gone: which of it is not on the Timeline, if any. With two texts, it says which one. */
+  const notOnTimeline = (both: boolean): string => {
+    const { first, spouse } = offTimeline.current;
+    if (!first && !spouse) return "";
+    if (!both) return "The text has gone, but it could not be added to their Timeline.";
+    const which = first && spouse ? "neither" : `the one to ${first ? contactName : "their spouse"}`;
+    return `Both texts have gone, but ${which} could ${first && spouse ? "" : "not "}be added to ${contactName}’s Timeline.`;
   };
 
   const handleSend = async () => {
@@ -86,14 +95,16 @@ export function SMSComposePanel({
     let gone = firstGone;
     try {
       if (!gone) {
-        await sendTo(contactPhone);
+        await sendTo(contactPhone, "first");
         gone = true;
         setFirstGone(true);
       }
-      if (sendToSpouse && spousePhone) await sendTo(spousePhone);
-      if (offTimeline.current) {
+      const both = sendToSpouse && !!spousePhone;
+      if (both) await sendTo(spousePhone, "spouse");
+      const notice = notOnTimeline(both);
+      if (notice) {
         setError(null);
-        setAllGone("The text has gone, but it could not be added to their Timeline.");
+        setAllGone(notice);
       } else {
         onClose();
       }
@@ -102,7 +113,7 @@ export function SMSComposePanel({
       const earlier = unsure && gone === firstGone;
       const again = earlier && !mayHaveGone(cause) ? " An earlier try may already have gone." : "";
       const said = serverMessage(cause, UNSURE) + fromWhen(cause) + again;
-      const first = `The text to ${contactName} has gone${offTimeline.current ? ", but it could not be added to their Timeline" : ""}.`;
+      const first = `The text to ${contactName} has gone${offTimeline.current.first ? ", but it could not be added to their Timeline" : ""}.`;
       setUnsure(earlier || mayHaveGone(cause));
       setError(gone ? `${first} About the one to their spouse: ${said}` : said);
     } finally {
