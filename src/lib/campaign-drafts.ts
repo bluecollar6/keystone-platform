@@ -12,7 +12,8 @@ const keyFor = (owner: string) => `${PREFIX}${owner}`;
 const TEXT_MAX = 1000;
 const ROWS_MAX = 100;
 
-export type CampaignDraft = { name: string; rows: Array<{ templateId: string; delay: string }> };
+/** `making`: it was sent to be made, and the answer is not known (yet). */
+export type CampaignDraft = { name: string; rows: Array<{ templateId: string; delay: string }>; making?: true };
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length <= TEXT_MAX;
 
@@ -31,7 +32,11 @@ export function readCampaignDraft(owner: string): CampaignDraft | null {
   try {
     const draft: unknown = JSON.parse(window.sessionStorage.getItem(keyFor(owner)) ?? "null");
     return isDraft(draft)
-      ? { name: draft.name, rows: draft.rows.map((row) => ({ templateId: row.templateId, delay: row.delay })) }
+      ? {
+          name: draft.name,
+          rows: draft.rows.map((row) => ({ templateId: row.templateId, delay: row.delay })),
+          ...(draft.making === true ? { making: true } : {}),
+        }
       : null;
   } catch {
     return null;
@@ -54,8 +59,38 @@ export function clearCampaignDraft(owner: string): void {
   }
 }
 
+type BeingMade = { sent: CampaignDraft; answer: Promise<string> };
+/** Campaigns on their way to the server from this tab, by whose they are. In memory only: a reload forgets them. */
+const beingMade = new Map<string, BeingMade>();
+
+/** The campaign of theirs on its way now, so a form opened again waits for that one and never makes a second. */
+export const campaignBeingMade = (owner: string): BeingMade | null => beingMade.get(owner) ?? null;
+
+/**
+ * Follows a campaign being made, also when its form is left before the answer comes: the draft is marked meanwhile,
+ * cleared once it is made, and plain again when it could not be. After a sign-out nothing is written back.
+ */
+export function followCampaignBeingMade(owner: string, sent: CampaignDraft, answer: Promise<string>): void {
+  const mine = { sent, answer };
+  beingMade.set(owner, mine);
+  const draft = readCampaignDraft(owner);
+  if (draft) writeCampaignDraft(owner, { ...draft, making: true });
+  const over = (made: boolean) => {
+    if (beingMade.get(owner) !== mine) return;
+    beingMade.delete(owner);
+    const now = readCampaignDraft(owner);
+    if (made) clearCampaignDraft(owner);
+    else if (now) writeCampaignDraft(owner, { name: now.name, rows: now.rows });
+  };
+  answer.then(
+    () => over(true),
+    () => over(false),
+  );
+}
+
 /** On sign-out: every campaign draft in this tab, for anyone. */
 export function forgetCampaignDrafts(): void {
+  beingMade.clear();
   try {
     const store = window.sessionStorage;
     const keys = Array.from({ length: store.length }, (_, at) => store.key(at)).filter((key) => key?.startsWith(PREFIX));

@@ -22,7 +22,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { CampaignForm } from "@/components/dashboard/campaign-form";
+import { CampaignForm, sameRecord } from "@/components/dashboard/campaign-form";
 import { CampaignSendingNotice, useSendingProblems } from "@/components/dashboard/campaign-sending-notice";
 import { CampaignPeople, type People } from "@/components/dashboard/campaign-people";
 import { serverMessage } from "@/lib/server-message";
@@ -50,18 +50,31 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const peopleNow = useAuthedQuery(api.enrollments.people, { campaignId: id as Id<"dripCampaigns"> }) as People | null | undefined;
   // Once open, the page stays while the sign-in is being checked again: what is changed in its form is not saved yet.
   // The people stay with it, so a save still asks before it changes what they get.
-  const [known, setKnown] = useState({ id, campaign: campaignNow, access: accessNow, people: peopleNow });
+  const [known, setKnown] = useState({ id, campaign: campaignNow, access: accessNow, people: peopleNow, editing: false });
   const before = known.id === id ? known : undefined;
   const campaign = campaignNow === undefined ? before?.campaign : campaignNow;
   const access = accessNow ?? before?.access;
   const people = peopleNow === undefined ? before?.people : peopleNow;
-  if (known.id !== id || known.campaign !== campaign || known.access !== access || known.people !== people) setKnown({ id, campaign, access, people });
+  // Its form was open to change it: if it is deleted somewhere else, only the form knows of changes not saved yet. With
+  // none, the form shows what this page says of it.
+  const editing = access === true && (Boolean(campaign) || before?.editing === true);
+  if (
+    known.id !== id ||
+    !sameRecord(known.campaign, campaign) ||
+    known.access !== access ||
+    !sameRecord(known.people, people) ||
+    known.editing !== editing
+  ) {
+    setKnown({ id, campaign, access, people, editing });
+  }
   const setOn = useMutation(api.campaigns.toggleActive);
   const removeCampaign = useMutation(api.campaigns.remove);
   const [asking, setAsking] = useState<"on" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
   /** Being deleted from here: once gone, the page is on its way back to the list, not "not here". */
   const [deleting, setDeleting] = useState(false);
+  // Gone: what was asked about it is over, also if it comes back.
+  if (campaign === null && asking !== null && !deleting) setAsking(null);
 
   if (campaign === undefined || access === undefined || (campaign === null && deleting)) {
     return (
@@ -71,13 +84,21 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     );
   }
   if (campaign === null) {
-    return (
+    const notHere = (
       <div className="mx-auto max-w-3xl py-20 text-center">
         <p className="text-muted-foreground">This campaign is not here. It may have been deleted.</p>
         <Link href="/dashboard/campaigns" className="mt-4 inline-flex min-h-10 items-center gap-2 text-sm text-primary hover:underline">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Back to campaigns
         </Link>
       </div>
+    );
+    // In the same place and with the same key as below, so it is the same form, with what was changed in it.
+    return editing ? (
+      <div className="mx-auto max-w-3xl space-y-8">
+        <CampaignForm key={id} campaign={null} otherwise={notHere} canEdit />
+      </div>
+    ) : (
+      notHere
     );
   }
 
@@ -182,7 +203,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
       </section>
 
       <CampaignForm
-        key={campaign._id}
+        key={id}
         campaign={campaign}
         canEdit={access}
         partWay={inIt}

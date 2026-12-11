@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   removeDone: true,
   org: "o1",
   addResult: { added: 0, refused: [] } as unknown,
+  /** Campaigns by their id, where a test has more than the one above. */
+  others: {} as Record<string, unknown>,
   push: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -59,10 +61,16 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "organizations:getCurrent") return { _id: state.org, ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "campaigns:list") return state.campaigns;
-    if (name === "campaigns:get") return args === "skip" ? undefined : state.campaign;
+    // What is read again is a new copy of the same: nothing may count on getting the same object back.
+    const copy = (one: unknown) => (one ? structuredClone(one) : one);
+    if (name === "campaigns:get") {
+      if (args === "skip") return undefined;
+      const { id } = args as { id: string };
+      return copy(id in state.others ? state.others[id] : state.campaign);
+    }
     if (name === "campaigns:sendingProblems") return state.problems;
     if (name === "templates:list") return { templates: state.templates, full: false, usedInComplete: true };
-    if (name === "enrollments:people") return state.people;
+    if (name === "enrollments:people") return copy(state.people);
     if (name === "enrollments:toAdd") {
       state.asked = args;
       return args === "skip" ? undefined : state.found;
@@ -77,7 +85,9 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   window.sessionStorage.clear();
+  forgetCampaignDrafts();
   Object.assign(state, {
+    others: {},
     campaigns: undefined, campaign: undefined, templates: [], problems: [], role: "owner", failure: null, saving: null, rechecking: false, calls: [],
     people: undefined, found: undefined, asked: undefined, template: undefined, removeDone: true, org: "o1", addResult: { added: 0, refused: [] },
   });
@@ -110,6 +120,18 @@ const heldBack = () => {
     await act(async () => go());
   };
 };
+/** Three people in it, part-way through. */
+const three = { ...nobody, counts: { ...nobody.counts, in: 2, paused: 1 } };
+/** Whether closing or reloading the tab would ask now. */
+const closingAsks = () => {
+  const unload = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(unload);
+  return unload.defaultPrevented;
+};
+const GONE =
+  "This campaign was deleted somewhere else, and nobody is in it any more. What you changed is still here: save it as a new campaign to keep it. The new one is off and has nobody in it. Anyone you add starts from its first email, even if they had some of these before.";
+const callNames = () => state.calls.map((call) => call.name);
+const click = (name: string) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
 const params = Promise.resolve({ id: "c1" });
 const renderCampaign = async () => {
   let view: ReturnType<typeof render> | undefined;
@@ -238,7 +260,7 @@ describe("a new campaign", () => {
     expect(screen.getByText("Making your campaign. It opens by itself; this can take a moment.")).toBeInTheDocument();
     await act(async () => void fireEvent.submit(button.closest("form")!));
     expect(state.calls).toHaveLength(1);
-    await waitFor(() => expect(readCampaignDraft("member")).toBeNull());
+    await waitFor(() => expect(readCampaignDraft(campaignDraftOwner("member", "o1"))).toBeNull());
   });
 
   it("changes made while it is being made are saved onto the same campaign, and New campaign does not open filled in afterwards", async () => {
@@ -312,6 +334,165 @@ describe("a new campaign", () => {
     expect(readCampaignDraft(mine)).toMatchObject({ name: "Welcome" });
     await answer();
     expect(readCampaignDraft(mine)).toBeNull();
+  });
+
+  const MAKING = "Making your campaign. It opens by itself; this can take a moment.";
+  /** A new campaign with one email, filled in and ready to make. */
+  const filledIn = () => {
+    state.templates = templates;
+    const view = render(<NewCampaignPage />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Welcome" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    fireEvent.change(screen.getByLabelText("Template for email 1"), { target: { value: "t1" } });
+    return { view, again: () => act(async () => view.rerender(<NewCampaignPage />)) };
+  };
+  const made = { ...campaign, _id: "c9", name: "Welcome", steps: [campaign.steps[0]] };
+
+  it("left while it is being made: that is asked first, and coming back waits for the same one instead of making a second", async () => {
+    const { view } = filledIn();
+    expect(closingAsks()).toBe(false);
+    const answer = heldBack();
+    await click("Make campaign");
+    expect(closingAsks()).toBe(true);
+    fireEvent.click(screen.getByRole("link", { name: "Back to campaigns" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Your campaign is still being made. If you leave now, look for it in your campaigns before you make it again.",
+    );
+    view.unmount();
+
+    render(<NewCampaignPage />);
+    expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
+    expect(screen.getByRole("button", { name: "Making…" })).toBeDisabled();
+    expect(screen.getByText(MAKING)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start over" })).toBeNull();
+    await act(async () => void fireEvent.submit(screen.getByLabelText("Name").closest("form")!));
+    expect(callNames()).toEqual(["campaigns:create"]);
+    await answer();
+    expect(callNames()).toEqual(["campaigns:create"]);
+    expect(state.push).toHaveBeenCalledTimes(1);
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
+    expect(readCampaignDraft(campaignDraftOwner("member", "o1"))).toBeNull();
+  });
+
+  it("left with something changed since it was sent: back here it is still changed, and is saved onto the one it made", async () => {
+    const { view } = filledIn();
+    const answer = heldBack();
+    await click("Make campaign");
+    fireEvent.change(screen.getByLabelText("Days to wait before email 1"), { target: { value: "4" } });
+    view.unmount();
+    const back = render(<NewCampaignPage />);
+    await answer();
+    state.campaign = made;
+    await act(async () => back.rerender(<NewCampaignPage />));
+    expect(state.push).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Days to wait before email 1")).toHaveValue("4");
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    await click("Save campaign");
+    expect(callNames()).toEqual(["campaigns:create", "campaigns:update"]);
+    expect(state.calls[1].args).toMatchObject({ id: "c9", steps: [{ delayDays: 4, templateId: "t1", channel: "email" }] });
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
+  });
+
+  it("left while it is being made, and it could not be made: the form that came back says why and can be tried again", async () => {
+    const { view } = filledIn();
+    const answer = heldBack();
+    await click("Make campaign");
+    view.unmount();
+    render(<NewCampaignPage />);
+    state.failure = WRAPPED("This workspace is read only.");
+    await answer();
+    expect(screen.getByRole("alert")).toHaveTextContent("This workspace is read only.");
+    expect(readCampaignDraft(campaignDraftOwner("member", "o1"))).toEqual({ name: "Welcome", rows: [{ templateId: "t1", delay: "0" }] });
+    state.failure = null;
+    await click("Make campaign");
+    expect(callNames()).toEqual(["campaigns:create", "campaigns:create"]);
+    expect(state.push).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["made", null], ["refused", WRAPPED("No.")]])("signed out while it is being made: an answer after that (%s) puts nothing back in the tab", async (_how, failure) => {
+    const { view } = filledIn();
+    const answer = heldBack();
+    await click("Make campaign");
+    view.unmount();
+    forgetCampaignDrafts();
+    state.failure = failure;
+    await answer();
+    expect(window.sessionStorage).toHaveLength(0);
+    state.failure = null;
+    render(<NewCampaignPage />);
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Making…" })).toBeNull();
+  });
+
+  it("reloaded while it was being made: nobody knows whether it was, so it says to look first", async () => {
+    const mine = campaignDraftOwner("member", "o1");
+    const line = /This campaign may have been made already: the page was closed while it was being made\./;
+    const { view } = filledIn();
+    heldBack();
+    await click("Make campaign");
+    const kept = window.sessionStorage.getItem(`realplatform.campaignDraft.v1:${mine}`)!;
+    view.unmount();
+    // A reload: what is in the tab stays, and nothing else.
+    forgetCampaignDrafts();
+    window.sessionStorage.setItem(`realplatform.campaignDraft.v1:${mine}`, kept);
+    state.saving = null;
+    const once = render(<NewCampaignPage />);
+    expect(screen.getByText(line)).toHaveAttribute("role", "status");
+    expect(within(screen.getByText(line)).getByRole("link", { name: "Look in your campaigns" })).toHaveAttribute("href", "/dashboard/campaigns");
+    expect(screen.getByRole("button", { name: "Make campaign" })).toBeEnabled();
+    // Still said after another reload, until it is made or started over.
+    once.unmount();
+    render(<NewCampaignPage />);
+    expect(screen.getByText(line)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
+  it("changed and put back while it is being made: it counts as nothing changed, and its page opens", async () => {
+    filledIn();
+    const answer = heldBack();
+    await click("Make campaign");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Welcome!" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Welcome" } });
+    await answer();
+    expect(state.toast.success).toHaveBeenCalledWith("Campaign made. Next: add people, then turn it on.");
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
+  });
+
+  it("a wait typed as 03 is the 3 that was saved: nobody is told it was saved somewhere else", async () => {
+    const { again } = filledIn();
+    fireEvent.change(screen.getByLabelText("Days to wait before email 1"), { target: { value: "03" } });
+    const answer = heldBack();
+    await click("Make campaign");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Welcome 2" } });
+    await answer();
+    state.campaign = { ...made, steps: [{ ...campaign.steps[0], delayDays: 3 }] };
+    await again();
+    expect(screen.queryByText(/saved somewhere else/)).toBeNull();
+    expect(screen.getByLabelText("Days to wait before email 1")).toHaveValue("3");
+    expect(screen.getByRole("button", { name: "Save campaign" })).toBeEnabled();
+  });
+
+  it("made, with something changed since: a sign-in recheck does not say it is being made, and one deleted elsewhere can be made again", async () => {
+    const { again } = filledIn();
+    const answer = heldBack();
+    await click("Make campaign");
+    fireEvent.change(screen.getByLabelText("Days to wait before email 1"), { target: { value: "4" } });
+    await answer();
+    state.campaign = made;
+    await again();
+    state.rechecking = true;
+    await again();
+    expect(screen.queryByText(MAKING)).toBeNull();
+    expect(screen.getByRole("button", { name: "Save campaign" })).toBeEnabled();
+    state.rechecking = false;
+    state.campaign = null;
+    await again();
+    expect(screen.getByText(GONE)).toHaveAttribute("role", "status");
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    await click("Save as a new campaign");
+    expect(callNames()).toEqual(["campaigns:create", "campaigns:create"]);
+    expect(state.calls[1].args).toEqual({ name: "Welcome", steps: [{ delayDays: 4, templateId: "t1", channel: "email" }] });
   });
 
   it("a sign-in recheck does not take the form away", () => {
@@ -514,6 +695,7 @@ describe("a campaign's page", () => {
   it("changes made while a save is on its way stay, not saved yet, and the next save keeps them", async () => {
     state.campaign = { ...campaign, steps: [{ ...campaign.steps[0], channel: "sms" }, campaign.steps[1]] };
     state.templates = templates;
+    state.people = nobody;
     const view = await renderCampaign();
     const answer = heldBack();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed " } });
@@ -642,6 +824,211 @@ describe("a campaign's page", () => {
     expect(state.toast.success).toHaveBeenCalledWith(
       'Deleting "New buyer welcome". It has records for more than 1,000 people, so clearing them takes a few minutes. If anyone is still in it, it comes back to your list, turned off, and a notification says so.',
     );
+  });
+});
+
+describe("a campaign deleted somewhere else while it is open", () => {
+  const show = (view: ReturnType<typeof render>) => act(async () => view.rerender(<CampaignPage params={params} />));
+  const openIt = async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = three;
+    state.others = { c9: undefined };
+    return renderCampaign();
+  };
+
+  it("with something changed: it stays, it is said, nothing that needs the campaign is there, and it can be saved as a new one", async () => {
+    const view = await openIt();
+    fireEvent.click(screen.getByRole("button", { name: "Remove email 2" }));
+    state.campaign = null;
+    state.people = null;
+    await show(view);
+    expect(screen.getByText(GONE)).toHaveAttribute("role", "status");
+    expect(screen.getByRole("heading", { level: 1, name: "New buyer welcome" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Template for email 1")).toHaveValue("t1");
+    expect(screen.queryByLabelText("Template for email 2")).toBeNull();
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    for (const name of ["Turn on", "Find people to add", "Delete campaign", "Save campaign", "Start over"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByLabelText("Add people: find them by name or email")).toBeNull();
+    expect(closingAsks()).toBe(true);
+    await click("Save as a new campaign");
+    expect(state.calls).toEqual([
+      { name: "campaigns:create", args: { name: "New buyer welcome", steps: [{ delayDays: 0, templateId: "t1", channel: "email" }] } },
+    ]);
+    expect(state.push).toHaveBeenCalledTimes(1);
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
+  });
+
+  it("with nothing changed: the page says it is not here, as always", async () => {
+    const view = await openIt();
+    state.campaign = null;
+    state.people = null;
+    await show(view);
+    expect(screen.getByText("This campaign is not here. It may have been deleted.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Back to campaigns" })).toHaveLength(1);
+    expect(closingAsks()).toBe(false);
+  });
+
+  it("put back by the server (a delete that could not finish): the notice goes and the form carries on", async () => {
+    const view = await openIt();
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "Mine" } });
+    state.campaign = null;
+    await show(view);
+    expect(screen.getByRole("button", { name: "Save as a new campaign" })).toBeInTheDocument();
+    state.campaign = campaign;
+    await show(view);
+    expect(screen.queryByText(GONE)).toBeNull();
+    // The same box all along.
+    expect(screen.getByLabelText("Name")).toBe(name);
+    expect(name).toHaveValue("Mine");
+    expect(screen.getByRole("button", { name: "Turn on" })).toBeInTheDocument();
+    await click("Save campaign");
+    expect(callNames()).toEqual(["campaigns:update"]);
+  });
+
+  it("while a question is open: the question goes, and nothing is made by answering it", async () => {
+    const view = await openIt();
+    fireEvent.click(screen.getByRole("button", { name: "Remove email 1" }));
+    await click("Save campaign");
+    expect(screen.getByRole("alertdialog", { name: "Save these changes to the emails?" })).toBeInTheDocument();
+    state.campaign = null;
+    await show(view);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    state.campaign = campaign;
+    await show(view);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await click("Turn on");
+    state.campaign = null;
+    await show(view);
+    state.campaign = campaign;
+    await show(view);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(state.calls).toEqual([]);
+  });
+
+  it("while a save is on its way: only the notice is shown, not the server's refusal", async () => {
+    const view = await openIt();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    const answer = heldBack();
+    await click("Save campaign");
+    state.campaign = null;
+    await show(view);
+    state.failure = WRAPPED("Campaign not found");
+    await answer();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(GONE)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save as a new campaign" })).toBeEnabled();
+  });
+
+  it("deleted from this page, with something changed, is no news from somewhere else", async () => {
+    const view = await openIt();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    await click("Delete campaign");
+    const answer = heldBack();
+    await click("Take everyone out and delete");
+    state.campaign = null;
+    await show(view);
+    expect(screen.queryByText(GONE)).toBeNull();
+    await answer();
+    await show(view);
+    expect(screen.queryByText(GONE)).toBeNull();
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns");
+  });
+});
+
+describe("a campaign's page, kept true", () => {
+  it("until it is known who is in it, a save that changes the emails waits and says why; then it asks. A new name does not wait", async () => {
+    const why = "Checking who is in this campaign first, because this save changes what they get. One moment.";
+    state.campaign = campaign;
+    state.templates = templates;
+    const view = await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Remove email 1" }));
+    const button = screen.getByRole("button", { name: "Save campaign" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(why);
+    await act(async () => void fireEvent.submit(button.closest("form")!));
+    expect(state.calls).toEqual([]);
+    state.people = three;
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.queryByText(why)).toBeNull();
+    await click("Save campaign");
+    expect(screen.getByRole("alertdialog", { name: "Save these changes to the emails?" })).toHaveTextContent("3 people are part-way through.");
+    expect(state.calls).toEqual([]);
+    view.unmount();
+    state.people = undefined;
+    await renderCampaign();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+    await click("Save campaign");
+    expect(callNames()).toEqual(["campaigns:update"]);
+  });
+
+  it("during a sign-in recheck the people in it are still known: moving an email still asks", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = three;
+    const view = await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Remove email 1" }));
+    state.rechecking = true;
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    const button = screen.getByRole("button", { name: "Save campaign" });
+    expect(button).toBeEnabled();
+    expect(button).toHaveAccessibleDescription("");
+    // The templates are unknown meanwhile, so what is asked can still be answered.
+    await click("Save campaign");
+    expect(screen.getByRole("alertdialog", { name: "Save these changes to the emails?" })).toHaveTextContent("3 people are part-way through.");
+    expect(state.calls).toEqual([]);
+  });
+
+  it("a wait typed as 05 and something changed during the save: not said to be saved somewhere else", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    const view = await renderCampaign();
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "05" } });
+    const answer = heldBack();
+    await click("Save campaign");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Other" } });
+    state.campaign = { ...campaign, steps: [campaign.steps[0], { ...campaign.steps[1], delayDays: 5 }] };
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    await answer();
+    expect(screen.queryByText(/saved somewhere else/)).toBeNull();
+    expect(screen.getByLabelText("Days to wait before email 2")).toHaveValue("5");
+    expect(screen.getByLabelText("Name")).toHaveValue("Other");
+  });
+
+  it("the same campaign and people read again as new copies are no change, over and over", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = three;
+    const view = await renderCampaign();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.getByLabelText("Name")).toHaveValue("Mine");
+    expect(screen.queryByText(/saved somewhere else/)).toBeNull();
+  });
+
+  it("someone who may not edit any more, with changes not saved: the link back works, nothing is asked, and the emails are the saved ones", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    const view = await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Remove email 2" }));
+    state.role = "assistant";
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("Email 2: Market update")).toBeInTheDocument();
+    expect(closingAsks()).toBe(false);
+    const link = screen.getByRole("link", { name: "Back to campaigns" });
+    let stopped: boolean | undefined;
+    link.addEventListener("click", (event) => {
+      stopped = event.defaultPrevented;
+      event.preventDefault();
+    });
+    fireEvent.click(link);
+    expect(stopped).toBe(false);
   });
 });
 
