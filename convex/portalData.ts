@@ -1,8 +1,9 @@
-import { internal } from "./_generated/api";
+import { HOUR, RateLimiter } from "@convex-dev/rate-limiter";
+import { components, internal } from "./_generated/api";
 import { findPublicContactByEmail, validatePublicContact, verifyPublicChallenge, limitPublicSubmission } from "./lib/publicForms";
-import { query, internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { query, internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { normalizeUsPhone } from "../src/lib/sms-consent";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { contactNameFields } from "./lib/contactPaging";
@@ -105,6 +106,7 @@ export const storeContactForm = internalMutation({
         channel: "note", direction: "inbound", body: `[Website inquiry]: ${[args.message, ...typedByKnown(existing, args)].filter(Boolean).join("\n\n")}`,
         createdAt: Date.now(),
       });
+      await tellAgent(ctx, org._id, existing._id, knownInquiryAlert(existing.primaryName));
       return existing._id;
     }
 
@@ -129,9 +131,52 @@ export const storeContactForm = internalMutation({
     if (args.smsConsent === true && phone) {
       await recordSmsConsent(ctx, { org, contactId, phone, source: "contact_form", pageUrl: args.pageUrl, userAgent: args.userAgent });
     }
+    await tellAgent(ctx, org._id, contactId, newInquiryAlert(args.name));
     return contactId;
   },
 });
+
+/** The most notifications one workspace's contact form makes in a clock hour; past it, one more says so. */
+export const INQUIRY_ALERTS_AN_HOUR = 20;
+// Both windows start on the hour, so "this hour" means the same to the count and to the one that says it was reached.
+const inquiryAlerts = new RateLimiter(components.rateLimiter, {
+  contactFormAlert: { kind: "fixed window", rate: INQUIRY_ALERTS_AN_HOUR, period: HOUR, start: 0 },
+  contactFormManyAlert: { kind: "fixed window", rate: 1, period: HOUR, start: 0 },
+});
+
+/**
+ * One notification for each form sent, to the workspace it was sent to, linked to the contact. Reaching the limit only
+ * stops the notifications: the message itself is saved all the same, and the visitor is told nothing different.
+ */
+async function tellAgent(ctx: MutationCtx, organizationId: Id<"organizations">, contactId: Id<"contacts">, message: string) {
+  const row = { organizationId, type: "activity" as const, isRead: false, createdAt: Date.now() };
+  if ((await inquiryAlerts.limit(ctx, "contactFormAlert", { key: organizationId })).ok) {
+    await ctx.db.insert("alerts", { ...row, contactId, message });
+  } else if ((await inquiryAlerts.limit(ctx, "contactFormManyAlert", { key: organizationId })).ok) {
+    await ctx.db.insert("alerts", { ...row, message: MANY_INQUIRIES_ALERT });
+  }
+}
+
+/** A name inside a notification: one short line with no marks of its own, so it cannot read as the product's words. */
+function shortName(name: string): string {
+  const line = name.replace(/[\p{Cc}\p{Cf}“”"]+/gu, " ").replace(/\s+/g, " ").trim();
+  const letters = [...line];
+  return letters.length > 60 ? `${letters.slice(0, 60).join("").trimEnd()}…` : line;
+}
+
+/** The name is the visitor's own typing, so it is in quotes. */
+export function newInquiryAlert(typedName: string): string {
+  const name = shortName(typedName);
+  return `${name ? `“${name}”` : "Someone"} filled in the contact form on your website and is now in your contacts.`;
+}
+
+/** Anyone can type a client's email, so this never says the client wrote. */
+export function knownInquiryAlert(contactName: string): string {
+  return `Someone filled in the contact form on your website with the email address of ${shortName(contactName) || "one of your contacts"}. What they typed is in the notes on that contact's page.`;
+}
+
+export const MANY_INQUIRIES_ALERT =
+  "A lot of people are filling in the contact form on your website, so there are no more notifications about it this hour. Every message is still saved: look in your contacts. Some may not be real.";
 
 /** What a form sent under a known contact's email typed besides the message: told to the agent, saved nowhere else. */
 function typedByKnown(contact: Doc<"contacts">, typed: { phone?: string; smsConsent?: boolean }): string[] {
