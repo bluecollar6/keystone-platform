@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api as _api } from "../../../convex/_generated/api";
@@ -66,10 +66,17 @@ function UsageBar({
 
 /**
  * The plan, the prices and the payments. Only for a server that can take payments (usage.getSent says so): the settings
- * page never renders it otherwise. `trialEndsAt`: null unless it is still to come.
- * `trialEnded`: the trial ran out and nothing was ever paid, so no payment has failed.
+ * page never renders it otherwise. `trialEndsAt` may have passed, also while the page is open: the clock here says.
+ * `neverPaid`: nothing was ever paid, so once the trial has passed no payment has failed.
  */
-export function PlanAndPayments({ trialEndsAt, trialEnded }: { trialEndsAt: number | null; trialEnded: boolean }) {
+export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: number | null; neverPaid: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const trialPassed = trialEndsAt !== null && trialEndsAt <= now;
+  const trialEnded = trialPassed && neverPaid;
   const usage = useAuthedQuery(api.usage.getCurrent);
   const org = useAuthedQuery(api.organizations.getCurrent);
   const createCheckout = useAction(api.stripeActions.createCheckoutSession);
@@ -136,7 +143,7 @@ export function PlanAndPayments({ trialEndsAt, trialEnded }: { trialEndsAt: numb
       )}
 
       {/* Trial Banner */}
-      {trialEndsAt !== null && (
+      {org.status === "trialing" && trialEndsAt !== null && !trialPassed && (
         <div className="rounded-lg bg-info-container px-5 py-4 text-info">
           <p className="font-medium">Free Trial Active</p>
           <p className="mt-1 text-sm leading-6">

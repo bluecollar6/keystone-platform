@@ -3,7 +3,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { insertRecord, unsettled } from "../enrollments";
 import { isGone, joinProblem, stillIn } from "./campaignEligibility";
 import { CAMPAIGNS_MAX, type TagEffect } from "./campaignText";
-import { OPEN_HOUSE_TAG, cleanTags, tagKey } from "./tagText";
+import { startingTagAfter, type TagChange } from "./tagChanges";
+import { OPEN_HOUSE_TAG, cleanTags, tagKey, type StartingTagChange } from "./tagText";
 
 /**
  * A campaign's starting tag: an agent gives one contact that tag by hand, and the contact goes into the campaign.
@@ -34,6 +35,47 @@ export async function campaignStartingFrom(
     if (tagKey(campaign.triggerTag) === tagKey(tag)) return campaign;
   }
   return null;
+}
+
+/**
+ * Each campaign's starting tag follows a rename or removal of that tag (tags.startTagChange). One tag starts one
+ * campaign: when the new name already starts another, that one keeps it and this one is left with none; of two that
+ * had the old name (old data), the one made first gets the new one. Nobody is added to a campaign or taken out.
+ * Returns what changed, for the Tags page to say; nothing while starting by tag is off, as no screen shows the tag.
+ * A workspace has few campaigns (CAMPAIGNS_MAX).
+ */
+export async function moveStartingTags(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  change: TagChange,
+): Promise<StartingTagChange[]> {
+  const { from, to } = change;
+  const campaigns: Doc<"dripCampaigns">[] = [];
+  for await (const campaign of ctx.db
+    .query("dripCampaigns")
+    .withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))) {
+    if (!isGone(campaign) && campaign.triggerTag !== undefined) campaigns.push(campaign);
+  }
+  const changes: StartingTagChange[] = [];
+  let holder =
+    to === undefined ? undefined : campaigns.find(({ triggerTag }) => triggerTag !== from && tagKey(triggerTag ?? "") === tagKey(to))?.name;
+  for (const { _id, name, triggerTag } of campaigns) {
+    const next = startingTagAfter(triggerTag, change);
+    if (!next) {
+      // Never moved onto "Open House": it keeps a tag no contact has any more.
+      if (triggerTag === from && from !== OPEN_HOUSE_TAG) changes.push({ campaign: name, tag: from });
+      continue;
+    }
+    if (holder !== undefined) {
+      await ctx.db.patch(_id, { triggerTag: undefined });
+      changes.push({ campaign: name, heldBy: holder });
+      continue;
+    }
+    await ctx.db.patch(_id, { triggerTag: next.tag });
+    changes.push({ campaign: name, ...(next.tag === undefined ? {} : { tag: next.tag }) });
+    if (next.tag !== undefined) holder = name;
+  }
+  return TAG_STARTS.on ? changes : [];
 }
 
 /**
@@ -90,7 +132,7 @@ export async function tagsSaved(
       .query("dripCampaigns")
       .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
       .take(CAMPAIGNS_MAX * 2);
-    // One tag starts one campaign: with two (a rename brought them together), the one made first.
+    // One tag starts one campaign: with two (old data, from before a rename kept them apart), the one made first.
     const started = new Set<string>();
     for (const campaign of campaigns) {
       const tag = campaign.triggerTag;

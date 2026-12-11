@@ -149,9 +149,11 @@ describe("E-f1b: newsletters that can still go to somebody and campaigns follow 
     for (const id of kept) expect(await aimed(id)).toEqual(["Lead"]);
     expect([await aimed(sending), await aimed(failed)]).toEqual([["Leads"], ["Leads"]]);
     expect(await aimed(stopped)).toEqual(["Leads", "Seller"]);
-    // Removed with nothing in its place: one under way keeps it, to say who it went to.
+    // Removed with nothing in its place: it comes off at once everywhere; one under way keeps it apart, to say who it went to.
     await owner.mutation(api.tags.remove, { tagName: "Leads" });
-    expect([await aimed(sending), await aimed(stopped), await aimed(both)]).toEqual([["Leads"], ["Leads", "Seller"], []]);
+    expect([await aimed(sending), await aimed(stopped), await aimed(both)]).toEqual([[], ["Seller"], []]);
+    const apartFrom = async (id: typeof draft) => (await t.run((ctx) => ctx.db.get(id)))?.removedTags;
+    expect([await apartFrom(sending), await apartFrom(stopped), await apartFrom(both)]).toEqual([["Leads"], ["Leads"], undefined]);
   });
 
   it("a newsletter whose only tag is removed goes to nobody, never to everyone; moved onto another tag it goes there", async () => {

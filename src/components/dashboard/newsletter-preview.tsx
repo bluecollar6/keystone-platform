@@ -13,6 +13,7 @@ export type Sender = {
   problems: MarketingProblem[];
   repliesTo: string | null;
   nameMissing: boolean;
+  nameIsWorkspace?: boolean;
   agent: PreviewAgent;
   mailingAddress: string | null;
 };
@@ -29,7 +30,8 @@ export function NewsletterPreview({ subject, body, sender, live = false }: { sub
     : [];
   const workspace = sender?.agent.companyName || "…";
   const whose = live ? "you" : "the sender";
-  const noName = Boolean(sender?.nameMissing) && /\{\{\s*agentName\s*\}\}/.test(`${subject} ${body}`);
+  const usesName = /\{\{\s*agentName\s*\}\}/.test(`${subject} ${body}`);
+  const noName = Boolean(sender?.nameMissing) && usesName;
   return (
     <div>
       <p id="newsletter-preview-hint" className="text-xs text-muted-foreground">
@@ -50,6 +52,13 @@ export function NewsletterPreview({ subject, body, sender, live = false }: { sub
       {noName ? (
         <p role="status" className="mt-2 text-xs font-medium text-error">
           The email says {workspace} where {live ? "your" : "the sender's"} name goes.{live ? " Add your name in Personalize, or type it in yourself." : ""}
+        </p>
+      ) : null}
+      {sender?.nameIsWorkspace && usesName ? (
+        <p role="status" className="mt-2 text-xs text-muted-foreground">
+          {live
+            ? `Your name here is ${workspace}, the same as your workspace's. If that is not your name, change it in Personalize.`
+            : `The sender's name here is ${workspace}, the same as the workspace's.`}
         </p>
       ) : null}
       {blank.length > 0 ? (

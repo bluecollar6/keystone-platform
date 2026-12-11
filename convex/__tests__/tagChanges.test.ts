@@ -147,6 +147,28 @@ describe("tag rename and removal", () => {
       expect(await row(under)).toMatchObject({ status: "failed", failedReason: "no_recipients" });
     });
 
+    it("a removal given up part way: one being sent, and one stopped and carried on later, still reach nobody", { timeout: HEAVY_TEST_MS }, async () => {
+      const { t, asA, newsletter, reached, row, ids } = await going(1299);
+      const under = await newsletter("sending");
+      const stopped = await newsletter("sending");
+      await t.run((ctx) =>
+        ctx.db.patch(stopped, { status: "sent", stoppedEarly: true, stopReason: "stopped", recipientCount: 5, stats: { sent: 1, opens: 0, clicks: 0, bounces: 0 } }),
+      );
+      const { changeId } = await asA.mutation(api.tags.remove, { tagName: "Lead" });
+      await t.run(async (ctx) => {
+        for (const job of await ctx.db.system.query("_scheduled_functions").collect()) if (job.state.kind === "pending") await ctx.scheduler.cancel(job._id);
+        await ctx.db.patch(changeId!, { resumes: TAG_CHANGE_MAX_RESUMES });
+      });
+      vi.setSystemTime(Date.now() + TAG_CHANGE_STUCK_MS + 1000);
+      await t.mutation(internal.tags.resumeStalledTagChanges, {});
+      expect(await changes(t)).toHaveLength(0);
+      expect((await t.run((ctx) => ctx.db.get(ids[1299])))?.tags).toEqual(["Lead"]);
+      expect(await reached(under)).toEqual([]);
+      await t.run((ctx) => ctx.db.patch(stopped, { status: "sending", stoppedEarly: undefined, stopReason: undefined })); // as Carry on does
+      expect(await reached(stopped)).toEqual([]);
+      expect(await row(stopped)).toMatchObject({ status: "sent", removedTags: ["Lead"], fewerLeft: true });
+    });
+
     it("a renamed one reaches someone the rename has passed, also before it is the newsletter's turn", { timeout: HEAVY_TEST_MS }, async () => {
       const { asA, newsletter, reached } = await going(0);
       await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
@@ -199,9 +221,8 @@ describe("tag rename and removal", () => {
 
   it("a change that keeps failing is given up after 3 resumes at the same page, with one alert, and can be run again", { timeout: HEAVY_TEST_MS }, async () => {
     const { t, org, asA, tagsOf, settle } = await workspace(1300, () => ["Lead"]);
-    const { startedAt = 0 } = await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
-    const why = (who = asA, since = startedAt) => who.query(api.tags.changeStopped, { kind: "rename", from: "Lead", to: "Prospect", startedAt: since });
-    expect(startedAt).toBeGreaterThan(0);
+    const { changeId } = await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    const why = (who = asA, id = changeId!) => who.query(api.tags.changeStopped, { changeId: id });
     expect(await why()).toBeNull();
     // Every page from here fails: a cursor no page can be read from.
     const [running] = await changes(t);
@@ -235,13 +256,13 @@ describe("tag rename and removal", () => {
     expect(given[0]).toMatchObject({ type: "system", message: "Renaming Lead to Prospect stopped part way. Run it again: contacts already changed are left as they are." });
     // What the Tags page shows in place of "Renamed to Prospect"; not of a later change, nor to another workspace.
     expect(await why()).toBe(given[0].message);
-    expect(await why(asA, Date.now() + 1)).toBeNull();
     expect(await why(t.withIdentity(makeIdentity("org_b", "user_b")))).toBeNull();
     await t.mutation(internal.tags.resumeStalledTagChanges, {});
     expect(await alerts()).toHaveLength(1);
 
-    // Running it again finishes it.
-    await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    // Running it again finishes it; the one given up does not speak for it.
+    const again = await asA.mutation(api.tags.rename, { oldName: "Lead", newName: "Prospect" });
+    expect(await why(asA, again.changeId)).toBeNull();
     await settle();
     expect((await tagsOf()).every((tags) => tags.length === 1 && tags[0] === "Prospect")).toBe(true);
   });

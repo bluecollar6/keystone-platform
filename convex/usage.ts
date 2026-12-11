@@ -1,24 +1,25 @@
 import { query, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg } from "./auth";
-import { billingSetUp, endedUnpaid, trialPassed } from "./lib/billingCatalog";
+import { billingSetUp, neverPaid } from "./lib/billingCatalog";
 
 /**
  * What the workspace has sent since the first of the month (UTC), and whether anyone can pay here: the settings page
- * shows a plan or a price only when `billingSetUp` is true. No limits here: nothing is stopped at one.
+ * shows a plan or a price only when `billingSetUp` is true. No limits here: nothing is stopped at one. `now` is the
+ * asker's clock, as a query must not read one: it only picks the month, and says nothing about the trial.
  */
 export const getSent = query({
-  args: {},
+  args: { now: v.number() },
   returns: v.object({
     emailsSent: v.number(), smsSent: v.number(), since: v.number(), billingSetUp: v.boolean(),
-    /** When the trial ends, while that is still to come. */
+    /** The trial's end, past or to come: the page compares it with its own clock. Null when there is none, or once paying. */
     trialEndsAt: v.union(v.number(), v.null()),
-    /** The trial ran out and nothing was ever paid: no payment has failed. */
-    trialEnded: v.boolean(),
+    /** Nothing was ever paid, so no payment can have failed. */
+    neverPaid: v.boolean(),
   }),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    const since = getMonthStart(Date.now());
+    const since = getMonthStart(args.now);
     const ledger = await ctx.db
       .query("usageLedger")
       .withIndex("by_organizationId_billingPeriodStart", (q) => q.eq("organizationId", org._id).gte("billingPeriodStart", since))
@@ -28,8 +29,8 @@ export const getSent = query({
       smsSent: ledger?.smsSent ?? 0,
       since,
       billingSetUp: billingSetUp(),
-      trialEndsAt: org.status === "trialing" && org.trialEndsAt !== undefined && !trialPassed(org) ? org.trialEndsAt : null,
-      trialEnded: endedUnpaid(org),
+      trialEndsAt: org.status === "trialing" || org.status === "past_due" ? (org.trialEndsAt ?? null) : null,
+      neverPaid: neverPaid(org),
     };
   },
 });

@@ -336,6 +336,25 @@ describe("edit template", () => {
     expect(screen.getByText("The email says Sam & Co where the workspace owner's name goes. They can add it in Personalize.")).toBeInTheDocument();
   });
 
+  it("a name that is the workspace's own is a calm hint, and is still called one of the real ones", async () => {
+    state.template = { ...template, body: "<p>{{agentName}}</p>" };
+    state.agent = { agentName: "Sam & Co", nameIsWorkspace: true, own: true };
+    await renderEdit();
+    const hint = screen.getByText("Your name here is Sam & Co, the same as your workspace's. If that is not your name, change it in Personalize.");
+    expect(hint.className).not.toMatch(/error|destructive/);
+    expect(screen.getByText(/The agent's name, phone, email and company are the real ones/)).toBeInTheDocument();
+  });
+
+  it("a save that is refused never reads as saved beside the reason", async () => {
+    state.template = template;
+    state.failure = WRAPPED("Not now.");
+    await act(async () => void render(<TemplateEditPage params={params} searchParams={Promise.resolve({ made: "1" })} />));
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
+    expect(screen.getByRole("alert")).toHaveTextContent("Not now.");
+    expect(screen.queryByText(/Saved/)).toBeNull();
+  });
+
   it("just made: says it is saved and where it is, until something is changed", async () => {
     state.template = template;
     await act(async () => void render(<TemplateEditPage params={params} searchParams={Promise.resolve({ made: "1" })} />));

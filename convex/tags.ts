@@ -1,11 +1,12 @@
 import { query, mutation, internalMutation, type MutationCtx } from "./_generated/server";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { logger } from "./lib/logger";
 import { sentAny } from "./lib/newsletterText";
-import { aimedTags, changedTags, startingTagAfter, type TagChange } from "./lib/tagChanges";
+import { aimedTags, changedTags, type TagChange } from "./lib/tagChanges";
+import { moveStartingTags } from "./lib/campaignStart";
 import { contactsInOrder } from "./contacts";
 import { TAG_COUNT_CAP } from "./lib/contactPaging";
 import { OPEN_HOUSE_TAG, suggestedTagsAfter, tagNameProblem } from "./lib/tagText";
@@ -150,9 +151,9 @@ const newslettersOf = (ctx: MutationCtx, organizationId: Id<"organizations">, st
  * Re-aim the workspace's newsletters that can still go to somebody (AIMED; one that is over, or failed with some of it
  * perhaps sent, keeps what it was sent to; one that failed with nothing sent can be tried again) at the tag's new name.
  * One already under way sends nobody twice: whoever has a record of it is left out. A tag removed with nothing in its
- * place stays on one under way, to say who it went to: it reaches nobody else (lib/tagChanges tagsAimedNow) and its end
- * says so (newsletters.endSend). Returns where to carry on from when there are more than one call takes, or null when
- * all are done. Running a batch twice changes nothing.
+ * place comes off one under way too, at once, so it reaches nobody else even if the removal is later given up with some
+ * contacts still carrying it; it is kept in `removedTags`, to say who it went to. Returns where to carry on from when
+ * there are more than one call takes, or null when all are done. Running a batch twice changes nothing.
  */
 async function aimNewsletters(
   ctx: MutationCtx,
@@ -168,12 +169,14 @@ async function aimNewsletters(
   for (let step = start?.step ?? 0; step < end; step++) {
     const status = STEPS[step];
     const underWay = status === "sending" || status === "stopped";
-    if (underWay && to === undefined) continue;
     let after = step === start?.step ? start.after : 0;
     for await (const newsletter of newslettersOf(ctx, organizationId, status, after)) {
       const keeps = status === "failed" && sentAny(newsletter);
       const tags = keeps ? null : aimedTags(newsletter.recipientTags, { kind, from, to }, finished);
-      if (tags) await ctx.db.patch(newsletter._id, { recipientTags: tags });
+      if (tags) {
+        const removed = underWay && to === undefined ? { removedTags: [...(newsletter.removedTags ?? []), from] } : {};
+        await ctx.db.patch(newsletter._id, { recipientTags: tags, ...removed });
+      }
       after = newsletter._creationTime;
       characters += newsletter.body.length + JSON.stringify(newsletter.blocks ?? []).length;
       if (++rows >= AIM_ROWS || characters >= AIM_CHARACTERS) return { step, after };
@@ -208,14 +211,6 @@ export const aimAtBothNames = internalMutation({
   },
 });
 
-/** The tag each campaign starts from follows the change. A workspace has few campaigns (campaigns CAMPAIGNS_MAX). */
-async function changeStartingTags(ctx: MutationCtx, organizationId: Id<"organizations">, change: TagChange) {
-  for await (const campaign of ctx.db.query("dripCampaigns").withIndex("by_organizationId", (q) => q.eq("organizationId", organizationId))) {
-    const next = startingTagAfter(campaign.triggerTag, change);
-    if (next) await ctx.db.patch(campaign._id, { triggerTag: next.tag });
-  }
-}
-
 /**
  * Start a rename or removal. The first 1,000 contacts change at once, so an
  * ordinary workspace sees it finished when the call returns ({ done: true }).
@@ -224,7 +219,7 @@ async function changeStartingTags(ctx: MutationCtx, organizationId: Id<"organiza
  * runs until the last newsletter is done: a second rename let in before then
  * could leave one aimed at a name nobody has.
  */
-async function startTagChange(ctx: MutationCtx, org: Doc<"organizations">, change: TagChange) {
+async function startTagChange(ctx: MutationCtx, org: Doc<"organizations">, change: TagChange): Promise<Infer<typeof tagChangeResult>> {
   const running = await ctx.db
     .query("tagChanges")
     .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
@@ -234,9 +229,10 @@ async function startTagChange(ctx: MutationCtx, org: Doc<"organizations">, chang
   const suggested = suggestedTagsAfter(org.suggestedTags ?? PREDEFINED_TAGS, change);
   if (suggested) await ctx.db.patch(org._id, { suggestedTags: suggested });
   const first = await applyPage(ctx, org._id, change, null, { rows: TAG_CHANGE_FIRST_ROWS, bytes: TAG_CHANGE_FIRST_BYTES });
-  await changeStartingTags(ctx, org._id, change);
+  const moved = await moveStartingTags(ctx, org._id, change);
+  const said = moved.length ? { campaigns: moved } : {};
   const more = await aimNewsletters(ctx, org._id, change, first.isDone);
-  if (first.isDone && !more) return { updated: first.updated, done: true };
+  if (first.isDone && !more) return { updated: first.updated, done: true, ...said };
   const cursor = first.isDone && more ? newslettersCursor(more) : first.cursor;
   const now = Date.now();
   const changeId = await ctx.db.insert("tagChanges", {
@@ -249,11 +245,16 @@ async function startTagChange(ctx: MutationCtx, org: Doc<"organizations">, chang
   });
   await ctx.scheduler.runAfter(0, internal.tags.continueTagChange, { changeId, cursor });
   if (!first.isDone && more) await ctx.scheduler.runAfter(0, internal.tags.aimAtBothNames, { changeId, ...more });
-  return { updated: first.updated, done: false, startedAt: now };
+  return { updated: first.updated, done: false, changeId, ...said };
 }
 
-/** `startedAt`: only when it carries on in the background, to ask how it ended (changeStopped). */
-const tagChangeResult = v.object({ updated: v.number(), done: v.boolean(), startedAt: v.optional(v.number()) });
+/** `changeId`: only when it carries on in the background, to ask how it ended (changeStopped). `campaigns`: only when some changed. */
+const tagChangeResult = v.object({
+  updated: v.number(),
+  done: v.boolean(),
+  changeId: v.optional(v.id("tagChanges")),
+  campaigns: v.optional(v.array(v.object({ campaign: v.string(), tag: v.optional(v.string()), heldBy: v.optional(v.string()) }))),
+});
 
 /**
  * Rename a tag across all contacts in the organization, and in the newsletters that can still go to somebody and the
@@ -297,17 +298,16 @@ export const remove = mutation({
 });
 
 /**
- * Why the change started at `startedAt` is not done, when it was given up part way (its notification's words), or null.
+ * Why this change is not done, when it was given up part way (its notification's words), or null.
  * The Tags page asks once changeInProgress says nothing is running, so it never says done when it is not.
  */
 export const changeStopped = query({
-  args: { kind: v.union(v.literal("rename"), v.literal("remove")), from: v.string(), to: v.optional(v.string()), startedAt: v.number() },
+  args: { changeId: v.id("tagChanges") },
   returns: v.union(v.null(), v.string()),
-  handler: async (ctx, { startedAt, ...change }) => {
+  handler: async (ctx, { changeId }) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    const message = stoppedTagChangeMessage(change);
-    const latest = await ctx.db.query("alerts").withIndex("by_organizationId", (q) => q.eq("organizationId", org._id)).order("desc").take(50);
-    return latest.some((alert) => alert.createdAt >= startedAt && alert.message === message) ? message : null;
+    const alert = await ctx.db.query("alerts").withIndex("by_tagChangeId", (q) => q.eq("tagChangeId", changeId)).first();
+    return alert?.organizationId === org._id ? alert.message : null;
   },
 });
 
@@ -385,6 +385,7 @@ export const resumeStalledTagChanges = internalMutation({
           type: "system",
           message: stoppedTagChangeMessage(change),
           isRead: false,
+          tagChangeId: change._id,
           createdAt: now,
         });
         await ctx.db.delete(change._id);

@@ -60,6 +60,13 @@ export function TemplatePreview({ subject, body, live = false }: { subject: stri
             : `The email says ${agent.agentName} where the workspace owner's name goes. They can add it in Personalize.`}
         </p>
       ) : null}
+      {agent?.nameIsWorkspace && uses(words, "agentName") ? (
+        <p role="status" className="mt-2 text-xs text-muted-foreground">
+          {agent.own
+            ? `Your name here is ${agent.agentName}, the same as your workspace's. If that is not your name, change it in Personalize.`
+            : `The workspace owner's name here is ${agent.agentName}, the same as the workspace's. If that is not their name, they can change it in Personalize.`}
+        </p>
+      ) : null}
       {agent?.signInEmail && uses(words, "agentEmail") ? (
         <p role="status" className="mt-2 text-xs font-medium">
           {agent.own

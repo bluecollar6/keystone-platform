@@ -54,7 +54,7 @@ export const createCheckoutSession = action({
     const selection = checkoutSelection(args);
 
     // A trial that has run out is not given again at checkout.
-    const isEligibleForTrial = !org.stripeCustomerId && org.status === "trialing" && !trialPassed(org);
+    const isEligibleForTrial = !org.stripeCustomerId && org.status === "trialing" && !trialPassed(org, Date.now());
 
     const expires: number = await ctx.runMutation(internal.stripe.reserveCheckout, {
       organizationId: org._id, selection: JSON.stringify(selection.lineItems),

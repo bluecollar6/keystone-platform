@@ -8,7 +8,7 @@ import { useEditAccess } from "@/hooks/use-edit-access";
 const WORKS = [
   {
     name: "Contacts from another program",
-    words: "Save your contacts there as a CSV or Excel file, then bring the file in. You choose what happens to people you already have.",
+    words: "Save your contacts there as a CSV or Excel (.xlsx) file, then bring the file in. You choose what happens to people you already have.",
     href: "/dashboard/contacts/import",
     link: "Import contacts",
   },

@@ -357,12 +357,11 @@ describe("scheduled, and a sender that died", () => {
 describe("trying again", () => {
   it("turns a failed newsletter that sent nothing back into a draft", async () => {
     const { t, draft, asA } = await setup(0);
-    const id = await draft({ status: "failed", failedReason: "not_sent", sendStartedAt: 1, stats: { sent: 0, opens: 0, clicks: 0, bounces: 0 } });
+    const id = await draft({ status: "failed", failedReason: "not_sent", sendStartedAt: 1, fewerLeft: true, removedTags: ["Old"], stats: { sent: 0, opens: 0, clicks: 0, bounces: 0 } });
     await asA.mutation(api.newsletters.reopen, { id });
     const after = await get(t, id);
     expect(after?.status).toBe("draft");
-    expect(after?.failedReason).toBeUndefined();
-    expect(after?.stats).toBeUndefined();
+    for (const gone of ["failedReason", "stats", "fewerLeft", "removedTags"] as const) expect(after?.[gone]).toBeUndefined();
   });
 
   it("refuses once anything was sent, for another workspace, and for a read-only member", async () => {

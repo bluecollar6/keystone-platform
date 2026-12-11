@@ -1,12 +1,15 @@
 "use client";
 
+import { useState } from "react";
+
 import { PlanAndPayments } from "@/components/dashboard/plan-and-payments";
 import { Card } from "@/components/ui/card";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { api } from "../../../../../../convex/_generated/api";
 
 export default function SentAndBillingPage() {
-  const sent = useAuthedQuery(api.usage.getSent);
+  const [now] = useState(() => Date.now());
+  const sent = useAuthedQuery(api.usage.getSent, { now });
   if (!sent) return <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
   // The server counts by the calendar month in UTC, so the first day is named in UTC too.
   const since = new Date(sent.since).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
@@ -33,7 +36,7 @@ export default function SentAndBillingPage() {
         </dl>
       </Card>
 
-      {sent.billingSetUp ? <PlanAndPayments trialEndsAt={sent.trialEndsAt} trialEnded={sent.trialEnded} /> : null}
+      {sent.billingSetUp ? <PlanAndPayments trialEndsAt={sent.trialEndsAt} neverPaid={sent.neverPaid} /> : null}
     </div>
   );
 }

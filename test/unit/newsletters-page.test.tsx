@@ -161,6 +161,8 @@ describe("the list", () => {
     render(<NewslettersPage />);
     const badge = (name: string, word: string) => within(screen.getByRole("link", { name }).closest("li")!).getByText(word);
     for (const name of ["all", "older"]) expect(badge(name, "Sent").className).toContain("success");
+    // The two never disagree: nothing under an older one says that some were left out.
+    expect(screen.getByRole("link", { name: "older" }).closest("li")).not.toHaveTextContent(/were sent|not sent/);
     for (const [name, word] of [["some", "Sent to some"], ["fewer", "Sent to some"], ["none", "Not confirmed"], ["doubt", "Not confirmed"]]) {
       expect(badge(name, word).className).not.toContain("success");
     }

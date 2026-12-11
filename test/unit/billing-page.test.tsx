@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import SentAndBillingPage from "@/app/(dashboard)/dashboard/settings/billing/page";
@@ -11,7 +11,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
 }));
 
 const DAY = 86_400_000;
-const SENT = { emailsSent: 1234, smsSent: 0, since: Date.UTC(2026, 11, 1), billingSetUp: false, trialEndsAt: null as number | null, trialEnded: false };
+const SENT = { emailsSent: 1234, smsSent: 0, since: Date.UTC(2026, 11, 1), billingSetUp: false, trialEndsAt: null as number | null, neverPaid: true };
 const ORG = { status: "trialing", tier: "solo", trialEndsAt: Date.now() - DAY };
 const open = (sent: Partial<typeof SENT> = {}, org: Record<string, unknown> = {}) => {
   state.answers = {
@@ -46,7 +46,7 @@ describe("the settings page about what was sent", () => {
 
   it("once the server can take payments: a trial that ran out is never a failed payment, nor still to come", () => {
     for (const status of ["past_due", "trialing"]) {
-      open({ billingSetUp: true, trialEnded: true }, { status });
+      open({ billingSetUp: true, trialEndsAt: Date.now() - DAY }, { status });
       expect(screen.getByText("Your free trial has ended")).toBeInTheDocument();
       expect(screen.getByText("Trial ended, not charged")).toBeInTheDocument();
       expect(page()).not.toMatch(/payment failed|not being charged|trial active|trial ends on/i);
@@ -55,12 +55,25 @@ describe("the settings page about what was sent", () => {
   });
 
   it("once it can: a payment that did fail says so, and a trial still running gives its last day", () => {
-    open({ billingSetUp: true }, { status: "past_due", stripeCustomerId: "cus_1" });
+    open({ billingSetUp: true, trialEndsAt: Date.now() - DAY, neverPaid: false }, { status: "past_due", stripeCustomerId: "cus_1" });
     expect(screen.getByText("Payment failed")).toBeInTheDocument();
     cleanup();
     const last = Date.now() + DAY;
     open({ billingSetUp: true, trialEndsAt: last });
     expect(page()).toContain(`Your trial ends on ${new Date(last).toLocaleDateString()}`);
+  });
+
+  it("the trial's end passing while the page is open: its date is no longer given as one to come", () => {
+    vi.useFakeTimers();
+    try {
+      open({ billingSetUp: true, trialEndsAt: Date.now() + 30_000 });
+      expect(page()).toContain("Your trial ends on");
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(page()).not.toContain("Your trial ends on");
+      expect(screen.getByText("Your free trial has ended")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

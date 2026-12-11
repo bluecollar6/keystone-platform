@@ -140,6 +140,12 @@ export function joinTags(tags: readonly string[]): string {
  */
 export const OPEN_HOUSE_TAG = "Open House";
 
+/**
+ * What a rename or removal did to one campaign that started from the tag (lib/campaignStart moveStartingTags): the
+ * starting tag it has now, if any, and the campaign that already had the new name, when that is why it has none.
+ */
+export type StartingTagChange = { campaign: string; tag?: string; heldBy?: string };
+
 /** Said on Settings → Tags when a rename cannot be made, and by the server as its backstop (E-f1). */
 export const TAG_RENAME = {
   noName: "Type a name for the tag.",
@@ -165,8 +171,22 @@ export const TAG_RENAME = {
   newslettersJoin: (from: string, to: string) => `Newsletters waiting to go to ${from}, and any being sent now, will go to everyone tagged ${to}.`,
   /** The same, for a tag removed with nothing in its place. */
   newslettersNobody: (from: string) => `A newsletter waiting to go only to ${from} will go to nobody, and one being sent now stops there.`,
-  /** With `openHouseReturns`, while Campaigns is on: its campaign keeps its tag (lib/tagChanges startingTagAfter). */
-  openHouseCampaign: "A campaign that starts with those sign-ins still does.",
+  /** After a rename or removal: what it did to the campaigns that start from the tag, one sentence each. */
+  campaigns: (changes: readonly StartingTagChange[], from: string, to?: string): string[] =>
+    changes.length === 0
+      ? []
+      : [
+          ...changes.map(({ campaign, tag, heldBy }) =>
+            heldBy !== undefined
+              ? `The campaign "${campaign}" has no starting tag now: ${to} already starts "${heldBy}", and one tag starts one campaign.`
+              : tag === undefined
+                ? `The campaign "${campaign}" has no starting tag now.`
+                : tag === from
+                  ? `The campaign "${campaign}" still has the starting tag ${from}, because ${OPEN_HOUSE_TAG} never starts a campaign.`
+                  : `The starting tag of the campaign "${campaign}" is now ${tag}.`,
+          ),
+          "This added nobody to a campaign and took nobody out.",
+        ],
   /** A suggested tag no contact had: it is renamed in the suggestions, and nobody changes. */
   noContactYet: (name: string) => `Renamed to ${name}. No contact had this tag yet.`,
   tooManySuggested: `A workspace can keep at most ${TAGS_PER_CONTACT} suggested tags.`,

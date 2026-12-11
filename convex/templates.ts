@@ -47,12 +47,16 @@ export function mergeFields(
 }
 
 /**
- * Whether {{agentName}} comes out as the workspace's name, for a preview to say so: nobody saved a name, or the one on
- * the team record is the workspace's own (someone let in before they answered "Your name" is recorded under it).
+ * How {{agentName}} stands, for a preview to say so. `nameMissing`: nobody saved one, so the workspace's name stands for
+ * it. `nameIsWorkspace`: the one on the team record is the workspace's own name. That may be right (an agent whose
+ * workspace carries their name), or come from being let in before answering "Your name"; saved in Personalize, it is right.
  */
-export async function nameIsWorkspaces(ctx: QueryCtx, org: Doc<"organizations">, clerkUserId: string, name: string | undefined) {
-  if (!name) return true;
-  return name === org.name.trim() && !(await styleOf(ctx, org._id, clerkUserId))?.name?.trim();
+export async function nameStands(ctx: QueryCtx, org: Doc<"organizations">, clerkUserId: string, name: string | undefined) {
+  const same = name !== undefined && name === org.name.trim();
+  return {
+    nameMissing: !name,
+    nameIsWorkspace: same && !(await styleOf(ctx, org._id, clerkUserId))?.name?.trim(),
+  };
 }
 
 /**
@@ -198,6 +202,7 @@ export const previewAgent = query({
     signInEmail: v.boolean(),
     own: v.boolean(),
     nameMissing: v.boolean(),
+    nameIsWorkspace: v.boolean(),
     mailingAddress: v.union(v.string(), v.null()),
   }),
   handler: async (ctx) => {
@@ -217,7 +222,7 @@ export const previewAgent = query({
       withheld: { phone: !edits && phone !== "", email: !edits && email !== "" },
       signInEmail: edits && email !== "" && saved !== email,
       own: agent.clerkUserId === identity.subject,
-      nameMissing: await nameIsWorkspaces(ctx, org, agent.clerkUserId, agent.name),
+      ...(await nameStands(ctx, org, agent.clerkUserId, agent.name)),
       mailingAddress: org.physicalAddress?.trim() || null,
     };
   },

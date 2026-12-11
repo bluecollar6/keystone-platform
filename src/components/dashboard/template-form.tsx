@@ -194,7 +194,7 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
         <h1 className="text-2xl text-primary">{heading}</h1>
         <p className="mt-1 text-sm text-muted-foreground">An email you write once and reuse as the steps of a campaign.</p>
         {usedLine ? <p className="mt-1 text-sm">{usedLine}</p> : null}
-        {made && !changed ? (
+        {made && !changed && !error ? (
           <p role="status" className="mt-3 rounded-lg bg-success-container px-4 py-3 text-sm text-success">
             Saved. It is in your templates, ready to choose in a campaign. You can still change it here.
           </p>
@@ -269,7 +269,7 @@ export function TemplateForm({ template, canEdit, from = null, made = false }: {
           {saving ? (editing ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : "Create template"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
-          {saving ? "" : changed ? "Not saved yet." : editing ? "Saved." : ""}
+          {saving ? "" : changed ? "Not saved yet." : editing && !error ? "Saved." : ""}
         </span>
       </div>
       {leaveWarning}

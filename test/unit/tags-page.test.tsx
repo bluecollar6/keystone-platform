@@ -94,7 +94,7 @@ describe("Settings → Tags while a change goes through many contacts", () => {
       // As Convex does: the change's row is visible to the page by the time the call returns.
       .mockImplementationOnce(async () => {
         state.tagChange = { kind: "rename", from: "Buyer", to: "Warm" };
-        return { updated: 500, done: false };
+        return { updated: 500, done: false, changeId: "c0" };
       });
     const { rerender } = render(<TagManagerPage />);
     await rename("Hot");
@@ -115,7 +115,7 @@ describe("Settings → Tags while a change goes through many contacts", () => {
   it("given up part way: it says so and what to do, never that it is done", async () => {
     state.mutate = vi.fn(async () => {
       state.tagChange = { kind: "remove", from: "Buyer" };
-      return { updated: 500, done: false, startedAt: 7 };
+      return { updated: 500, done: false, changeId: "c1" };
     });
     const { rerender } = render(<TagManagerPage />);
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -273,13 +273,77 @@ describe("E-f1: Settings → Tags renames for real, one name at a time", () => {
     expect(confirm()).toHaveAccessibleDescription(moved);
   });
 
-  it("Open House with Campaigns on: says its campaign still starts", () => {
+  it("Open House with Campaigns on: says nothing of a campaign, as no sign-in starts one", () => {
     state.on = ["campaigns"];
     state.tags = [{ name: "Buyer", count: 37 }, { name: "Open House", count: 2 }];
     render(<TagManagerPage />);
     expect(open("Open House")).toHaveAccessibleDescription(
-      "Open house sign-ins tag new visitors Open House, so the tag comes back with the next new visitor. A campaign that starts with those sign-ins still does.",
+      "Open house sign-ins tag new visitors Open House, so the tag comes back with the next new visitor.",
     );
+  });
+
+  describe("what a change did to the campaigns that start from the tag", () => {
+    const none = "This added nobody to a campaign and took nobody out.";
+    const merge = async () => {
+      fireEvent.change(open("Lead"), { target: { value: "Buyer" } });
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    };
+    const merged = { updated: 5, done: true, campaigns: [{ campaign: "Lead follow-up", heldBy: "Buyer welcome" }] };
+
+    it("a merge: which campaign lost its starting tag and why; it stays until the next change", async () => {
+      state.on = ["campaigns"];
+      state.tags = twoTags;
+      state.mutate = vi.fn().mockResolvedValueOnce(merged).mockResolvedValue({ updated: 5, done: true });
+      render(<TagManagerPage />);
+      await merge();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        `The campaign "Lead follow-up" has no starting tag now: Buyer already starts "Buyer welcome", and one tag starts one campaign. ${none}`,
+      );
+      expect(toast.success).toHaveBeenCalledWith("Moved to Buyer");
+      await merge();
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("a removal: the campaign has none now; said at once, also while the contacts are still changing", async () => {
+      state.on = ["campaigns"];
+      state.tags = twoTags;
+      state.mutate = vi.fn(async () => ({ updated: 500, done: false, changeId: "c2", campaigns: [{ campaign: "Lead follow-up" }] }));
+      render(<TagManagerPage />);
+      fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]);
+      await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!));
+      expect(screen.getByRole("status")).toHaveTextContent(`The campaign "Lead follow-up" has no starting tag now. ${none}`);
+    });
+
+    it("a removal given up part way: says so, and still what it did to the campaign, which is done", async () => {
+      state.on = ["campaigns"];
+      state.tags = twoTags;
+      state.mutate = vi.fn(async () => {
+        state.tagChange = { kind: "remove", from: "Lead" };
+        return { updated: 500, done: false, changeId: "c3", campaigns: [{ campaign: "Lead follow-up" }] };
+      });
+      const { rerender } = render(<TagManagerPage />);
+      fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]);
+      await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!));
+      state.tagChange = null;
+      state.stopped = "Removing Lead stopped part way. Run it again: contacts already changed are left as they are.";
+      rerender(<TagManagerPage />);
+      expect(screen.getByRole("alert")).toHaveTextContent(state.stopped);
+      expect(screen.getByRole("status")).toHaveTextContent(`The campaign "Lead follow-up" has no starting tag now. ${none}`);
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it("says nothing when no campaign changed, or while Campaigns is off", async () => {
+      state.tags = twoTags;
+      state.mutate = vi.fn().mockResolvedValueOnce(merged).mockResolvedValue({ updated: 5, done: true });
+      render(<TagManagerPage />);
+      await merge();
+      expect(screen.queryByText(/campaign/i)).toBeNull();
+      cleanup();
+      state.on = ["campaigns"];
+      render(<TagManagerPage />);
+      await merge();
+      expect(screen.queryByText(/campaign/i)).toBeNull();
+    });
   });
 
   it("removing a tag never offers to move people to a name a tag cannot have", () => {

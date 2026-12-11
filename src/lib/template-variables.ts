@@ -26,8 +26,10 @@ export type PreviewAgent = {
   withheld?: { phone: boolean; email: boolean };
   signInEmail?: boolean;
   own?: boolean;
-  /** The agent's name comes out as the workspace's. */
+  /** Nobody saved the agent's name, so the workspace's stands for it. */
   nameMissing?: boolean;
+  /** The agent's name is the workspace's own: right for some, so only ever a hint. */
+  nameIsWorkspace?: boolean;
   mailingAddress?: string | null;
 };
 

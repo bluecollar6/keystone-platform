@@ -3,6 +3,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { TAG_STARTS } from "../lib/campaignStart";
 import { writeAddress } from "../lib/emailOptOut";
+import { TAG_RENAME } from "../lib/tagText";
 import { sendMark } from "../dripProcessor";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, signInOnline } from "./helpers.test";
 
@@ -228,6 +229,91 @@ describe("the tag taken off again", () => {
     await s.t.run((ctx) => ctx.db.patch(s.ana, { tags: ["Buyer"] }));
     expect(await s.tag(s.ana)).toBeNull();
     expect(await s.records()).toHaveLength(1);
+  });
+});
+
+describe("a starting tag that is renamed, merged or removed", () => {
+  const starting = (s: Awaited<ReturnType<typeof setup>>) => async (id: Id<"dripCampaigns">) =>
+    (await s.t.run((ctx) => ctx.db.get(id)))?.triggerTag ?? null;
+
+  it("merged into another campaign's tag, by a rename or a removal, capitals aside: that one keeps it, this one has none, and both are named", async () => {
+    for (const how of ["rename", "remove"] as const) {
+      const s = await setup();
+      const tagOf = starting(s);
+      const lead = await s.make(s.a, "Lead follow-up", "Lead");
+      const theirs = await s.make(s.b, "Theirs", "Lead");
+      // "buyer" is the same tag as the "Buyer" the first campaign starts from.
+      const result =
+        how === "rename"
+          ? await s.a.mutation(api.tags.rename, { oldName: "Lead", newName: "buyer" })
+          : await s.a.mutation(api.tags.remove, { tagName: "Lead", reassignTo: "buyer" });
+      expect(result).toEqual({ updated: 0, done: true, campaigns: [{ campaign: "Lead follow-up", heldBy: "New buyer welcome" }] });
+      expect([await tagOf(s.campaign), await tagOf(lead), await tagOf(theirs)]).toEqual(["Buyer", null, "Lead"]);
+      // So the tag starts one campaign, and the other can be given a tag of its own.
+      expect(await s.tag(s.ana, "Buyer")).toEqual([expect.objectContaining({ campaignId: s.campaign, is: "started" })]);
+      await s.a.mutation(api.campaigns.update, { id: lead, triggerTag: "Seller" });
+    }
+  });
+
+  it("the one made later keeps it too when it had the name already; a campaign being deleted holds nothing", async () => {
+    const s = await setup();
+    const tagOf = starting(s);
+    const lead = await s.make(s.a, "Lead follow-up", "Lead");
+    const deleting = await s.make(s.a, "Going", "Seller");
+    await s.t.run((ctx) => ctx.db.patch(deleting, { deletingAt: 1 }));
+    expect(await s.a.mutation(api.tags.rename, { oldName: "Buyer", newName: "Lead" })).toMatchObject({
+      campaigns: [{ campaign: "New buyer welcome", heldBy: "Lead follow-up" }],
+    });
+    expect([await tagOf(s.campaign), await tagOf(lead)]).toEqual([null, "Lead"]);
+    expect(await s.a.mutation(api.tags.rename, { oldName: "Lead", newName: "Seller" })).toMatchObject({
+      campaigns: [{ campaign: "Lead follow-up", tag: "Seller" }],
+    });
+  });
+
+  it("old data with two on one tag: the one made first gets the new name, the other none", async () => {
+    const s = await setup();
+    const tagOf = starting(s);
+    const second = await s.make(s.a, "Second");
+    await s.t.run((ctx) => ctx.db.patch(second, { triggerTag: "Buyer" }));
+    expect(await s.a.mutation(api.tags.rename, { oldName: "Buyer", newName: "Buyers" })).toMatchObject({
+      campaigns: [{ campaign: "New buyer welcome", tag: "Buyers" }, { campaign: "Second", heldBy: "New buyer welcome" }],
+    });
+    expect([await tagOf(s.campaign), await tagOf(second)]).toEqual(["Buyers", null]);
+  });
+
+  it("removed with nothing in its place: no campaign starts from it, and the people already in stay in", async () => {
+    const s = await setup();
+    await s.tag(s.ana, "Buyer");
+    expect(await s.a.mutation(api.tags.remove, { tagName: "Buyer" })).toEqual({ updated: 1, done: true, campaigns: [{ campaign: "New buyer welcome" }] });
+    expect(await starting(s)(s.campaign)).toBeNull();
+    expect((await s.records()).map((record) => record.status)).toEqual(["active"]);
+  });
+
+  it("moved onto Open House it keeps its own tag, and says so; a change no campaign uses, or while starting by tag is off, says nothing", async () => {
+    const s = await setup();
+    expect(await s.a.mutation(api.tags.rename, { oldName: "Seller", newName: "Sellers" })).toEqual({ updated: 0, done: true });
+    expect(await s.a.mutation(api.tags.rename, { oldName: "Buyer", newName: "Open House" })).toMatchObject({
+      campaigns: [{ campaign: "New buyer welcome", tag: "Buyer" }],
+    });
+    TAG_STARTS.on = false;
+    expect(await s.a.mutation(api.tags.remove, { tagName: "Buyer" })).toEqual({ updated: 0, done: true });
+    // Kept right all the same, for when it is switched on.
+    expect(await starting(s)(s.campaign)).toBeNull();
+  });
+
+  it("the words, for each thing that can happen", () => {
+    const end = "This added nobody to a campaign and took nobody out.";
+    expect(TAG_RENAME.campaigns([], "Lead", "Buyer")).toEqual([]);
+    expect(TAG_RENAME.campaigns([{ campaign: "A", tag: "Leads" }], "Lead", "Leads")).toEqual(['The starting tag of the campaign "A" is now Leads.', end]);
+    expect(TAG_RENAME.campaigns([{ campaign: "A" }], "Lead")).toEqual(['The campaign "A" has no starting tag now.', end]);
+    expect(TAG_RENAME.campaigns([{ campaign: "A", heldBy: "B" }], "Lead", "Buyer")).toEqual([
+      'The campaign "A" has no starting tag now: Buyer already starts "B", and one tag starts one campaign.',
+      end,
+    ]);
+    expect(TAG_RENAME.campaigns([{ campaign: "A", tag: "Lead" }], "Lead", "Open House")).toEqual([
+      'The campaign "A" still has the starting tag Lead, because Open House never starts a campaign.',
+      end,
+    ]);
   });
 });
 

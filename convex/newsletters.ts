@@ -12,7 +12,7 @@ import { composeProblem, marketingProblem, marketingProblemMessage, marketingPro
 import { NEWSLETTER_CHANGED_WHILE_SAVING, newsletterNameProblem, newsletterVersion, sendEndedAlert, sentAny, type EndReason } from "./lib/newsletterText";
 import { tagsAimedNow } from "./lib/tagChanges";
 import { TEMPLATE_LIMITS, byteSize, characterCount } from "./lib/templateText";
-import { mergeFields, nameIsWorkspaces, substituteVariables } from "./templates";
+import { mergeFields, nameStands, substituteVariables } from "./templates";
 import { TAG_COUNT_CAP } from "./lib/contactPaging";
 import { contactsInOrder } from "./contacts";
 
@@ -157,8 +157,7 @@ export const sender = query({
     return {
       problems: marketingProblems(org),
       repliesTo,
-      /** {{agentName}} comes out as the workspace's name. */
-      nameMissing: await nameIsWorkspaces(ctx, org, by, agent.name),
+      ...(await nameStands(ctx, org, by, agent.name)),
       agent: {
         agentName: fields["{{agentName}}"],
         agentPhone: fields["{{agentPhone}}"],
@@ -544,6 +543,8 @@ export const reopen = mutation({
       refused: undefined,
       unconfirmed: undefined,
       stats: undefined,
+      fewerLeft: undefined,
+      removedTags: undefined,
     });
     return null;
   },

@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { featureOn } from "@/lib/feature-readiness";
 import { api } from "../../../../../../convex/_generated/api";
+import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
 import {
@@ -19,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { OPEN_HOUSE_TAG, TAG_RENAME, renameTarget, tagNameProblem } from "../../../../../../convex/lib/tagText";
+import { OPEN_HOUSE_TAG, TAG_RENAME, renameTarget, tagNameProblem, type StartingTagChange } from "../../../../../../convex/lib/tagText";
 
 type TagChange = { kind: "rename" | "remove"; from: string; to?: string };
 
@@ -39,7 +40,7 @@ export default function TagManagerPage() {
   const running = useAuthedQuery(api.tags.changeInProgress) as TagChange | null | undefined;
   // The usual message, kept until the change has gone through every contact.
   const whenDone = useRef<string | null>(null);
-  const [background, setBackground] = useState<(TagChange & { startedAt: number }) | null>(null);
+  const [background, setBackground] = useState<{ changeId: Id<"tagChanges"> } | null>(null);
   // Why that change was given up part way, if it was: then it is said, and never the usual message.
   const stopped = useAuthedQuery(api.tags.changeStopped, background ?? "skip") as string | null | undefined;
   const givenUp = background && running === null ? stopped : null;
@@ -48,10 +49,13 @@ export default function TagManagerPage() {
     if (stopped === null) toast.success(whenDone.current);
     whenDone.current = null;
   }, [running, background, stopped]);
-  const finished = (result: { done: boolean; startedAt?: number }, change: TagChange, message: string) => {
-    if (result.done) return void toast.success(message);
+  // What the last change did to the campaigns that start from the tag: on the page, not in a message that goes away.
+  const [campaignsSaid, setCampaignsSaid] = useState<string[]>([]);
+  const finished = (result: { done: boolean; changeId?: Id<"tagChanges">; campaigns?: StartingTagChange[] }, change: TagChange, message: string) => {
+    setCampaignsSaid(TAG_RENAME.campaigns(result.campaigns ?? [], change.from, change.to));
+    if (!result.changeId) return void toast.success(message);
     whenDone.current = message;
-    setBackground({ ...change, startedAt: result.startedAt ?? 0 });
+    setBackground({ changeId: result.changeId });
   };
 
   const [editingTag, setEditingTag] = useState<string | null>(null);
@@ -127,7 +131,7 @@ export default function TagManagerPage() {
 
   // Only the screens this agent can see are named.
   const newslettersOn = featureOn("newsletters");
-  const openHouseLine = [TAG_RENAME.openHouseReturns, featureOn("campaigns") ? TAG_RENAME.openHouseCampaign : ""].filter(Boolean).join(" ");
+  const campaignsLine = featureOn("campaigns") ? campaignsSaid.join(" ") : "";
 
   return (
     <div className="max-w-3xl">
@@ -155,6 +159,9 @@ export default function TagManagerPage() {
             ? "Renaming on all your contacts. This can take a minute when you have many."
             : `Removing ${running.from} from all your contacts. This can take a minute when you have many.`}
         </p>
+      )}
+      {campaignsLine && (
+        <p role="status" className="mt-5 max-w-2xl text-sm leading-6 text-foreground">{campaignsLine}</p>
       )}
       {!counted && (
         <p className="mt-5 max-w-2xl text-sm leading-6 text-muted-foreground">
@@ -230,7 +237,7 @@ export default function TagManagerPage() {
                     ) : null}
                     {opensAgain ? (
                       <p id={returnsId} className="basis-full text-sm text-muted-foreground">
-                        {openHouseLine}
+                        {TAG_RENAME.openHouseReturns}
                       </p>
                     ) : null}
                   </div>
@@ -280,7 +287,7 @@ export default function TagManagerPage() {
                     ) : null}
                     {opensAgain ? (
                       <p id={returnsId} className="basis-full text-sm text-muted-foreground">
-                        {openHouseLine}
+                        {TAG_RENAME.openHouseReturns}
                       </p>
                     ) : null}
                   </div>

@@ -168,7 +168,7 @@ describe("H2: email templates", () => {
     await t.run((ctx) =>
       ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_test_default", role: "owner", name: "Sam Agent", email: "sam@example.test", createdAt: 2 }),
     );
-    const given = { withheld: { phone: false, email: false }, signInEmail: true, own: true, nameMissing: false, mailingAddress: TEST_MAILING_ADDRESS };
+    const given = { withheld: { phone: false, email: false }, signInEmail: true, own: true, nameMissing: false, nameIsWorkspace: false, mailingAddress: TEST_MAILING_ADDRESS };
     const sam = { agentName: "Sam Agent", agentPhone: "", agentEmail: "sam@example.test", companyName: "Test Org", ...given };
     expect(await owner.query(api.templates.previewAgent, {})).toEqual(sam);
     expect(await stranger.query(api.templates.previewAgent, {})).toEqual({
@@ -180,16 +180,16 @@ describe("H2: email templates", () => {
     expect(await helper.query(api.templates.previewAgent, {})).toEqual({ ...sam, own: false });
   });
 
-  it("an owner recorded under the workspace's name (let in before answering \"Your name\") has no name saved, until Personalize has one", async () => {
+  it("an owner recorded under the workspace's name is said to be, as a question and not as missing, until Personalize has a name", async () => {
     const { t, orgA, owner } = await setup();
     await t.run((ctx) =>
       ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_test_default", role: "owner", name: "Test Org", email: "sam@example.test", createdAt: 2 }),
     );
-    const missing = async () => [(await owner.query(api.templates.previewAgent, {})).nameMissing, (await owner.query(api.newsletters.sender, {})).nameMissing];
-    expect(await missing()).toEqual([true, true]);
-    await t.run((ctx) => ctx.db.insert("agentStyles", { organizationId: orgA, clerkUserId: "user_test_default", name: "Sam Agent", updatedAt: 1 }));
-    expect(await missing()).toEqual([false, false]);
-    expect((await owner.query(api.templates.previewAgent, {})).agentName).toBe("Sam Agent");
+    const both = async () => [await owner.query(api.templates.previewAgent, {}), await owner.query(api.newsletters.sender, {})];
+    for (const one of await both()) expect(one).toMatchObject({ nameMissing: false, nameIsWorkspace: true });
+    // Typed by them, the same name is theirs: nothing more is asked.
+    await t.run((ctx) => ctx.db.insert("agentStyles", { organizationId: orgA, clerkUserId: "user_test_default", name: "Test Org", updatedAt: 1 }));
+    for (const one of await both()) expect(one).toMatchObject({ nameMissing: false, nameIsWorkspace: false });
   });
 
   it("never signs with a teammate: an owner with no team record leaves the workspace's name and blanks, and one behind a big team is still found", async () => {
@@ -200,7 +200,7 @@ describe("H2: email templates", () => {
     );
     expect(await owner.query(api.templates.previewAgent, {})).toEqual({
       agentName: "Test Org", agentPhone: "", agentEmail: "", companyName: "Test Org", withheld: { phone: false, email: false }, signInEmail: false, own: true,
-      nameMissing: true, mailingAddress: TEST_MAILING_ADDRESS,
+      nameMissing: true, nameIsWorkspace: false, mailingAddress: TEST_MAILING_ADDRESS,
     });
     expect((await helper.query(api.templates.previewAgent, {})).agentName).toBe("Test Org");
     await t.run(async (ctx) => {
@@ -226,7 +226,7 @@ describe("H2: email templates", () => {
     };
     expect(await seen()).toEqual({
       agentName: "Sam Agent", agentPhone: "", agentEmail: "", companyName: "Test Org", withheld: { phone: true, email: true }, signInEmail: false, own: false,
-      nameMissing: false, mailingAddress: TEST_MAILING_ADDRESS,
+      nameMissing: false, nameIsWorkspace: false, mailingAddress: TEST_MAILING_ADDRESS,
     });
     // From Personalize, the same; and the owner is no longer told it is the sign-in one.
     expect((await owner.query(api.templates.previewAgent, {})).signInEmail).toBe(true);

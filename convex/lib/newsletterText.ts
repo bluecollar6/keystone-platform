@@ -70,7 +70,9 @@ export function sendingLine(newsletter: Sending): string | null {
   const refused = newsletter.refused ?? 0;
   const unconfirmed = newsletter.unconfirmed ?? 0;
   const tried = sent + refused + unconfirmed;
-  const total = Math.max(newsletter.recipientCount ?? 0, tried);
+  // Over, and nothing recorded says why fewer were tried than counted (saved before that was kept): only what is known.
+  const known = newsletter.status !== "sent" || newsletter.stoppedEarly || newsletter.fewerLeft;
+  const total = known ? Math.max(newsletter.recipientCount ?? 0, tried) : tried;
   const stopped = newsletter.stopReason ? STOP_WORDS[newsletter.stopReason] : "";
   if (newsletter.status === "sending") return `Sending: ${sent} of ${total}.`;
   if (newsletter.status === "failed") {
