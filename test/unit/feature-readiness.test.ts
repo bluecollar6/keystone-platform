@@ -45,10 +45,11 @@ const withheld = [
   "/dashboard/settings/website",
   "/dashboard/settings/integrations",
   "/admin",
-  "/admin/feature-flags",
+  "/admin/organizations",
   "/portal",
   "/portal/account/favorites",
   "/qr/sample",
+  "/open-house/sample",
   "/pricing",
   "/features",
 ];

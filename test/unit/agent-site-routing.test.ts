@@ -40,6 +40,17 @@ describe("agent sites: what the proxy does with each path", () => {
     expect(agentSiteRoute(path, false)).toBe("not_found");
   });
 
+  it("serves the open house sign-in page as it is only while its own switch is on, whatever the website's switch says", () => {
+    for (const website of [false, true]) expect(agentSiteRoute("/open-house/aB3dE6gH", website, true)).toBe("open_house");
+    expect(agentSiteRoute("/open-house/aB3dE6gH", false, false)).toBe("not_found");
+    expect(agentSiteRoute("/open-house/aB3dE6gH", false)).toBe("not_found");
+  });
+
+  it.each(["/open-house", "/open-house/", "/open-house/a/b", "/open-house/a.b", "/open-house/a%2Fb", "/open-houses/abc", "/portal/open-house/abc", "/x/open-house/abc", `/open-house/${"a".repeat(65)}`, "/"])(
+    "its switch opens nothing else: %s stays withheld",
+    (path) => expect(agentSiteRoute(path, false, true)).toBe("not_found"),
+  );
+
   it("leaves the API and everything else as before", () => {
     expect(agentSiteRoute("/api/anything", false)).toBe("next");
     expect(agentSiteRoute("/api/anything", true)).toBe("next");

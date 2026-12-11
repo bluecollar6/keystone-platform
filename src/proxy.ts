@@ -95,14 +95,14 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
 
   // Withheld features are unavailable by direct URL as well as navigation. On an agent's site the
   // development switch withholds everything but the API and the unsubscribe pages (lib/agent-site-routing).
-  const agentRoute = routeType === "agent-site" ? agentSiteRoute(request.nextUrl.pathname, featureOn("agentWebsite")) : null;
+  const agentRoute = routeType === "agent-site" ? agentSiteRoute(request.nextUrl.pathname, featureOn("agentWebsite"), featureOn("openHouseSignIn")) : null;
   if (!isFeatureRouteAvailable(request.nextUrl.pathname) || agentRoute === "not_found") {
     return new NextResponse("Not found", { status: 404 });
   }
 
-  // The unsubscribe pages are served as they are, outside the portal: they find the workspace from the
-  // link's token, never from the host.
-  if (agentRoute === "unsubscribe") {
+  // The unsubscribe pages and the open house sign-in page are served as they are, outside the portal: they find
+  // the workspace from the link's token or code, never from the host.
+  if (agentRoute === "unsubscribe" || agentRoute === "open_house") {
     return NextResponse.next();
   }
 

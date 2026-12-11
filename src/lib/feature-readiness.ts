@@ -29,6 +29,8 @@ export const SWITCHES = {
   admin: false,
   portal: false,
   qr: false,
+  /** The public page an open house's visitors sign in on (/open-house/<code>). */
+  openHouseSignIn: false,
   features: false,
   pricing: false,
   /** The agent's own website on their subdomain or custom domain. */
@@ -71,6 +73,7 @@ export const SCREEN_ADDRESSES = {
   admin: ["/admin"],
   portal: ["/portal"],
   qr: ["/qr"],
+  openHouseSignIn: ["/open-house"],
   features: ["/features"],
   pricing: ["/pricing"],
 } satisfies Partial<Record<SwitchKey, string[]>>;
