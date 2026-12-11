@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import { cleanPost } from "../lib/blogPost";
 import {
   CONTENT_MAX,
   CONTENT_MISSING,
@@ -21,10 +22,9 @@ import {
   TITLE_TOO_LONG,
   TOO_MANY_POSTS,
   TOO_MUCH_FORMATTING,
-  cleanPost,
   plainWords,
   slugFrom,
-} from "../lib/blogPost";
+} from "../lib/blogWords";
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 const NOW = new Date("2026-12-10T15:00:00Z");

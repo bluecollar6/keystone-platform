@@ -5,6 +5,7 @@ import { components } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { checkPost } from "./lib/blogPost";
 import {
   POSTS_A_DAY,
   POST_CHANGED,
@@ -15,10 +16,9 @@ import {
   SLUG_TAKEN,
   STILL_PUBLISHED,
   TOO_MANY_POSTS,
-  checkPost,
   plainWords,
   slugFrom,
-} from "./lib/blogPost";
+} from "./lib/blogWords";
 
 /** The most posts one page of the editor's list reads, as each is read with its whole text. */
 const LIST_PAGE_ROWS = 20;
