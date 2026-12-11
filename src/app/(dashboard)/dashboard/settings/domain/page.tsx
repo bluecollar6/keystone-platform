@@ -1,319 +1,296 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useAction } from "convex/react";
-import { useAuthedQuery } from "@/hooks/use-authed-query";
-import { api as _api } from "../../../../../../convex/_generated/api";
+import { useState, type FormEvent } from "react";
+import { useAction, useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input"
-import { toast } from "sonner"
-import { PLATFORM_DOMAIN } from "@/lib/constants"
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { useRun } from "@/hooks/use-run";
+import { featureOn } from "@/lib/feature-readiness";
+import { serverMessage } from "@/lib/server-message";
+import { api } from "../../../../../../convex/_generated/api";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const api = _api as any;
+type Settings = FunctionReturnType<typeof api.domains.getDomainSettings>;
+type DnsRecord = Settings["emailDnsRecords"][number];
 
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
+const CARD = "space-y-4 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7";
+const WORDS = "max-w-xl text-sm leading-6 text-muted-foreground";
+const NOT_READY = "Not ready yet. After you add a record it can take a few minutes, and sometimes up to two days. Check again later.";
 
-  const handleCopy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+/** People paste what the browser shows: only the address itself is kept. */
+const addressOnly = (typed: string) => typed.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/?#].*$/, "");
 
+/** One part of a record, shown whole, with its own Copy button. */
+function Part({ label, value, of }: { label: string; value: string; of: string }) {
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${label} copied.`);
+    } catch {
+      toast.error("It could not be copied. Select it and copy it yourself.");
+    }
+  }
   return (
-    <Button variant="outline" size="sm" onClick={handleCopy}>
-      {copied ? "Copied!" : "Copy"}
-    </Button>
-  );
-}
-
-function DnsRecordRow({
-  type,
-  name,
-  value,
-}: {
-  type: string;
-  name: string;
-  value: string;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-paper px-4 py-3 text-sm">
-      <span className="w-16 shrink-0 font-mono text-xs font-semibold tracking-wide text-gold-deep">{type}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-        {name}
-      </span>
-      <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-        {value}
-      </span>
-      <CopyButton text={value} />
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <dt className="text-xs text-muted-foreground">{label}</dt>
+        <dd className="mt-0.5 break-all font-mono text-xs leading-5">{value}</dd>
+      </div>
+      <Button type="button" variant="outline" size="sm" aria-label={`Copy the ${label.toLowerCase()} of ${of}`} onClick={() => void copy()}>
+        Copy
+      </Button>
     </div>
   );
 }
 
-function StatusBadge({
-  verified,
-  label,
-}: {
-  verified: boolean;
-  label?: string;
-}) {
+function Records({ records }: { records: DnsRecord[] }) {
   return (
-    <Badge
-      className={`rounded-md ${
-        verified
-          ? "bg-success-container text-success"
-          : "bg-warning-container text-warning"
-      }`}
-    >
-      {label ?? (verified ? "Verified" : "Waiting")}
-    </Badge>
+    <ul className="space-y-3">
+      {records.map((record, at) => {
+        const of = records.length === 1 ? "the record" : `record ${at + 1}`;
+        return (
+          <li key={`${record.type} ${record.name} ${record.value}`} className="rounded-lg border bg-paper p-4">
+            <p className="text-sm font-medium">{record.type} record</p>
+            <dl className="mt-3 space-y-3">
+              <Part label="Name" value={record.name} of={of} />
+              <Part label="Value" value={record.value} of={of} />
+            </dl>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 export default function DomainSettingsPage() {
-  const domainSettings = useAuthedQuery(api.domains.getDomainSettings);
-  const setCustomDomain = useAction(api.domainActions.configureWebsite);
-  const verifyCustomDomain = useAction(api.domainActions.verifyWebsite);
-  const removeCustomDomain = useMutation(api.domains.removeCustomDomain);
-  const setEmailDomain = useAction(api.domainActions.configureEmail);
-  const updateEmailDomainStatus = useAction(api.domainActions.verifyEmail);
-
-  const [domainInput, setDomainInput] = useState("");
-  const [domainError, setDomainError] = useState("");
-  const [domainLoading, setDomainLoading] = useState(false);
-  const [verifyLoading, setVerifyLoading] = useState(false);
-  const [emailLoading, setEmailLoading] = useState(false);
-  const [emailVerifyLoading, setEmailVerifyLoading] = useState(false);
-
-  if (!domainSettings) {
-    return <p className="text-sm text-muted-foreground">Loading...</p>;
-  }
-  // They are not sent what is set up, so nothing here may look as if it is not.
-  if (domainSettings.canEdit === false) {
-    return (
-      <div className="max-w-4xl space-y-2">
-        <h1 className="text-xl">Domain Settings</h1>
-        <p className="text-sm leading-6 text-muted-foreground">Only the workspace&apos;s owner or an admin can see or change these settings.</p>
+  const settings = useAuthedQuery(api.domains.getDomainSettings) as Settings | undefined;
+  return (
+    <div className="max-w-3xl space-y-8">
+      <div>
+        <h1 className="text-xl">Domain</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Your own web address, for your website and for the emails sent from here.
+        </p>
       </div>
-    );
+      {settings === undefined ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading your web address…
+        </p>
+      ) : settings.canEdit ? (
+        <Address settings={settings} />
+      ) : (
+        <p className={WORDS}>Only the workspace&rsquo;s owner or an admin can see or change this.</p>
+      )}
+    </div>
+  );
+}
+
+function Address({ settings }: { settings: Settings }) {
+  const connect = useAction(api.domainActions.configureWebsite);
+  const check = useAction(api.domainActions.verifyWebsite);
+  const setUpEmail = useAction(api.domainActions.configureEmail);
+  const checkEmail = useAction(api.domainActions.verifyEmail);
+  const remove = useMutation(api.domains.removeCustomDomain);
+  const { busy, run } = useRun();
+  // Which button is at work, so only that one says so.
+  const [doing, setDoing] = useState<"check" | "email" | null>(null);
+  const [typed, setTyped] = useState("");
+  const [problem, setProblem] = useState("");
+  const [notReady, setNotReady] = useState<"website" | "email" | null>(null);
+  const [asking, setAsking] = useState(false);
+
+  const websiteOn = featureOn("agentWebsite");
+  // Both are needed: an address is only worth connecting when there is a website for it to open.
+  const open = websiteOn && settings.canConnect;
+  const address = settings.customDomain;
+  const inUse = open && settings.customDomainVerified;
+  const emailInUse = settings.canSendFrom && settings.resendDomainVerified;
+  const cannotYet = `You cannot connect your own web address yet.${websiteOn ? "" : " Your website is not on the internet yet."}`;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const domain = addressOnly(typed);
+    if (!domain) return setProblem("Type your web address first.");
+    setProblem("");
+    void run(async () => {
+      try {
+        await connect({ domain });
+        setTyped("");
+      } catch (cause) {
+        setProblem(serverMessage(cause, "That address could not be connected. Try again."));
+      }
+    }, "");
   }
 
-  const handleAddDomain = async () => {
-    setDomainError("");
-    const domain = domainInput.toLowerCase().trim();
-    if (!domain) {
-      setDomainError("Please enter a domain.");
-      return;
-    }
-    if (
-      !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/.test(
-        domain
-      )
-    ) {
-      setDomainError("Invalid domain format. Example: www.yourdomain.com");
-      return;
-    }
+  async function press(which: "check" | "email", work: () => Promise<unknown>, fallback: string) {
+    setNotReady(null);
+    setDoing(which);
+    await run(work, fallback);
+    setDoing(null);
+  }
+  const checkAddress = (domain: string) =>
+    press("check", async () => {
+      // Saved, but the step after it did not finish: finished now, then checked.
+      if (!settings.cloudflareHostnameId) await connect({ domain });
+      if (!(await check({})).verified) setNotReady("website");
+    }, "The address could not be checked. Try again in a few minutes.");
+  const pressEmail = () =>
+    settings.resendDomainId
+      ? press("email", async () => {
+          if (!(await checkEmail({})).verified) setNotReady("email");
+        }, "The email records could not be checked. Try again in a few minutes.")
+      : press("email", () => setUpEmail({}), "Email from your address could not be set up. Try again in a few minutes.");
 
-    setDomainLoading(true);
-    try {
-      await setCustomDomain({ domain });
-      setDomainInput("");
-    } catch (err) {
-      setDomainError(
-        err instanceof Error ? err.message : "Failed to set domain"
-      );
-    } finally {
-      setDomainLoading(false);
-    }
-  };
-
-  const handleVerifyDomain = async () => {
-    setVerifyLoading(true);
-    try {
-      // In production, this would call a Convex action that checks Cloudflare API.
-      if (!domainSettings.cloudflareHostnameId && domainSettings.customDomain) {
-        await setCustomDomain({ domain: domainSettings.customDomain });
-      }
-      const result = await verifyCustomDomain({});
-      if (!result.verified) setDomainError("DNS or SSL is still pending. Check the records and retry.");
-    } catch (err) {
-      setDomainError(
-        err instanceof Error ? err.message : "Verification failed"
-      );
-    } finally {
-      setVerifyLoading(false);
-    }
-  };
-
-  const handleRemoveDomain = async () => {
-    try {
-      await removeCustomDomain({});
-    } catch (err) {
-      setDomainError(
-        err instanceof Error ? err.message : "Failed to remove domain"
-      );
-    }
-  };
-
-  const handleAddEmailDomain = async () => {
-    setEmailLoading(true);
-    try {
-      await setEmailDomain({});
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to add email domain"
-      );
-    } finally {
-      setEmailLoading(false);
-    }
-  };
-
-  const handleVerifyEmailDomain = async () => {
-    setEmailVerifyLoading(true);
-    try {
-      // In production, this calls a Convex action that checks Resend domain status.
-      const result = await updateEmailDomainStatus({});
-      if (!result.verified) toast.info("Email DNS verification is still pending.");
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Email verification failed"
-      );
-    } finally {
-      setEmailVerifyLoading(false);
-    }
-  };
-
-  const cnameTarget = domainSettings.cnameTarget ?? "Contact your platform administrator for the hosting CNAME target";
-  const currentDomain = domainSettings.customDomain;
+  const stops = [inUse ? "It stops opening your website." : "", emailInUse ? "Emails stop going out from it." : ""].filter(Boolean).join(" ");
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <h1 className="text-xl">Domain Settings</h1>
-
-      {/* Custom Domain Section */}
-      <Card className="gap-4 p-6 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg">Custom Domain</h2>
-          {currentDomain && (
-            <StatusBadge verified={domainSettings.customDomainVerified} />
-          )}
-        </div>
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-          Connect your own domain to serve your agent website (e.g.
-          www.yourdomain.com). Your site is always accessible at{" "}
-          <span className="font-mono text-[0.8125rem] text-foreground">
-            {domainSettings.subdomain}.{PLATFORM_DOMAIN}
-          </span>
-          .
-        </p>
-
-        {!currentDomain ? (
-          <div className="space-y-2">
-            <div className="flex flex-wrap gap-2">
-              <Input
-                type="text"
-                value={domainInput}
-                onChange={(e) => setDomainInput(e.target.value)}
-                placeholder="www.yourdomain.com"
-                className="min-w-52 flex-1"
-              />
-              <Button onClick={handleAddDomain} disabled={domainLoading}>
-                {domainLoading ? "Adding..." : "Add Domain"}
-              </Button>
-            </div>
-            {domainError && (
-              <p className="rounded-lg bg-error-container px-4 py-3 text-sm text-error">{domainError}</p>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="rounded-lg bg-muted/70 p-4 sm:p-5">
-              <p className="mb-2 text-sm font-medium">
-                Current domain:{" "}
-                <span className="font-mono">{currentDomain}</span>
-              </p>
-              {!domainSettings.customDomainVerified && (
-                <>
-                  <p className="mb-3 text-sm text-muted-foreground">
-                    Add the following CNAME record to your DNS provider:
+    <>
+      <section aria-labelledby="address" className={CARD}>
+        <h2 id="address" className="text-lg">
+          Your web address
+        </h2>
+        {!address ? (
+          open ? (
+            <form onSubmit={submit} noValidate className="max-w-md space-y-4">
+              <div>
+                <Label htmlFor="web-address" className="mb-1.5">
+                  The address you own
+                </Label>
+                <Input
+                  id="web-address"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={typed}
+                  onChange={(event) => setTyped(event.target.value)}
+                  aria-invalid={problem ? true : undefined}
+                  aria-describedby={problem ? "web-address-help web-address-problem" : "web-address-help"}
+                />
+                <p id="web-address-help" className="mt-1.5 text-sm leading-6 text-muted-foreground">
+                  For example: www.yourname.com. You buy an address from a domain company first. Keep the www: many companies cannot
+                  connect an address without it.
+                </p>
+                {problem ? (
+                  <p id="web-address-problem" role="alert" className="mt-1.5 text-sm text-error">
+                    {problem}
                   </p>
-                  <DnsRecordRow
-                    type="CNAME"
-                    name={currentDomain}
-                    value={cnameTarget}
-                  />
-                </>
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {!domainSettings.customDomainVerified && (
-                <Button
-                  onClick={handleVerifyDomain}
-                  disabled={verifyLoading}
-                >
-                  {verifyLoading ? "Verifying..." : "Verify DNS"}
-                </Button>
-              )}
-              <Button variant="outline" onClick={handleRemoveDomain}>
-                Remove Domain
+                ) : null}
+              </div>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Connecting…" : "Connect this address"}
               </Button>
-            </div>
-            {domainError && (
-              <p className="rounded-lg bg-error-container px-4 py-3 text-sm text-error">{domainError}</p>
-            )}
-          </div>
-        )}
-      </Card>
-
-      {/* Email Domain Section (4E) */}
-      <Card className="gap-4 p-6 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg">Email Domain (Resend)</h2>
-          {domainSettings.resendDomainId && (
-            <StatusBadge verified={domainSettings.resendDomainVerified} />
-          )}
-        </div>
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-          Configure a custom email sending domain so emails come from your
-          brand instead of {PLATFORM_DOMAIN}. Requires a custom domain to be
-          set first.
-        </p>
-
-        {!currentDomain ? (
-          <p className="rounded-lg bg-warning-container px-4 py-3 text-sm text-warning">
-            Add a custom domain above before configuring email.
-          </p>
-        ) : !domainSettings.resendDomainId ? (
-          <Button className="self-start" onClick={handleAddEmailDomain} disabled={emailLoading}>
-            {emailLoading ? "Setting up..." : "Configure Email Domain"}
-          </Button>
+            </form>
+          ) : (
+            <p className={WORDS}>{cannotYet} There is nothing for you to do here for now.</p>
+          )
         ) : (
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Add these DNS records to verify your email domain:
-            </p>
-            <div className="space-y-2">
-              {domainSettings.emailDnsRecords.map((record: { type: string; name: string; value: string }, index: number) => (
-                <DnsRecordRow key={index} type={record.type} name={record.name} value={record.value} />
-              ))}
+          <>
+            <div>
+              <p className="break-all font-medium">{address}</p>
+              <p className={`mt-1 ${WORDS}`}>
+                {inUse
+                  ? "Connected when it was last checked. It opens your website."
+                  : open
+                    ? "Not connected yet. Two steps are left."
+                    : `Saved, but not in use. ${cannotYet}`}
+              </p>
             </div>
-            <div className="flex gap-2">
-              {!domainSettings.resendDomainVerified && (
-                <Button
-                  onClick={handleVerifyEmailDomain}
-                  disabled={emailVerifyLoading}
-                >
-                  {emailVerifyLoading ? "Verifying..." : "Verify Email DNS"}
-                </Button>
-              )}
-            </div>
-          </div>
+            {open && !inUse ? (
+              <ol className="list-decimal space-y-5 pl-5 text-sm leading-6">
+                <li>
+                  <p className="mb-3">Sign in to the company you bought the address from, find its DNS settings, and add this record.</p>
+                  <Records records={[{ type: "CNAME", name: address, value: settings.cnameTarget ?? "" }]} />
+                </li>
+                <li>
+                  <p className="mb-3">Come back here and check it.</p>
+                  <Button type="button" disabled={busy} onClick={() => void checkAddress(address)}>
+                    {doing === "check" ? "Checking…" : "Check the address"}
+                  </Button>
+                  <p role="status" className="mt-2 text-sm text-muted-foreground">
+                    {notReady === "website" ? NOT_READY : ""}
+                  </p>
+                </li>
+              </ol>
+            ) : null}
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setAsking(true)}>
+              Remove this address
+            </Button>
+          </>
         )}
-      </Card>
-    </div>
+      </section>
+
+      {address && (inUse || settings.resendDomainId) ? (
+        <section aria-labelledby="email" className={CARD}>
+          <h2 id="email" className="text-lg">
+            Email from your address
+          </h2>
+          {!settings.canSendFrom ? (
+            <p className={WORDS}>Emails cannot be sent from your own address yet. There is nothing for you to do here for now.</p>
+          ) : emailInUse ? (
+            <p className={WORDS}>
+              The records were right when they were last checked. Emails sent from here go out from{" "}
+              <span className="break-all font-medium text-foreground">noreply@{address}</span>.
+            </p>
+          ) : (
+            <>
+              <p className={WORDS}>
+                {settings.resendDomainId
+                  ? "Add these records where you added the first one, then check them. Until they are right, emails do not go out from your address."
+                  : `Emails sent from here can go out from noreply@${address}. You add a few more records at your domain company first.`}
+              </p>
+              {settings.resendDomainId ? <Records records={settings.emailDnsRecords} /> : null}
+              <Button type="button" disabled={busy} variant={open && !inUse ? "outline" : "default"} onClick={() => void pressEmail()}>
+                {doing === "email" ? (settings.resendDomainId ? "Checking…" : "Getting the records…") : settings.resendDomainId ? "Check the email records" : "Show me the records"}
+              </Button>
+              <p role="status" className="text-sm text-muted-foreground">
+                {notReady === "email" ? NOT_READY : ""}
+              </p>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      <AlertDialog open={asking} onOpenChange={(next) => (next || busy ? undefined : setAsking(false))}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="min-w-0 max-w-full break-words">Remove {address}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {stops || "It is not in use, so nothing stops working."} You can connect it again later, with new records. Any records you
+              added at your domain company stay there until you delete them.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel variant="outline" disabled={busy}>
+              Keep it
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={busy}
+              onClick={(event) => {
+                event.preventDefault();
+                setNotReady(null);
+                void run(() => remove({}), "The address was not removed. Try again.").then(() => setAsking(false));
+              }}
+            >
+              {busy ? "Removing…" : "Remove it"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

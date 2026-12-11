@@ -166,7 +166,7 @@ describe("domains:setCustomDomain and verifyCustomDomain", () => {
 
     await expect(
       asOrg.mutation(api.domains.setCustomDomain, { domain: "not a domain" })
-    ).rejects.toThrow("Invalid domain format");
+    ).rejects.toThrow("does not look like a web address");
   });
 
   it("prevents taking another org's domain", async () => {
@@ -186,7 +186,7 @@ describe("domains:setCustomDomain and verifyCustomDomain", () => {
 
     await expect(
       asOrgB.mutation(api.domains.setCustomDomain, { domain: "taken.com" })
-    ).rejects.toThrow("Domain already in use");
+    ).rejects.toThrow("Another workspace already uses that web address.");
   });
 
   it("does not let a client self-verify domain ownership", async () => {
@@ -197,7 +197,7 @@ describe("domains:setCustomDomain and verifyCustomDomain", () => {
     await asOrg.mutation(api.domains.setCustomDomain, {
       domain: "verified.com",
     });
-    await expect(asOrg.mutation(api.domains.verifyCustomDomain, { verified: true })).rejects.toThrow("verified by the provider");
+    await expect(asOrg.mutation(api.domains.verifyCustomDomain, { verified: true })).rejects.toThrow("Only a check of the address itself");
 
     const settings = await asOrg.query(api.domains.getDomainSettings, {});
     expect(settings.customDomainVerified).toBe(false);
@@ -210,7 +210,7 @@ describe("domains:setCustomDomain and verifyCustomDomain", () => {
 
     await expect(
       asOrg.mutation(api.domains.verifyCustomDomain, { verified: true })
-    ).rejects.toThrow("No custom domain configured");
+    ).rejects.toThrow("There is no web address here yet.");
   });
 });
 
@@ -467,6 +467,6 @@ describe("phase4:multi-tenant isolation", () => {
 
     await expect(
       asOrgB.mutation(api.domains.setCustomDomain, { domain: "exclusive.com" })
-    ).rejects.toThrow("Domain already in use");
+    ).rejects.toThrow("Another workspace already uses that web address.");
   });
 });
