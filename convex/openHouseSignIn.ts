@@ -5,7 +5,8 @@ import { internalAction, internalMutation, internalQuery, mutation, query, type 
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { agentDetails } from "./communications";
 import { contactPhoneKey } from "./lib/contactMatchKeys";
-import { OPEN_HOUSE_EMAIL_WORDING, recordEmailAgreement } from "./lib/emailConsent";
+import { OPEN_HOUSE_EMAIL_WORDING, agreedFor, recordEmailAgreement } from "./lib/emailConsent";
+import { cleanAddress } from "./lib/emailOptOut";
 import {
   BUYING_TIMELINES,
   SIGN_INS_A_DAY_MAX,
@@ -15,8 +16,10 @@ import {
   SIGN_IN_CLOSED,
   SIGN_IN_FULL,
   SIGN_IN_OFTEN,
+  TAKEN_BACK,
   cleanSignIn,
   firstSignInAlert,
+  formStep,
   manySignInsAlert,
   signInOpen,
   signInProblems,
@@ -27,7 +30,7 @@ import { OPEN_HOUSE_UNAVAILABLE_MESSAGE, submissionLimits, verifyPublicChallenge
 import { recordSmsConsent } from "./lib/smsConsent";
 import { addVisitorContact, differentEmail, differentPhone, holderNamed, holdersOf, likelierFirst, propertyIn, tickFirstHeld, visitsOf } from "./openHouseVisits";
 import { generateShortCode } from "./qrcodes";
-import { smsConsentDisclosure } from "../src/lib/sms-consent";
+import { normalizeUsPhone, smsConsentDisclosure } from "../src/lib/sms-consent";
 
 /**
  * Signing in online at an open house. A code belongs to one property and one open house day. What a visitor types on
@@ -108,6 +111,9 @@ const typed = {
   smsTick: v.optional(v.boolean()),
   pageUrl: v.optional(v.string()),
   userAgent: v.optional(v.string()),
+  // Which filled-in form this is, and which sending of it (lib/openHouseSignIn.formStep). Never logged or shown.
+  formKey: v.optional(v.string()),
+  formPress: v.optional(v.number()),
 };
 
 /**
@@ -146,13 +152,10 @@ export const store = internalMutation({
     if (!(await submissionLimits.limit(ctx, "openHouseCode", { key: args.code })).ok) return { ok: false, message: SIGN_IN_BUSY };
     for (const person of people) await submissionLimits.limit(ctx, "openHousePerson", { key: `${args.code}:${person}` });
 
-    // Full is said to everyone, someone already on the list too: it must not tell who is.
     const visits = await visitsOf(ctx, property._id);
     const today = visits.filter((visit) => visit.visitedOn === openHouseOn);
     const online = (some: typeof visits) => some.filter((visit) => visit.source === "online").length;
-    if (visits.length >= OPEN_HOUSE_VISITS_MAX || online(visits) >= SIGN_INS_A_HOUSE_MAX || online(today) >= SIGN_INS_A_DAY_MAX) {
-      return { ok: false, message: SIGN_IN_FULL };
-    }
+    const full = visits.length >= OPEN_HOUSE_VISITS_MAX || online(visits) >= SIGN_INS_A_HOUSE_MAX || online(today) >= SIGN_INS_A_DAY_MAX;
 
     // Who this is: the contact holding the email or phone under this very name. Under another name it may be someone
     // else (a couple or a family share one), so the visit is put with the likeliest holder and the agent is asked.
@@ -161,9 +164,23 @@ export const store = internalMutation({
     const asked = known ? null : (likelierFirst(holders, clean.name)[0]?.contact ?? null);
 
     // Signed in twice: one visit each, and the answer is the same as the first time.
-    const twice = today.some((visit) =>
+    const twice = today.find((visit) =>
       known ? visit.contactId === known._id && !visit.askWho : asked !== null && visit.contactId === asked._id && sameName(visit.sheetName, clean.name),
     );
+    // What they agree to now, and for which address and number. An earlier sending of the same form that arrives after
+    // a later one agrees to nothing: the later one is what they meant.
+    const step = formStep(args.formKey, args.formPress);
+    const sameForm = step ? today.filter((visit) => visit.formKey === step.key) : [];
+    const late = step !== null && sameForm.some((visit) => (visit.formPress ?? 0) > step.press);
+    const agrees = { email: !late && args.emailTick ? clean.email : undefined, phone: !late && args.smsTick ? clean.phone : undefined };
+    if (!late) {
+      // Also where the same form was sent under an email, phone or name they have put right since.
+      for (const visit of new Set(twice ? [twice, ...sameForm] : sameForm)) {
+        await followLatest(ctx, org, visit, { agrees, step, mayAdd: visit === twice && !full, pageUrl: args.pageUrl, userAgent: args.userAgent });
+      }
+    }
+    // Full is said to everyone, someone already on the list too: it must not tell who is.
+    if (full) return { ok: false, message: SIGN_IN_FULL };
     if (twice) return { ok: true };
 
     const timeline = BUYING_TIMELINES.find((one) => one === args.timeline);
@@ -171,7 +188,7 @@ export const store = internalMutation({
     const holder = known ?? asked;
     const contactId =
       holder?._id ?? (await addVisitorContact(ctx, org._id, { ...clean, notes: timelineNote(timeline, preApproved) }, null));
-    if (!holder) await newVisitor(ctx, org, contactId, clean, { ...args, timeline, preApproved }, property.address, now);
+    if (!holder) await newVisitor(ctx, org, contactId, { agrees, timeline, preApproved, pageUrl: args.pageUrl, userAgent: args.userAgent }, property.address, now);
 
     const sheetEmail = asked ? clean.email : known ? differentEmail(clean.email, known) : null;
     const sheetPhone = asked ? clean.phone : known ? differentPhone(clean.phone, known) : null;
@@ -187,9 +204,11 @@ export const store = internalMutation({
       ...(timeline ? { timeline } : {}),
       ...(preApproved ? { preApproved } : {}),
       // A known contact's ticks are kept for the agent to see and never count.
-      ...(holder && clean.email && args.emailTick ? { emailTicked: true } : {}),
-      ...(holder && clean.phone && args.smsTick ? { smsTicked: true } : {}),
+      ...(holder && agrees.email ? { emailTicked: true } : {}),
+      ...(holder && agrees.phone ? { smsTicked: true } : {}),
       ...(asked ? { askWho: true } : {}),
+      ...(holder ? {} : { newContact: true }),
+      ...(step ? { formKey: step.key, formPress: step.press } : {}),
       enteredBy: "online",
       createdAt: now,
     });
@@ -206,30 +225,99 @@ export const store = internalMutation({
   },
 });
 
-/** What only a new contact gets from the page: their agreements, with the words they agreed to, and the activity. */
-async function newVisitor(
+/** The email and the phone each box was ticked for; undefined: not ticked, or given without one. */
+type Agrees = { email?: string; phone?: string };
+
+/** The most agreements of one contact read: they have one or two, and the form's own is among the newest. */
+const AGREEMENTS_READ = 50;
+
+/**
+ * Someone signed in again at the same open house: what they agree to follows the latest sending. Agreeing to less wins
+ * at once, whoever sent it and from wherever. Agreeing to more counts only from the same filled-in form, sent later
+ * (and `mayAdd`), as a new agreement of its own: anyone can type another person's name and email. Only what this very
+ * visit recorded is ever taken back: not what an agent recorded, nor what was agreed before it. Nothing here stops an
+ * address or a number: they have not agreed, and may agree another day. The visitor is told nothing of it.
+ */
+async function followLatest(
   ctx: MutationCtx,
   org: Doc<"organizations">,
-  contactId: Doc<"contacts">["_id"],
-  clean: ReturnType<typeof cleanSignIn>,
-  answers: { timeline?: string; preApproved: boolean; emailTick?: boolean; smsTick?: boolean; pageUrl?: string; userAgent?: string },
-  address: string,
-  now: number,
+  visit: Doc<"openHouseVisits">,
+  latest: { agrees: Agrees; step: ReturnType<typeof formStep>; mayAdd: boolean; pageUrl?: string; userAgent?: string },
 ) {
-  const { pageUrl, userAgent } = answers;
-  if (clean.email && answers.emailTick) {
+  if (visit.source !== "online") return;
+  const { agrees, step, pageUrl, userAgent } = latest;
+  const newer = step !== null && visit.formKey === step.key && step.press > (visit.formPress ?? 0);
+  const mayAdd = newer && latest.mayAdd;
+  if (newer) await ctx.db.patch(visit._id, { formPress: step.press });
+  // From another page or device: which of the two was filled in last can no longer be told, so neither adds from now on.
+  else if (visit.formKey !== undefined && visit.formKey !== step?.key) await ctx.db.patch(visit._id, { formKey: undefined, formPress: undefined });
+
+  if (!visit.newContact) {
+    // A known contact's ticks count for nothing; the agent sees the latest.
+    const email = agrees.email ? visit.emailTicked || mayAdd || undefined : undefined;
+    const sms = agrees.phone ? visit.smsTicked || mayAdd || undefined : undefined;
+    if (email !== visit.emailTicked || sms !== visit.smsTicked) await ctx.db.patch(visit._id, { emailTicked: email, smsTicked: sms });
+    return;
+  }
+  const contact = await ctx.db.get(visit.contactId);
+  if (!contact || contact.organizationId !== org._id) return;
+
+  const emailAgreed = (
+    await ctx.db.query("emailConsentRecords").withIndex("by_contactId", (q) => q.eq("contactId", contact._id)).order("desc").take(AGREEMENTS_READ)
+  ).find((record) => record.source === "open_house_form" && record.note !== TAKEN_BACK && record.createdAt >= visit.createdAt);
+  if (emailAgreed && emailAgreed.address !== agrees.email) {
+    // One that never counted keeps the note that says why.
+    if (!emailAgreed.note) await ctx.db.patch(emailAgreed._id, { note: TAKEN_BACK });
+    if (contact.emailAgreedAt === emailAgreed.createdAt) await ctx.db.patch(contact._id, { emailAgreedAt: undefined, emailAgreedAddress: undefined });
+  } else if (!emailAgreed && mayAdd && agrees.email && cleanAddress(contact.primaryEmail) === agrees.email && !agreedFor(contact)) {
     await recordEmailAgreement(ctx, {
       organizationId: org._id,
-      contactId,
-      address: clean.email,
+      contactId: contact._id,
+      address: agrees.email,
       source: "open_house_form",
       wording: OPEN_HOUSE_EMAIL_WORDING,
       pageUrl,
       userAgent,
     });
   }
-  if (clean.phone && answers.smsTick) {
-    await recordSmsConsent(ctx, { org, contactId, phone: clean.phone, source: "open_house", pageUrl, userAgent });
+
+  const number = agrees.phone && normalizeUsPhone(agrees.phone);
+  const textsAgreed = (
+    await ctx.db.query("consentRecords").withIndex("by_contactId", (q) => q.eq("contactId", contact._id)).order("desc").take(AGREEMENTS_READ)
+  ).find((record) => record.action === "granted" && record.source === "open_house" && record.detail !== TAKEN_BACK && record.createdAt >= visit.createdAt);
+  if (textsAgreed && (!number || normalizeUsPhone(textsAgreed.phone ?? "") !== number)) {
+    if (!textsAgreed.detail) await ctx.db.patch(textsAgreed._id, { detail: TAKEN_BACK });
+    if (contact.smsConsent === "granted" && contact.smsConsentAt === textsAgreed.createdAt) {
+      await ctx.db.patch(contact._id, { smsConsent: undefined, smsConsentAt: undefined });
+    }
+  } else if (!textsAgreed && mayAdd && agrees.phone && normalizeUsPhone(contact.primaryPhone ?? "") === number) {
+    await recordSmsConsent(ctx, { org, contactId: contact._id, phone: agrees.phone, source: "open_house", pageUrl, userAgent });
+  }
+}
+
+/** What only a new contact gets from the page: their agreements, with the words they agreed to, and the activity. */
+async function newVisitor(
+  ctx: MutationCtx,
+  org: Doc<"organizations">,
+  contactId: Doc<"contacts">["_id"],
+  answers: { agrees: Agrees; timeline?: string; preApproved: boolean; pageUrl?: string; userAgent?: string },
+  address: string,
+  now: number,
+) {
+  const { agrees, pageUrl, userAgent } = answers;
+  if (agrees.email) {
+    await recordEmailAgreement(ctx, {
+      organizationId: org._id,
+      contactId,
+      address: agrees.email,
+      source: "open_house_form",
+      wording: OPEN_HOUSE_EMAIL_WORDING,
+      pageUrl,
+      userAgent,
+    });
+  }
+  if (agrees.phone) {
+    await recordSmsConsent(ctx, { org, contactId, phone: agrees.phone, source: "open_house", pageUrl, userAgent });
   }
   await ctx.db.insert("contactActivity", {
     organizationId: org._id,
@@ -240,7 +328,7 @@ async function newVisitor(
       propertyAddress: address,
       buyingTimeline: answers.timeline,
       preApproved: answers.preApproved,
-      marketingConsent: Boolean(clean.email && answers.emailTick),
+      marketingConsent: Boolean(agrees.email),
     },
   });
 }

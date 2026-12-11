@@ -186,6 +186,23 @@ it("the bot check is still verified: a failed check is refused in plain words an
   expect(await contacts(t)).toHaveLength(0);
 });
 
+it("open house: which form it is and which sending reach the list through the page's own route; the answer does not change", async () => {
+  const t = createTestConvex();
+  const org = await createTestOrg(t);
+  await openHouse(t, org, "oh-1");
+  const send = async (formPress: unknown, marketingConsent: boolean, formKey: unknown = "a".repeat(32)) =>
+    await (await post(t, "/public/open-house", { code: "oh-1", ...signIn(1, { formKey, formPress, marketingConsent }) })).text();
+  const agreed = async () => (await contacts(t)).map((contact) => contact.emailAgreedAt !== undefined);
+  expect(await send(1, false)).toBe('{"ok":true}');
+  expect(await agreed()).toEqual([false]);
+  expect(await send(2, true)).toBe('{"ok":true}');
+  expect(await agreed()).toEqual([true]);
+  vi.setSystemTime(Date.now() + 11 * 60_000);
+  // Not what the page sends: passed over, and agreeing to less still wins.
+  expect(await send("3", false, { not: "a key" })).toBe('{"ok":true}');
+  expect(await agreed()).toEqual([false]);
+});
+
 it("portal search: 60 a minute per address on one site; the 61st is refused; another site is not affected", async () => {
   const t = createTestConvex();
   const a = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });

@@ -184,6 +184,7 @@ describe("what is sent", () => {
           code: "aB3dE6gH", name: "Ana Ruiz", email: "ana@example.test", phone: "239-555-0101", challengeToken: "token-0",
           buyingTimeline: "3-6 months", preApproved: true, marketingConsent: true, smsConsent: true,
           pageUrl: window.location.href, userAgent: window.navigator.userAgent, honeypot: undefined,
+          formKey: expect.stringMatching(/^[0-9a-f]{32}$/), formPress: 1,
         },
       },
     ]);
@@ -224,6 +225,24 @@ describe("what is sent", () => {
     fireEvent.click(tick(OPEN_HOUSE_EMAIL_WORDING));
     await send();
     expect(state.calls[1].body).toMatchObject({ marketingConsent: false, smsConsent: false });
+  });
+
+  it("each sending of one form is numbered under its own key, which is never on the page; the next person's form has another", async () => {
+    state.answers.push({ ok: false, message: SIGN_IN_FULL });
+    await open({ tablet: "1" });
+    fill();
+    await send();
+    await send();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in the next person" }));
+    // A press that sends nothing is not counted.
+    await send();
+    fill();
+    await send();
+    const steps = state.calls.map(({ body }) => [body.formKey, body.formPress]);
+    expect(steps.map(([, press]) => press)).toEqual([1, 2, 1]);
+    expect(steps[1][0]).toBe(steps[0][0]);
+    expect(steps[2][0]).not.toBe(steps[0][0]);
+    for (const [key] of steps) expect(document.documentElement.outerHTML).not.toContain(key);
   });
 
   it("a tick without the email or number it is about says so, and is not sent", async () => {

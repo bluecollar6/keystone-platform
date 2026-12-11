@@ -647,6 +647,8 @@ http.route({
         smsTick: yes(body.smsConsent),
         pageUrl: text(body.pageUrl),
         userAgent: text(body.userAgent),
+        formKey: text(body.formKey),
+        formPress: count(body.formPress),
         challengeToken: text(body.challengeToken),
       });
       return answer(result.ok ? 200 : 400, result);

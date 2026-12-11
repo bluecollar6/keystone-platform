@@ -74,6 +74,15 @@ export function timelineNote(timeline?: string, preApproved?: boolean): string |
   return timeline ? `Buying timeline: ${timeline}${preApproved ? " (Pre-approved)" : ""}` : undefined;
 }
 
+/** On the record of an agreement the visitor then signed in again without. */
+export const TAKEN_BACK = "They signed in again without agreeing to this, so it no longer counts.";
+
+/** Which filled-in form a sign-in came from, and which sending of it this is; null when not told as the page tells it. */
+export function formStep(key?: string, press?: number): { key: string; press: number } | null {
+  if (!key || !/^[0-9a-f]{32}$/.test(key) || !press || !Number.isInteger(press) || press < 1 || press > 1000) return null;
+  return { key, press };
+}
+
 /**
  * Whether sign-ins are taken for this open house at this moment: while its day is today anywhere in the world, since
  * the server does not know the house's time zone. In Florida that is from early morning the day before to about seven

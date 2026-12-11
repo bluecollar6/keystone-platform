@@ -3,7 +3,7 @@ import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { contactNameFields } from "../lib/contactPaging";
 import { writeAddress } from "../lib/emailOptOut";
-import { SIGN_INS_A_DAY_MAX, SIGN_INS_A_HOUSE_MAX, SIGN_IN_BUSY, SIGN_IN_CLOSED, SIGN_IN_FULL, SIGN_IN_MESSAGES, SIGN_IN_OFTEN } from "../lib/openHouseSignIn";
+import { SIGN_INS_A_DAY_MAX, SIGN_INS_A_HOUSE_MAX, SIGN_IN_BUSY, SIGN_IN_CLOSED, SIGN_IN_FULL, SIGN_IN_MESSAGES, SIGN_IN_OFTEN, TAKEN_BACK } from "../lib/openHouseSignIn";
 import { OPEN_HOUSE_HELD_STEP, OPEN_HOUSE_VISITS_MAX } from "../lib/openHouseVisits";
 import { OPEN_HOUSE_UNAVAILABLE_MESSAGE } from "../lib/publicForms";
 import { EMAIL_TICKED_AFTER_STOP } from "../lib/emailConsent";
@@ -181,6 +181,276 @@ describe("someone already in the contacts", () => {
     const { contacts, visits } = await s.rows();
     expect(contacts).toHaveLength(1);
     expect(visits.map((visit) => [visit.sheetName, visit.askWho])).toEqual([["Ana Ruiz", undefined], ["Luis Ruiz", true]]);
+  });
+});
+
+describe("signing in again with other boxes ticked", () => {
+  const KEY = "a".repeat(32);
+  const ANA = { name: "Ana Ruiz", email: "ana@example.test", phone: "239-555-0101" };
+  const BOTH = { emailTick: true, smsTick: true };
+  /** A sending of one filled-in form; each a minute after the last, unless it is past the three in ten minutes. */
+  async function form() {
+    const s = await setup();
+    const send = async (press: number | null, ticks: Record<string, unknown> = {}, key = KEY) => {
+      vi.setSystemTime(Date.now() + 4 * 60_000);
+      return await s.signIn({ ...ANA, ...(press === null ? {} : { formKey: key, formPress: press }), pageUrl: `https://a.test/${press}`, ...ticks });
+    };
+    const now = async () => {
+      const { contacts, visits, emailConsent, smsConsent } = await s.rows();
+      return {
+        contact: contacts[0], visit: visits[0], counts: [contacts.length, visits.length],
+        agreed: [contacts[0].emailAgreedAt !== undefined, contacts[0].smsConsent ?? "none"],
+        email: emailConsent, sms: smsConsent,
+        records: [emailConsent.map((one) => one.note ?? "counts"), smsConsent.map((one) => one.detail ?? "counts")],
+      };
+    };
+    return { ...s, send, now };
+  }
+  const AGREED = [true, "granted"];
+  const NEITHER = [false, "none"];
+
+  it.each([
+    ["the same form sent again", 2, KEY],
+    ["another form, or another phone", 1, "b".repeat(32)],
+    ["a page that says nothing of which form it is", null, KEY],
+  ])("agreeing to less wins at once: %s", async (_, press, key) => {
+    const s = await form();
+    expect(await s.send(1, BOTH)).toEqual({ ok: true });
+    const first = await s.now();
+    expect(first.agreed).toEqual(AGREED);
+    expect(await s.send(press, {}, key)).toEqual({ ok: true });
+    const after = await s.now();
+    expect(after.agreed).toEqual(NEITHER);
+    for (const field of ["emailAgreedAt", "emailAgreedAddress", "smsConsent", "smsConsentAt"]) expect(after.contact).not.toHaveProperty(field);
+    expect(after.records).toEqual([[TAKEN_BACK], [TAKEN_BACK]]);
+    expect(after.counts).toEqual([1, 1]);
+    // Not a stop: they may agree another day.
+    expect(after.contact.unsubscribed).toBeUndefined();
+    expect(await s.t.run(async (ctx) => [...(await ctx.db.query("smsStops").collect()), ...(await ctx.db.query("emailAddressDecisions").collect())])).toEqual([]);
+    // Nothing else of the contact changed, and what they agreed to is still on record with its words.
+    const { emailAgreedAt: _a, emailAgreedAddress: _b, smsConsent: _c, smsConsentAt: _d, ...rest } = first.contact;
+    expect(after.contact).toEqual(rest);
+    expect([after.email[0], after.sms[0]]).toEqual([{ ...first.email[0], note: TAKEN_BACK }, { ...first.sms[0], detail: TAKEN_BACK }]);
+  });
+
+  it("one box taken back leaves the other as it was", async () => {
+    const s = await form();
+    await s.send(1, BOTH);
+    const before = await s.now();
+    await s.send(2, { smsTick: true });
+    const after = await s.now();
+    expect(after.agreed).toEqual([false, "granted"]);
+    expect(after.sms).toEqual(before.sms);
+    await s.send(3, {});
+    expect((await s.now()).agreed).toEqual(NEITHER);
+  });
+
+  it("agreeing to more is a new agreement with its own time and page, only from the same form sent later", async () => {
+    const s = await form();
+    await s.send(1);
+    for (const [press, key] of [[1, KEY], [null, KEY]] as const) {
+      await s.send(press, BOTH, key);
+      expect(await s.now()).toMatchObject({ agreed: NEITHER, records: [[], []] });
+    }
+    const t = await form();
+    await t.send(1, BOTH);
+    await t.send(2);
+    await t.send(3, BOTH);
+    const now = await t.now();
+    expect(now.agreed).toEqual(AGREED);
+    expect(now.records).toEqual([[TAKEN_BACK, "counts"], [TAKEN_BACK, "counts"]]);
+    expect(now.email[1]).toMatchObject({ source: "open_house_form", address: ANA.email, pageUrl: "https://a.test/3", wording: now.email[0].wording, createdAt: Date.now() });
+    expect(now.sms[1]).toMatchObject({ action: "granted", source: "open_house", phone: ANA.phone, pageUrl: "https://a.test/3", disclosure: now.sms[0].disclosure, createdAt: Date.now() });
+    expect(now.contact).toMatchObject({ emailAgreedAt: Date.now(), smsConsentAt: Date.now() });
+    // And back again: the newest is the one taken back.
+    await t.send(4);
+    expect(await t.now()).toMatchObject({ agreed: NEITHER, records: [[TAKEN_BACK, TAKEN_BACK], [TAKEN_BACK, TAKEN_BACK]] });
+  });
+
+  it("another form never adds, and once one has been sent neither does the first: which came last cannot be told", async () => {
+    const s = await form();
+    await s.send(1);
+    await s.send(1, BOTH, "b".repeat(32));
+    await s.send(2, BOTH, "b".repeat(32));
+    await s.send(2, BOTH);
+    expect(await s.now()).toMatchObject({ agreed: NEITHER, records: [[], []], counts: [1, 1] });
+  });
+
+  it("an earlier sending that arrives after a later one changes nothing, either way", async () => {
+    const s = await form();
+    await s.send(3);
+    expect(await s.send(2, BOTH)).toEqual({ ok: true });
+    expect(await s.now()).toMatchObject({ agreed: NEITHER, records: [[], []] });
+    const t = await form();
+    await t.send(3, BOTH);
+    expect(await t.send(2)).toEqual({ ok: true });
+    expect((await t.now()).agreed).toEqual(AGREED);
+    // Sent three times with nothing ticked, the second with both and last to arrive.
+    const u = await form();
+    await u.send(1);
+    await u.send(3);
+    await u.send(2, BOTH);
+    expect((await u.now()).agreed).toEqual(NEITHER);
+  });
+
+  it("the same form with the email put right: the first address is no longer agreed for, whichever arrives last", async () => {
+    const s = await form();
+    const typo = { email: "ana@exmaple.test", phone: "" };
+    const right = { email: ANA.email, phone: "" };
+    await s.send(1, { ...typo, emailTick: true });
+    await s.send(2, { ...right, emailTick: true });
+    const agreed = async (of: typeof s) => (await of.rows()).contacts.map((contact) => [contact.primaryEmail, contact.emailAgreedAt !== undefined]);
+    expect(await agreed(s)).toEqual([[typo.email, false], [right.email, true]]);
+    const t = await form();
+    await t.send(2, right);
+    await t.send(1, { ...typo, emailTick: true });
+    expect(await agreed(t)).toEqual([[right.email, false], [typo.email, false]]);
+    expect((await t.rows()).emailConsent).toEqual([]);
+  });
+
+  it("the first address stays agreed for where this visit did not make its contact, or the agent recorded it since", async () => {
+    const typo = { email: "ana@exmaple.test", phone: "" };
+    const right = { email: ANA.email, phone: "" };
+    const first = async (s: Awaited<ReturnType<typeof form>>) => (await s.rows()).contacts.find((contact) => contact.primaryEmail === typo.email)!;
+    const s = await form();
+    const id = await s.known({ primaryName: "Ana Ruiz", primaryEmail: typo.email });
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert("emailConsentRecords", { organizationId: s.orgA, contactId: id, address: typo.email, source: "open_house_form", createdAt: 5 });
+      await ctx.db.patch(id, { emailAgreedAt: 5, emailAgreedAddress: typo.email });
+    });
+    const before = await first(s);
+    await s.send(1, { ...typo, emailTick: true });
+    await s.send(2, right);
+    expect(await first(s)).toEqual(before);
+    expect((await s.rows()).emailConsent.map((one) => one.note)).toEqual([undefined]);
+
+    const t = await form();
+    await t.send(1, { ...typo, emailTick: true });
+    const made = await first(t);
+    const byAgent = Date.now() + 1000;
+    await t.t.run(async (ctx) => {
+      await ctx.db.insert("emailConsentRecords", { organizationId: t.orgA, contactId: made._id, address: typo.email, source: "agent", clerkUserId: "user_a", createdAt: byAgent });
+      await ctx.db.patch(made._id, { emailAgreedAt: byAgent });
+    });
+    await t.send(2, right);
+    expect(await first(t)).toEqual({ ...made, emailAgreedAt: byAgent });
+  });
+
+  it("the same boxes again write nothing but that they were sent", async () => {
+    const s = await form();
+    await s.send(1, BOTH);
+    const before = await s.rows();
+    await s.send(2, BOTH);
+    await s.send(2, BOTH);
+    expect(await s.rows()).toEqual({ ...before, visits: [{ ...before.visits[0], formPress: 2 }] });
+  });
+
+  it("what an agent recorded, and what was agreed before the visit, is never taken back", async () => {
+    const s = await form();
+    await s.send(1, BOTH);
+    const id = (await s.now()).contact._id;
+    const byAgent = Date.now() + 1000;
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert("emailConsentRecords", { organizationId: s.orgA, contactId: id, address: ANA.email, source: "agent", clerkUserId: "user_a", createdAt: byAgent });
+      await ctx.db.patch(id, { emailAgreedAt: byAgent });
+    });
+    await s.send(2);
+    const after = await s.now();
+    expect(after.contact).toMatchObject({ emailAgreedAt: byAgent, emailAgreedAddress: ANA.email });
+    expect(after.email.map((one) => [one.source, one.note])).toEqual([["open_house_form", TAKEN_BACK], ["agent", undefined]]);
+
+    // Agreed at one open house; at another the same day they tick nothing, twice.
+    const t = await form();
+    await t.send(1, BOTH);
+    const second = await t.t.run((ctx) => ctx.db.insert("properties", { organizationId: t.orgA, address: "8 Heron Way", stage: "live", stageChangedAt: 1, photoCount: 0, photosReadCount: 0, createdAt: 1 } as never));
+    const code = await t.owner.mutation(api.openHouseSignIn.makeCode, { propertyId: second as Id<"properties">, openHouseOn: DAY });
+    for (const press of [1, 2]) await t.send(press, { code }, "c".repeat(32));
+    expect(await t.now()).toMatchObject({ agreed: AGREED, records: [["counts"], ["counts"]], counts: [1, 2] });
+  });
+
+  it("someone known: their contact and records are never touched; only the ticks the agent sees follow the latest", async () => {
+    const s = await form();
+    const id = await s.known({ primaryName: "Ana Ruiz", primaryEmail: ANA.email, primaryPhone: ANA.phone });
+    await s.t.run((ctx) => ctx.db.patch(id, { emailAgreedAt: 5, emailAgreedAddress: ANA.email, smsConsent: "granted", smsConsentAt: 5 }));
+    const before = (await s.now()).contact;
+    const ticks = async () => {
+      const { contact, visit, email, sms } = await s.now();
+      expect([contact, email, sms]).toEqual([before, [], []]);
+      return [visit.emailTicked, visit.smsTicked];
+    };
+    await s.send(1);
+    expect(await ticks()).toEqual([undefined, undefined]);
+    await s.send(2, BOTH);
+    expect(await ticks()).toEqual([true, true]);
+    await s.send(3, { emailTick: true });
+    expect(await ticks()).toEqual([true, undefined]);
+    await s.send(1, {}, "b".repeat(32));
+    expect(await ticks()).toEqual([undefined, undefined]);
+    await s.send(2, BOTH, "b".repeat(32));
+    expect(await ticks()).toEqual([undefined, undefined]);
+  });
+
+  it("an address and a number that asked to stop: taking it back and ticking again lifts nothing and adds nothing", async () => {
+    const s = await form();
+    await s.t.run(async (ctx) => {
+      await writeAddress(ctx, s.orgA, ANA.email, { decision: "stopped", source: "agent" }, { createdAt: 1 });
+      await ctx.db.insert("smsStops", { organizationId: s.orgA, phoneKey: "2395550101", stoppedAt: 1, source: "stop_reply" });
+    });
+    await s.send(1, BOTH);
+    const before = await s.now();
+    await s.send(2);
+    await s.send(3, BOTH);
+    const after = await s.now();
+    expect([after.contact, after.email, after.sms]).toEqual([before.contact, before.email, before.sms]);
+    expect(after.contact).toMatchObject({ unsubscribed: true, smsConsent: "revoked" });
+  });
+
+  it("on a full list less still wins and more does not count; both are told the list is full, as anyone is", async () => {
+    const s = await form();
+    await s.send(1, { emailTick: true });
+    await s.t.run(async (ctx) => {
+      const { _id, _creationTime, newContact: _n, formKey: _k, formPress: _p, ...visit } = (await ctx.db.query("openHouseVisits").first())!;
+      const other = await ctx.db.insert("contacts", { organizationId: s.orgA, primaryName: "Other", createdAt: 1 } as never);
+      for (let at = 1; at < SIGN_INS_A_DAY_MAX; at++) await ctx.db.insert("openHouseVisits", { ...visit, contactId: other as Id<"contacts"> });
+    });
+    const told = await s.send(2, { smsTick: true });
+    expect(told).toEqual({ ok: false, message: SIGN_IN_FULL });
+    expect((await s.now()).agreed).toEqual(NEITHER);
+    expect(JSON.stringify(await s.signIn({ name: "New Person", email: "new@example.test" }))).toBe(JSON.stringify(told));
+  });
+
+  it("the visitor is told the very same in every case", async () => {
+    const answers = new Set<string>();
+    for (const known of [false, true]) {
+      for (const [first, then] of [[BOTH, {}], [{}, BOTH], [BOTH, BOTH], [{}, {}]]) {
+        for (const [press, key] of [[2, KEY], [1, KEY], [1, "b".repeat(32)], [null, KEY]] as const) {
+          const s = await form();
+          if (known) await s.known({ primaryName: "Ana Ruiz", primaryEmail: ANA.email });
+          answers.add(JSON.stringify(await s.send(1, first)));
+          answers.add(JSON.stringify(await s.send(press, then, key)));
+        }
+      }
+    }
+    expect([...answers]).toEqual(['{"ok":true}']);
+  });
+
+  it("a key or a number the page would never send is no key at all, and neither is ever given out", async () => {
+    for (const [formKey, formPress] of [["x".repeat(5000), 1], ["A".repeat(32), 1], [KEY, 0], [KEY, 1.5], [KEY, Infinity], [KEY, 1001], [KEY, undefined], [undefined, 1]]) {
+      const s = await form();
+      await s.signIn({ ...ANA, formKey, formPress });
+      expect((await s.now()).visit).not.toHaveProperty("formKey");
+      expect((await s.now()).visit).not.toHaveProperty("formPress");
+    }
+    const s = await form();
+    await s.send(1, BOTH);
+    const { contact } = await s.now();
+    const shown = [
+      await s.owner.query(api.openHouseVisits.list, { propertyId: s.house }),
+      await s.owner.query(api.openHouseVisits.forContact, { contactId: contact._id }),
+      await s.owner.query(api.consent.forContact, { contactId: contact._id }),
+    ];
+    expect(JSON.stringify(shown)).toContain("Ana Ruiz");
+    expect(JSON.stringify(shown)).not.toMatch(/a{32}|formKey|formPress/);
   });
 });
 

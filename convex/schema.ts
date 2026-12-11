@@ -507,9 +507,10 @@ export default defineSchema({
   }).index("by_contactId", ["contactId"]),
 
   // ─── Marketing email agreements ───────────────────────────────────
-  // A person agreeing to marketing emails: one row per agreement, never edited (lib/emailConsent). Kept per
-  // contact and address and never carried to another contact at the same address (a stop is carried; an
-  // agreement is not). Withdrawing is a stop (emailOptOutRecords).
+  // A person agreeing to marketing emails: one row per agreement, never edited (lib/emailConsent), but for a note
+  // when they sign in again at the same open house without it (openHouseSignIn.followLatest). Kept per contact and
+  // address and never carried to another contact at the same address (a stop is carried; an agreement is not).
+  // Any other withdrawing is a stop (emailOptOutRecords).
   emailConsentRecords: defineTable({
     organizationId: v.id("organizations"),
     contactId: v.id("contacts"),
@@ -1703,6 +1704,12 @@ export default defineSchema({
     // The contact holds the email or phone typed but goes by another name: the agent is to say who it was. Until
     // then sheetEmail and sheetPhone are exactly what was typed.
     askWho: v.optional(v.boolean()),
+    // This online sign-in made the contact: only then do its ticks count (openHouseSignIn.followLatest).
+    newContact: v.optional(v.literal(true)),
+    // The filled-in form it last came from (random, made by the visitor's browser) and how many times that form had
+    // been sent: what tells a later sending from an earlier one that arrives late. Never shown to anyone.
+    formKey: v.optional(v.string()),
+    formPress: v.optional(v.number()),
     enteredBy: v.string(), // the agent's Clerk user id, or "online"
     createdAt: v.number(),
   })

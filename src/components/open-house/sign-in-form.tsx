@@ -47,6 +47,9 @@ const TIMELINE_LABELS: Record<BuyingTimeline, string> = {
   "just looking": "Just looking",
 };
 
+/** A name no other filled-in form has, so a second sending of this one is known for what it is. Says nothing of anyone. */
+const newFormKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
 /**
  * The public sign-in page of one open house. Many people use it one after another on the same device, so what one
  * typed never reaches the next: the form is made anew for each person, and is emptied when the page is left, before
@@ -253,6 +256,8 @@ function PersonForm({
   /** Whether this person's form is still the one on the page, and the time limit of what it is sending. */
   const here = useRef(false);
   const limit = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** This form's own key and how many times it was sent: the latest sending is what they agreed to, whichever arrives last. */
+  const sendings = useRef({ key: "", press: 0 });
   useEffect(() => {
     here.current = true;
     return () => {
@@ -284,6 +289,7 @@ function PersonForm({
     const agreedToEmail = emailTick && form.email.trim() !== "";
     const agreedToTexts = smsTick && form.phone.trim() !== "";
     const sentAt = Date.now();
+    sendings.current = { key: sendings.current.key || newFormKey(), press: sendings.current.press + 1 };
     // With no answer in SEND_MS it is a refusal, so the button never stays on "Signing in…".
     const tooLong = new Promise<PublicAnswer>((resolve) => {
       limit.current = setTimeout(() => resolve({ ok: false, message: SEND_SLOW }), SEND_MS);
@@ -298,6 +304,8 @@ function PersonForm({
       smsConsent: agreedToTexts,
       // Kept with each agreement, whichever of the two it is: the page it was made on, and the browser.
       ...(agreedToEmail || agreedToTexts ? consentPageDetails() : {}),
+      formKey: sendings.current.key,
+      formPress: sendings.current.press,
       honeypot: honeypot || undefined,
     });
     const answer = await Promise.race([sent, tooLong]);
