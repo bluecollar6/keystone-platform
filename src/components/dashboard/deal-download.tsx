@@ -67,6 +67,7 @@ export function DealDownload({ address, documents }: { address: string; document
           words: {
             stopped: "Stopped. Nothing was saved.",
             signedOut: "Your sign-in has ended, so nothing was saved. Reload this page, sign in and try again.",
+            turnedAway: "The files could not be opened, so nothing was saved. Reload this page and try again.",
             none: "None of the files could be downloaded, so nothing was saved. Check your connection, reload this page and try again.",
           }[made.is],
           missing: [],

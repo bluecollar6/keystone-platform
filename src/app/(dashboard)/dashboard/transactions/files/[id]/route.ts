@@ -1,5 +1,5 @@
 import { auth } from "@clerk/nextjs/server";
-import { OWN_ANSWER } from "@/lib/deal-words";
+import { isPlainId, OWN_ANSWER } from "@/lib/deal-words";
 import { publicSiteUrl } from "@/lib/public-endpoint";
 
 const said = (status: number, words: string) =>
@@ -20,7 +20,7 @@ const PASSED_ON = ["Content-Type", "Content-Disposition"];
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // Also an address proxy.ts does not see: it passes over one that ends like a picture's.
-  if (!/^[a-z0-9]{1,64}$/i.test(id)) return said(404, NOT_FOUND);
+  if (!isPlainId(id)) return said(404, NOT_FOUND);
   const { userId, getToken } = await auth();
   const token = userId ? await getToken({ template: "convex" }).catch(() => null) : null;
   if (!token) return said(401, "Sign in to open this file.");

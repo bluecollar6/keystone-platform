@@ -49,9 +49,15 @@ export const notDone = (what: string) =>
  */
 export const OWN_ANSWER = "X-Deal-File";
 
-/** Where a document opens: an uploaded file through our own address, which lets in only the workspace's people. */
+/** An id as the database writes one. Anything else is put in no address. */
+export const isPlainId = (id: string) => /^[a-z0-9]{1,64}$/i.test(id);
+
+/**
+ * Where a document opens: an uploaded file through our own address, which lets in only the workspace's people. Empty
+ * when there is nowhere to go.
+ */
 export const documentAddress = (doc: { _id: string; uploaded: boolean; url: string }) =>
-  doc.uploaded ? `/dashboard/transactions/files/${doc._id}` : doc.url;
+  doc.uploaded ? (isPlainId(doc._id) ? `/dashboard/transactions/files/${doc._id}` : "") : doc.url;
 
 /** What each status means, so an agent knows which one to choose. */
 export const STATUS_MEANING: Record<DealStatus, string> = {

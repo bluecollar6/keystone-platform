@@ -96,11 +96,21 @@ describe("a deal's files in one ZIP", () => {
       expect(await make([file("d1"), file("d2"), file("d3")])).toEqual({ is: "signedOut" });
       expect(fetched).toHaveBeenCalledTimes(2);
     }
-    // Turned away with a fresh one too.
+    // Turned away with a present one too: that is not a sign-in that has ended.
     token.mockResolvedValue("fresh");
     fetched.mockReset().mockImplementation(async () => notReached());
-    expect(await make([file("d1"), file("d2")])).toEqual({ is: "signedOut" });
+    expect(await make([file("d1"), file("d2")])).toEqual({ is: "turnedAway" });
     expect(fetched).toHaveBeenCalledTimes(2);
+    // It ends between the two.
+    token.mockResolvedValueOnce("fresh").mockResolvedValue(null);
+    expect(await make([file("d1"), file("d2")])).toEqual({ is: "signedOut" });
+  });
+
+  it("puts no id in an address that is not a plain one: the file is missing, and nothing is asked", async () => {
+    const odd = ["../../settings", "d1?x=1", "//evil.test/a", "d1/../d2", ""];
+    const made = await make([...odd.map((id, n) => file(id, { name: `Odd ${n}` })), file("d9")]);
+    expect(made).toMatchObject({ is: "made", missing: odd.map((_, n) => `Odd ${n}`) });
+    expect(fetched.mock.calls.map(([address]) => address)).toEqual(["/dashboard/transactions/files/d9"]);
   });
 
   it("goes on when only the browser's copy of the sign-in was out of date, asking again with the present one", async () => {
@@ -234,6 +244,16 @@ describe("the button on a deal", () => {
     show([file("d1"), file("d2"), file("d3")]);
     fireEvent.click(button("Download all 3 files (6 MB)"));
     expect(await screen.findByText("Your sign-in has ended, so nothing was saved. Reload this page, sign in and try again.")).toBeInTheDocument();
+    expect(saved).toEqual([]);
+  });
+
+  it("does not call it an ended sign-in when there is one and the files are turned away all the same", async () => {
+    token.mockResolvedValue("present");
+    fetched.mockImplementation(async () => notReached());
+    show([file("d1"), file("d2")]);
+    fireEvent.click(button("Download all 2 files (4 MB)"));
+    expect(await screen.findByText("The files could not be opened, so nothing was saved. Reload this page and try again.")).toBeInTheDocument();
+    expect(screen.queryByText(/sign-in has ended/)).toBeNull();
     expect(saved).toEqual([]);
   });
 

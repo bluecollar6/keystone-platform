@@ -61,8 +61,10 @@ const pause = (ms: number, signal: AbortSignal) =>
 
 export type Zipped =
   | { is: "made"; zip: Blob; missing: string[] }
-  /** Stopped, the sign-in has ended, or not one of them could be had. Nothing is saved. */
-  | { is: "stopped" | "signedOut" | "none" };
+  /**
+   * Stopped, the sign-in has ended, turned away though signed in, or not one of them could be had. Nothing is saved.
+   */
+  | { is: "stopped" | "signedOut" | "turnedAway" | "none" };
 
 /**
  * The files in one ZIP, made in the browser. Each is asked for at the address a single one opens at, one at a time,
@@ -87,6 +89,12 @@ export async function zipOf(
   let shown: string | null = null;
 
   for (const [index, file] of files.entries()) {
+    // Always our own address, whatever is handed in: the sign-in may go with it.
+    const address = documentAddress({ ...file, uploaded: true });
+    if (!address) {
+      missing.push(file.name);
+      continue;
+    }
     let got: { bytes: Uint8Array; type: string } | null = null;
     let waits = 0;
     let renewed = false;
@@ -94,8 +102,7 @@ export async function zipOf(
       at({ file: index + 1, waiting: false });
       let next: "wait" | "renew" | null = null;
       try {
-        // Always our own address, whatever is handed in: the sign-in may go with it.
-        const answer = await fetch(documentAddress({ ...file, uploaded: true }), {
+        const answer = await fetch(address, {
           signal,
           cache: "no-store",
           redirect: "manual",
@@ -108,8 +115,8 @@ export async function zipOf(
         if (next === "renew") {
           shown = await token();
           if (signal.aborted) return { is: "stopped" };
-          // None, or turned away with it too.
-          if (!shown || renewed) return { is: "signedOut" };
+          if (!shown) return { is: "signedOut" };
+          if (renewed) return { is: "turnedAway" };
           renewed = true;
           continue;
         }
