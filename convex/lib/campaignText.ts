@@ -237,6 +237,8 @@ export function emailsNamed(numbers: readonly number[]): string {
 
 /** How the message about one email ends when its campaign is gone, or was going and has been put back. */
 const DELETED_ONE = ", from a campaign that was being deleted. It may or may not have gone. It is not sent again, so nobody gets it twice.";
+/** The same as it read until December 10, 2026: such a notice still has its count raised (unconfirmedCount). */
+const DELETED_ONE_BEFORE = DELETED_ONE.replace("was being deleted", "has since been deleted");
 
 /**
  * The agent's one notification a day per campaign about emails that could not be confirmed: the first names the
@@ -260,10 +262,11 @@ export function unconfirmedAlert(campaignName: string | null, count: number, onl
 /** The count in one of this campaign's (or the deleted ones') unconfirmedAlert messages, or null when it is another message. */
 export function unconfirmedCount(campaignName: string | null, message: string): number | null {
   if (campaignName === null) {
-    const deleted = /^We could not confirm ([\d,]+) emails from campaigns that were being deleted\./.exec(message);
+    const deleted = /^We could not confirm ([\d,]+) emails from campaigns that (?:were being|have since been) deleted\./.exec(message);
     if (deleted) return Number(deleted[1].replace(/,/g, ""));
     // By how it ends: a campaign's own message has its name's closing quote there instead, whatever that name says.
-    return message.startsWith("We could not confirm email ") && message.endsWith(DELETED_ONE) ? 1 : null;
+    const one = message.endsWith(DELETED_ONE) || message.endsWith(DELETED_ONE_BEFORE);
+    return one && message.startsWith("We could not confirm email ") ? 1 : null;
   }
   const many = /^We could not confirm ([\d,]+) emails /.exec(message);
   if (many) return message.includes(` ("${campaignName}"). They may or may not have gone.`) ? Number(many[1].replace(/,/g, "")) : null;

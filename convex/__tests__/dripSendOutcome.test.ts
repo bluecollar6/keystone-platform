@@ -370,6 +370,13 @@ describe("between the tries, the same last gate as any send", () => {
     }
   });
 
+  it("a notice about deleted campaigns in the words used before is still counted, so it is raised and not followed by a second", () => {
+    const one = "We could not confirm email 1 to Ana Ruiz, from a campaign that has since been deleted. It may or may not have gone. It is not sent again, so nobody gets it twice.";
+    const many = "We could not confirm 1,200 emails from campaigns that have since been deleted. They may or may not have gone. They are not sent again, so nobody gets one twice. The history on each person's page says so.";
+    expect([unconfirmedCount(null, one), unconfirmedCount(null, many)]).toEqual([1, 1200]);
+    expect([unconfirmedCount("Drip", one), unconfirmedCount("Drip", many)]).toEqual([null, null]);
+  });
+
   it("the 24-hour edge: nothing is tried again past 12 hours, whatever the scheduler did, and the next run settles it", async () => {
     const s = await campaign();
     const mail = service("taken_then_dropped");
