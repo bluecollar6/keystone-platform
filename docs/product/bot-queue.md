@@ -327,3 +327,18 @@ Found, not fixed, for a later item:
 - `withRetry` treats a 429 as permanent and does not retry it (rule 3 says it should).
 - Nothing acts on a START text: a stopped number stays stopped. Decide how someone is re-allowed.
 - Texting: codes 522 to 529 and the newest overlays are from the builder's own knowledge; check the whole table against the official numbering list.
+
+## 2026-12-14 about 11 am (the owner's site is up again; origin has everything to ee29806)
+
+- The owner asked the bot to restart his site: it runs from the bot's session now (`pnpm run dev:frontend` only; never the backend watcher). He pushed 95 saves himself.
+- Saved today, all hidden: Deals two-people check and its follow-ups (c5427a2, f664715, 4db3e4a); deal file clean-up, built and NOT scheduled (4a10c1b, 60f6d76); workspace hold for Newsletters (97d33e8, ee29806), Templates (819dcf8), Campaigns (93fed9f); Campaigns "Save anyway" covers only what was shown (416ee3a); visitor limits in their own limiter, cleared nightly (2713723).
+- Walks: Templates walk 14 graded C (not switched on). Fixes with builder-2: empty name not seen, "Insert first name" eating typing (cause: the editor takes focus a frame late), wording, phone layout. Then a NEW newcomer walks it again. Campaigns walk 15 running. Still to walk: Newsletters, Alerts, Deals, Blog.
+- Not built, the owner's decision (all on his list): the film-code change so the clean-up sees reels; scheduling the file clean-up and the deal date notices; the guard change; clearing the old visitor counts; the menu word "Marketing", Today, sign-up wording, the vanished welcome question; the QR screen.
+- Host: the build a host runs passed (build:ci, Node 24, three settings); the owner signs up at Vercel himself.
+- Pretend people to remove before stopping: walk 14 `buildbot.pat14.1601323+clerk_test@example.com`, walk 15 (address in its report), and the earlier pat, pat12, pat13.
+
+### To try by hand, with the site up (nobody has)
+- Two real tabs, switch workspace in one: Templates, Newsletters, Campaigns (how the real backend orders its answers).
+- Two real browsers on one deal: the "changed somewhere else" lines, "Save mine anyway", "Use theirs".
+- Deals "Download all": a large ZIP on an iPhone, the ZIP opened on Windows, a hidden tab during a long download.
+- Dates view at phone width; the Back button on New deal; Contacts opened in a new tab.
