@@ -124,6 +124,8 @@ const heldBack = () => {
     await act(async () => go());
   };
 };
+/** What the wait box of an email after the first says when it is not a whole number of days from 1 to 365. */
+const LATER_WAIT = "Type a wait of 1 to 365 days: every email after the first waits at least a day.";
 /** Three people in it, part-way through. */
 const three = { ...nobody, counts: { ...nobody.counts, in: 2, paused: 1 } };
 /** Whether closing or reloading the tab would ask now. */
@@ -244,9 +246,8 @@ describe("a new campaign", () => {
     fireEvent.change(screen.getByLabelText("Template for email 2"), { target: { value: "t2" } });
     fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Make campaign" }));
-    expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription(
-      "A whole number of days, from 1 to 365. Wait a whole number of days, from 1 to 365.",
-    );
+    // Said once, at the box, as what to do.
+    expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription(LATER_WAIT);
     expect(state.calls).toEqual([]);
     fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "1" } });
     expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription("1 day after the email before it, in the morning");
@@ -567,6 +568,60 @@ describe("a new campaign", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove email 1" }));
     expect(screen.getByLabelText("Template for email 1")).toHaveValue("t1");
     expect(screen.queryByLabelText("Template for email 2")).toBeNull();
+  });
+
+  it("the move and remove buttons say so in words, inside their whole names, and are big enough to tap", () => {
+    state.templates = templates;
+    render(<NewCampaignPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    for (const [name, words] of [["Move email 1 up", "Up"], ["Move email 1 down", "Down"], ["Remove email 1", "Remove"]]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveTextContent(words);
+      expect(name.toLowerCase()).toContain(words.toLowerCase());
+      expect(button.className).toContain("min-h-10");
+    }
+  });
+
+  it("a refused Make says beside the button why nothing was made, and goes to the first box to fix", async () => {
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      state.templates = templates;
+      render(<NewCampaignPage />);
+      const make = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Make campaign" })));
+      const why = (text: string) => expect(screen.getByText(text)).toHaveAttribute("role", "status");
+      await make();
+      why("Not made: the campaign needs a name and at least one email.");
+      expect(screen.getByLabelText("Name")).toHaveFocus();
+      expect(scrolled.mock.contexts.at(-1)).toBe(screen.getByLabelText("Name"));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Buyers" } });
+      await make();
+      why("Not made: the campaign needs at least one email.");
+      expect(screen.getByRole("button", { name: "Add an email" })).toHaveFocus();
+      fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+      fireEvent.change(screen.getByLabelText("Template for email 1"), { target: { value: "t1" } });
+      fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "0" } });
+      await make();
+      why("Not made: the campaign needs a template for email 2 and a wait of 1 to 365 days for email 2.");
+      expect(screen.getByLabelText("Template for email 2")).toHaveFocus();
+      fireEvent.change(screen.getByLabelText("Template for email 2"), { target: { value: "t1" } });
+      await make();
+      why("Not made: the campaign needs a wait of 1 to 365 days for email 2.");
+      expect(screen.getByLabelText("Days to wait before email 2")).toHaveFocus();
+      expect(scrolled.mock.contexts.at(-1)).toBe(screen.getByLabelText("Days to wait before email 2"));
+      fireEvent.change(screen.getByLabelText("Days to wait before email 1"), { target: { value: "400" } });
+      await make();
+      why("Not made: the campaign needs a wait of 0 to 365 days for email 1 and a wait of 1 to 365 days for email 2.");
+      expect(screen.getByLabelText("Days to wait before email 1")).toHaveFocus();
+      expect(callNames()).toEqual([]);
+      fireEvent.change(screen.getByLabelText("Days to wait before email 1"), { target: { value: "0" } });
+      fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "2" } });
+      expect(screen.queryByText(/^Not made:/)).toBeNull();
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
   });
 
   it("what was typed is kept in the tab, through a reload too, so nothing is asked; in another workspace it does not turn up", () => {
@@ -1026,7 +1081,7 @@ describe("a campaign's page, kept true", () => {
     await act(async () => view.rerender(<CampaignPage params={params} />));
     expect(screen.queryByText(why)).toBeNull();
     await click("Save campaign");
-    expect(screen.getByRole("alertdialog", { name: "Save these changes to the emails?" })).toHaveTextContent("3 people are part-way through.");
+    expect(screen.getByRole("alertdialog", { name: "Save these changes to the emails?" })).toHaveTextContent("3 people are in it, each waiting for their next email.");
     expect(state.calls).toEqual([]);
     view.unmount();
     state.people = undefined;
@@ -1049,7 +1104,7 @@ describe("a campaign's page, kept true", () => {
     expect(button).toHaveAccessibleDescription("");
     // The templates are unknown meanwhile, so what is asked can still be answered.
     await click("Save campaign");
-    expect(screen.getByRole("alertdialog", { name: "Save these changes to the emails?" })).toHaveTextContent("3 people are part-way through.");
+    expect(screen.getByRole("alertdialog", { name: "Save these changes to the emails?" })).toHaveTextContent("3 people are in it, each waiting for their next email.");
     expect(state.calls).toEqual([]);
   });
 
@@ -1115,9 +1170,46 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     state.templates = templates;
     await renderCampaign();
     expect(screen.getByText("This was a text-message step. Texts are not sent from campaigns; saving makes it an email.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription(
-      "1 day after the email before it, in the morning (a wait of 0 days is sent as 1) Wait a whole number of days, from 1 to 365.",
-    );
+    // One line, saying what to do: no grey words beside it that say it is fine.
+    expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription(LATER_WAIT);
+    expect(screen.queryByText(/is sent as 1/)).toBeNull();
+  });
+
+  it("an email with a wait of 0 moved later keeps its 0, the box asks for a number at once, and a save says why and goes there", async () => {
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      state.campaign = campaign;
+      state.templates = templates;
+      state.people = nobody;
+      await renderCampaign();
+      await click("Move email 2 up");
+      const wait = screen.getByLabelText("Days to wait before email 2");
+      expect(wait).toHaveValue("0");
+      expect(wait).toHaveAttribute("aria-invalid", "true");
+      expect(wait).toHaveAccessibleDescription(LATER_WAIT);
+      expect(screen.queryByText(/is sent as 1/)).toBeNull();
+      await click("Save campaign");
+      expect(screen.getByText("Not saved: the campaign needs a wait of 1 to 365 days for email 2.")).toHaveAttribute("role", "status");
+      expect(wait).toHaveFocus();
+      expect(scrolled.mock.contexts.at(-1)).toBe(wait);
+      expect(callNames()).not.toContain("campaigns:update");
+      fireEvent.change(wait, { target: { value: "2" } });
+      expect(screen.queryByText(/^Not saved:/)).toBeNull();
+      expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription("2 days after the email before it, in the morning");
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("someone who may not edit still reads what an old wait of 0 does", async () => {
+    state.campaign = { ...campaign, steps: [campaign.steps[0], { ...campaign.steps[1], delayDays: 0 }] };
+    state.templates = templates;
+    state.role = "assistant";
+    await renderCampaign();
+    expect(screen.getByText("1 day after the email before it, in the morning (a wait of 0 days is sent as 1)")).toBeInTheDocument();
   });
 
   it("moving or removing an email while people are part-way asks first; adding one at the end does not", async () => {
@@ -1138,7 +1230,7 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove email 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Save campaign" }));
     const dialog = screen.getByRole("alertdialog", { name: "Save these changes to the emails?" });
-    expect(dialog).toHaveTextContent("3 people are part-way through. Removing or moving emails changes which email they get next.");
+    expect(dialog).toHaveTextContent("3 people are in it, each waiting for their next email. Removing or moving emails changes which email they get next.");
     expect(state.calls).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(state.calls).toHaveLength(2));
@@ -1168,7 +1260,7 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     const args = { id: "c1", name: campaign.name, steps: [{ delayDays: 0, templateId: "t2", channel: "email" }], basedOn: campaignVersion(campaign as never) };
     expect(state.calls).toEqual([{ name: "campaigns:update", args }]);
     const dialog = screen.getByRole("alertdialog", { name: QUESTION });
-    expect(dialog).toHaveTextContent("1 person is part-way through. Removing or moving emails changes which email they get next.");
+    expect(dialog).toHaveTextContent("1 person is in it, waiting for their next email. Removing or moving emails changes which email they get next.");
     expect(dialog).not.toHaveTextContent("That count is from");
     expect(screen.queryByText(/The server's own words/)).toBeNull();
     expect(state.toast.success).not.toHaveBeenCalled();
@@ -1191,7 +1283,7 @@ describe("a campaign's emails, from old data and with people part-way", () => {
   });
 
   it("more records than can be counted and nobody found: it says people may be part-way through, from the server or from this page", async () => {
-    const line = "People may be part-way through: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next.";
+    const line = "People may be in it, waiting for their next email: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next.";
     const view = await refusedWith(peopleInIt(0, true));
     expect(screen.getByRole("alertdialog", { name: QUESTION })).toHaveTextContent(line);
     view.unmount();
@@ -1258,7 +1350,7 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     expect(state.calls[0].args).not.toHaveProperty("peopleShown");
     const dialog = screen.getByRole("alertdialog", { name: QUESTION });
     expect(dialog).toHaveTextContent(
-      "1 person is part-way through. Removing or moving emails changes which email they get next. 1 person who had finished would start getting emails again. That count is from when you pressed Save. If more have finished since, you are asked again.",
+      "1 person is in it, waiting for their next email. Removing or moving emails changes which email they get next. 1 person who had finished would start getting emails again. That count is from when you pressed Save. If more have finished since, you are asked again.",
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(state.calls).toHaveLength(2));
@@ -1272,14 +1364,14 @@ describe("a campaign's emails, from old data and with people part-way", () => {
   it("more people come into it while the question is open: it says the larger number, which is what Save anyway answers for", async () => {
     const view = await refusedWith(peopleInIt(1));
     const dialog = () => screen.getByRole("alertdialog", { name: QUESTION });
-    expect(dialog()).toHaveTextContent("1 person is part-way through.");
+    expect(dialog()).toHaveTextContent("1 person is in it, waiting for their next email.");
     state.people = three;
     await act(async () => view.rerender(<CampaignPage params={params} />));
-    expect(dialog()).toHaveTextContent("3 people are part-way through.");
+    expect(dialog()).toHaveTextContent("3 people are in it, each waiting for their next email.");
     // Fewer since: the number asked about stays.
     state.people = { ...nobody, counts: { ...nobody.counts, in: 1 } };
     await act(async () => view.rerender(<CampaignPage params={params} />));
-    expect(dialog()).toHaveTextContent("1 person is part-way through.");
+    expect(dialog()).toHaveTextContent("1 person is in it, waiting for their next email.");
     state.people = three;
     await act(async () => view.rerender(<CampaignPage params={params} />));
     fireEvent.click(within(dialog()).getByRole("button", { name: "Save anyway" }));
@@ -1294,7 +1386,7 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     await renderCampaign();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
     await click("Save campaign");
-    expect(screen.getByRole("alertdialog", { name: QUESTION })).toHaveTextContent("3 people are part-way through.");
+    expect(screen.getByRole("alertdialog", { name: QUESTION })).toHaveTextContent("3 people are in it, each waiting for their next email.");
     expect(state.calls).toEqual([]);
   });
 
@@ -1449,7 +1541,7 @@ describe("a campaign's people", () => {
     const items = within(screen.getByRole("list", { name: "People in this campaign" })).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
       expect.stringContaining("Ana RuizEmail 2 goes the morning of Tue, Dec 8"),
-      expect.stringContaining("Bo LeeWaiting: no email address"),
+      expect.stringContaining("Bo LeeWaiting for email 1, which would go the morning of Tue, Dec 8: no email address"),
       expect.stringContaining("Cy ParkPaused before email 2"),
       expect.stringContaining("Dee FoxHad every email"),
       expect.stringContaining("A deleted contactTaken out before email 1"),
@@ -1495,6 +1587,15 @@ describe("a campaign's people", () => {
     expect(countLine({ ...two, counts: { ...two.counts, in: 850 }, more: true } as never, true)).toBe("850 in it · 1 unsubscribed");
   });
 
+  it("paused people are counted as in it, never as if they had left", () => {
+    const some = { ...people, rows: [row({}), row({ _id: "e2", state: "paused" })], counts: { in: 1, paused: 1, finished: 0, taken_out: 0, unsubscribed: 0 } };
+    expect(countLine(some as never, false)).toBe("2 in it (1 paused)");
+    expect(countLine({ ...some, counts: { ...some.counts, in: 0 } } as never, false)).toBe("1 in it (1 paused)");
+    expect(countLine({ ...some, counts: { ...some.counts, in: 850, paused: 3 }, more: true } as never, true)).toBe("853 in it (3 paused)");
+    // Sending: paused is its own part beside those getting the emails, who are not the paused ones.
+    expect(countLine(some as never, true)).toBe("1 getting the emails · 1 paused");
+  });
+
   it("someone paused who unsubscribed reads and counts as unsubscribed, and can only be taken out", async () => {
     state.campaign = { ...campaign, isActive: true };
     state.templates = templates;
@@ -1508,7 +1609,7 @@ describe("a campaign's people", () => {
     expect(ana).toHaveTextContent("Unsubscribed: they get no more of these emails");
     expect(ana).not.toHaveTextContent("Paused");
     expect(within(ana).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Take out Ana Ruiz"]);
-    expect(within(bo).getByRole("button", { name: "Let go on: Bo Lee" })).toBeInTheDocument();
+    expect(within(bo).getByRole("button", { name: "Resume Bo Lee" })).toHaveTextContent("Resume");
   });
 
   it("gives each email still to come its date, by the waits; stops where an email would wait; none when nothing is certain", () => {
@@ -1553,17 +1654,22 @@ describe("a campaign's people", () => {
     // The year, when it is not this one.
     expect(says({ nextActionAt: at("2027-01-04T13:00:00Z") })).toBe("Email 2 goes the morning of Mon, Jan 4, 2027");
     expect(sendMorning(at("2026-12-31T13:00:00Z"))).toBe("Thu, Dec 31");
-    // Every reason the server can give has words, and none of them a date.
-    expect(says({ problem: "email_not_set_up" })).toBe("Waiting: the email service is not connected");
-    expect(says({ problem: "template_missing" })).toBe("Waiting: the template of their next email was deleted");
-    expect(says({ problem: "cannot_fill" })).toBe("Waiting: the template of their next email uses a field that cannot be filled in");
-    expect(says({ problem: "text_step" })).toBe("Waiting: their next step is a text message, which campaigns do not send");
-    expect(says({ problem: "too_long" })).toBe("Waiting: their next email was too long to send when last tried; it goes once its template is shorter");
-    expect(says({ problem: "not_set_up" })).toBe("Waiting: the email service did not accept emails from your account when last tried");
+    // Every reason the server can give has words, after which email is next and the morning it would go, the one the
+    // sender uses once the reason is gone (overdue: tomorrow's, as for anyone).
+    const next = "Waiting for email 2, which would go the morning of Tue, Dec 8";
+    expect(says({ problem: "email_not_set_up" })).toBe(`${next}: the email service is not connected`);
+    expect(says({ problem: "template_missing" })).toBe(`${next}: the template of their next email was deleted`);
+    expect(says({ problem: "cannot_fill" })).toBe(`${next}: the template of their next email uses a field that cannot be filled in`);
+    expect(says({ problem: "text_step" })).toBe(`${next}: their next step is a text message, which campaigns do not send`);
+    expect(says({ problem: "too_long" })).toBe(`${next}: their next email was too long to send when last tried; it goes once its template is shorter`);
+    expect(says({ problem: "not_set_up" })).toBe(`${next}: the email service did not accept emails from your account when last tried`);
+    expect(says({ problem: "no_email", nextActionAt: at("2026-12-01T13:00:00Z") })).toBe("Waiting for email 2, which would go the morning of Sat, Dec 5: no email address");
+    // No date known: which email, and why.
+    expect(says({ problem: "email_not_set_up", nextActionAt: null })).toBe("Waiting for email 2: the email service is not connected");
     expect(says({ problem: "unsubscribed" })).toBe("Unsubscribed: they get no more of these emails");
-    // Off: the workspace's problem is the notice's; the person's own still shows.
+    // Off: the workspace's problem is the notice's; the person's own still shows; no date, as none is known until it is on.
     expect(says({ problem: "email_not_set_up" }, false)).toBe("Waiting for email 2: the campaign is off");
-    expect(says({ problem: "no_email" }, false)).toBe("Waiting: no email address");
+    expect(says({ problem: "no_email" }, false)).toBe("Waiting for email 2: no email address");
     // Tried and not gone, being tried again, and never known.
     expect(says({ triedAgain: "refused" })).toBe("Email 2 did not go: the email service refused it. It is tried again the morning of Tue, Dec 8");
     expect(says({ state: "paused", triedAgain: "refused" })).toBe("Paused before email 2: the email service refused it");
@@ -1580,6 +1686,22 @@ describe("a campaign's people", () => {
     expect(says({ nextActionAt: due, heldUntil: at("2026-12-04T17:59:00Z") })).toBe("Email 2 goes the morning of Sat, Dec 5");
     expect(says({ unconfirmed: [1] })).toBe("Email 2 goes the morning of Tue, Dec 8. Email 1 could not be confirmed as sent");
     expect(says({ state: "finished", emailNumber: 5, unconfirmed: [1, 2, 4] })).toBe("Finished. Emails 1, 2 and 4 could not be confirmed as sent");
+  });
+
+  it("near the top, a link goes down to the people, with how many are in it", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = people;
+    const view = await renderCampaign();
+    // In it: running or paused, as the question before a save counts them.
+    const link = screen.getByRole("link", { name: "People in this campaign (3)" });
+    expect(link).toHaveAttribute("href", "#campaign-people");
+    expect(document.getElementById("campaign-people")).not.toBeNull();
+    // Before the emails, so a phone reaches it without scrolling past them.
+    expect(link.compareDocumentPosition(screen.getByLabelText("Template for email 1")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    state.people = { ...people, complete: false };
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.getByRole("link", { name: "People in this campaign (more than 3)" })).toBeInTheDocument();
   });
 
   it("in a campaign that is off, the counts say who is in it, not who is getting the emails", async () => {
@@ -1607,6 +1729,11 @@ describe("a campaign's people", () => {
     state.found = { people: [], more: false };
     await again();
     expect(screen.getByText("Nobody else matches “An”. People already in this campaign are not shown here.")).toBeInTheDocument();
+    // A way on: where a new person is added, with no contact form here.
+    expect(screen.getByText(/^Not in your contacts yet\?/)).toHaveTextContent(
+      "Not in your contacts yet? Add them in Contacts, then come back here to add them to this campaign.",
+    );
+    expect(screen.getByRole("link", { name: "Add them in Contacts" })).toHaveAttribute("href", "/dashboard/contacts");
   });
 
   it("under the search box, says when someone added now gets their first email, as the campaign stands", async () => {
@@ -1696,16 +1823,17 @@ describe("a campaign's people", () => {
     expect(screen.getByText("Waiting for email 2: the campaign is off")).toBeInTheDocument();
   });
 
-  it("pause and let go on act at once; take out asks first", async () => {
+  it("pause and resume act at once; take out asks first", async () => {
     state.campaign = { ...campaign, isActive: true };
     state.templates = templates;
     state.people = people;
     await renderCampaign();
     fireEvent.click(screen.getByRole("button", { name: "Pause Ana Ruiz" }));
     await waitFor(() => expect(state.calls).toEqual([{ name: "enrollments:pause", args: { id: "e1" } }]));
-    fireEvent.click(screen.getByRole("button", { name: "Let go on: Cy Park" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume Cy Park" }));
     await waitFor(() => expect(state.calls).toHaveLength(2));
     expect(state.calls[1]).toEqual({ name: "enrollments:resume", args: { id: "e3" } });
+    expect(state.toast.success).toHaveBeenCalledWith("Resumed Cy Park: email 2 is next.");
     expect(screen.queryByRole("button", { name: "Take out Dee Fox" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Take out Bo Lee" }));
     const dialog = screen.getByRole("alertdialog", { name: "Take Bo Lee out of this campaign?" });

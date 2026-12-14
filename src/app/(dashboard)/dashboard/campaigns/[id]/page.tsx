@@ -174,6 +174,10 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         Back to campaigns
       </Link>
       <h1 className="break-words text-2xl text-primary">{campaign.name}</h1>
+      {/* The people are below the whole editor: on a phone, screens down. Counted as the question before a save counts. */}
+      <a href="#campaign-people" className="-mt-6 inline-flex min-h-10 items-center text-sm font-medium text-primary underline underline-offset-2">
+        People in this campaign{inIt ? ` (${inIt.more ? "more than " : ""}${inIt.people.toLocaleString("en-US")})` : ""}
+      </a>
       {elsewhere ? (
         <p id="campaign-elsewhere" role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
           {HELD}

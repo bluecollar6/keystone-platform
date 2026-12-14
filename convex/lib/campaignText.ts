@@ -280,9 +280,13 @@ export const HOLD_MS = 60 * 60 * 1000;
 export const MORNING_HELD_ALERT =
   "This morning's campaign emails were held: the email service did not answer. They go tomorrow morning.";
 
-/** Shown before a save that removes, moves or swaps an email while people are part-way through. */
+/**
+ * Shown before a save that removes, moves or swaps an email while people are in it, running or paused with an email
+ * still to get. Said in words true of each of them, whether or not they have had an email yet: only the newest records
+ * are read, so who has had one is not known for everyone.
+ */
 export const partWayWarning = (people: number, more: boolean) =>
-  `${more ? "More than " : ""}${people === 1 && !more ? "1 person is" : `${people.toLocaleString("en-US")} people are`} part-way through. Removing or moving emails changes which email they get next.`;
+  `${more ? "More than " : ""}${people === 1 && !more ? "1 person is in it, waiting for their next email" : `${people.toLocaleString("en-US")} people are in it, each waiting for their next email`}. Removing or moving emails changes which email they get next.`;
 
 /**
  * What the question before such a save says, as it is for the people it found: part-way through when emails are
@@ -295,7 +299,7 @@ export function movingEmailsWarning(people: number, more: boolean, returning = 0
     : people > 0
       ? partWayWarning(people, more)
       : more
-        ? "People may be part-way through: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next."
+        ? "People may be in it, waiting for their next email: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next."
         : "";
   const back =
     returning > 0

@@ -163,7 +163,7 @@ describe("H10a: a campaign's name and emails", () => {
       await add("active", 1, who);
       expect(await refused({ name: "New name", steps: [steps[1]] })).toEqual({
         code: "people_in_it",
-        message: "1 person is part-way through. Removing or moving emails changes which email they get next. Nothing was saved.",
+        message: "1 person is in it, waiting for their next email. Removing or moving emails changes which email they get next. Nothing was saved.",
         people: 1,
         returning: 0,
         moved: true,
@@ -190,7 +190,7 @@ describe("H10a: a campaign's name and emails", () => {
       const both = {
         code: "people_in_it",
         message:
-          "1 person is part-way through. Removing or moving emails changes which email they get next. 1 person who had finished would start getting emails again. Nothing was saved.",
+          "1 person is in it, waiting for their next email. Removing or moving emails changes which email they get next. 1 person who had finished would start getting emails again. Nothing was saved.",
         people: 1,
         returning: 1,
         moved: true,
@@ -274,7 +274,7 @@ describe("H10a: a campaign's name and emails", () => {
       expect(await refused({ steps: [steps[0]] })).toEqual({
         code: "people_in_it",
         message:
-          "People may be part-way through: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next. Nothing was saved.",
+          "People may be in it, waiting for their next email: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next. Nothing was saved.",
         people: 0,
         returning: 0,
         moved: true,
@@ -313,7 +313,7 @@ describe("H10a: a campaign's name and emails", () => {
       await add("active", 0);
       await add("paused", 3);
       expect((await refused({ steps: [...reordered, email(tpl, 2)] })).message).toBe(
-        "1 person is part-way through. Removing or moving emails changes which email they get next. 2 people who had finished would start getting emails again. Nothing was saved.",
+        "1 person is in it, waiting for their next email. Removing or moving emails changes which email they get next. 2 people who had finished would start getting emails again. Nothing was saved.",
       );
       await save({ steps: atTheEnd, peopleShown: { moved: 0, returning: 1, more: false } });
       expect((await now()).steps).toEqual(atTheEnd);
@@ -337,7 +337,7 @@ describe("H10a: a campaign's name and emails", () => {
         }
       });
       expect(await refused({ steps: [steps[0]] })).toMatchObject({
-        message: "More than 1,000 people are part-way through. Removing or moving emails changes which email they get next. Nothing was saved.",
+        message: "More than 1,000 people are in it, each waiting for their next email. Removing or moving emails changes which email they get next. Nothing was saved.",
         people: PEOPLE_COUNT_MAX,
         more: true,
       });

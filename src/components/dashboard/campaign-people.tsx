@@ -69,7 +69,12 @@ function standsAt(row: PersonRow, campaignOn: boolean): string {
   if (row.state === "in") {
     const problem = stoppedBy(row, campaignOn);
     if (problem === "unsubscribed") return "Unsubscribed: they get no more of these emails";
-    if (problem) return `Waiting: ${WAITING_WORDS[problem]}`;
+    // Which email is next, and, with the campaign on, the morning it would go once the reason is gone: the one the
+    // sender itself would use (an overdue one goes the next morning, as for anyone). Off, no date is known.
+    if (problem) {
+      const when = campaignOn && row.nextActionAt !== null ? `, which would go the morning of ${sendMorning(row.nextActionAt)}` : "";
+      return `Waiting for ${email}${when}: ${WAITING_WORDS[problem]}`;
+    }
     if (!campaignOn) return `Waiting for ${email}: the campaign is off`;
     if (row.heldUntil !== null && row.heldUntil > Date.now()) {
       return "Held: the email service did not answer this morning. It is tried again within the hour";
@@ -106,10 +111,14 @@ export function countLine(people: People, sending: boolean): string {
   const leavingPaused = exact ? people.rows.filter((row) => row.state === "paused" && !row.unsettled && row.problem === "unsubscribed").length : 0;
   const stuck = sending ? open.filter((row) => row.problem && row.problem !== "unsubscribed" && !WORKSPACE_PROBLEMS.has(row.problem)).length : 0;
   const { counts } = people;
+  const paused = counts.paused - leavingPaused;
+  // Where nobody is said to be getting the emails, paused people are counted among those in it, never as if they had
+  // left: "2 in it (1 paused)". Beside "getting the emails" they are their own part, as they are not getting them.
+  const together = !(sending && exact);
   const parts: Array<[number, string]> = [
-    [counts.in - leaving - stuck, sending && exact ? "getting the emails" : "in it"],
+    [counts.in - leaving - stuck + (together ? paused : 0), together ? (paused > 0 ? `in it (${paused.toLocaleString("en-US")} paused)` : "in it") : "getting the emails"],
     [stuck, "waiting"],
-    [counts.paused - leavingPaused, "paused"],
+    [together ? 0 : paused, "paused"],
     [counts.finished, "had every email"],
     [counts.taken_out, "taken out"],
     [counts.unsubscribed + leaving + leavingPaused, "unsubscribed"],
@@ -120,7 +129,7 @@ export function countLine(people: People, sending: boolean): string {
 /**
  * A campaign's people: counts by where they stand, each person's row with what happens next for them and the date of
  * each email still to come, and, for someone who can edit, adding people (found by name, email or tag), pausing,
- * letting go on and taking out. `canSend` is whether emails can go out at all (undefined while that is found out).
+ * resuming and taking out. `canSend` is whether emails can go out at all (undefined while that is found out).
  * `elsewhere`: another workspace is open now, so its templates are not asked for (the dates stay as this workspace's
  * say), and a question open then closes: nothing can be changed meanwhile.
  */
@@ -236,10 +245,10 @@ export function CampaignPeople({
                           variant="outline"
                           size="sm"
                           disabled={busy || row.name === null}
-                          aria-label={`Let go on: ${name}`}
-                          onClick={() => void act(`${name} goes on from email ${row.emailNumber}.`, () => resume({ id: row._id }))}
+                          aria-label={`Resume ${name}`}
+                          onClick={() => void act(`Resumed ${name}: email ${row.emailNumber} is next.`, () => resume({ id: row._id }))}
                         >
-                          Let go on
+                          Resume
                         </Button>
                       )}
                       <Button variant="ghost" size="sm" disabled={busy} aria-label={`Take out ${name}`} onClick={() => setAsking(row)}>
@@ -413,6 +422,16 @@ function AddPeople({ campaignId, campaignOn, canSend }: { campaignId: Id<"dripCa
               : result?.more
                 ? `Showing the first ${found.length}. Once you add some, the next ones come up; or type more of the name.`
                 : ""}
+        </p>
+      ) : null}
+      {/* Nobody found: where a new person is added. No contact form here; leaving with changes not saved asks first. */}
+      {looking && result !== undefined && found.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Not in your contacts yet?{" "}
+          <Link href="/dashboard/contacts" className="font-medium text-primary underline underline-offset-2">
+            Add them in Contacts
+          </Link>
+          , then come back here to add them to this campaign.
         </p>
       ) : null}
       {looking && found.length > 0 ? (

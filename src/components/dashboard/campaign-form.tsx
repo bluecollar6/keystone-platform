@@ -65,6 +65,12 @@ type Row = { key: number; templateId: string; delay: string; wasText: boolean };
 type Copy = { name: string; rows: Row[] };
 
 const LIST = "/dashboard/campaigns";
+/** The Add an email button, the box to go to when a campaign has no emails. */
+const ADD_EMAIL = "campaign-add-email";
+/** Under the wait of an email after the first, when it is not a whole number of days from 1 to 365. */
+const LATER_WAIT = `Type a wait of 1 to ${CAMPAIGN_LIMITS.delayDays} days: every email after the first waits at least a day.`;
+/** "X", "X and Y", "X, Y and Z". */
+const listOf = (parts: string[]) => (parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 /** After the number of people who had finished: it is the server's, as of the save it refused. */
 const RETURNING_AS_OF = "That count is from when you pressed Save. If more have finished since, you are asked again.";
 const toRows = (steps: Step[], firstKey = 0): Row[] =>
@@ -359,14 +365,31 @@ export function CampaignForm({
 
   const byId = (id: string) => templates?.find((template) => template._id === id);
   const nameProblem = campaignNameProblem(form.name);
-  const rowProblem = (row: Row, at: number): string | null => {
+  const templateProblemOf = (row: Row): string | null => {
     if (!row.templateId) return "Choose a template for this email.";
     if (templates && !byId(row.templateId)) return "This email's template is not here any more (it may have been deleted). Choose another.";
-    return delayProblem(parsedDelay(row.delay), at === 0);
+    return null;
   };
+  // An email after the first says what to type, as a later wait of 0 (moved down, or old data) is refused on save.
+  const waitProblemOf = (row: Row, at: number): string | null =>
+    !delayProblem(parsedDelay(row.delay), at === 0) ? null : at === 0 ? delayProblem(parsedDelay(row.delay), true) : LATER_WAIT;
+  const rowProblem = (row: Row, at: number): string | null => templateProblemOf(row) ?? waitProblemOf(row, at);
   const steps = toSteps(form.rows);
   const countProblem = form.rows.length === 0 || form.rows.length > CAMPAIGN_LIMITS.steps ? stepsProblem(steps) : null;
   const anyProblem = Boolean(nameProblem || countProblem || form.rows.some((row, at) => rowProblem(row, at)));
+  /** Each box to fix, in the order they are on the page: its id, and what the campaign needs there, in a few words. */
+  const needs: Array<{ box: string; words: string }> = [
+    ...(nameProblem ? [{ box: "campaign-name", words: form.name.trim() ? "a shorter name" : "a name" }] : []),
+    ...(countProblem && form.rows.length === 0 ? [{ box: ADD_EMAIL, words: "at least one email" }] : []),
+    ...(countProblem && form.rows.length > CAMPAIGN_LIMITS.steps ? [{ box: ADD_EMAIL, words: `at most ${CAMPAIGN_LIMITS.steps} emails` }] : []),
+    ...form.rows.flatMap((row, at) => [
+      ...(templateProblemOf(row) ? [{ box: `campaign-template-${row.key}`, words: `a template for email ${at + 1}` }] : []),
+      ...(waitProblemOf(row, at) ? [{ box: `campaign-wait-${row.key}`, words: `a wait of ${at === 0 ? 0 : 1} to ${CAMPAIGN_LIMITS.delayDays} days for email ${at + 1}` }] : []),
+    ]),
+  ];
+  // Beside the button after a refused save: the boxes' own lines may be off screen.
+  const refusal =
+    tried && needs.length > 0 ? `${editing || gone ? "Not saved" : "Not made"}: the campaign needs ${listOf(needs.map((need) => need.words))}.` : null;
   // Asked first when a save would change which email people get next: from the people known here, or
   // from the server when it found some this page did not know of. `basedOn`: the saved version it was asked about, so
   // the answer never replaces one saved somewhere else since.
@@ -442,7 +465,14 @@ export function CampaignForm({
     event.preventDefault();
     setTried(true);
     setError("");
-    if (busy || anyProblem || holding || elsewhere) return;
+    if (busy || holding || elsewhere) return;
+    if (anyProblem) {
+      // Refused here: to the first box to fix, brought into view; why is said beside the button and under the box.
+      const first = needs.length ? document.getElementById(needs[0].box) : null;
+      first?.focus({ preventScroll: true });
+      first?.scrollIntoView?.({ block: "center" });
+      return;
+    }
     // Asked here only about people part-way through. A longer list may also bring back someone who reads as finished,
     // whom only the server can find: that save goes as it is, and its refusal says everyone.
     const longer = campaign !== undefined && form.rows.length > campaign.steps.length;
@@ -612,7 +642,7 @@ export function CampaignForm({
           {form.rows.map((row, at) => {
             const n = at + 1;
             const delay = parsedDelay(row.delay);
-            // A later email with 0 days (old data, or typed) says why at once: it is sent as 1 until changed.
+            // A later email with 0 days (old data, or moved down from first) says at once what to type: a save refuses it.
             const laterZero = at > 0 && delay === 0;
             const problem = tried || laterZero ? rowProblem(row, at) : null;
             // Said of the box it is about: the template until one is chosen that is here, then the wait.
@@ -650,42 +680,59 @@ export function CampaignForm({
                     <Input
                       id={`campaign-wait-${row.key}`}
                       aria-label={`Days to wait before email ${n}`}
-                      aria-describedby={`campaign-wait-words-${row.key}${about === "wait" ? ` campaign-row-problem-${row.key}` : ""}`}
+                      aria-describedby={about === "wait" ? `campaign-row-problem-${row.key}` : `campaign-wait-words-${row.key}`}
                       aria-invalid={about === "wait" ? true : undefined}
                       inputMode="numeric"
                       value={row.delay}
                       onChange={(event) => setRow(row.key, { delay: event.target.value })}
                     />
                   </div>
+                  {/* Words to see, inside each button's whole name; tall enough to tap. */}
                   <div className="flex gap-1">
-                    <Button type="button" variant="ghost" size="sm" aria-label={`Move email ${n} up`} disabled={at === 0} onClick={() => move(at, -1)}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-10"
+                      aria-label={`Move email ${n} up`}
+                      disabled={at === 0}
+                      onClick={() => move(at, -1)}
+                    >
                       <ArrowUp className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                      Up
                     </Button>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
+                      className="min-h-10"
                       aria-label={`Move email ${n} down`}
                       disabled={at === form.rows.length - 1}
                       onClick={() => move(at, 1)}
                     >
                       <ArrowDown className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                      Down
                     </Button>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
+                      className="min-h-10"
                       aria-label={`Remove email ${n}`}
                       onClick={() => setRows(form.rows.filter((other) => other.key !== row.key))}
                     >
                       <Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                      Remove
                     </Button>
                   </div>
                 </div>
-                <p id={`campaign-wait-words-${row.key}`} className="text-xs text-muted-foreground">
-                  {laterZero || !delayProblem(delay, at === 0)
+                {/* What the wait does; when its problem is said in red below, only that, so the two never disagree. */}
+                <p id={`campaign-wait-words-${row.key}`} className="text-xs text-muted-foreground empty:hidden">
+                  {!delayProblem(delay, at === 0)
                     ? waitWords(delay, at === 0)
-                    : `A whole number of days, from ${at === 0 ? 0 : 1} to ${CAMPAIGN_LIMITS.delayDays}.`}
+                    : about === "wait"
+                      ? ""
+                      : `A whole number of days, from ${at === 0 ? 0 : 1} to ${CAMPAIGN_LIMITS.delayDays}.`}
                 </p>
                 {dateOf(n) ? (
                   <p className="text-xs font-medium">
@@ -709,6 +756,7 @@ export function CampaignForm({
         ) : null}
         <div className="flex flex-wrap items-center gap-3">
           <Button
+            id={ADD_EMAIL}
             type="button"
             variant="outline"
             disabled={templates === undefined || Boolean(addReason)}
@@ -776,6 +824,8 @@ export function CampaignForm({
         <span role="status" className="text-sm text-muted-foreground">
           {making
             ? "Making your campaign. It opens by itself; this can take a moment."
+            : refusal
+            ? refusal
             : changed
             ? toKeep
               ? "Not made yet. It is kept in this tab while you look around or write a template."
