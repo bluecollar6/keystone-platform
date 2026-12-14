@@ -235,7 +235,18 @@ export const create = mutation({
   },
 });
 
-/** Change a deal's details. `clearFields` empties a box: leaving a value out means "no change". */
+/** The details and notes of a deal that a save can find changed by someone else since it was started. */
+const DEAL_FIELDS = ["propertyAddress", "price", "closingDate", "contactId", "type", "notes"] as const;
+const dealField = v.union(...DEAL_FIELDS.map((field) => v.literal(field)));
+/** An empty field is the same whether it is missing, null or "". */
+const sameValue = (now: unknown, was: unknown) => (now ?? "") === (was ?? "");
+
+/**
+ * Change a deal's details or notes. `clearFields` empties a box: leaving a value out means "no change". With
+ * `expected` (what the person started from, for each field they change; null when it was empty), nothing is saved
+ * when any of those fields was changed somewhere else meanwhile, and the answer names them: one person never puts back
+ * another's change without a word. Without it, it saves as it is told.
+ */
 export const update = mutation({
   args: {
     id: v.id("transactions"),
@@ -247,10 +258,24 @@ export const update = mutation({
     type: v.optional(dealType),
     notes: v.optional(v.string()),
     clearFields: v.optional(v.array(v.union(v.literal("price"), v.literal("closingDate"), v.literal("notes")))),
+    expected: v.optional(
+      v.object({
+        propertyAddress: v.optional(v.string()),
+        price: v.optional(v.union(v.number(), v.null())),
+        closingDate: v.optional(v.union(v.number(), v.null())),
+        contactId: v.optional(v.id("contacts")),
+        type: v.optional(dealType),
+        notes: v.optional(v.union(v.string(), v.null())),
+      }),
+    ),
   },
+  returns: v.union(v.object({ ok: v.literal(true) }), v.object({ ok: v.literal(false), changed: v.array(dealField) })),
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
     const deal = await ownedDeal(ctx, org._id, args.id);
+    const { expected } = args;
+    const changed = expected ? DEAL_FIELDS.filter((field) => expected[field] !== undefined && !sameValue(deal[field], expected[field])) : [];
+    if (changed.length > 0) return { ok: false as const, changed };
     // The same person again is always fine, even once they are deleted from the contacts.
     if (args.contactId && args.contactId !== deal.contactId) await requireContact(ctx, org._id, args.contactId);
 
@@ -266,6 +291,7 @@ export const update = mutation({
       patch[field] = undefined;
     }
     await ctx.db.patch(deal._id, patch);
+    return { ok: true as const };
   },
 });
 

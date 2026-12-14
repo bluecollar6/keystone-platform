@@ -129,6 +129,50 @@ describe("a deal's details", () => {
     await expect(s.a.mutation(api.transactions.update, { id, price: 1, clearFields: ["price"] })).rejects.toThrow("Cannot set and clear");
   });
 
+  it("saves nothing when a field being changed was changed somewhere else since, and says which; other fields are no bar", async () => {
+    const s = await setup();
+    const id = await s.deal("1 A St", { price: 400_000, closingDate: day("2026-12-20") });
+    await s.a.mutation(api.transactions.update, { id, notes: "Gate 12" });
+    const eve = await createTestContact(s.t, s.orgA, { primaryName: "Eve Seller" });
+    const update = (more: object) => s.a.mutation(api.transactions.update, { id, ...more });
+    const stored = () => s.t.run(async (ctx) => (await ctx.db.get(id))!);
+    // Someone else moved the price meanwhile.
+    expect(await update({ price: 405_000, expected: { price: 400_000 } })).toEqual({ ok: true });
+    const before = await stored();
+    for (const [more, changed] of [
+      [{ price: 410_000, expected: { price: 400_000 } }, ["price"]],
+      [{ clearFields: ["price"], expected: { price: 400_000 } }, ["price"]],
+      // Everything in one save, or nothing: the address here would have been fine.
+      [{ propertyAddress: "2 B St", price: 410_000, expected: { propertyAddress: "1 A St", price: 400_000 } }, ["price"]],
+      [{ notes: "Gate 99", expected: { notes: "Gate 1" } }, ["notes"]],
+      [{ notes: "Gate 99", expected: { notes: null } }, ["notes"]],
+      [{ contactId: eve, type: "dual", expected: { contactId: eve, type: "seller" } }, ["contactId", "type"]],
+      [{ closingDate: day("2026-12-22"), expected: { closingDate: null } }, ["closingDate"]],
+    ] as const) {
+      expect(await update(more)).toEqual({ ok: false, changed });
+    }
+    expect(await stored()).toEqual(before);
+
+    // What they started from is what is there: saved. Another field changed meanwhile is no bar.
+    expect(await update({ propertyAddress: "2 B St", expected: { propertyAddress: "1 A St" } })).toEqual({ ok: true });
+    expect(await update({ price: 410_000, expected: { price: 405_000 } })).toEqual({ ok: true });
+    expect(await update({ clearFields: ["closingDate"], expected: { closingDate: day("2026-12-20") } })).toEqual({ ok: true });
+    // Empty is empty, missing, null or "".
+    expect(await update({ closingDate: day("2026-12-22"), expected: { closingDate: null } })).toEqual({ ok: true });
+    await update({ clearFields: ["notes"] });
+    expect(await update({ notes: "Gate 99", expected: { notes: "" } })).toEqual({ ok: true });
+    expect(await update({ type: "dual", contactId: eve, expected: { type: "buyer", contactId: s.dana } })).toEqual({ ok: true });
+    expect(await stored()).toMatchObject({ propertyAddress: "2 B St", price: 410_000, closingDate: day("2026-12-22"), notes: "Gate 99", type: "dual", contactId: eve });
+    // Without it, as ever.
+    expect(await update({ price: 1 })).toEqual({ ok: true });
+
+    // Another workspace's deal, or someone who can only look: refused before anything is compared, as ever.
+    await expect(s.b.mutation(api.transactions.update, { id, price: 2, expected: { price: 1 } })).rejects.toThrow();
+    await s.t.run((ctx) => ctx.db.insert("users", { organizationId: s.orgA, clerkUserId: "looker", role: "assistant", email: "l@example.test", name: "L", createdAt: 1 }));
+    await expect(s.t.withIdentity(makeIdentity("org_a", "looker")).mutation(api.transactions.update, { id, price: 2, expected: { price: 1 } })).rejects.toThrow();
+    expect((await stored()).price).toBe(1);
+  });
+
   it("keeps a deal whose person was deleted, by name only, and still lets it be edited", async () => {
     const s = await setup();
     const id = await s.deal();

@@ -33,6 +33,8 @@ const state = vi.hoisted(() => ({
   held: null as ((failure?: Error) => void)[] | null,
   /** What the server says to an uploaded file. */
   kept: { ok: true } as { ok: boolean; message?: string },
+  /** What the server says to a save of the details or notes. */
+  updated: { ok: true } as { ok: boolean; changed?: string[] },
   calls: [] as { name: string; args: Record<string, unknown> }[],
   asked: [] as { name: string; args: unknown }[],
   push: vi.fn(),
@@ -50,6 +52,7 @@ vi.mock("convex/react", () => ({
     if (state.held) await new Promise<void>((done, no) => state.held!.push((failure) => (failure ? no(failure) : done())));
     if (name === "documents:generateUploadUrl") return "https://upload.test/1";
     if (name === "documents:addFile") return state.kept;
+    if (name === "transactions:update") return state.updated;
     return { done: true };
   },
 }));
@@ -78,7 +81,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
-  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, held: null, kept: { ok: true }, calls: [], asked: [] });
+  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, held: null, kept: { ok: true }, updated: { ok: true }, calls: [], asked: [] });
 });
 
 const params = Promise.resolve({ id: "t1" });
@@ -244,7 +247,8 @@ describe("the details", () => {
     click("Save changes");
     await waitFor(() =>
       expect(last("transactions:update")).toEqual({
-        id: "t1", contactId: "c2", propertyAddress: "12 Palm Way", type: "seller", price: 425500, closingDate: day("2027-01-22"), clearFields: [],
+        id: "t1", contactId: "c2", price: 425500, closingDate: day("2027-01-22"), clearFields: [],
+        expected: { contactId: "c1", price: 410000, closingDate: day("2027-01-15") },
       }),
     );
     expect(await screen.findByText(/The closing date moved by 7 days/)).toBeInTheDocument();
@@ -260,7 +264,7 @@ describe("the details", () => {
     fireEvent.change(screen.getByLabelText("Price (optional)"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Closing date (optional)"), { target: { value: "" } });
     click("Save changes");
-    await waitFor(() => expect(last("transactions:update")).toMatchObject({ clearFields: ["price", "closingDate"] }));
+    await waitFor(() => expect(last("transactions:update")).toEqual({ id: "t1", clearFields: ["price", "closingDate"], expected: { price: 410000, closingDate: day("2027-01-15") } }));
     expect(last("transactions:update")).not.toHaveProperty("price");
     await waitFor(() => expect(screen.getByRole("button", { name: "Change the details" })).toBeInTheDocument());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -273,6 +277,168 @@ describe("the details", () => {
     expect(screen.queryByRole("link", { name: "Sam Seller" })).not.toBeInTheDocument();
     click("Change the details");
     expect(screen.getByRole("combobox", { name: "Client" })).toHaveValue("c1");
+  });
+});
+
+describe("two people changing the same deal", () => {
+  const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const theirs = (more: Record<string, unknown>) => ({ ...base(), ...more });
+  const lines = () => screen.queryAllByRole("status").flatMap((line) => (/while you were typing/.test(line.textContent ?? "") ? [line.textContent] : []));
+
+  it("a box nobody typed in follows the change made somewhere else, and is not sent back", async () => {
+    const change = await open();
+    click("Change the details");
+    set("Price (optional)", "425,000");
+    await change(theirs({ propertyAddress: "14 Palm Way", type: "dual" }));
+    expect(screen.getByLabelText("Property address")).toHaveValue("14 Palm Way");
+    expect(screen.getByRole("combobox", { name: "Who you represent" })).toHaveValue("dual");
+    expect(screen.queryByText(/while you were typing/)).toBeNull();
+    await act(async () => click("Save changes"));
+    expect(last("transactions:update")).toEqual({ id: "t1", price: 425000, clearFields: [], expected: { price: 410000 } });
+    // Nothing typed at all: nothing is sent.
+    state.calls = [];
+    click("Change the details");
+    await act(async () => click("Save changes"));
+    expect(last("transactions:update")).toBeUndefined();
+    expect(screen.getByRole("button", { name: "Change the details" })).toBeInTheDocument();
+  });
+
+  it("a box typed in that was changed somewhere else says to what, keeps what was typed, and offers both", async () => {
+    const change = await open();
+    click("Change the details");
+    set("Price (optional)", "425,000");
+    set("Closing date (optional)", "");
+    set("Property address", "14 Palm Way");
+    await change(theirs({ price: 430000, closingDate: undefined, propertyAddress: "14 Palm Way" }));
+    // Emptied there as here, or changed to the same: nothing between them.
+    expect(lines()).toEqual(["Changed somewhere else to “$430,000” while you were typing.Use theirs"]);
+    expect(screen.getByLabelText("Price (optional)")).toHaveValue("425,000");
+    expect(screen.getByLabelText("Price (optional)")).toHaveAccessibleDescription(/Changed somewhere else to “\$430,000”/);
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    // Theirs: the box shows theirs, and the line goes.
+    click("Use theirs for the price");
+    expect(screen.getByLabelText("Price (optional)")).toHaveValue("430,000");
+    expect(screen.queryByText(/while you were typing/)).toBeNull();
+    set("Price (optional)", "425,000");
+    expect(screen.queryByText(/while you were typing/)).toBeNull();
+    await act(async () => click("Save changes"));
+    expect(last("transactions:update")).toEqual({ id: "t1", price: 425000, clearFields: [], expected: { price: 430000 } });
+  });
+
+  it("Save mine anyway saves over what they were shown, and a change after that is found again", async () => {
+    const change = await open();
+    click("Change the details");
+    set("Price (optional)", "425,000");
+    set("Who you represent", "buyer");
+    await change(theirs({ price: 430000, type: "dual" }));
+    expect(screen.getAllByText(/while you were typing/)).toHaveLength(2);
+    // A third change comes in before the server has the click: refused there, and said again here.
+    state.updated = { ok: false, changed: ["price"] };
+    state.held = [];
+    await act(async () => click("Save mine anyway"));
+    expect(last("transactions:update")).toEqual({ id: "t1", type: "buyer", price: 425000, clearFields: [], expected: { type: "dual", price: 430000 } });
+    await change(theirs({ price: 440000, type: "dual" }));
+    await act(async () => state.held!.shift()!());
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing was saved: this deal was changed somewhere else while you were typing.");
+    expect(lines()).toEqual(["Changed somewhere else to “$440,000” while you were typing.Use theirs"]);
+    expect(screen.getByLabelText("Price (optional)")).toHaveValue("425,000");
+    expect(screen.getByRole("combobox", { name: "Who you represent" })).toHaveValue("buyer");
+    state.updated = { ok: true };
+    await act(async () => click("Save mine anyway"));
+    await act(async () => state.held!.shift()!());
+    expect(last("transactions:update")).toEqual({ id: "t1", type: "buyer", price: 425000, clearFields: [], expected: { type: "dual", price: 440000 } });
+    expect(screen.getByRole("button", { name: "Change the details" })).toBeInTheDocument();
+  });
+
+  it("Enter in a box while a line shows saves nothing over theirs unseen: what it was changed from is sent, and refused", async () => {
+    const change = await open();
+    click("Change the details");
+    set("Price (optional)", "425,000");
+    await change(theirs({ price: 430000 }));
+    // Typing on in the same box: still from what it was when the typing began.
+    set("Price (optional)", "426,000");
+    expect(lines()).toHaveLength(1);
+    state.updated = { ok: false, changed: ["price"] };
+    await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Deal details" })));
+    expect(last("transactions:update")).toEqual({ id: "t1", price: 426000, clearFields: [], expected: { price: 410000 } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing was saved");
+
+    tab(/^Notes/);
+    click("Change the notes");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Gate code 99" } });
+    await change(theirs({ price: 430000, notes: "Call Bo" }));
+    await act(async () => void fireEvent.submit(screen.getByRole("textbox", { name: "Notes" }).closest("form")!));
+    expect(last("transactions:update")).toEqual({ id: "t1", notes: "Gate code 99", expected: { notes: "Gate code 12" } });
+  });
+
+  it("refused because a change crossed this one: nothing is lost, and what is there now is said", async () => {
+    const change = await open();
+    click("Change the details");
+    set("Property address", "16 Palm Way");
+    state.updated = { ok: false, changed: ["propertyAddress"] };
+    state.held = [];
+    await act(async () => click("Save changes"));
+    await change(theirs({ propertyAddress: "14 Palm Way" }));
+    await act(async () => state.held!.shift()!());
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing was saved");
+    expect(screen.getByText("Changed somewhere else to “14 Palm Way” while you were typing.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Property address")).toHaveValue("16 Palm Way");
+    expect(state.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("the client and the side, said by name", async () => {
+    const change = await open();
+    click("Change the details");
+    fireEvent.change(screen.getByRole("combobox", { name: "Client" }), { target: { value: "c2" } });
+    set("Who you represent", "buyer");
+    await change(theirs({ contactId: "c3", contactName: "Ann Other", type: "dual" }));
+    expect(screen.getByText("Changed somewhere else to “Ann Other” while you were typing.")).toBeInTheDocument();
+    expect(screen.getByText("Changed somewhere else to “Both sides” while you were typing.")).toBeInTheDocument();
+    await change(theirs({ closingDate: undefined, contactId: "c3", contactName: "Ann Other", type: "dual" }));
+    expect(screen.queryByText(/Emptied/)).toBeNull();
+  });
+
+  it("notes changed somewhere else: theirs beside mine, then save mine over them, or use theirs", async () => {
+    const change = await open();
+    tab(/^Notes/);
+    click("Change the notes");
+    const notes = () => screen.getByRole("textbox", { name: "Notes" });
+    fireEvent.change(notes(), { target: { value: "Gate code 99" } });
+    await change(theirs({ notes: "Gate code 12\nCall Ann" }));
+    expect(screen.getByText("These notes were changed somewhere else while you were typing. This is what they are now:")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "The notes as they are now" })).toHaveValue("Gate code 12\nCall Ann");
+    expect(screen.getByRole("textbox", { name: "The notes as they are now" })).toHaveAttribute("readonly");
+    expect(notes()).toHaveValue("Gate code 99");
+    expect(screen.queryByRole("button", { name: "Save notes" })).toBeNull();
+    // A third change before the server has it: refused, and the newest is shown.
+    state.updated = { ok: false, changed: ["notes"] };
+    state.held = [];
+    await act(async () => click("Save mine anyway"));
+    expect(last("transactions:update")).toEqual({ id: "t1", notes: "Gate code 99", expected: { notes: "Gate code 12\nCall Ann" } });
+    await change(theirs({ notes: "Call Bo" }));
+    await act(async () => state.held!.shift()!());
+    expect(state.toast.error).toHaveBeenCalledWith("The notes were not saved: they were changed somewhere else while you were typing.");
+    expect(screen.getByRole("textbox", { name: "The notes as they are now" })).toHaveValue("Call Bo");
+    expect(notes()).toHaveValue("Gate code 99");
+    click("Use theirs");
+    expect(screen.getByText("Call Bo")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull();
+  });
+
+  it("notes: a change elsewhere that is the same as mine, or none, asks nothing; the first save sends what they started from", async () => {
+    const change = await open();
+    tab(/^Notes/);
+    click("Change the notes");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Gate code 99" } });
+    await change(theirs({ notes: "Gate code 99" }));
+    expect(screen.queryByText(/while you were typing/)).toBeNull();
+    await act(async () => click("Save notes"));
+    expect(last("transactions:update")).toBeUndefined();
+    expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull();
+    click("Change the notes");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Gate code 1" } });
+    await act(async () => click("Save notes"));
+    expect(last("transactions:update")).toEqual({ id: "t1", notes: "Gate code 1", expected: { notes: "Gate code 99" } });
   });
 });
 
@@ -303,6 +469,7 @@ describe("typing while something is being saved", () => {
 
     click("Change the details");
     const boxes = () => ["Property address", "Price (optional)", "Closing date (optional)"].map((label) => screen.getByLabelText(label));
+    fireEvent.change(boxes()[0], { target: { value: "14 Palm Way" } });
     const lists = () => ["Client", "Who you represent"].map((name) => screen.getByRole("combobox", { name }));
     await act(async () => click("Save changes"));
     for (const box of boxes()) expect(box).toHaveAttribute("readonly");

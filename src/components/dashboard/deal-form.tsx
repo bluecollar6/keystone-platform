@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
+import type { FunctionArgs } from "convex/server";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { changedWords, unsavedLines, useReportUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
 import { ContactSearchPicker, type PickedContact, type PickList } from "@/components/dashboard/contact-search-picker";
@@ -11,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { dayOf } from "@/lib/deal-words";
+import { dayOf, dealDate, dealPrice } from "@/lib/deal-words";
 import { serverMessage } from "@/lib/server-message";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -32,6 +33,14 @@ export type DealDetails = {
 };
 
 type Box = "client" | "address" | "price";
+type Form = { client: string; address: string; price: string; closing: string; type: DealType; notes: string };
+type Field = keyof Form;
+/** The boxes a deal's details are changed in, by what the server calls them. */
+const FIELDS = { client: "contactId", address: "propertyAddress", price: "price", closing: "closingDate", type: "type" } as const;
+type Changing = keyof typeof FIELDS;
+const CHANGING = Object.keys(FIELDS) as Changing[];
+/** A box's value as the server keeps it; null when empty. */
+type Stored = string | number | null;
 const HINT = "mt-1.5 text-xs text-muted-foreground";
 
 /** Under a notes box that takes no more, so a long paste is never cut without a word. */
@@ -68,16 +77,41 @@ export function DealForm({
   const pickList = useAuthedQuery(api.contacts.pickList, {}) as PickList | undefined;
   // A contact found through "Search all your contacts", kept as a choice once picked.
   const [found, setFound] = useState<PickedContact | null>(null);
-  const [form, setForm] = useState(() => ({
+  // The deal as it is now: it changes as it is saved somewhere else.
+  const live: Form = {
     client: deal?.contactId ?? person?._id ?? "",
     address: deal?.propertyAddress ?? "",
     price: deal?.price === undefined ? "" : centsForBox(centsOf(deal.price)),
     closing: deal?.closingDate === undefined ? "" : dayOf(deal.closingDate),
-    type: deal?.type ?? ("buyer" as DealType),
+    type: deal?.type ?? "buyer",
     notes: "",
-  }));
-  const [opened] = useState(form);
-  const set = (change: Partial<typeof form>) => setForm((current) => ({ ...current, ...change }));
+  };
+  const stored: Record<Changing, Stored> = {
+    client: deal?.contactId ?? null,
+    address: deal?.propertyAddress ?? null,
+    price: deal?.price ?? null,
+    closing: deal?.closingDate ?? null,
+    type: deal?.type ?? null,
+  };
+  // Only what is typed here. A box not typed in shows the deal as it is now, and is never sent back.
+  const [edits, setEdits] = useState<Partial<Form>>({});
+  // For each box typed in, the deal's value when that started: changed since, it was changed somewhere else meanwhile.
+  const [from, setFrom] = useState<Partial<Record<Changing, Stored>>>({});
+  const form: Form = { ...live, ...edits };
+  /** Typed here, and not what is there now. */
+  const mine = (field: Field) => edits[field] !== undefined && changedWords(edits[field], live[field]) !== "";
+  /** Typed here, and changed somewhere else since it was. */
+  const clash = (field: Changing) => mine(field) && from[field] !== undefined && from[field] !== stored[field];
+  const clashes = deal ? CHANGING.filter(clash) : [];
+  const set = (change: Partial<Form>) => {
+    const fresh = (Object.keys(change) as Field[]).filter((field): field is Changing => field in FIELDS && !mine(field));
+    if (fresh.length) setFrom((was) => ({ ...was, ...Object.fromEntries(fresh.map((field) => [field, stored[field]])) }));
+    setEdits((was) => ({ ...was, ...change }));
+  };
+  const takeTheirs = (field: Changing) => {
+    setEdits(({ [field]: _gone, ...rest }) => rest);
+    setFrom(({ [field]: _gone, ...rest }) => rest);
+  };
   const [problems, setProblems] = useState<Partial<Record<Box, string>>>({});
   const [refusal, setRefusal] = useState("");
   // Nothing can be changed while it saves, nor after: the form goes then, and would take what was typed with it.
@@ -89,7 +123,7 @@ export function DealForm({
     ...(person && !deal ? [person] : []),
     ...(found && found._id !== (deal?.contactId ?? person?._id) ? [found] : []),
   ].filter((contact) => !listed.some((one) => one._id === contact._id));
-  const changed = (box: keyof typeof form) => changedWords(form[box], opened[box]);
+  const changed = (field: Field) => (edits[field] === undefined ? "" : changedWords(edits[field], live[field]));
   const client = [...extra, ...listed].find((contact) => contact._id === form.client)?.primaryName;
   useReportUnsaved(
     onUnsaved,
@@ -107,8 +141,9 @@ export function DealForm({
   );
   const nobody = pickList !== undefined && listed.length === 0 && extra.length === 0;
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
+  /** `anyway`: what the person was shown as there now, for the boxes changed somewhere else, which they overwrite. */
+  async function save(event: FormEvent | null, anyway: Partial<Record<Changing, Stored>> = {}) {
+    event?.preventDefault();
     if (saving) return;
     const address = form.address.trim();
     const money = form.price.trim() ? parseDealPrice(form.price) : null;
@@ -131,18 +166,32 @@ export function DealForm({
     setSaving(true);
     try {
       if (deal) {
-        await update({
+        // Only what was changed here, each with what it was changed from: nothing someone else saved is put back.
+        const sent = CHANGING.filter(mine);
+        if (sent.length === 0) return onSaved(deal._id, deal.closingDate);
+        const has = (field: Changing) => sent.includes(field);
+        const answer = await update({
           id: deal._id,
-          contactId,
-          propertyAddress: address,
-          type: form.type,
-          ...(price === undefined ? {} : { price }),
-          ...(closingDate === undefined ? {} : { closingDate }),
+          ...(has("client") ? { contactId } : {}),
+          ...(has("address") ? { propertyAddress: address } : {}),
+          ...(has("type") ? { type: form.type } : {}),
+          ...(has("price") && price !== undefined ? { price } : {}),
+          ...(has("closing") && closingDate !== undefined ? { closingDate } : {}),
           clearFields: [
-            ...(price === undefined ? ["price" as const] : []),
-            ...(closingDate === undefined ? ["closingDate" as const] : []),
+            ...(has("price") && price === undefined ? ["price" as const] : []),
+            ...(has("closing") && closingDate === undefined ? ["closingDate" as const] : []),
           ],
+          expected: Object.fromEntries(
+            sent.map((field) => [FIELDS[field], field in anyway ? anyway[field] : from[field] !== undefined ? from[field] : stored[field]]),
+          ) as FunctionArgs<typeof api.transactions.update>["expected"],
         });
+        if (!answer.ok) {
+          // The boxes say what each is now.
+          setFrom((was) => ({ ...was, ...anyway }));
+          setRefusal("Nothing was saved: this deal was changed somewhere else while you were typing. Look at the boxes marked below.");
+          setSaving(false);
+          return;
+        }
         onSaved(deal._id, closingDate);
       } else {
         const id = await create({
@@ -163,9 +212,10 @@ export function DealForm({
     }
   }
 
+  const seeElsewhere = (field: Changing) => (clashes.includes(field) ? `deal-${field}-elsewhere` : "");
   const said = (box: Box, hint?: string) => ({
     "aria-invalid": problems[box] ? true : undefined,
-    "aria-describedby": [problems[box] ? `deal-${box}-problem` : "", hint ?? ""].filter(Boolean).join(" ") || undefined,
+    "aria-describedby": [problems[box] ? `deal-${box}-problem` : "", seeElsewhere(box), hint ?? ""].filter(Boolean).join(" ") || undefined,
   });
   const problem = (box: Box) =>
     problems[box] ? (
@@ -173,6 +223,32 @@ export function DealForm({
         {problems[box]}
       </p>
     ) : null;
+  const everyName = [...extra, ...listed];
+  /** A box's value as it is now, in words. */
+  const nowWords = (field: Changing) => {
+    const now = stored[field];
+    if (now === null) return null;
+    if (field === "client") return everyName.find((contact) => contact._id === now)?.primaryName ?? (deal?.contactId === now ? deal.contactName : "someone else");
+    if (field === "price") return dealPrice(now as number);
+    if (field === "closing") return dealDate(now as number);
+    if (field === "type") return DEAL_TYPE_WORDS[now as DealType];
+    return String(now);
+  };
+  const LABELS: Record<Changing, string> = { client: "client", address: "address", price: "price", closing: "closing date", type: "side" };
+  const elsewhere = (field: Changing) => {
+    if (!clashes.includes(field)) return null;
+    const now = nowWords(field);
+    return (
+      <div id={`deal-${field}-elsewhere`} role="status" className="mt-1.5 flex flex-wrap items-center gap-x-3 text-sm text-warning">
+        <span className="min-w-0 break-words">
+          {now === null ? "Emptied somewhere else while you were typing." : `Changed somewhere else to “${now}” while you were typing.`}
+        </span>
+        <Button type="button" variant="link" size="sm" className="h-auto p-0" disabled={saving} aria-label={`Use theirs for the ${LABELS[field]}`} onClick={() => takeTheirs(field)}>
+          Use theirs
+        </Button>
+      </div>
+    );
+  };
 
   return (
     <form onSubmit={(event) => void save(event)} className="space-y-6" aria-label={deal ? "Deal details" : "New deal"}>
@@ -194,6 +270,7 @@ export function DealForm({
           ))}
         </NativeSelect>
         {problem("client")}
+        {elsewhere("client")}
         {/* Only past the first 500 by name, which is all the list above can offer. */}
         {pickList?.more ? (
           <ContactSearchPicker
@@ -230,6 +307,7 @@ export function DealForm({
           {...said("address", "deal-address-hint")}
         />
         {problem("address")}
+        {elsewhere("address")}
         <p id="deal-address-hint" className={HINT}>
           For example: 123 Main St, Naples, FL 34102
         </p>
@@ -249,6 +327,7 @@ export function DealForm({
             {...said("price", "deal-price-hint")}
           />
           {problem("price")}
+          {elsewhere("price")}
           <p id="deal-price-hint" className={HINT}>
             In dollars. You can change it later.
           </p>
@@ -264,8 +343,9 @@ export function DealForm({
             readOnly={saving}
             value={form.closing}
             onChange={(event) => set({ closing: event.target.value })}
-            aria-describedby="deal-closing-hint"
+            aria-describedby={[seeElsewhere("closing"), "deal-closing-hint"].filter(Boolean).join(" ")}
           />
+          {elsewhere("closing")}
           <p id="deal-closing-hint" className={HINT}>
             Copy it from the contract. You can change it later.
           </p>
@@ -280,7 +360,7 @@ export function DealForm({
           disabled={saving}
           value={form.type}
           onChange={(event) => set({ type: event.target.value as DealType })}
-          aria-describedby="deal-type-hint"
+          aria-describedby={[seeElsewhere("type"), "deal-type-hint"].filter(Boolean).join(" ")}
         >
           {(Object.keys(DEAL_TYPE_WORDS) as DealType[]).map((type) => (
             <option key={type} value={type}>
@@ -288,6 +368,7 @@ export function DealForm({
             </option>
           ))}
         </NativeSelect>
+        {elsewhere("type")}
         <p id="deal-type-hint" className={HINT}>
           {deal
             ? "Changing this does not change the checklist."
@@ -317,9 +398,16 @@ export function DealForm({
         </p>
       ) : null}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={saving}>
-          {saving ? "Saving…" : deal ? "Save changes" : "Start the deal"}
-        </Button>
+        {clashes.length > 0 ? (
+          // What they were shown is what they overwrite: a change made after that is found again.
+          <Button type="button" disabled={saving} onClick={() => void save(null, Object.fromEntries(clashes.map((field) => [field, stored[field]])))}>
+            {saving ? "Saving…" : "Save mine anyway"}
+          </Button>
+        ) : (
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving…" : deal ? "Save changes" : "Start the deal"}
+          </Button>
+        )}
         <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
           Cancel
         </Button>

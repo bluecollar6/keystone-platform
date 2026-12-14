@@ -273,6 +273,24 @@ function DealNotes({
   const { busy, run } = useRun();
   // What is being typed; null while only reading.
   const [typed, setTyped] = useState<string | null>(null);
+  // The notes as they were when the typing started: different now, someone changed them somewhere else meanwhile.
+  const [from, setFrom] = useState("");
+  const clash = typed !== null && from !== notes && changedWords(typed, notes) !== "";
+
+  /** `was`: what they are saved over, as the person last saw it. */
+  function save(words: string, was: string) {
+    if (!changedWords(words, notes)) return setTyped(null);
+    let answer: FunctionReturnType<typeof api.transactions.update> | undefined;
+    void run(async () => void (answer = await update({ id: dealId, notes: words, expected: { notes: was } })), notDone("The notes were not saved.")).then(
+      (sent) => {
+        if (!sent) return;
+        if (answer?.ok) return setTyped(null);
+        // Shown beside theirs, from what they are now: a change after this one is found again.
+        setFrom(was);
+        toast.error("The notes were not saved: they were changed somewhere else while you were typing.");
+      },
+    );
+  }
   useReportUnsaved(onUnsaved, "notes", "Notes", typed === null ? "" : changedWords(typed, notes), busy);
 
   if (typed === null || !canEdit) {
@@ -282,7 +300,14 @@ function DealNotes({
           {notes || "No notes yet."}
         </p>
         {canEdit ? (
-          <Button type="button" variant="outline" onClick={() => setTyped(notes)}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setTyped(notes);
+              setFrom(notes);
+            }}
+          >
             {notes ? "Change the notes" : "Write a note"}
           </Button>
         ) : null}
@@ -294,9 +319,7 @@ function DealNotes({
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
-        void run(() => update({ id: dealId, notes: typed }), notDone("The notes were not saved.")).then((saved) => {
-          if (saved) setTyped(null);
-        });
+        save(typed, from);
       }}
     >
       <Label htmlFor="deal-page-notes">Notes</Label>
@@ -311,13 +334,36 @@ function DealNotes({
       />
       <NotesFull length={typed.length} />
       <p className="text-xs text-muted-foreground">Only people in your workspace can read these.</p>
+      {clash ? (
+        <div role="status" className="space-y-2">
+          <p className="text-sm text-warning">These notes were changed somewhere else while you were typing. This is what they are now:</p>
+          <Label htmlFor="deal-page-notes-now" className="sr-only">
+            The notes as they are now
+          </Label>
+          <Textarea id="deal-page-notes-now" rows={6} readOnly value={notes} />
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save notes"}
-        </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setTyped(null)}>
-          Cancel
-        </Button>
+        {clash ? (
+          <>
+            {/* What they were shown is what they save over: a change made after that is found again. */}
+            <Button type="button" disabled={busy} onClick={() => save(typed, notes)}>
+              {busy ? "Saving…" : "Save mine anyway"}
+            </Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setTyped(null)}>
+              Use theirs
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : "Save notes"}
+            </Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setTyped(null)}>
+              Cancel
+            </Button>
+          </>
+        )}
       </div>
     </form>
   );
