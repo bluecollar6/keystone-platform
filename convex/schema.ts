@@ -799,6 +799,9 @@ export default defineSchema({
     transactionId: v.id("transactions"),
     itemId: v.string(),
     title: v.string(),
+    // The line that stands for the closing (lib/deals closingLine): it shows and changes the deal's closingDate, and
+    // keeps no date of its own. False on every other line of a deal made since lines were marked; missing on older ones.
+    closing: v.optional(v.boolean()),
     dueDate: v.optional(v.number()),
     completed: v.boolean(),
     completedAt: v.optional(v.number()),

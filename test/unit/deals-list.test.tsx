@@ -104,7 +104,7 @@ describe("the deals list", () => {
     });
     render(<DealsPage />);
     expect(screen.getByRole("heading", { level: 1, name: "Deals" })).toBeInTheDocument();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Pending (3)", "Active (1)"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Under contract (3)", "Active (1)"]);
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Soon St", "Passed St", "Undated St", "Early St"]);
     expect(screen.getByRole("link", { name: "Soon St" })).toHaveAttribute("href", "/dashboard/transactions/Soon");
     const [soon, passed, undated] = screen.getAllByRole("listitem");
@@ -197,7 +197,7 @@ describe("a person's deals, on their page", () => {
     };
     render(person());
     const [soon, done] = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.closest("li") as HTMLElement);
-    expect(soon).toHaveTextContent("Pending · Buyer");
+    expect(soon).toHaveTextContent("Under contract · Buyer");
     expect(soon).toHaveTextContent("Closing Dec 12, 2026 (in 2 days)");
     expect(soon).toHaveTextContent("2 late");
     expect(within(soon).getByRole("link", { name: "Soon St" })).toHaveAttribute("href", "/dashboard/transactions/Soon");
@@ -282,8 +282,22 @@ describe("starting a deal", () => {
     start();
     await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/transactions/t9"));
     expect(state.calls).toEqual([
-      { name: "transactions:create", args: { contactId: "c1", propertyAddress: "1 Palm Way", type: "seller", price: 410000, closingDate: day("2027-01-15"), notes: undefined } },
+      { name: "transactions:create", args: { contactId: "c1", propertyAddress: "1 Palm Way", type: "seller", price: 410000, closingDate: day("2027-01-15"), notes: undefined, status: "active" } },
     ]);
+  });
+
+  it("asks where it is now, so an accepted offer starts under contract, without a second step", async () => {
+    state.pick = { contacts: [{ _id: "c1", primaryName: "Dana" }], more: false };
+    render(<NewDealPage />);
+    const stage = screen.getByLabelText("Where is it now?");
+    expect(within(stage).getAllByRole("option").map((o) => o.textContent)).toEqual(["Working on it, not under contract yet", "Already under contract"]);
+    expect(stage).toHaveValue("active");
+    expect(stage).toHaveAccessibleDescription("An accepted offer is already under contract. You can change this on the deal later.");
+    fill("Client", "c1");
+    fill("Property address", "1 Palm Way");
+    fill("Where is it now?", "pending");
+    start();
+    await waitFor(() => expect(state.calls).toMatchObject([{ name: "transactions:create", args: { status: "pending" } }]));
   });
 
   it("nothing on it can be changed while it is being started, nor after, until the deal's page opens", async () => {

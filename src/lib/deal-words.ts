@@ -19,11 +19,17 @@ export const dealPrice = (price: number) => formatPriceCents(centsOf(price));
 
 const days = (count: number) => `${count} day${count === 1 ? "" : "s"}`;
 
-/** When a deal closes. `passed` is a closing date gone by on a deal still open: the date or the status needs changing. */
+/**
+ * When a deal closes. `passed` is a closing date gone by on a deal still open: the date or the status needs changing.
+ * A closed deal says the day it was closed, where the agent is, when that is known (`closedAt`, from its timeline).
+ */
 export function closingWords(
-  deal: { closingDate?: number; status: DealStatus },
+  deal: { closingDate?: number; status: DealStatus; closedAt?: number },
   today: string,
 ): { text: string; passed: boolean } {
+  if (deal.status === "closed" && deal.closedAt !== undefined) {
+    return { text: `Closed on ${new Date(deal.closedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`, passed: false };
+  }
   if (deal.closingDate === undefined) return { text: "No closing date yet", passed: false };
   const date = dealDate(deal.closingDate);
   if (!isOpenDeal(deal.status)) return { text: `Closing date: ${date}`, passed: false };
@@ -31,6 +37,9 @@ export function closingWords(
   if (left < 0) return { text: `The closing date, ${date}, has passed`, passed: true };
   return { text: `Closing ${date} (${left === 0 ? "today" : left === 1 ? "tomorrow" : `in ${days(left)}`})`, passed: false };
 }
+
+/** Said when the closing date was changed somewhere else while it was being changed on its checklist line. */
+export const CLOSING_CROSSED = "The closing date was changed somewhere else meanwhile, so yours was not saved. The line shows it as it is now.";
 
 /** Why an open date is late, or null: late only once its whole day is over where the agent is. */
 export function lateWords({ day, closing }: { day: string; closing: boolean }, today: string): string | null {
@@ -69,8 +78,10 @@ export const STATUS_MEANING: Record<DealStatus, string> = {
 
 /** A line of the deal's timeline, in words. Older lines were written by earlier versions and are shown as kept. */
 export function timelineLine(event: { action: string; details?: string }): string {
-  if (event.action === "created") return "Deal started";
+  if (event.action === "created") return event.details === "Deal created, already under contract" ? "Deal started, already under contract" : "Deal started";
   if (event.action === "item_completed") return `Ticked: ${event.details ?? "a checklist item"}`;
   if (event.action === "item_uncompleted") return `Unticked: ${event.details ?? "a checklist item"}`;
+  // Kept before the stage was called "Under contract" on the screens.
+  if (event.action === "status_change") return (event.details ?? "Status changed").replace(/\bpending\b/g, "under contract");
   return event.details ?? "Changed";
 }

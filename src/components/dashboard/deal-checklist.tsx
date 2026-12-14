@@ -27,7 +27,11 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CHECKLIST_MAX, DEAL_LIMITS, DEAL_MESSAGES, isLate, shiftProblem } from "../../../convex/lib/deals";
 
-export type ChecklistItem = { id: string; title: string; dueDate?: number; completed: boolean };
+/**
+ * `closing`: the line that stands for the closing. Its `dueDate` is the deal's closing date, and `ownDate` a date of its
+ * own that a deal made before could have, which is no longer used.
+ */
+export type ChecklistItem = { id: string; title: string; dueDate?: number; completed: boolean; closing?: boolean; ownDate?: number };
 
 const NOT_SAVED = notDone("That was not saved.");
 /** Said under a date box left with a date that is not whole: the one before is put back. */
@@ -50,6 +54,7 @@ export function DealChecklist({
   today,
   canEdit,
   onMoveDates,
+  onClosingDate,
   onUnsaved,
 }: {
   dealId: Id<"transactions">;
@@ -58,6 +63,11 @@ export function DealChecklist({
   today: string;
   canEdit: boolean;
   onMoveDates: () => void;
+  /**
+   * Changes the deal's closing date, from the closing line's date box, over `from`: the closing date shown when typing
+   * began. Throws when it is not saved.
+   */
+  onClosingDate?: (dueDate: number | undefined, from: number | undefined) => Promise<void>;
   onUnsaved: ReportUnsaved;
 }) {
   const add = useMutation(api.transactions.addChecklistItem);
@@ -138,7 +148,8 @@ export function DealChecklist({
           A starting list. Change it to fit this deal; it does not say what the law or the contract requires.
           {canEdit ? " Click an item's name to change it." : ""}
         </p>
-        {canEdit && items.some((item) => !item.completed && item.dueDate !== undefined) ? (
+        {/* The closing line's date is the deal's closing date, which these do not move. */}
+        {canEdit && items.some((item) => !item.closing && !item.completed && item.dueDate !== undefined) ? (
           <Button type="button" variant="outline" size="sm" onClick={onMoveDates}>
             <Calendar className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" /> Move open dates
           </Button>
@@ -150,7 +161,7 @@ export function DealChecklist({
       ) : (
         <ul aria-label="Checklist" className="space-y-2">
           {items.map((item, index) => (
-            <Item key={item.id} dealId={dealId} item={item} open={open} today={today} canEdit={canEdit} onUnsaved={reportName}>
+            <Item key={item.id} dealId={dealId} item={item} open={open} today={today} canEdit={canEdit} onClosingDate={onClosingDate} onUnsaved={reportName}>
               {(name) => (
                 <>
                   <Button
@@ -278,6 +289,7 @@ function Item({
   open,
   today,
   canEdit,
+  onClosingDate,
   onUnsaved,
   children,
 }: {
@@ -286,6 +298,7 @@ function Item({
   open: boolean;
   today: string;
   canEdit: boolean;
+  onClosingDate?: (dueDate: number | undefined, from: number | undefined) => Promise<void>;
   onUnsaved: ReportUnsaved;
   /** The order and remove buttons, shown to people who can edit, given the name the row shows. */
   children: (name: string) => React.ReactNode;
@@ -320,6 +333,20 @@ function Item({
     const saved = await inTurn(() => update({ transactionId: dealId, itemId: item.id, ...change }), NOT_SAVED);
     setWaiting((now) => now - 1);
     return saved;
+  }
+  /** The deal's closing date set, over `from`, the one shown (none when the deal has none). */
+  async function saveClosing(dueDate: number | undefined, from: number | undefined) {
+    if (!onClosingDate) return false;
+    const changeClosing = onClosingDate;
+    setWaiting((now) => now + 1);
+    const saved = await inTurn(() => changeClosing(dueDate, from), NOT_SAVED);
+    setWaiting((now) => now - 1);
+    return saved;
+  }
+  /** The closing line's date is the deal's closing date. `from`: what the box showed when typing began. */
+  async function saveDate(dueDate: number | undefined, from: number | undefined) {
+    if (!item.closing || !onClosingDate) return save(dueDate === undefined ? { clearDueDate: true } : { dueDate });
+    return saveClosing(dueDate, from);
   }
 
   function change(next: string | null) {
@@ -414,15 +441,68 @@ function Item({
         title={shown}
         dueDate={item.dueDate}
         hidden={!canEdit}
-        onSave={(dueDate) => save(dueDate === undefined ? { clearDueDate: true } : { dueDate })}
+        onSave={saveDate}
         onUnsaved={(words, sending) => onUnsaved(`${item.id}${DATE_PART}`, item.title, words, sending)}
       />
+      {item.closing ? <span className="text-xs text-muted-foreground">The deal&rsquo;s closing date</span> : null}
       {canEdit ? (
         <div className="flex items-center">{children(shown)}</div>
       ) : item.dueDate !== undefined ? (
         <span className="text-sm text-muted-foreground">{dealDate(item.dueDate)}</span>
       ) : null}
+      {item.ownDate !== undefined && onClosingDate !== undefined ? (
+        <OwnDate
+          date={item.ownDate}
+          instead={item.closing === true}
+          canEdit={canEdit && waiting === 0}
+          onUse={(date) => saveClosing(date, item.closing ? item.dueDate : undefined)}
+          onForget={() => save({ clearDueDate: true })}
+        />
+      ) : null}
     </li>
+  );
+}
+
+/**
+ * A date the closing line has of its own, from before it showed the deal's closing date: said, so that a date a person
+ * typed is not dropped without a word. `instead`: the line shows the deal's closing date, and this one is used nowhere;
+ * it can be made the closing date, or let go. Otherwise the deal has no closing date, and this is the line's date, which
+ * can be made the closing date. While the line is being saved (it says so), the links wait.
+ */
+function OwnDate({
+  date,
+  instead,
+  canEdit,
+  onUse,
+  onForget,
+}: {
+  date: number;
+  instead: boolean;
+  canEdit: boolean;
+  onUse: (date: number) => Promise<boolean>;
+  onForget: () => Promise<boolean>;
+}) {
+  const words = dealDate(date);
+  return (
+    <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+      <span className="min-w-0 break-words">
+        {instead
+          ? <>This line had a date of its own, {words}. It now shows the deal&rsquo;s closing date instead.</>
+          : `This line has a date of its own, ${words}, and the deal has no closing date.`}
+      </span>
+      {canEdit ? (
+        <>
+          <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => void onUse(date).then((used) => (used ? onForget() : false))}>
+            Make {words} the closing date
+          </Button>
+          {instead ? (
+            <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => void onForget()}>
+              Let it go
+            </Button>
+          ) : null}
+        </>
+      ) : null}
+    </div>
   );
 }
 
@@ -445,7 +525,8 @@ function ItemDate({
   title: string;
   dueDate: number | undefined;
   hidden: boolean;
-  onSave: (dueDate: number | undefined) => Promise<boolean>;
+  /** `from`: the date the box showed when typing began, so a change saved elsewhere meanwhile is not saved over. */
+  onSave: (dueDate: number | undefined, from: number | undefined) => Promise<boolean>;
   /** Only told: what is typed, and whether it is only on its way. It changes nothing of what is sent, or when. */
   onUnsaved: (words: string, sending: boolean) => void;
 }) {
@@ -467,7 +548,11 @@ function ItemDate({
   const [partly, setPartly] = useState(false);
   // What the line under the box says once the box is left: a date not whole was put back, or the date was saved.
   const [after, setAfter] = useState<"notWhole" | "saved" | null>(null);
+  // The date the box showed when typing began; null when nothing is typed.
+  const began = useRef<string | null>(null);
   function change(next: string | null, part = false) {
+    if (next === null) began.current = null;
+    else if (began.current === null) began.current = shown;
     setRefused(false);
     setAfter(null);
     setTyped(next);
@@ -501,9 +586,10 @@ function ItemDate({
       return;
     }
     const nth = ++sends.current;
+    const from = began.current ?? shown;
     setSent(typed);
     change(null);
-    const done = await onSave(typed ? Date.parse(typed) : undefined);
+    const done = await onSave(typed ? Date.parse(typed) : undefined, from ? Date.parse(from) : undefined);
     // Another was sent since, and that one is what they want.
     if (nth !== sends.current) return;
     setSent(null);

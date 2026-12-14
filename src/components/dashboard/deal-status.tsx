@@ -43,8 +43,8 @@ export function DealStatusCard({ deal, notTicked, canEdit }: { deal: Deal; notTi
       {canEdit ? (
         <div className="flex flex-col gap-2">
           {deal.status === "active" ? (
-            <Button disabled={busy} onClick={() => void go("pending", "Marked as pending.")}>
-              It is under contract: mark as pending
+            <Button disabled={busy} onClick={() => void go("pending", "Marked as under contract.")}>
+              It is under contract
             </Button>
           ) : null}
           {deal.status === "pending" ? (
@@ -65,10 +65,10 @@ export function DealStatusCard({ deal, notTicked, canEdit }: { deal: Deal; notTi
             <Button
               variant="outline"
               disabled={busy}
-              // A closed deal was pending just before; a canceled one could have been either, so it starts at the first.
-              onClick={() => (deal.status === "closed" ? void go("pending", "Reopened as pending.") : void go("active", "Reopened as active."))}
+              // A closed deal was under contract just before; a canceled one could have been either, so it starts at the first.
+              onClick={() => (deal.status === "closed" ? void go("pending", "Reopened as under contract.") : void go("active", "Reopened as active."))}
             >
-              Reopen as {deal.status === "closed" ? "pending" : "active"}
+              Reopen as {deal.status === "closed" ? "under contract" : "active"}
             </Button>
           )}
         </div>

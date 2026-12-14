@@ -6,6 +6,7 @@ import { ConvexError } from "convex/values";
 import DealPage from "@/app/(dashboard)/dashboard/transactions/[id]/page";
 import { NOT_WHOLE } from "@/components/dashboard/deal-checklist";
 import { CLOSING_PARTLY } from "@/components/dashboard/deal-form";
+import { CLOSING_CROSSED } from "@/lib/deal-words";
 
 const day = (iso: string) => Date.parse(iso);
 const base = () => ({
@@ -1276,9 +1277,9 @@ describe("typed and not saved", () => {
 });
 
 describe("where the deal stands", () => {
-  it("asks before closing or canceling, and not before marking as pending", async () => {
+  it("asks before closing or canceling, and not before marking as under contract", async () => {
     await open();
-    click("It is under contract: mark as pending");
+    click("It is under contract");
     await waitFor(() => expect(last("transactions:updateStatus")).toEqual({ id: "t1", status: "pending" }));
     state.calls = [];
     // Switched off until the answer to the one before is in.
@@ -1298,10 +1299,10 @@ describe("where the deal stands", () => {
     await waitFor(() => expect(last("transactions:updateStatus")).toEqual({ id: "t1", status: "closed" }));
   });
 
-  it("reopens a closed deal as pending and a canceled one as active", async () => {
+  it("reopens a closed deal as under contract and a canceled one as active", async () => {
     await open({ status: "closed" });
     expect(screen.queryByRole("button", { name: /Cancel the deal/ })).not.toBeInTheDocument();
-    click("Reopen as pending");
+    click("Reopen as under contract");
     await waitFor(() => expect(last("transactions:updateStatus")).toEqual({ id: "t1", status: "pending" }));
     cleanup();
     await open({ status: "canceled" });
@@ -1805,6 +1806,142 @@ describe("what a new person met on the deal's page", () => {
     await open();
     expect(screen.getByRole("tablist")).toHaveClass("flex-wrap");
     expect(screen.getByRole("checkbox", { name: "Order survey" })).toHaveClass("after:-inset-3");
+  });
+});
+
+describe("one closing date, and what a deal says of its dates", () => {
+  const closingLine = { id: "z", title: "Attend closing", order: 3, completed: false, closing: true };
+
+  it("the closing line shows the deal's closing date, and changing it there changes the deal's, over what it showed", async () => {
+    await open({ checklist: [...base().checklist, closingLine] });
+    const box = () => screen.getByLabelText("Date for Attend closing") as HTMLInputElement;
+    expect(box()).toHaveValue("2027-01-15");
+    expect(screen.getByText("The deal’s closing date")).toBeInTheDocument();
+    fireEvent.change(box(), { target: { value: "2027-01-20" } });
+    await act(async () => void fireEvent.blur(box()));
+    await waitFor(() => expect(last("transactions:update")).toEqual({ id: "t1", closingDate: day("2027-01-20"), expected: { closingDate: day("2027-01-15") } }));
+    expect(last("transactions:updateChecklistItem")).toBeUndefined();
+    // As from the details: the other open dates can be moved with it.
+    expect(await screen.findByText(/The closing date moved by 5 days/)).toBeInTheDocument();
+  });
+
+  it("the closing line's change, refused as changed somewhere else, says so and is kept to send again", async () => {
+    state.updated = { ok: false, changed: ["closingDate"] };
+    await open({ checklist: [...base().checklist, closingLine] });
+    const box = () => screen.getByLabelText("Date for Attend closing") as HTMLInputElement;
+    fireEvent.change(box(), { target: { value: "2027-01-20" } });
+    await act(async () => void fireEvent.blur(box()));
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith(CLOSING_CROSSED));
+    expect(box()).toHaveValue("2027-01-20");
+    expect(screen.getByText(/This date is not saved/)).toBeInTheDocument();
+  });
+
+  it("a date the closing line had of its own is said once, and can be made the closing date or let go", async () => {
+    await open({ checklist: [...base().checklist, { ...closingLine, dueDate: day("2026-12-16") }] });
+    expect(screen.getByText("This line had a date of its own, Dec 16, 2026. It now shows the deal’s closing date instead.")).toBeInTheDocument();
+    // Used nowhere else: the line shows the deal's date, and is not late for it.
+    expect(screen.getByLabelText("Date for Attend closing")).toHaveValue("2027-01-15");
+    click("Let it go");
+    await waitFor(() => expect(last("transactions:updateChecklistItem")).toEqual({ transactionId: "t1", itemId: "z", clearDueDate: true }));
+    expect(last("transactions:update")).toBeUndefined();
+    state.calls = [];
+    click("Make Dec 16, 2026 the closing date");
+    await waitFor(() => expect(last("transactions:updateChecklistItem")).toEqual({ transactionId: "t1", itemId: "z", clearDueDate: true }));
+    expect(last("transactions:update")).toEqual({ id: "t1", closingDate: day("2026-12-16"), expected: { closingDate: day("2027-01-15") } });
+    // The same date on the line and the deal: nothing to say.
+    cleanup();
+    await open({ checklist: [...base().checklist, { ...closingLine, dueDate: day("2027-01-15") }] });
+    expect(screen.queryByText(/had a date of its own/)).toBeNull();
+  });
+
+  it("the closing line's change is sent over the date shown when typing began, so a colleague's change meanwhile is not saved over", async () => {
+    const change = await open({ checklist: [...base().checklist, closingLine] });
+    const box = () => screen.getByLabelText("Date for Attend closing") as HTMLInputElement;
+    fireEvent.change(box(), { target: { value: "2027-01-20" } });
+    // A colleague saves Jan 18 while this is typed.
+    await change({ ...base(), closingDate: day("2027-01-18"), checklist: [...base().checklist, closingLine] });
+    await act(async () => void fireEvent.blur(box()));
+    await waitFor(() => expect(last("transactions:update")).toEqual({ id: "t1", closingDate: day("2027-01-20"), expected: { closingDate: day("2027-01-15") } }));
+  });
+
+  it("with no closing date, the closing line's own date is shown, counts, is changed as its own, and can be made the closing date", async () => {
+    await open({ closingDate: undefined, checklist: [...base().checklist, { ...closingLine, dueDate: day("2026-12-05") }] });
+    const box = () => screen.getByLabelText("Date for Attend closing") as HTMLInputElement;
+    expect(box()).toHaveValue("2026-12-05");
+    expect(within(box().closest("li")!).getByText("Late")).toBeInTheDocument();
+    expect(screen.queryByText("The deal’s closing date")).toBeNull();
+    expect(screen.getByText("This line has a date of its own, Dec 5, 2026, and the deal has no closing date.")).toBeInTheDocument();
+    fireEvent.change(box(), { target: { value: "2026-12-08" } });
+    await act(async () => void fireEvent.blur(box()));
+    await waitFor(() => expect(last("transactions:updateChecklistItem")).toEqual({ transactionId: "t1", itemId: "z", dueDate: day("2026-12-08") }));
+    expect(last("transactions:update")).toBeUndefined();
+    state.calls = [];
+    click("Make Dec 5, 2026 the closing date");
+    await waitFor(() => expect(last("transactions:updateChecklistItem")).toEqual({ transactionId: "t1", itemId: "z", clearDueDate: true }));
+    expect(last("transactions:update")).toEqual({ id: "t1", closingDate: day("2026-12-05"), expected: { closingDate: null } });
+  });
+
+  it("the own date's two links give way to Saving… while one is saved", async () => {
+    await open({ checklist: [...base().checklist, { ...closingLine, dueDate: day("2026-12-16") }] });
+    state.held = [];
+    click("Let it go");
+    expect(screen.queryByRole("button", { name: "Let it go" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make Dec 16, 2026 the closing date" })).toBeNull();
+    await waitFor(() => expect(state.held).toHaveLength(1));
+    await act(async () => state.held!.shift()!());
+    expect(screen.getByRole("button", { name: "Let it go" })).toBeInTheDocument();
+  });
+
+  it("offers to move the open dates only when a date other than the closing date is there to move", async () => {
+    await open({ checklist: [{ ...closingLine, order: 0 }, { id: "a", title: "Deposit received", order: 1, completed: false }] });
+    expect(screen.getByLabelText("Date for Attend closing")).toHaveValue("2027-01-15");
+    expect(screen.queryByRole("button", { name: /Move open dates/ })).toBeNull();
+  });
+
+  it("says a deal started under contract was started so", async () => {
+    await open({ status: "pending", timeline: [{ action: "created", timestamp: 1, details: "Deal created, already under contract" }] });
+    tab(/Timeline/);
+    expect(screen.getByText("Deal started, already under contract")).toBeInTheDocument();
+    cleanup();
+    await open({ timeline: [{ action: "created", timestamp: 1, details: "Transaction created as seller" }] });
+    tab(/Timeline/);
+    expect(screen.getByText("Deal started")).toBeInTheDocument();
+  });
+
+  it("says plainly which open dates come after the closing date, and refuses nothing", async () => {
+    await open({ closingDate: day("2027-01-03") });
+    expect(screen.getByText("1 checklist date is after the closing date: “Order survey” (Jan 5, 2027).")).toBeInTheDocument();
+    cleanup();
+    const later = (n: number) => ({ id: `l${n}`, title: `Later ${n}`, order: 3 + n, completed: false, dueDate: day(`2027-02-0${n}`) });
+    await open({ closingDate: day("2027-01-03"), checklist: [...base().checklist, later(1), later(2), later(3), { ...later(4), completed: true }] });
+    expect(screen.getByText("4 checklist dates are after the closing date: “Order survey” (Jan 5, 2027), “Later 1” (Feb 1, 2027), “Later 2” (Feb 2, 2027), and 1 more.")).toBeInTheDocument();
+    cleanup();
+    await open({ closingDate: day("2027-01-03"), status: "closed" });
+    expect(screen.queryByText(/after the closing date/)).toBeNull();
+  });
+
+  it("a closed deal says the day it was closed when that is known, and its closing date when not", async () => {
+    await open({ status: "closed", closedAt: new Date(2026, 11, 14, 12, 0).getTime() });
+    expect(screen.getByText("Closed on Dec 14, 2026")).toBeInTheDocument();
+    expect(screen.queryByText(/Jan 15, 2027/)).toBeNull();
+    cleanup();
+    await open({ status: "closed" });
+    expect(screen.getByText("Closing date: Jan 15, 2027")).toBeInTheDocument();
+  });
+
+  it("calls the stage Under contract, in the timeline too, also in lines kept before", async () => {
+    await open({
+      status: "pending",
+      timeline: [
+        { action: "created", timestamp: 1, details: "Deal created" },
+        { action: "status_change", timestamp: 2, details: "Status changed from active to pending" },
+        { action: "closing_date", timestamp: 3, details: "Closing date changed from Jan 18, 2027 to Mar 1, 2027" },
+      ],
+    });
+    expect(screen.getByRole("heading", { name: "Under contract" })).toBeInTheDocument();
+    tab(/Timeline/);
+    expect(screen.getByText("Status changed from active to under contract")).toBeInTheDocument();
+    expect(screen.getByText("Closing date changed from Jan 18, 2027 to Mar 1, 2027")).toBeInTheDocument();
   });
 });
 

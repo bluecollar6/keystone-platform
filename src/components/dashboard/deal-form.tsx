@@ -33,7 +33,11 @@ export type DealDetails = {
 };
 
 type Box = "client" | "address" | "price" | "closing";
-type Form = { client: string; address: string; price: string; closing: string; type: DealType; notes: string };
+/** `stage`: where a new deal is when it is started. */
+type Form = { client: string; address: string; price: string; closing: string; type: DealType; notes: string; stage: Stage };
+type Stage = "active" | "pending";
+/** The choice of where a new deal is, in the agent's words. */
+const STAGE_WORDS: Record<Stage, string> = { active: "Working on it, not under contract yet", pending: "Already under contract" };
 type Field = keyof Form;
 /** The boxes a deal's details are changed in, by what the server calls them. */
 const FIELDS = { client: "contactId", address: "propertyAddress", price: "price", closing: "closingDate", type: "type" } as const;
@@ -88,6 +92,7 @@ export function DealForm({
     closing: deal?.closingDate === undefined ? "" : dayOf(deal.closingDate),
     type: deal?.type ?? "buyer",
     notes: "",
+    stage: "active",
   };
   const stored: Record<Changing, Stored> = {
     client: deal?.contactId ?? null,
@@ -170,6 +175,7 @@ export function DealForm({
       ["Price", changed("price")],
       ["Closing date", partlyNow ? "(partly typed)" : changed("closing")],
       ["Who you represent", changed("type") && DEAL_TYPE_WORDS[all.type ?? live.type]],
+      ["Where it is now", changed("stage") && STAGE_WORDS[all.stage ?? live.stage]],
       ["Notes", changed("notes")],
     ]);
   };
@@ -253,6 +259,7 @@ export function DealForm({
           price,
           closingDate,
           notes: form.notes.trim() ? form.notes : undefined,
+          status: form.stage,
         });
         onSaved(id, closingDate);
       }
@@ -435,6 +442,30 @@ export function DealForm({
             : "The deal starts with a checklist for that side. You can change every item on it."}
         </p>
       </div>
+
+      {/* Only when it is started: after that, the deal's page moves it on. */}
+      {deal ? null : (
+        <div>
+          <Label htmlFor="deal-stage">Where is it now?</Label>
+          <NativeSelect
+            id="deal-stage"
+            className="mt-1.5"
+            disabled={saving}
+            value={form.stage}
+            onChange={(event) => set({ stage: event.target.value as Stage })}
+            aria-describedby="deal-stage-hint"
+          >
+            {(Object.keys(STAGE_WORDS) as Stage[]).map((stage) => (
+              <option key={stage} value={stage}>
+                {STAGE_WORDS[stage]}
+              </option>
+            ))}
+          </NativeSelect>
+          <p id="deal-stage-hint" className={HINT}>
+            An accepted offer is already under contract. You can change this on the deal later.
+          </p>
+        </div>
+      )}
 
       {deal ? null : (
         <div>

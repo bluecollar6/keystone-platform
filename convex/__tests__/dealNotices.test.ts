@@ -79,6 +79,34 @@ describe("the notices of deal dates", () => {
     }
   });
 
+  it("leave out a closing line's own date where the deal has a closing date, which has notices of its own", async () => {
+    const { deal, run, t } = await setup();
+    const mark = (id: Id<"transactions">, closing: boolean, title?: string) =>
+      t.run(async (ctx) => {
+        for (const row of await ctx.db.query("transactionChecklistItems").withIndex("by_transactionId", (q) => q.eq("transactionId", id)).collect()) {
+          if (title === undefined || row.title === title) await ctx.db.patch(row._id, { closing });
+        }
+      });
+    // Deals made before lines were marked: "Attend closing" is the closing line.
+    await deal([["Attend closing", "2026-12-12"], ["Walkthrough", "2026-12-12"]], { closingDate: at("2026-12-20") });
+    await deal([["Attend closing", "2026-12-04"]], { propertyAddress: "5 Old Rd", closingDate: at("2026-12-30") });
+    // An older deal with a line added since (marked as no closing line): its "Attend closing" is still the closing line.
+    await mark(await deal([["Attend closing", "2026-12-12"], ["Added later", "2026-12-12"]], { propertyAddress: "4 Mixed Ln", closingDate: at("2026-12-20") }), false, "Added later");
+    // With no closing date, the line's own date is the only date there is, and is told of.
+    await deal([["Attend closing", "2026-12-12"]], { propertyAddress: "7 No Close Rd" });
+    // On a deal whose lines are marked, one only titled so is not the closing line, and is told of.
+    await mark(await deal([["Attend closing", "2026-12-12"]], { propertyAddress: "9 Bay Rd", closingDate: at("2026-12-20") }), false);
+    // In any order: all are due the same day.
+    expect((await run()).sort()).toEqual(
+      [
+        "Due Dec 12 on 12 Palm St: “Walkthrough”.",
+        "Due Dec 12 on 4 Mixed Ln: “Added later”.",
+        "Due Dec 12 on 7 No Close Rd: “Attend closing”.",
+        "Due Dec 12 on 9 Bay Rd: “Attend closing”.",
+      ].sort(),
+    );
+  });
+
   it("tell of a date once, also when run twice or day after day; one moved gets one more", async () => {
     const { a, deal, run } = await setup();
     const id = await deal([["Order inspection", "2026-12-12"]], { closingDate: at("2026-12-12") });

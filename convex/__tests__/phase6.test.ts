@@ -163,7 +163,7 @@ describe("transactions:updateStatus", () => {
     await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "pending" });
     const txn = await asOrg.query(api.transactions.get, { id: txnId });
     expect(txn!.status).toBe("pending");
-    expect(txn!.timeline.at(-1)!.details).toBe("Reopened: changed from closed to pending");
+    expect(txn!.timeline.at(-1)!.details).toBe("Reopened: changed from closed to under contract");
   });
 
   it("reopens a canceled deal, and will not close one that is not pending", async () => {
@@ -173,9 +173,9 @@ describe("transactions:updateStatus", () => {
     await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "canceled" });
 
     const close = () => asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "closed" });
-    await expect(close()).rejects.toThrow("Move this deal to Pending before you close it.");
+    await expect(close()).rejects.toThrow("Mark this deal as under contract before you close it.");
     await asOrg.mutation(api.transactions.updateStatus, { id: txnId, status: "active" });
-    await expect(close()).rejects.toThrow("Move this deal to Pending before you close it.");
+    await expect(close()).rejects.toThrow("Mark this deal as under contract before you close it.");
     expect((await asOrg.query(api.transactions.get, { id: txnId }))!.status).toBe("active");
   });
 
@@ -190,7 +190,7 @@ describe("transactions:updateStatus", () => {
     const statusChange = txn!.timeline!.find((e: any) => e.action === "status_change");
     expect(statusChange).toBeDefined();
     expect(statusChange!.details).toContain("active");
-    expect(statusChange!.details).toContain("pending");
+    expect(statusChange!.details).toContain("under contract");
   });
 });
 

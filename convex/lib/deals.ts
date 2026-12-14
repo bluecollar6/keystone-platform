@@ -14,7 +14,8 @@ export type DealStatus = "active" | "pending" | "closed" | "canceled";
 export const DEAL_TYPE_WORDS: Record<DealType, string> = { buyer: "Buyer", seller: "Seller", dual: "Both sides" };
 export const DEAL_STATUS_WORDS: Record<DealStatus, string> = {
   active: "Active",
-  pending: "Pending",
+  // The owner's own word for the stage; the stored value stays "pending".
+  pending: "Under contract",
   closed: "Closed",
   canceled: "Canceled",
 };
@@ -38,7 +39,7 @@ export const DEAL_PRICE_MAX = 999_999_999;
 export const SHIFT_DAYS_MAX = 730;
 /** The most deals one page of the list reads. */
 export const DEAL_PAGE_ROWS = 50;
-/** Open deals offered when linking a task, from each of Active and Pending. */
+/** Open deals offered when linking a task, from each of Active and Under contract. */
 export const DEAL_PICK_MAX = 100;
 
 export const DEAL_MESSAGES = {
@@ -68,7 +69,7 @@ export const DEAL_MESSAGES = {
   video: "A video cannot be kept as a deal document. Add a link to it instead.",
   shift: `Enter a whole number of days, up to ${SHIFT_DAYS_MAX} either way.`,
   shiftTooFar: "That would move a date outside the years 2000 to 2100. Use fewer days.",
-  closeFromPending: "Move this deal to Pending before you close it.",
+  closeFromPending: "Mark this deal as under contract before you close it.",
 } as const;
 
 /** Trimmed text that has to be there and fit; throws the plain refusal. */
@@ -240,8 +241,55 @@ export function statusProblem(from: DealStatus, to: DealStatus): string | null {
   return to === "closed" && from !== "pending" && from !== "closed" ? DEAL_MESSAGES.closeFromPending : null;
 }
 
-/** The line a change of status leaves in the deal's timeline. */
+/** The line a change of status leaves in the deal's timeline, in the words the screens use. */
 export function statusChangeLine(from: DealStatus, to: DealStatus): string {
   const reopened = !isOpenDeal(from) && isOpenDeal(to);
-  return reopened ? `Reopened: changed from ${from} to ${to}` : `Status changed from ${from} to ${to}`;
+  const [was, now] = [from, to].map((status) => DEAL_STATUS_WORDS[status].toLowerCase());
+  return reopened ? `Reopened: changed from ${was} to ${now}` : `Status changed from ${was} to ${now}`;
+}
+
+/** The checklist line a new deal starts with for its closing. */
+export const CLOSING_ITEM_TITLE = "Attend closing";
+
+type MaybeClosing = { title: string; closing?: boolean; order: number };
+
+/** Whether a line could be a deal's closing line; which one is, is for `closingLine` to say. */
+export function mayBeClosingLine(item: { title: string; closing?: boolean }): boolean {
+  return item.closing === true || (item.closing === undefined && item.title === CLOSING_ITEM_TITLE);
+}
+
+/**
+ * Which checklist line stands for the deal's closing, and so shows and changes the deal's closing date: the one marked
+ * `closing`. A deal made before lines were marked has none marked true (lines added to it since are marked false): its
+ * first unmarked line titled exactly "Attend closing", by the checklist's own order. The one rule, everywhere.
+ */
+export function closingLine<T extends MaybeClosing>(items: T[]): T | undefined {
+  const inOrder = items.filter(mayBeClosingLine).sort((a, b) => a.order - b.order);
+  return inOrder.find((item) => item.closing === true) ?? inOrder[0];
+}
+
+/**
+ * A deal's checklist as its page shows it: where the deal has a closing date, the closing line's date is that one, and a
+ * date of its own that an older deal may have is not used. With no closing date, the line's own date is the only date
+ * there is, and counts. So nothing calls late a date the page does not show.
+ */
+export function withClosingDate<T extends MaybeClosing & { dueDate?: number }>(items: T[], closingDate: number | undefined): T[] {
+  const line = closingDate === undefined ? undefined : closingLine(items);
+  return items.map((item) => (item === line ? { ...item, dueDate: closingDate } : item));
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "Jan 18, 2027": a date kept on a deal (midnight UTC of its day), in words. */
+export function dayWords(at: number): string {
+  const day = new Date(at);
+  return `${MONTHS[day.getUTCMonth()]} ${day.getUTCDate()}, ${day.getUTCFullYear()}`;
+}
+
+/** The timeline's line for a date set, changed or removed; null when it is the same day. */
+export function dateChangeLine(what: string, from: number | undefined, to: number | undefined): string | null {
+  const [was, now] = [from, to].map((at) => (at === undefined ? undefined : dayWords(at)));
+  if (was === now) return null;
+  if (was === undefined) return `${what} set: ${now}`;
+  if (now === undefined) return `${what} removed (it was ${was})`;
+  return `${what} changed from ${was} to ${now}`;
 }

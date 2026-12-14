@@ -8,6 +8,7 @@ import { deleteDocument, shown, shownDocument } from "./documents";
 import { findDeal, isDealGone, ownedDeal } from "./lib/dealRecords";
 import {
   CHECKLIST_MAX,
+  CLOSING_ITEM_TITLE,
   cleanAddress,
   cleanDay,
   cleanItemTitle,
@@ -16,9 +17,13 @@ import {
   DEAL_MESSAGES,
   DEAL_PAGE_ROWS,
   DEAL_PICK_MAX,
+  dateChangeLine,
   dealProgress,
   isOpenDeal,
   movedDay,
+  closingLine,
+  mayBeClosingLine,
+  withClosingDate,
   shiftProblem,
   statusChangeLine,
   statusProblem,
@@ -200,6 +205,8 @@ export const create = mutation({
     type: dealType,
     checklistTemplate: v.optional(dealType),
     notes: v.optional(v.string()),
+    // Already under contract when it is started ("pending"); otherwise active. Never closed or canceled from the start.
+    status: v.optional(v.union(v.literal("active"), v.literal("pending"))),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
@@ -213,7 +220,7 @@ export const create = mutation({
       price: args.price === undefined ? undefined : cleanPrice(args.price),
       closingDate: args.closingDate === undefined ? undefined : cleanDay(args.closingDate),
       type: args.type,
-      status: "active",
+      status: args.status ?? "active",
       checklistTemplate: template,
       notes: args.notes === undefined ? undefined : cleanNotes(args.notes),
       progressPercent: 0,
@@ -226,11 +233,13 @@ export const create = mutation({
         transactionId: id,
         itemId: generateId(),
         title: item.title,
+        // Its date is the deal's closing date: the two cannot disagree.
+        closing: item.title === CLOSING_ITEM_TITLE,
         completed: false,
         order: item.order,
       });
     }
-    await addToTimeline(ctx, await ownedDeal(ctx, org._id, id), "created", "Deal created");
+    await addToTimeline(ctx, await ownedDeal(ctx, org._id, id), "created", args.status === "pending" ? "Deal created, already under contract" : "Deal created");
     return id;
   },
 });
@@ -295,6 +304,8 @@ export const update = mutation({
       patch[field] = undefined;
     }
     await ctx.db.patch(deal._id, patch);
+    const closing = "closingDate" in patch ? dateChangeLine("Closing date", deal.closingDate, patch.closingDate) : null;
+    if (closing) await addToTimeline(ctx, deal, "closing_date", closing);
     return { ok: true as const };
   },
 });
@@ -467,6 +478,8 @@ export const addChecklistItem = mutation({
       transactionId: deal._id,
       itemId: generateId(),
       title: cleanItemTitle(args.title),
+      // Only a line a deal starts with can stand for its closing (lib/deals closingLine).
+      closing: false,
       dueDate: args.dueDate === undefined ? undefined : cleanDay(args.dueDate),
       completed: false,
       order: at,
@@ -500,13 +513,19 @@ export const updateChecklistItem = mutation({
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
-    const { item } = await ownedItem(ctx, org._id, args.transactionId, args.itemId);
+    const { deal, items, item } = await ownedItem(ctx, org._id, args.transactionId, args.itemId);
     if (args.clearDueDate && args.dueDate !== undefined) throw new Error("Cannot set and clear the same field");
+    const title = args.title === undefined ? item.title : cleanItemTitle(args.title);
+    const dueDate = args.clearDueDate ? undefined : args.dueDate === undefined ? item.dueDate : cleanDay(args.dueDate);
     await ctx.db.patch(item._id, {
-      ...(args.title === undefined ? {} : { title: cleanItemTitle(args.title) }),
-      ...(args.dueDate === undefined ? {} : { dueDate: cleanDay(args.dueDate) }),
+      ...(args.title === undefined ? {} : { title }),
+      ...(args.dueDate === undefined ? {} : { dueDate }),
       ...(args.clearDueDate ? { dueDate: undefined } : {}),
     });
+    // The closing line's own date, where the deal has a closing date, is shown nowhere: letting it go says nothing.
+    const unseen = deal.closingDate !== undefined && closingLine(items) === item;
+    const line = unseen ? null : dateChangeLine(`Date for “${title}”`, item.dueDate, dueDate);
+    if (line) await addToTimeline(ctx, deal, "item_date", line);
   },
 });
 
@@ -536,7 +555,10 @@ export const shiftDeadlines = mutation({
     const { org } = await getWritableOrg(ctx);
     const deal = await ownedDeal(ctx, org._id, args.transactionId);
     const days = args.shiftDays;
-    const items = await checklistOf(ctx, deal._id);
+    // The closing line's own date, where the deal has a closing date, is shown nowhere and is not an open date: left alone.
+    const all = await checklistOf(ctx, deal._id);
+    const unseen = deal.closingDate === undefined ? undefined : closingLine(all);
+    const items = all.filter((item) => item !== unseen);
     const problem = shiftProblem(items, days);
     if (problem) throw new ConvexError(problem);
 
@@ -583,7 +605,7 @@ async function toRow(ctx: QueryCtx, deal: Doc<"transactions">, today: string): P
     contactId: deal.contactId,
     contactName,
     contactGone,
-    ...dealProgress(deal.status, await checklistOf(ctx, deal._id), today),
+    ...dealProgress(deal.status, withClosingDate(await checklistOf(ctx, deal._id), deal.closingDate), today),
   };
 }
 
@@ -669,14 +691,22 @@ export const openItemDates = query({
       await Promise.all(
         ids.map(async (id) => {
           const deal = await findDeal(ctx, org._id, id);
-          return [id, deal && isOpenDeal(deal.status) ? { propertyAddress: deal.propertyAddress, contactName: (await clientOf(ctx, deal)).contactName } : null] as const;
+          if (!deal || !isOpenDeal(deal.status)) return [id, null] as const;
+          // Where the deal has a closing date, that is listed (openClosings) and its closing line's own date is not. Which
+          // line that is, is read from the deal's checklist (lib/deals closingLine), only for a deal with a line here
+          // that could be it.
+          const unseen =
+            deal.closingDate !== undefined && result.page.some((item) => item.transactionId === id && mayBeClosingLine(item))
+              ? closingLine(await checklistOf(ctx, id))?._id
+              : undefined;
+          return [id, { shown: { propertyAddress: deal.propertyAddress, contactName: (await clientOf(ctx, deal)).contactName }, unseen }] as const;
         }),
       ),
     );
     const page = result.page.flatMap((item) => {
       const deal = open.get(item.transactionId);
-      if (!deal || item.dueDate === undefined) return [];
-      return [{ _id: item._id, itemId: item.itemId, title: item.title, transactionId: item.transactionId, day: utcDay(item.dueDate), ...deal }];
+      if (!deal || item.dueDate === undefined || item._id === deal.unseen) return [];
+      return [{ _id: item._id, itemId: item.itemId, title: item.title, transactionId: item.transactionId, day: utcDay(item.dueDate), ...deal.shown }];
     });
     return { ...result, page };
   },
@@ -817,11 +847,18 @@ export const get = query({
     if (!deal) return null;
 
     const items = await checklistOf(ctx, deal._id);
+    const line = closingLine(items);
     const newest = await ctx.db
       .query("transactionTimelineEvents")
       .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
       .order("desc")
       .take(TIMELINE_SHOWN + 1);
+    // When it was closed: the newest move to closed among the lines read above. None there (or a deal closed before
+    // moves were kept), and the page says the closing date as before.
+    const closedAt =
+      deal.status === "closed"
+        ? newest.find((event) => event.action === "status_change" && / to closed$/.test(event.details ?? ""))?.timestamp
+        : undefined;
 
     return {
       ...deal,
@@ -831,9 +868,12 @@ export const get = query({
       overdueCount: undefined,
       // The server's own note of which date it last gave notice of (dealNotices.ts).
       told: undefined,
+      closedAt,
       checklist: items.map((row) => ({
         id: row.itemId,
         title: row.title,
+        // Shows and changes the deal's closing date; its own date, if an older deal has one, is only said once.
+        closing: row === line,
         dueDate: row.dueDate,
         completed: row.completed,
         completedAt: row.completedAt,

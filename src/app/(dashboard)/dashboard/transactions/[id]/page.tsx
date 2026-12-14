@@ -4,6 +4,7 @@ import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from "convex/server";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
@@ -23,12 +24,14 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { closingWords, dayOf, daysUntil, dealPrice, notDone, timelineLine } from "@/lib/deal-words";
+import { CLOSING_CROSSED, closingWords, dayOf, daysUntil, dealDate, dealPrice, notDone, timelineLine } from "@/lib/deal-words";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { DEAL_LIMITS, DEAL_TYPE_WORDS, dealProgress, isOpenDeal } from "../../../../../../convex/lib/deals";
 
 type Deal = NonNullable<FunctionReturnType<typeof api.transactions.get>>;
+/** How many checklist dates after the closing date are named; the rest are counted. */
+const AFTER_CLOSING_NAMED = 3;
 const CARD = "rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]";
 
 export default function DealPage({ params }: { params: Promise<{ id: string }> }) {
@@ -48,6 +51,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   // Open when set; `by` is how far the closing date has just moved, when that is why.
   const [moving, setMoving] = useState<{ by?: number } | null>(null);
   const [unsaved, report] = useUnsaved();
+  const update = useMutation(api.transactions.update);
   // Deleted from this page, its words go with it, as was asked.
   const lost = deal === null && deleting ? [] : Object.entries(unsaved);
   const leaveWarning = useLeaveWarning(
@@ -104,8 +108,37 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
 
   const open = isOpenDeal(deal.status);
   const closing = closingWords(deal, today);
-  const progress = dealProgress(deal.status, deal.checklist, today);
+  // The closing line shows the deal's closing date: one date, which either place changes. A date of its own, which only
+  // a deal made before could have, is said on that line (`ownDate`) and used nowhere else. With no closing date, that
+  // date is the only one there is: the line shows and changes it as its own, and offers it as the closing date.
+  const items = deal.checklist.map(({ dueDate, ...item }) => {
+    if (!item.closing) return { ...item, dueDate };
+    if (deal.closingDate === undefined && dueDate !== undefined) return { ...item, closing: false, dueDate, ownDate: dueDate };
+    return { ...item, dueDate: deal.closingDate, ownDate: dueDate !== undefined && dueDate !== deal.closingDate ? dueDate : undefined };
+  });
+  const others = items.filter((item) => !item.closing);
+  const progress = dealProgress(deal.status, items, today);
   const before = deal.closingDate;
+  /** Offers to move the other open dates when the closing date moved. */
+  const offerMove = (from: number | undefined, to: number | undefined) => {
+    const by = from === undefined || to === undefined ? 0 : daysUntil(dayOf(from), to);
+    if (by !== 0 && others.some((item) => !item.completed && item.dueDate !== undefined)) setMoving({ by });
+  };
+  /** The closing date changed on its checklist line: as from the details, over `from`, what the line showed when typing began. */
+  async function saveClosing(to: number | undefined, from: number | undefined) {
+    const answer = await update({
+      id: dealId,
+      ...(to === undefined ? { clearFields: ["closingDate" as const] } : { closingDate: to }),
+      expected: { closingDate: from ?? null },
+    });
+    if (!answer.ok) throw new ConvexError(CLOSING_CROSSED);
+    offerMove(from, to);
+  }
+  // Said, never refused: a checklist date after the closing may be right.
+  const afterClosing =
+    open && before !== undefined
+      ? others.flatMap(({ title, completed, dueDate }) => (!completed && dueDate !== undefined && dueDate > before ? [{ title, dueDate }] : []))
+      : [];
 
   return (
     <div className="mx-auto max-w-6xl space-y-8">
@@ -132,8 +165,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
                 onSaved={(_id, after, changed = true) => {
                   closeDetails();
                   toast.success(changed ? "Saved." : "Nothing was changed.");
-                  const by = before === undefined || after === undefined ? 0 : daysUntil(dayOf(before), after);
-                  if (by !== 0 && deal.checklist.some((item) => !item.completed && item.dueDate !== undefined)) setMoving({ by });
+                  offerMove(before, after);
                 }}
               />
             </section>
@@ -149,6 +181,16 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
                 {closing.text}
                 {closing.passed && access ? ". Change it, or close or cancel the deal." : ""}
               </p>
+              {afterClosing.length > 0 ? (
+                <p className="text-sm text-warning">
+                  {afterClosing.length === 1 ? "1 checklist date is" : `${afterClosing.length} checklist dates are`} after the closing date:{" "}
+                  {afterClosing
+                    .slice(0, AFTER_CLOSING_NAMED)
+                    .map((item) => `“${item.title}” (${dealDate(item.dueDate)})`)
+                    .join(", ")}
+                  {afterClosing.length > AFTER_CLOSING_NAMED ? `, and ${afterClosing.length - AFTER_CLOSING_NAMED} more` : ""}.
+                </p>
+              ) : null}
               {access ? (
                 <Button type="button" variant="outline" onClick={() => setEditing(true)}>
                   Change the details
@@ -177,7 +219,8 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
             <TabsContent value="checklist" keepMounted className="pt-5">
               <DealChecklist
                 dealId={deal._id}
-                items={deal.checklist}
+                items={items}
+                onClosingDate={saveClosing}
                 open={open}
                 today={today}
                 canEdit={access}
@@ -234,7 +277,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
         </div>
       </div>
 
-      {moving ? <MoveDatesDialog dealId={deal._id} items={deal.checklist} movedBy={moving.by} onClose={() => setMoving(null)} /> : null}
+      {moving ? <MoveDatesDialog dealId={deal._id} items={others} movedBy={moving.by} onClose={() => setMoving(null)} /> : null}
       {leaveWarning}
     </div>
   );

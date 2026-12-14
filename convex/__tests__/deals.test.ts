@@ -198,7 +198,7 @@ describe("a deal's details", () => {
     const id = await s.deal();
     await s.a.mutation(api.transactions.updateStatus, { id, status: "pending" });
     await s.a.mutation(api.transactions.updateStatus, { id, status: "pending" });
-    expect((await detail(s, id)).timeline.map((e) => e.details)).toEqual(["Deal created", "Status changed from active to pending"]);
+    expect((await detail(s, id)).timeline.map((e) => e.details)).toEqual(["Deal created", "Status changed from active to under contract"]);
   });
 });
 
@@ -686,5 +686,189 @@ describe("every refusal carries its words as data, the only way they reach the s
     expect(await said(add())).toBe(DEAL_MESSAGES.documentsFull);
     await s.a.mutation(api.transactions.remove, { id });
     expect(await said(add())).toBe(DEAL_MESSAGES.notFound);
+  });
+});
+
+describe("what a new person met on a deal", () => {
+  it("starts a deal already under contract when asked, and says so in its timeline; never closed from the start", async () => {
+    const s = await setup();
+    const id = await s.a.mutation(api.transactions.create, { contactId: s.dana, propertyAddress: "2 B St", type: "buyer", status: "pending" });
+    const deal = await detail(s, id);
+    expect(deal.status).toBe("pending");
+    expect(deal.timeline.map((e) => e.details)).toEqual(["Deal created, already under contract"]);
+    expect((await detail(s, await s.deal())).status).toBe("active");
+    await expect(
+      s.a.mutation(api.transactions.create, { contactId: s.dana, propertyAddress: "3 C St", type: "buyer", status: "closed" as "pending" }),
+    ).rejects.toThrow();
+  });
+
+  it("marks the closing line of a new deal, and only that one; a line added later never is", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    await s.a.mutation(api.transactions.addChecklistItem, { transactionId: id, title: "Attend closing" });
+    const rows = await s.t.run((ctx) => ctx.db.query("transactionChecklistItems").withIndex("by_transactionId", (q) => q.eq("transactionId", id)).collect());
+    expect(rows.filter((row) => row.closing).map((row) => row.title)).toEqual(["Attend closing"]);
+    expect(rows.every((row) => row.closing !== undefined)).toBe(true);
+    const lines = (await detail(s, id)).checklist;
+    expect(lines.filter((line) => line.closing)).toHaveLength(1);
+    expect(lines.findIndex((line) => line.closing)).toBe(19);
+    // Removed, there is no closing line, though another has its words.
+    await s.a.mutation(api.transactions.removeChecklistItem, { transactionId: id, itemId: lines[19].id });
+    expect((await detail(s, id)).checklist.some((line) => line.closing)).toBe(false);
+  });
+
+  it("on a deal made before lines were marked, the first line titled “Attend closing” is the closing line", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    await s.t.run(async (ctx) => {
+      for (const row of await ctx.db.query("transactionChecklistItems").withIndex("by_transactionId", (q) => q.eq("transactionId", id)).collect()) {
+        await ctx.db.replace(row._id, { ...row, closing: undefined });
+      }
+    });
+    const lines = (await detail(s, id)).checklist;
+    expect(lines.filter((line) => line.closing).map((line) => line.title)).toEqual(["Attend closing"]);
+  });
+
+  it("puts each change of a date in the timeline, in plain words, and nothing for the same day or a new name", async () => {
+    const s = await setup();
+    const id = await s.deal("1 A St", { closingDate: day("2027-01-18") });
+    const lines = async () => (await detail(s, id)).timeline.map((e) => e.details).slice(1);
+    await s.a.mutation(api.transactions.update, { id, closingDate: day("2027-03-01") });
+    await s.a.mutation(api.transactions.update, { id, closingDate: day("2027-03-01"), price: 5 });
+    await s.a.mutation(api.transactions.update, { id, clearFields: ["closingDate"] });
+    await s.a.mutation(api.transactions.update, { id, closingDate: day("2027-04-02") });
+    const item = (await detail(s, id)).checklist[2];
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: item.id, dueDate: day("2027-01-04") });
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: item.id, title: "Open escrow early" });
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: item.id, dueDate: day("2027-01-06") });
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: item.id, dueDate: day("2027-01-06") });
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: item.id, clearDueDate: true });
+    expect(await lines()).toEqual([
+      "Closing date changed from Jan 18, 2027 to Mar 1, 2027",
+      "Closing date removed (it was Mar 1, 2027)",
+      "Closing date set: Apr 2, 2027",
+      "Date for “Open escrow” set: Jan 4, 2027",
+      "Date for “Open escrow early” changed from Jan 4, 2027 to Jan 6, 2027",
+      "Date for “Open escrow early” removed (it was Jan 6, 2027)",
+    ]);
+    // Refused because it was changed somewhere else: nothing changed, nothing said.
+    await s.a.mutation(api.transactions.update, { id, closingDate: day("2027-05-01"), expected: { closingDate: day("2027-01-01") } });
+    expect(await lines()).toHaveLength(6);
+  });
+
+  it("says when a closed deal was closed, from its timeline; a reopened one has no such day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
+      const s = await setup();
+      const id = await s.deal();
+      expect((await detail(s, id)).closedAt).toBeUndefined();
+      await s.a.mutation(api.transactions.updateStatus, { id, status: "pending" });
+      vi.setSystemTime(new Date("2026-12-15T16:00:00Z"));
+      await s.a.mutation(api.transactions.updateStatus, { id, status: "closed" });
+      expect((await detail(s, id)).closedAt).toBe(Date.parse("2026-12-15T16:00:00Z"));
+      await s.a.mutation(api.transactions.updateStatus, { id, status: "pending" });
+      expect((await detail(s, id)).closedAt).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the list calls late what the deal's page does: the closing line by the deal's closing date, never by an old date of its own", async () => {
+    const s = await setup();
+    // An older deal: its "Attend closing" had a date of its own, long gone by; its closing date is still ahead.
+    const older = await s.t.run(async (ctx) => {
+      const id = await ctx.db.insert("transactions", { organizationId: s.orgA, contactId: s.dana, propertyAddress: "9 Old Rd", type: "buyer", status: "active", closingDate: day("2026-12-20"), createdAt: 1 });
+      await ctx.db.insert("transactionChecklistItems", { organizationId: s.orgA, transactionId: id, itemId: "x", title: "Attend closing", dueDate: day("2026-12-01"), completed: false, order: 0 });
+      return id;
+    });
+    // A new deal whose closing date has gone by: its closing line is late, on the list as on the page.
+    const passed = await s.deal("2 B St", { closingDate: day("2026-12-05") });
+    const rows = (await page(s, { status: "active" })).page;
+    expect(rows.find((row) => row._id === older)).toMatchObject({ late: 0, nextDue: day("2026-12-20") });
+    expect(rows.find((row) => row._id === passed)).toMatchObject({ late: 1 });
+  });
+
+  it("leaves a closing line's own date out of the dates of every deal: the deal's closing date is there instead", async () => {
+    const s = await setup();
+    const id = await s.deal("1 A St", { closingDate: day("2026-12-20") });
+    const lines = (await detail(s, id)).checklist;
+    await s.t.run(async (ctx) => {
+      const rows = await ctx.db.query("transactionChecklistItems").withIndex("by_transactionId", (q) => q.eq("transactionId", id)).collect();
+      for (const row of rows) {
+        if (row.closing) await ctx.db.patch(row._id, { dueDate: day("2026-12-16") });
+        if (row.title === "Open escrow") await ctx.db.patch(row._id, { dueDate: day("2026-12-12") });
+      }
+      // An older deal, its lines not marked: its "Attend closing" is its closing line, and it has a closing date.
+      const older = await ctx.db.insert("transactions", { organizationId: s.orgA, contactId: s.dana, propertyAddress: "9 Old Rd", type: "buyer", status: "active", closingDate: day("2026-12-20"), createdAt: 1 });
+      await ctx.db.insert("transactionChecklistItems", { organizationId: s.orgA, transactionId: older, itemId: "x", title: "Attend closing", dueDate: day("2026-12-17"), completed: false, order: 0 });
+    });
+    expect(lines.some((line) => line.closing)).toBe(true);
+    const dates = await s.a.query(api.transactions.openItemDates, { from: "2026-12-01", to: "2026-12-31", paginationOpts: { numItems: 50, cursor: null } });
+    expect(dates.page.map((row) => `${row.day} ${row.title}`)).toEqual(["2026-12-12 Open escrow"]);
+    expect((await s.a.query(api.transactions.openClosings, { from: "2026-12-01", to: "2026-12-31" })).closings.map((one) => one.day)).toEqual(["2026-12-20", "2026-12-20"]);
+  });
+});
+
+describe("one rule for the closing line, on the page, the list, the Dates view and the timeline", () => {
+  type Line = [itemId: string, title: string, due: string | undefined, order: number];
+  /** A deal made before lines were marked: no line has `closing`. */
+  const older = (s: Setup, lines: Line[], closingDate?: number) =>
+    s.t.run(async (ctx) => {
+      const id = await ctx.db.insert("transactions", { organizationId: s.orgA, contactId: s.dana, propertyAddress: "9 Old Rd", type: "buyer", status: "active", closingDate, createdAt: 1 });
+      for (const [itemId, title, due, order] of lines) {
+        await ctx.db.insert("transactionChecklistItems", { organizationId: s.orgA, transactionId: id, itemId, title, dueDate: due === undefined ? undefined : day(due), completed: false, order });
+      }
+      return id;
+    });
+  const dates = async (s: Setup) =>
+    (await s.a.query(api.transactions.openItemDates, { from: "2026-12-01", to: "2026-12-31", paginationOpts: { numItems: 50, cursor: null } })).page.map(
+      (row) => `${row.day} ${row.title}`,
+    );
+  const row = async (s: Setup, id: Id<"transactions">) => (await page(s, { status: "active" })).page.find((one) => one._id === id);
+
+  it("an older deal keeps its closing line when an item is added to it", async () => {
+    const s = await setup();
+    const id = await older(s, [["x", "Attend closing", "2026-12-01", 0]], day("2026-12-20"));
+    await s.a.mutation(api.transactions.addChecklistItem, { transactionId: id, title: "Radon test", dueDate: day("2026-12-15") });
+    expect((await detail(s, id)).checklist.filter((line) => line.closing).map((line) => line.title)).toEqual(["Attend closing"]);
+    expect(await dates(s)).toEqual(["2026-12-15 Radon test"]);
+    expect(await row(s, id)).toMatchObject({ late: 0, nextDue: day("2026-12-15") });
+  });
+
+  it("with no closing date, the closing line's own date is the only date there is, and counts everywhere", async () => {
+    const s = await setup();
+    const id = await older(s, [["x", "Attend closing", "2026-12-05", 0]]);
+    expect((await detail(s, id)).checklist).toMatchObject([{ title: "Attend closing", closing: true, dueDate: day("2026-12-05") }]);
+    expect(await dates(s)).toEqual(["2026-12-05 Attend closing"]);
+    expect(await row(s, id)).toMatchObject({ late: 1, nextDue: day("2026-12-05") });
+  });
+
+  it("of two lines titled “Attend closing” on an older deal, the first in the checklist's order is the closing line", async () => {
+    const s = await setup();
+    // Kept in another order than the checklist's.
+    const id = await older(s, [["second", "Attend closing", "2026-12-14", 1], ["first", "Attend closing", "2026-12-12", 0]], day("2026-12-20"));
+    expect((await detail(s, id)).checklist.map((line) => [line.id, line.closing])).toEqual([["first", true], ["second", false]]);
+    expect(await dates(s)).toEqual(["2026-12-14 Attend closing"]);
+  });
+
+  it("letting the closing line's own date go says nothing in the timeline where it was not shown; with no closing date it is an ordinary date", async () => {
+    const s = await setup();
+    const id = await older(s, [["x", "Attend closing", "2026-12-16", 0]], day("2026-12-20"));
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: "x", clearDueDate: true });
+    expect((await detail(s, id)).timeline).toEqual([]);
+    const none = await older(s, [["y", "Attend closing", "2026-12-16", 0]]);
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: none, itemId: "y", clearDueDate: true });
+    expect((await detail(s, none)).timeline.map((e) => e.details)).toEqual(["Date for “Attend closing” removed (it was Dec 16, 2026)"]);
+  });
+
+  it("moving the open dates leaves alone a closing line's own date that is not shown", async () => {
+    const s = await setup();
+    const id = await older(s, [["x", "Attend closing", "2026-12-16", 0], ["w", "Walkthrough", "2026-12-12", 1]], day("2026-12-20"));
+    await s.a.mutation(api.transactions.shiftDeadlines, { transactionId: id, shiftDays: 2 });
+    expect((await detail(s, id)).checklist.map((line) => [line.title, line.dueDate])).toEqual([
+      ["Attend closing", day("2026-12-16")],
+      ["Walkthrough", day("2026-12-14")],
+    ]);
   });
 });

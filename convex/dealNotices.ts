@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { findDeal, isDealGone } from "./lib/dealRecords";
-import { CHECKLIST_MAX, isOpenDeal, movedDay } from "./lib/deals";
+import { CHECKLIST_MAX, closingLine, isOpenDeal, movedDay } from "./lib/deals";
 import { utcDay } from "./lib/openHouseVisits";
 
 /**
@@ -191,9 +191,14 @@ async function tellItems(
     const list = await ctx.db.query("transactionChecklistItems").withIndex("by_transactionId", (q) => q.eq("transactionId", transactionId)).take(CHECKLIST_MAX);
     // One past the most a list is read to (only a list longer than it may be has any) is told of all the same.
     const past = items.filter((item) => item.transactionId === transactionId && !list.some((one) => one._id === item._id));
+    // Where the deal has a closing date, the closing line's own date (an older deal's) is not shown on the deal, so it is
+    // told of nowhere: the closing date has notices of its own. With none, it is the only date there is, and is told of.
+    const closing = deal.closingDate === undefined ? undefined : closingLine(list);
     const together = [...list, ...past]
+      .filter((item) => item._id !== closing?._id)
       .filter((item) => item.organizationId === organizationId && !item.completed && isOwed(item.told, item.dueDate) && utcDay(item.dueDate) === utcDay(dueDate))
       .sort((a, b) => a.order - b.order);
+    if (together.length === 0) continue;
     if (!(await raise(itemNotice(together.map((item) => item.title), dueDate, deal.propertyAddress, day)))) return false;
     for (const item of together) if (item.dueDate !== undefined) await ctx.db.patch(item._id, { told: { date: item.dueDate, on: day } });
   }
