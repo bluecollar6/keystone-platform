@@ -1,3 +1,4 @@
+import type { FunctionReturnType } from "convex/server";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -154,7 +155,11 @@ describe("a deal document's record", () => {
     const seen: string[] = [];
     let cursor: string | null = null;
     for (;;) {
-      const page = await s.a.query(api.documents.history, { transactionId: s.deal, documentId: s.doc, paginationOpts: { numItems: 5, cursor } });
+      const page: FunctionReturnType<typeof api.documents.history> = await s.a.query(api.documents.history, {
+        transactionId: s.deal,
+        documentId: s.doc,
+        paginationOpts: { numItems: 5, cursor },
+      });
       seen.push(...page.page.map((row) => row.action));
       if (page.isDone) break;
       cursor = page.continueCursor;
