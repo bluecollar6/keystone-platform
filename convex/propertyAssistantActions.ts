@@ -624,7 +624,7 @@ export async function ask(
     });
   } catch (error) {
     if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
-      await alert(ctx, "The assistant's Anthropic API key was rejected. Replace it in the backend settings.");
+      await alert(ctx, "The property assistant could not run: our key for it was refused. This is ours to fix, not yours.");
       return { ok: false, message: "The assistant's API key was rejected. It needs to be replaced in the backend settings." };
     }
     if (error instanceof Anthropic.RateLimitError) {
@@ -632,7 +632,8 @@ export async function ask(
     }
     if (error instanceof Anthropic.BadRequestError) {
       logger.error("Anthropic rejected the request", { message: error.message });
-      await alert(ctx, `The assistant's request was rejected by Anthropic: ${error.message}`);
+      // The provider's own words stay in the log above; the notice is for the agent.
+      await alert(ctx, "The property assistant could not run: the service it uses refused the request. This is ours to fix, not yours.");
       return { ok: false, message: "The assistant could not process that. Nothing was charged." };
     }
     if (error instanceof Anthropic.APIError) {
