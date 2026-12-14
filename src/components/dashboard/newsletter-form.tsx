@@ -71,13 +71,29 @@ const CHANGED_MEANWHILE =
 const KEEP = "They are still here: save them as a new newsletter";
 const SECOND_EMAIL = "If you send that one to the same people, they get a second email.";
 const ELSEWHERE: Record<"deleted" | Exclude<Newsletter["status"], "draft">, string> = {
-  deleted: "This newsletter was deleted somewhere else. What you wrote is still here: save it as a new newsletter to keep it.",
+  deleted:
+    "This newsletter is not here any more. It may have been deleted somewhere else. What you wrote is still here: save it as a new newsletter to keep it.",
   sending: `This newsletter is being sent from somewhere else, without your changes. ${KEEP} to keep them. ${SECOND_EMAIL}`,
   sent: `This newsletter was sent somewhere else without your changes. ${KEEP} to keep them. ${SECOND_EMAIL}`,
   scheduled: `This newsletter was scheduled somewhere else without your changes. ${KEEP}, or take the scheduled one back first to change it.`,
   failed:
     "Someone tried to send this newsletter from somewhere else, and it was not sent. Your changes are still here: save them as a new newsletter to keep them.",
 };
+
+const OTHER_WORKSPACE =
+  "Another workspace is open now, so this newsletter cannot be saved here. What you wrote is still here. In the tab where you changed workspace, go back to the one you wrote this in: saving then comes on again by itself.";
+
+/** Why a save that names people one by one was refused, in words that say what to do; null when that is not why. */
+function namedProblem(cause: unknown): string | null {
+  const said = serverMessage(cause, "");
+  if (said.startsWith("Some of those people are not in your contacts")) {
+    return "Someone chosen for this newsletter is no longer in your contacts. Choose who gets it again, then save.";
+  }
+  return said.endsWith("asked not to get emails, so they cannot be added.") ? `${said} Choose who gets it again, then save.` : null;
+}
+/** The same where the server does not say why (a live one does not). */
+const MAYBE_NAMED =
+  "The newsletter could not be saved. Someone chosen for it may no longer be in your contacts, or may have asked not to get emails. Choose who gets it again, then save.";
 
 /** What is missing from the choice of who gets it, or null. */
 const whoProblem = (who: Who): string | null =>
@@ -94,9 +110,21 @@ const whoProblem = (who: Who): string | null =>
  *
  * `newsletter`: undefined for a new one, null when it is not there. One deleted, sent or scheduled somewhere else while
  * it was open here keeps the form as long as there are words in it that were not saved, to save as a new draft (which
- * sends nothing); with none, `otherwise` is shown: what its page says of one that is not a draft.
+ * sends nothing); with none, `otherwise` is shown: what its page says of one that is not a draft. One only scheduled can
+ * be taken back instead.
+ *
+ * `elsewhere`: another workspace is open than the one this was opened in. Nothing is saved then, since it would land
+ * there.
  */
-export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: Newsletter | null; otherwise?: ReactNode }) {
+export function NewsletterForm({
+  newsletter: given,
+  otherwise,
+  elsewhere = false,
+}: {
+  newsletter?: Newsletter | null;
+  otherwise?: ReactNode;
+  elsewhere?: boolean;
+}) {
   const router = useRouter();
   const [madeId, setMadeId] = useState<Id<"newsletters"> | null>(null);
   const madeNow = useAuthedQuery(api.newsletters.get, madeId ? { id: madeId } : "skip") as Newsletter | null | undefined;
@@ -115,6 +143,7 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
   const create = useMutation(api.newsletters.create);
   const update = useMutation(api.newsletters.update);
   const schedule = useMutation(api.newsletters.schedule);
+  const unschedule = useMutation(api.newsletters.unschedule);
   const remove = useMutation(api.newsletters.remove);
   const sender = useAuthedQuery(api.newsletters.sender, {}) as Sender | undefined;
   const tagList = useAuthedQuery(api.tags.list, {}) as { tags: Array<{ name: string; count: number }>; complete: boolean } | undefined;
@@ -123,7 +152,7 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
   const [form, setForm] = useState<Copy>(() => copyOf(given));
   // What was tried: saving needs less than sending, so it marks less.
   const [tried, setTried] = useState<"save" | "send" | null>(null);
-  const [busy, setBusy] = useState<"saving" | "counting" | "sending" | "deleting" | null>(null);
+  const [busy, setBusy] = useState<"saving" | "counting" | "sending" | "deleting" | "taking" | null>(null);
   const [error, setError] = useState("");
   const [later, setLater] = useState(false);
   const [date, setDate] = useState("");
@@ -164,7 +193,7 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
   // the screen until it has loaded, and nothing can be typed or saved in it. One that is no longer a draft has only its
   // own page to show it.
   const [opening, setOpening] = useState(false);
-  const leaving = (opening || became !== null) && madeId !== null && !changed && busy === null;
+  const leaving = (opening || became !== null) && madeId !== null && !changed && busy === null && !elsewhere;
   useEffect(() => {
     if (leaving) router.push(`${NEWSLETTERS}/${madeId}`);
   }, [leaving, madeId, router]);
@@ -175,7 +204,7 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
   // Work that ends with "leaving" never lets go: this page stays on the screen until the next one has loaded. While the
   // question is open only its own button does anything.
   const once = async (work: () => Promise<"leaving" | void>, answering = false) => {
-    if (working.current || off || (asking !== null && !answering)) return;
+    if (working.current || off || elsewhere || (asking !== null && !answering)) return;
     working.current = true;
     let end: "leaving" | void = undefined;
     try {
@@ -253,11 +282,14 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
     ...(form.who.filter ? { recipientFilter: form.who.filter } : {}),
     ...(form.who.filter === "tags" ? { recipientTags: form.who.tags } : {}),
   };
-  // The people chosen one by one, which cannot be changed here: only a new newsletter has to be told who they are.
+  // The people chosen one by one, which cannot be changed here.
   const named = form.who.filter === "manual" ? { recipientContactIds: form.who.people } : {};
+  // Only one that does not have them has to be told who they are: they are checked again each time, and one who asked to
+  // stop since would have the whole save refused.
+  const naming = form.who.filter === "manual" && (!newsletter || JSON.stringify(newsletter.recipientContactIds ?? []) !== JSON.stringify(form.who.people));
   const counted = useAuthedQuery(
     api.newsletters.getRecipientCount,
-    problems.who
+    problems.who || elsewhere
       ? "skip"
       : { ...choice, ...named },
   ) as Count | undefined;
@@ -272,8 +304,9 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
   async function save(): Promise<{ version: string; since: boolean }> {
     const sent = { ...form, name: form.name.trim(), subject: form.subject.trim() };
     const words = { name: sent.name, subject: sent.subject, body: sent.body };
-    if (newsletter) await update({ id: newsletter._id, ...words, ...choice, basedOn: newsletterVersion(newsletter) });
-    else setMadeId(await create({ ...words, ...choice, ...named }));
+    const to = { ...choice, ...(naming ? named : {}) };
+    if (newsletter) await update({ id: newsletter._id, ...words, ...to, basedOn: newsletterVersion(newsletter) });
+    else setMadeId(await create({ ...words, ...to }));
     const kept = (now: Copy): Copy => ({
       ...now,
       name: now.name === form.name ? sent.name : now.name,
@@ -282,7 +315,7 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
     setLoaded(sent);
     setForm(kept);
     // As the server now has it: the tags stay saved while another choice is made.
-    return { version: newsletter ? newsletterVersion({ ...newsletter, ...words, ...choice }) : "", since: !same(kept(latest.current), sent) };
+    return { version: newsletter ? newsletterVersion({ ...newsletter, ...words, ...to }) : "", since: !same(kept(latest.current), sent) };
   }
 
   async function submit() {
@@ -302,9 +335,26 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
       if (!own && !since) setOpening(true);
     } catch (cause) {
       // A draft that was sent or deleted meanwhile: the form says that itself, and what to do with the words.
-      if (!newsletter || !notDraft.current) setError(serverMessage(cause, "The newsletter could not be saved. Try again."));
+      if (!newsletter || !notDraft.current) {
+        setError((naming ? namedProblem(cause) : null) ?? serverMessage(cause, naming ? MAYBE_NAMED : "The newsletter could not be saved. Try again."));
+      }
     }
     setBusy(null);
+  }
+
+  /** One scheduled somewhere else is a draft again: the form goes on with it, and with what was typed here. */
+  async function takeBack(id: Id<"newsletters">) {
+    setError("");
+    setBusy("taking");
+    try {
+      await unschedule({ id });
+      toast.success("Taken back. It is a draft again and will not be sent until you send it.");
+    } catch {
+      // Not the server's words, which say to reload: that would lose what was typed.
+      setError("It was not taken back. It may have started sending already. What you wrote is still here.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   // Why it cannot be sent at all now; what is missing from the form is said in the form when Send is pressed.
@@ -407,7 +457,17 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
   const confirm = asking === "delete" ? null : asking;
   const people = confirm ? peopleLabel(confirm.count) : "";
   // Why the buttons are off while something is under way.
-  const underWay = busy === "saving" ? "Saving what is on this page. One moment." : busy === "counting" ? "Counting who gets it. One moment." : null;
+  const underWay =
+    busy === "saving"
+      ? "Saving what is on this page. One moment."
+      : busy === "counting"
+        ? "Counting who gets it. One moment."
+        : busy === "taking"
+          ? "Taking it back. One moment."
+          : null;
+  const whyOff = elsewhere ? "newsletter-elsewhere" : !underWay ? undefined : own ? "newsletter-send-note" : busy === "taking" ? "newsletter-take-note" : undefined;
+  // Scheduled somewhere else, with words here that are not in it: it can be taken back without leaving the form.
+  const waiting = became === "scheduled" && changed && record ? record._id : null;
 
   if (away) return otherwise;
 
@@ -421,13 +481,31 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
         Back to newsletters
       </Link>
       <div>
-        <h1 className="text-2xl text-primary">{given === undefined ? "New newsletter" : "Edit newsletter"}</h1>
+        <h1 className="text-2xl text-primary">{given === undefined || madeId !== null ? "New newsletter" : "Edit newsletter"}</h1>
         <p className="mt-1 text-sm text-muted-foreground">One email to many of your contacts. Each person gets their own copy and cannot see who else got it.</p>
       </div>
       <NewsletterNotice sender={sender} canEdit />
-      {became && changed ? (
+      {elsewhere ? (
+        <p id="newsletter-elsewhere" role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
+          {OTHER_WORKSPACE}
+        </p>
+      ) : became && changed ? (
+        <div className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
+          <p role="status">{ELSEWHERE[became]}</p>
+          {waiting ? (
+            <Button type="button" variant="outline" size="sm" className="mt-3" disabled={busy !== null} onClick={() => void once(() => takeBack(waiting))}>
+              {busy === "taking" ? "Taking it back…" : "Take it back"}
+            </Button>
+          ) : null}
+          {waiting && busy === "taking" ? (
+            <p id="newsletter-take-note" role="status" className="mt-2">
+              {underWay}
+            </p>
+          ) : null}
+        </div>
+      ) : given !== undefined && madeId !== null && changed ? (
         <p role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
-          {ELSEWHERE[became]}
+          What is here is now a new draft, separate from the newsletter you opened. Save and go on to open it on its own page.
         </p>
       ) : null}
       {clash ? (
@@ -523,7 +601,7 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
             </div>
           ) : null}
           <p id="newsletter-who-count" role="status" className="text-sm text-muted-foreground">
-            {problems.who
+            {problems.who || elsewhere
               ? ""
               : counted
                 ? `${[`${peopleLabel(counted)} can get it now.`, sharingLine(counted.sharing)].filter(Boolean).join(" ")} People without an email address, who asked not to get emails, or whose address bounced are left out.`
@@ -545,8 +623,16 @@ export function NewsletterForm({ newsletter: given, otherwise }: { newsletter?: 
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" variant={own ? "outline" : "default"} disabled={off} aria-describedby={own && underWay ? "newsletter-send-note" : undefined}>
-          {busy === "saving" || (off && !own) ? "Saving…" : became ? "Save as a new newsletter" : clash ? "Save mine over it" : own ? "Save draft" : "Save and go on"}
+        <Button type="submit" variant={own ? "outline" : "default"} disabled={off || elsewhere} aria-describedby={whyOff}>
+          {busy === "saving" || (off && !own && busy !== "taking")
+            ? "Saving…"
+            : became && !elsewhere
+              ? "Save as a new newsletter"
+              : clash
+                ? "Save mine over it"
+                : own || (elsewhere && given !== undefined)
+                  ? "Save draft"
+                  : "Save and go on"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
           {changed ? "Not saved yet." : ""}

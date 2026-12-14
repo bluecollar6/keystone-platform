@@ -3,14 +3,17 @@
 import { useState } from "react";
 import Link from "next/link";
 import { NEWSLETTERS, NewsletterForm } from "@/components/dashboard/newsletter-form";
+import { useAnotherWorkspaceOpen } from "@/hooks/use-another-workspace";
 import { useEditAccess } from "@/hooks/use-edit-access";
 
 export default function NewNewsletterPage() {
   const now = useEditAccess();
   // Once open, the form stays while the sign-in is being checked again: nothing typed in it is saved yet.
+  // Nor does another workspace opened meanwhile take it away, whatever they may do there.
+  const elsewhere = useAnotherWorkspaceOpen("new");
   const [known, setKnown] = useState(now);
-  if (now !== undefined && now !== known) setKnown(now);
-  const access = now ?? known;
+  if (now !== undefined && now !== known && !elsewhere) setKnown(now);
+  const access = elsewhere ? known : (now ?? known);
   if (access === undefined) {
     return (
       <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
@@ -28,5 +31,5 @@ export default function NewNewsletterPage() {
       </div>
     );
   }
-  return <NewsletterForm />;
+  return <NewsletterForm elsewhere={elsewhere} />;
 }

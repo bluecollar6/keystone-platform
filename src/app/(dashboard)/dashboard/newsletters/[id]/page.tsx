@@ -7,6 +7,7 @@ import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { NEWSLETTERS, NewsletterForm, sameNewsletter, type Newsletter } from "@/components/dashboard/newsletter-form";
 import { NewsletterStanding } from "@/components/dashboard/newsletter-standing";
+import { useAnotherWorkspaceOpen } from "@/hooks/use-another-workspace";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 
@@ -18,7 +19,9 @@ export default function NewsletterPage({ params }: { params: Promise<{ id: strin
   const [known, setKnown] = useState({ id, newsletter: newsletterNow, access: accessNow, writing: false });
   const before = known.id === id ? known : undefined;
   const newsletter = newsletterNow === undefined ? before?.newsletter : newsletterNow;
-  const access = accessNow ?? before?.access;
+  // What they may do in another workspace opened meanwhile says nothing about this one, nor takes the form away.
+  const elsewhere = useAnotherWorkspaceOpen(id);
+  const access = elsewhere ? before?.access : (accessNow ?? before?.access);
   // Opened as a draft, it stays the form's: if it is sent or deleted somewhere else, only the form knows of words not
   // saved yet. With none, the form shows what this page says of it.
   const writing = access === true && (newsletter?.status === "draft" || before?.writing === true);
@@ -44,5 +47,5 @@ export default function NewsletterPage({ params }: { params: Promise<{ id: strin
     ) : (
       <NewsletterStanding key={id} newsletter={newsletter} canEdit={access} />
     );
-  return writing ? <NewsletterForm key={id} newsletter={newsletter} otherwise={standing} /> : standing;
+  return writing ? <NewsletterForm key={id} newsletter={newsletter} otherwise={standing} elsewhere={elsewhere} /> : standing;
 }
