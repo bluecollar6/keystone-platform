@@ -336,11 +336,10 @@ export function DealDocuments({
             </NativeSelect>
           </div>
           {box("sign", "Signing page (optional)", "If it still has to be signed, paste the link from your signing service.")}
-          {again ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              The file you sent earlier is no longer here, so it is being sent again.
-            </p>
-          ) : null}
+          {/* In the page from the start and empty, so that what comes into it is read out. */}
+          <p id="document-again" role="status" className="text-sm text-muted-foreground empty:hidden">
+            {again ? "The file you sent earlier is no longer here, so it is being sent again." : null}
+          </p>
           <div className="flex flex-wrap gap-3">
             <Button type="submit" disabled={busy}>
               {form.way === "file" ? (busy ? "Uploading…" : "Upload file") : busy ? "Saving…" : "Save link"}

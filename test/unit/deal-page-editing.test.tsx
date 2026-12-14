@@ -1011,6 +1011,93 @@ describe("typed and not saved", () => {
     expect(screen.getByRole("textbox", { name: "Checklist" })).toHaveValue("New item: Radon test\nNew name for “Order survey”: Order boundary survey");
   });
 
+  it("a checklist date not saved is asked about and can be copied: refused, typed and not left, partly typed, emptied", async () => {
+    const SENDING = "What you changed on this deal is still being saved. If you leave now, you may not see whether it worked.";
+    const LOST = "What you typed on this deal and did not save is lost if you leave now.";
+    const change = await open();
+    const dateBox = () => screen.getByLabelText(/^Date for Order/) as HTMLInputElement;
+    const says = (words: string) => {
+      fireEvent.click(screen.getByRole("link", { name: "Back to deals", hidden: true }));
+      const ask = screen.getByRole("alertdialog", { name: "Leave with changes not saved?" });
+      expect(ask).toHaveTextContent(words);
+      click("Stay here", within(ask));
+    };
+    state.held = [];
+    // On its way: still being saved.
+    fireEvent.change(dateBox(), { target: { value: "2027-01-09" } });
+    await act(async () => void fireEvent.blur(dateBox()));
+    says(SENDING);
+    // Refused, and left in its box: lost if they leave.
+    await act(async () => state.held!.shift()!(refusedLive("No.")));
+    expect(dateBox()).toHaveValue("2027-01-09");
+    expect(closing()).toBe(true);
+    says(LOST);
+    // Sending it is as it always was: one save, of that date.
+    expect(state.calls.filter((call) => call.name === "transactions:updateChecklistItem")).toHaveLength(1);
+    // Lost access: the date is there to be copied.
+    state.role = "assistant";
+    await change(base());
+    expect(screen.getByRole("textbox", { name: "Checklist" })).toHaveValue("New date for “Order survey”: Jan 9, 2027");
+    // Kept for when the right comes back, out of everyone's reach meanwhile: not seen, not reached by keyboard or reader.
+    expect(dateBox()).not.toBeVisible();
+    expect(dateBox().closest("[hidden]")).toHaveAttribute("inert");
+    expect(screen.queryByRole("textbox", { name: /^Date for/ })).toBeNull();
+    expect(screen.getByText("Jan 5, 2027")).toBeVisible();
+    state.role = "owner";
+    await change(base());
+    fireEvent.keyDown(dateBox(), { key: "Escape" });
+    expect(closing()).toBe(false);
+    // Typed and not left yet; emptied; partly typed.
+    fireEvent.change(dateBox(), { target: { value: "2027-02-01" } });
+    expect(closing()).toBe(true);
+    fireEvent.change(dateBox(), { target: { value: "" } });
+    state.role = "assistant";
+    await change(base());
+    expect(screen.getByRole("textbox", { name: "Checklist" })).toHaveValue("New date for “Order survey”: (emptied)");
+    state.role = "owner";
+    await change(base());
+    fireEvent.keyDown(dateBox(), { key: "Escape" });
+    Object.defineProperty(dateBox(), "validity", { configurable: true, value: { badInput: true, valid: false } });
+    fireEvent.change(dateBox(), { target: { value: "" } });
+    state.role = "assistant";
+    await change(base());
+    expect(screen.getByRole("textbox", { name: "Checklist" })).toHaveValue("New date for “Order survey”: (partly typed)");
+    expect(state.calls.filter((call) => call.name === "transactions:updateChecklistItem")).toHaveLength(1);
+  });
+
+  it("a date not saved on an item removed somewhere else goes with the item", async () => {
+    const change = await open();
+    state.held = [];
+    const dateBox = () => screen.getByLabelText(/^Date for Order/) as HTMLInputElement;
+    fireEvent.change(dateBox(), { target: { value: "2027-01-09" } });
+    await act(async () => void fireEvent.blur(dateBox()));
+    await act(async () => state.held!.shift()!(refusedLive("No.")));
+    expect(closing()).toBe(true);
+    await change({ ...base(), checklist: base().checklist.filter((item) => item.id !== "b") });
+    expect(screen.queryByText(/was removed somewhere else/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(closing()).toBe(false);
+  });
+
+  it("with no deal, or no right to change it, what is on its way is said to be lost, as the boxes say", async () => {
+    const LOST = "What you typed on this deal and did not save is lost if you leave now.";
+    const change = await open();
+    state.held = [];
+    click("Order survey");
+    set("Checklist item name", "Order boundary survey");
+    await act(async () => void fireEvent.keyDown(screen.getByLabelText("Checklist item name"), { key: "Enter" }));
+    state.role = "assistant";
+    await change(base());
+    expect(screen.getByRole("alert")).toHaveTextContent("What you typed is not saved");
+    fireEvent.click(screen.getByRole("link", { name: "Back to deals" }));
+    expect(screen.getByRole("alertdialog", { name: "Leave with changes not saved?" })).toHaveTextContent(LOST);
+    click("Stay here", within(screen.getByRole("alertdialog")));
+    state.role = "owner";
+    await change(null);
+    fireEvent.click(screen.getByRole("link", { name: "Back to deals" }));
+    expect(screen.getByRole("alertdialog", { name: "Leave with changes not saved?" })).toHaveTextContent(LOST);
+  });
+
   it("what is only on its way is said to be still being saved, not lost; once it is saved nothing is asked", async () => {
     const SENDING = "What you changed on this deal is still being saved. If you leave now, you may not see whether it worked.";
     const LOST = "What you typed on this deal and did not save is lost if you leave now.";
@@ -1300,12 +1387,16 @@ describe("documents, notes and timeline", () => {
       return new Promise((done) => gates.push(() => done({ ok: true, json: async () => ({ storageId }) })));
     });
     const notThere = { ok: false, message: "The file did not upload. Check your connection and try again." };
+    // In the page and empty from the start, so that what comes into it is read out.
+    const again = () => document.getElementById("document-again");
     const sign = () => screen.getByLabelText("Signing page (optional)");
     const uploads = () => state.calls.filter((call) => call.name === "documents:addFile").map((call) => call.args.storageId);
     await open();
     tab(/Documents/);
     click("Upload a file");
     chooseFile(pdf());
+    expect(again()).toHaveAttribute("role", "status");
+    expect(again()).toHaveTextContent(/^$/);
     // Arrived while the signing page is no link: it waits for the next press.
     await act(async () => click("Upload file"));
     fireEvent.change(sign(), { target: { value: "not a link" } });
@@ -1316,7 +1407,7 @@ describe("documents, notes and timeline", () => {
     state.keptNext = [notThere];
     await act(async () => click("Upload file"));
     await waitFor(() => expect(gates).toHaveLength(1));
-    expect(screen.getByText("The file you sent earlier is no longer here, so it is being sent again.")).toHaveAttribute("role", "status");
+    expect(again()).toHaveTextContent(/^The file you sent earlier is no longer here, so it is being sent again\.$/);
     expect(screen.queryByText(notThere.message)).toBeNull();
     await act(async () => gates.shift()!());
     await waitFor(() => expect(screen.queryByRole("form", { name: "Upload a document" })).toBeNull());
@@ -1336,6 +1427,7 @@ describe("documents, notes and timeline", () => {
     await waitFor(() => expect(screen.getByText(notThere.message)).toBeInTheDocument());
     expect(fetched).toHaveBeenCalledTimes(4);
     expect(screen.queryByText(/being sent again/)).toBeNull();
+    expect(again()).toBeInTheDocument();
   });
 
   it("keeps a file as ever when it could not be noted", async () => {

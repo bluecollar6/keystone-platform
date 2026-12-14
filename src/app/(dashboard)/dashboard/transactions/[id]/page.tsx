@@ -53,7 +53,8 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   const leaveWarning = useLeaveWarning(
     lost.length > 0,
     leavingSays(
-      lost.map(([, one]) => one),
+      // With no deal, or no right to change it, nothing on its way will be saved: it is lost, as the boxes say.
+      lost.map(([, one]) => (deal === null || access === false ? { ...one, sending: false } : one)),
       "What you typed on this deal and did not save is lost if you leave now.",
       "What you changed on this deal is still being saved. If you leave now, you may not see whether it worked.",
     ),

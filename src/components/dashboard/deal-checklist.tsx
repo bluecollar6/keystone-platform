@@ -76,8 +76,10 @@ export function DealChecklist({
   const [removing, setRemoving] = useState<ChecklistItem | null>(null);
   const full = items.length >= CHECKLIST_MAX;
   // Names being changed, by item: kept here, so one whose item is removed somewhere else is not lost with it.
+  // And dates, under the item's id and DATE_PART. A date goes with its item: there is nothing left to put it on.
   const [names, reportName] = useUnsaved();
-  const orphans = Object.entries(names).filter(([id]) => !items.some((item) => item.id === id));
+  const kept = Object.entries(names).filter(([part]) => !part.endsWith(DATE_PART) || items.some((item) => `${item.id}${DATE_PART}` === part));
+  const orphans = kept.filter(([part]) => !part.endsWith(DATE_PART) && !items.some((item) => item.id === part));
   useReportUnsaved(
     onUnsaved,
     "checklist",
@@ -85,10 +87,10 @@ export function DealChecklist({
     unsavedLines([
       ...adding.filter((one) => one.title !== title).map((one): [string, string] => ["New item", one.title]),
       ["New item", title],
-      ...Object.values(names).map((one): [string, string] => [`New name for “${one.label}”`, one.words]),
+      ...kept.map(([part, one]): [string, string] => [`New ${part.endsWith(DATE_PART) ? "date" : "name"} for “${one.label}”`, one.words]),
     ]),
-    // All of it sent already: nothing in the box, nothing refused, no name open.
-    !title.trim() && adding.every((one) => !one.refused) && Object.values(names).every((one) => one.sending),
+    // All of it sent already: nothing in the box, nothing refused, no name or date open.
+    !title.trim() && adding.every((one) => !one.refused) && kept.every(([, one]) => one.sending),
   );
 
   async function addItem(event: FormEvent) {
@@ -395,22 +397,26 @@ function Item({
       ) : dueToday ? (
         <span className="inline-flex h-6 items-center rounded-md bg-warning-container px-2 text-xs font-medium text-warning">Today</span>
       ) : null}
+      {/* Kept, only hidden, without the right to change it: a date typed there is still there to be copied. */}
+      <ItemDate
+        id={item.id}
+        title={shown}
+        dueDate={item.dueDate}
+        hidden={!canEdit}
+        onSave={(dueDate) => save(dueDate === undefined ? { clearDueDate: true } : { dueDate })}
+        onUnsaved={(words, sending) => onUnsaved(`${item.id}${DATE_PART}`, item.title, words, sending)}
+      />
       {canEdit ? (
-        <>
-          <ItemDate
-            id={item.id}
-            title={shown}
-            dueDate={item.dueDate}
-            onSave={(dueDate) => save(dueDate === undefined ? { clearDueDate: true } : { dueDate })}
-          />
-          <div className="flex items-center">{children(shown)}</div>
-        </>
+        <div className="flex items-center">{children(shown)}</div>
       ) : item.dueDate !== undefined ? (
         <span className="text-sm text-muted-foreground">{dealDate(item.dueDate)}</span>
       ) : null}
     </li>
   );
 }
+
+/** The part under which an item's date not saved is told, after the item's id. */
+const DATE_PART = " date";
 
 /**
  * An item's date. Saved when the agent leaves the box, so a date half typed, or a box emptied on the way to another
@@ -420,12 +426,17 @@ function ItemDate({
   id,
   title,
   dueDate,
+  hidden,
   onSave,
+  onUnsaved,
 }: {
   id: string;
   title: string;
   dueDate: number | undefined;
+  hidden: boolean;
   onSave: (dueDate: number | undefined) => Promise<boolean>;
+  /** Only told: what is typed, and whether it is only on its way. It changes nothing of what is sent, or when. */
+  onUnsaved: (words: string, sending: boolean) => void;
 }) {
   const saved = dueDate === undefined ? "" : dayOf(dueDate);
   // What is typed and not saved yet; null shows the saved date.
@@ -441,10 +452,22 @@ function ItemDate({
     typing.current = typed !== null;
   }, [typed]);
 
-  function change(next: string | null) {
+  // A date only partly typed: the box says nothing of it but "".
+  const [partly, setPartly] = useState(false);
+  function change(next: string | null, part = false) {
     setRefused(false);
     setTyped(next);
+    setPartly(part);
   }
+  const inWords = (date: string) => (date ? dealDate(Date.parse(date)) : "(emptied)");
+  const words = typed === null ? (sent === null ? "" : inWords(sent)) : partly ? "(partly typed)" : typed === shown ? "" : inWords(typed);
+  const report = useRef(onUnsaved);
+  useEffect(() => {
+    report.current = onUnsaved;
+  });
+  useEffect(() => {
+    report.current(words, typed === null && sent !== null);
+  }, [words, typed, sent]);
 
   async function leave(box: HTMLInputElement) {
     // "badInput" is a date only partly typed: put the last one back.
@@ -467,7 +490,8 @@ function ItemDate({
   }
 
   return (
-    <div className={refused ? "w-full sm:w-auto sm:max-w-64" : undefined}>
+    // Hidden and inert: out of reach of the keyboard and of screen readers.
+    <div className={refused ? "w-full sm:w-auto sm:max-w-64" : undefined} hidden={hidden} inert={hidden}>
       <Input
         type="date"
         aria-label={`Date for ${title}`}
@@ -477,7 +501,7 @@ function ItemDate({
         min="2000-01-01"
         max="2100-12-31"
         value={typed ?? shown}
-        onChange={(event) => change(event.target.value)}
+        onChange={(event) => change(event.target.value, event.target.validity.badInput)}
         onBlur={(event) => void leave(event.currentTarget)}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
