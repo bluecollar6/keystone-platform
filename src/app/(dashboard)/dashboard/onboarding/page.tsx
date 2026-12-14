@@ -736,18 +736,29 @@ export default function OnboardingPage() {
     }));
   }, []);
 
-  // Sign-up already asked for a name and phone on some setups: do not ask twice.
-  const knownName = user?.fullName ?? "";
-  const knownPhone = user?.primaryPhoneNumber?.phoneNumber ?? "";
+  // What is already known about them, so a late answer never wipes it: their own record first (once their workspace
+  // exists it is waited for, so the sign-in service's never gets there before it), else what sign-up asked. A record
+  // holding the workspace's name as theirs (an old fault) is not their name.
+  const me = useQuery(api.users.getCurrent, convexOrg ? {} : "skip");
+  const ready = userLoaded && convexOrg !== undefined && (convexOrg === null || me !== undefined);
+  const ownName = me?.name?.trim() && me.name.trim() !== convexOrg?.name?.trim() ? me.name.trim() : "";
+  const knownName = ownName || user?.fullName || "";
+  const knownPhone = me?.phone?.trim() || user?.primaryPhoneNumber?.phoneNumber || "";
+  const knownLicense = me?.licenseNumber?.trim() ?? "";
+  const knownBrokerage = me?.brokerageName?.trim() ?? "";
   useEffect(() => {
-    if (!knownName && !knownPhone) return;
+    if (!ready) return;
+    if (!knownName && !knownPhone && !knownLicense && !knownBrokerage) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setFormData((prev) => ({
       ...prev,
       agentName: prev.agentName ?? knownName,
       phone: prev.phone ?? knownPhone,
+      // What the workspace holds (filled in on load) comes first; their record only fills what it left empty.
+      ...(knownLicense && !prev.licenseNumber ? { licenseNumber: knownLicense } : {}),
+      ...(knownBrokerage && !prev.brokerage ? { brokerage: knownBrokerage } : {}),
     }));
-  }, [knownName, knownPhone]);
+  }, [ready, knownName, knownPhone, knownLicense, knownBrokerage]);
 
   const ensureClerkOrg = async (orgName: string) => {
     if (clerkOrg) return;
@@ -769,6 +780,8 @@ export default function OnboardingPage() {
       const stepKey = STEPS[currentStep].key;
       switch (stepKey) {
         case "welcome": {
+          // Not before what is known about them is in the form: the answer would save blanks over it, for good.
+          if (!ready) return;
           const name = (formData.agentName ?? "").trim();
           if (!name) {
             updateField("nameError", "Enter your name to continue.");
@@ -863,7 +876,7 @@ export default function OnboardingPage() {
         await markComplete({});
       }
     } catch {
-      // Non-fatal — guard only blocks on missing Convex row, not completion.
+      // Non-fatal for leaving: the dashboard guard sends the owner back here until the welcome question is answered.
     }
     router.push("/dashboard");
   };
@@ -970,12 +983,14 @@ export default function OnboardingPage() {
           )}
           <Button
             onClick={handleNext}
-            disabled={busy}
+            disabled={busy || (STEPS[currentStep].key === "welcome" && !ready)}
             size={oldOnboarding ? "default" : "lg"}
             className={oldOnboarding ? undefined : "w-full"}
           >
             {busy
               ? "Saving..."
+              : STEPS[currentStep].key === "welcome" && !ready
+                ? "Getting your details…"
               : currentStep === STEPS.length - 1
                 ? oldOnboarding
                   ? "Finish Setup"

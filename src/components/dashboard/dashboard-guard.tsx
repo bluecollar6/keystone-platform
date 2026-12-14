@@ -23,8 +23,8 @@ const SETTLE_MS = 10_000;
  * rendering until the org query resolves, then redirects to
  * /dashboard/onboarding when the Convex org row is missing so
  * `bootstrapFromIdentity` can run before any tenant query fires.
- * Onboarding completion is not enforced here — once a row exists,
- * the user has dashboard access.
+ * Once a row exists, the workspace's owner is sent to the welcome
+ * question until they have answered it; everyone else goes straight in.
  */
 export function DashboardGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -58,6 +58,8 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
   const choosing = needsOnboarding && Boolean(userId) && !orgId && startsNew !== userId;
   // Onboarding sets up the owner's own workspace: someone who joined another's goes straight in.
   const notTheirs = onboardingActive && Boolean(org?.ownerId && userId && org.ownerId !== userId);
+  // The owner has not answered the welcome question (only answering sets the date): every page sends them to it.
+  const owesWelcome = Boolean(org && userId && org.ownerId === userId && org.onboardingCompletedAt === undefined);
 
   // Just opened one: the server still answers "no workspace" until it has the new sign-in, which takes a moment.
   // Waited for, but not for ever, since a workspace it has never heard of is set up by onboarding.
@@ -72,10 +74,12 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (needsOnboarding && !choosing && !settling && !onboardingActive) {
       router.replace(ONBOARDING_PATH);
+    } else if (owesWelcome && !onboardingActive) {
+      router.replace(ONBOARDING_PATH);
     } else if (notTheirs) {
       router.replace("/dashboard");
     }
-  }, [needsOnboarding, choosing, settling, onboardingActive, notTheirs, router]);
+  }, [needsOnboarding, choosing, settling, onboardingActive, notTheirs, owesWelcome, router]);
 
   if (choosing && !isLoading) {
     const startNew = () => {
@@ -89,7 +93,8 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
     settling ||
     isLoading ||
     (isAuthenticated && !orgResolved && !onboardingActive) ||
-    (needsOnboarding && !onboardingActive);
+    (needsOnboarding && !onboardingActive) ||
+    (owesWelcome && !onboardingActive);
   if (blocked) return <p role="status" className="p-6">Loading your workspace…</p>;
   if (!isAuthenticated) return <div role="alert" className="p-6">Your workspace session could not be verified. Sign out and sign in again; if this continues, check the Clerk integration on the backend.</div>;
 
