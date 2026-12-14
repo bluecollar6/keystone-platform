@@ -822,6 +822,17 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"]),
 
   // ─── Transaction Documents ─────────────────────────────────────────
+  // A deal document's file that has arrived in storage and is not kept yet (documents.noteUpload). One that is still
+  // not kept a day later is deleted (documents.clearUnkeptFiles), unless something uses it by then.
+  pendingDocumentFiles: defineTable({
+    organizationId: v.id("organizations"),
+    storageId: v.id("_storage"),
+    createdAt: v.number(),
+  })
+    .index("by_storageId", ["storageId"])
+    .index("by_organizationId", ["organizationId"])
+    .index("by_createdAt", ["createdAt"]),
+
   transactionDocuments: defineTable({
     organizationId: v.id("organizations"),
     transactionId: v.id("transactions"),

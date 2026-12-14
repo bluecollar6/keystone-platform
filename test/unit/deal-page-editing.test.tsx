@@ -35,6 +35,8 @@ const state = vi.hoisted(() => ({
   kept: { ok: true } as { ok: boolean; message?: string },
   /** What the server says to a save of the details or notes. */
   updated: { ok: true } as { ok: boolean; changed?: string[] },
+  /** Whether noting an upload fails. */
+  noteFails: false,
   calls: [] as { name: string; args: Record<string, unknown> }[],
   asked: [] as { name: string; args: unknown }[],
   push: vi.fn(),
@@ -49,6 +51,9 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(ref);
     state.calls.push({ name, args });
     if (state.failure) throw state.failure;
+    if (name === "documents:noteUpload" && state.noteFails) throw new Error("[Request ID: 1] Server Error");
+    // Answered at once: the tests that hold saves hold the ones a person waits for.
+    if (name === "documents:noteUpload") return null;
     if (state.held) await new Promise<void>((done, no) => state.held!.push((failure) => (failure ? no(failure) : done())));
     if (name === "documents:generateUploadUrl") return "https://upload.test/1";
     if (name === "documents:addFile") return state.kept;
@@ -81,7 +86,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
-  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, held: null, kept: { ok: true }, updated: { ok: true }, calls: [], asked: [] });
+  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, held: null, kept: { ok: true }, updated: { ok: true }, noteFails: false, calls: [], asked: [] });
 });
 
 const params = Promise.resolve({ id: "t1" });
@@ -1143,9 +1148,26 @@ describe("documents, notes and timeline", () => {
     chooseFile(file);
     click("Upload file");
     await waitFor(() => expect(last("documents:addFile")).toEqual({ transactionId: "t1", name: "Our offer", category: "contract", externalSignUrl: undefined, storageId: "s1" }));
+    // Noted as soon as it arrived, before it is kept: one never kept is cleared away.
+    expect(state.calls.map((call) => call.name).filter((name) => name.startsWith("documents:"))).toEqual([
+      "documents:generateUploadUrl", "documents:noteUpload", "documents:addFile",
+    ]);
+    expect(last("documents:noteUpload")).toEqual({ storageId: "s1" });
     expect(fetched).toHaveBeenCalledExactlyOnceWith("https://upload.test/1", { method: "POST", headers: { "Content-Type": "application/pdf" }, body: file });
     await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     expect(last("documents:create")).toBeUndefined();
+  });
+
+  it("keeps a file as ever when it could not be noted", async () => {
+    sent(stored);
+    await open();
+    tab(/Documents/);
+    click("Upload a file");
+    chooseFile(pdf());
+    state.noteFails = true;
+    click("Upload file");
+    await waitFor(() => expect(last("documents:addFile")).toMatchObject({ storageId: "s1" }));
+    expect(state.toast.error).not.toHaveBeenCalled();
   });
 
   it("sends nothing for a file that cannot be kept, and says why beside the box", async () => {

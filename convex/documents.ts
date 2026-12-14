@@ -1,5 +1,5 @@
-import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
-import { components } from "./_generated/api";
+import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
+import { components, internal } from "./_generated/api";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
@@ -11,6 +11,16 @@ import { alreadyAttached } from "./personalize";
 
 /** Uploaded files one person opens in a minute. */
 const FILES_OPENED_PER_MINUTE = 60;
+/** Files one person may put up for clearing away in an hour: more than anyone uploads by hand. */
+export const UPLOADS_NOTED_PER_HOUR = 60;
+/** Files of one workspace waiting to be kept at once; past that, more are not noted. */
+export const UPLOADS_WAITING_MAX = 500;
+/** How new a file must be to be noted: one that has just arrived, never an old one whose id has got out. */
+export const UPLOAD_FRESH_MS = 30 * MINUTE;
+/** How long a file that arrived may wait to be kept before it is cleared away. */
+export const UPLOAD_KEPT_WITHIN_MS = 24 * HOUR;
+/** Files looked at in one run of the clearing; then it runs again. */
+const CLEARED_PER_RUN = 100;
 
 /** The workspace's own document, on a deal that is still there. */
 async function ownedDocument(ctx: MutationCtx, organizationId: Id<"organizations">, id: Id<"transactionDocuments">) {
@@ -81,6 +91,7 @@ async function storedFile(ctx: QueryCtx | MutationCtx, doc: Doc<"transactionDocu
 
 const openLimits = new RateLimiter(components.rateLimiter, {
   openFile: { kind: "fixed window", rate: FILES_OPENED_PER_MINUTE, period: MINUTE },
+  noteUpload: { kind: "fixed window", rate: UPLOADS_NOTED_PER_HOUR, period: HOUR },
 });
 
 /**
@@ -160,6 +171,8 @@ export const addFile = mutation({
   handler: async (ctx, { storageId, ...args }) => {
     const { org } = await getWritableOrg(ctx);
     const refused = (message: string) => ({ ok: false as const, message });
+    // Kept or refused (and deleted), it no longer waits to be cleared away.
+    await unnote(ctx, storageId);
     const file = await ctx.db.system.get("_storage", storageId);
     if (!file) return refused(DEAL_MESSAGES.fileNotThere);
     if (await alreadyAttached(ctx, storageId)) return refused(DEAL_MESSAGES.fileInUse);
@@ -179,6 +192,59 @@ export const addFile = mutation({
     }
     await ctx.storage.delete(storageId);
     return refused(problem);
+  },
+});
+
+/** Whatever became of a noted file, it no longer waits. */
+async function unnote(ctx: MutationCtx, storageId: Id<"_storage">) {
+  const waiting = await ctx.db.query("pendingDocumentFiles").withIndex("by_storageId", (q) => q.eq("storageId", storageId)).first();
+  if (waiting) await ctx.db.delete(waiting._id);
+}
+
+/**
+ * Told by the browser as soon as a file has arrived, before addFile keeps it: one never kept (the tab was closed, the
+ * form canceled, another file chosen) is cleared away a day later. Says nothing either way, so it tells no one anything
+ * about a file. Only a file that has just arrived, attached to nothing and not a video (a video may be a property's
+ * reel, which cannot be looked up), and so many in an hour per person and in all per workspace.
+ */
+export const noteUpload = mutation({
+  args: { storageId: v.id("_storage") },
+  returns: v.null(),
+  handler: async (ctx, { storageId }) => {
+    const { org, identity } = await getWritableOrg(ctx);
+    const file = await ctx.db.system.get("_storage", storageId);
+    if (!file || file._creationTime < Date.now() - UPLOAD_FRESH_MS || /^video\//.test(file.contentType ?? "")) return null;
+    if (await alreadyAttached(ctx, storageId)) return null;
+    if (await ctx.db.query("pendingDocumentFiles").withIndex("by_storageId", (q) => q.eq("storageId", storageId)).first()) return null;
+    const waiting = await ctx.db.query("pendingDocumentFiles").withIndex("by_organizationId", (q) => q.eq("organizationId", org._id)).take(UPLOADS_WAITING_MAX);
+    if (waiting.length >= UPLOADS_WAITING_MAX) return null;
+    if (!(await openLimits.limit(ctx, "noteUpload", { key: `${org._id}:${identity.subject}` })).ok) return null;
+    await ctx.db.insert("pendingDocumentFiles", { organizationId: org._id, storageId, createdAt: Date.now() });
+    return null;
+  },
+});
+
+/**
+ * Clears away the files noted a day ago and never kept, oldest first, so many at a time. One that anything uses by
+ * then is left, and so is a video. NOT RUN BY ANYTHING: a job that deletes files is switched on by the owner. Then,
+ * in crons.ts: crons.hourly("clear-unkept-document-files", { minuteUTC: 20 }, internal.documents.clearUnkeptFiles, {});
+ */
+export const clearUnkeptFiles = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const due = await ctx.db
+      .query("pendingDocumentFiles")
+      .withIndex("by_createdAt", (q) => q.lt("createdAt", Date.now() - UPLOAD_KEPT_WITHIN_MS))
+      .take(CLEARED_PER_RUN);
+    for (const waiting of due) {
+      await ctx.db.delete(waiting._id);
+      const file = await ctx.db.system.get("_storage", waiting.storageId);
+      if (!file || /^video\//.test(file.contentType ?? "") || (await alreadyAttached(ctx, waiting.storageId))) continue;
+      await ctx.storage.delete(waiting.storageId);
+    }
+    if (due.length === CLEARED_PER_RUN) await ctx.scheduler.runAfter(0, internal.documents.clearUnkeptFiles, {});
+    return null;
   },
 });
 
@@ -234,8 +300,8 @@ export const listByTransaction = query({
 });
 
 /**
- * Where the browser sends a file, before addFile keeps it. If the browser is closed between the two, the file stays in
- * storage and belongs to nothing: nothing clears those away yet (the same for photos).
+ * Where the browser sends a file, before addFile keeps it. One that arrives is noted at once (noteUpload), so that it
+ * is cleared away if it is never kept. Photos, logos and headshots are not yet.
  */
 export const generateUploadUrl = mutation({
   args: {},

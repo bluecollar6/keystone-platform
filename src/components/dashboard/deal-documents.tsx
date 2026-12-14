@@ -95,6 +95,7 @@ export function DealDocuments({
   const create = useMutation(api.documents.create);
   const generateUploadUrl = useMutation(api.documents.generateUploadUrl);
   const addFile = useMutation(api.documents.addFile);
+  const noteUpload = useMutation(api.documents.noteUpload);
   const removeDocument = useMutation(api.documents.remove);
   const { busy, run } = useRun();
   const [removing, setRemoving] = useState<DealDocument | null>(null);
@@ -169,6 +170,11 @@ export function DealDocuments({
         setSending(true);
         const id = await generateUploadUrl({})
           .then((to) => send(to, file))
+          // Noted at once, so that it is cleared away if it is never kept. Not noted, it is still kept as ever.
+          .then(async (arrivedId) => {
+            if (arrivedId) await noteUpload({ storageId: arrivedId }).catch(() => undefined);
+            return arrivedId;
+          })
           .finally(() => setSending(false));
         arrived.current = id ? { file, id } : null;
       }
