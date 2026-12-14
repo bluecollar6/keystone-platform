@@ -30,6 +30,7 @@ type Row = FunctionReturnType<typeof api.blog.list>["page"][number];
 /** The most the server gives at a time. */
 const POSTS_SHOWN = 20;
 const day = (time: number) => new Date(time).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+const clock = (time: number) => new Date(time).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 export default function BlogPage() {
   const { isAuthenticated } = useConvexAuth();
@@ -38,6 +39,15 @@ export default function BlogPage() {
   const removePost = useMutation(api.blog.remove);
   const { busy, run } = useRun();
   const websiteOn = featureOn("agentWebsite");
+  // Days two or more listed posts were changed on: those show the time too, so they can be told apart.
+  const sharedDays = new Set<string>();
+  const seenDays = new Set<string>();
+  for (const post of posts.results) {
+    const on = day(post.savedAt);
+    if (seenDays.has(on)) sharedDays.add(on);
+    seenDays.add(on);
+  }
+  const changed = (time: number) => (sharedDays.has(day(time)) ? `${day(time)} at ${clock(time)}` : day(time));
 
   // The post as it was when Delete was pressed, and as it is now: it can change, or go, while the question is open.
   const [asking, setAsking] = useState<Row | null>(null);
@@ -109,10 +119,18 @@ export default function BlogPage() {
           {posts.results.map((post) => (
             <li key={post._id} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <h2 className="break-words font-display text-lg font-normal text-primary">{post.title}</h2>
+                <h2 className="break-words font-display text-lg font-normal text-primary">
+                  {access ? (
+                    <Link href={`${BLOG}/${post._id}`} className="inline-flex min-h-10 items-center hover:underline sm:min-h-0">
+                      {post.title}
+                    </Link>
+                  ) : (
+                    post.title
+                  )}
+                </h2>
                 <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <BlogStatus isPublished={post.isPublished} websiteOn={websiteOn} />
-                  Last changed {day(post.savedAt)}
+                  <span>Last changed {changed(post.savedAt)}</span>
                 </p>
               </div>
               {access ? (
@@ -125,7 +143,12 @@ export default function BlogPage() {
                     <Pencil className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
                     Edit
                   </Link>
-                  {post.isPublished ? null : (
+                  {post.isPublished ? (
+                    // Where Delete would be: only a draft can be deleted (blog.remove).
+                    <p className="self-center text-xs text-muted-foreground">
+                      {websiteOn ? "Take it off your website to delete it." : "Open it and press Back to draft to delete it."}
+                    </p>
+                  ) : (
                     <Button
                       size="sm"
                       variant="outline"

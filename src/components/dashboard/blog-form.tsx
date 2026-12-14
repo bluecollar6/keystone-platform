@@ -331,6 +331,7 @@ export function BlogForm({ post: given, made = false }: { post?: SavedPost | nul
               autoFocus={focusEditor}
               headings
               links
+              formattingShown
               ariaLabelledBy="post-text-label"
               ariaDescribedBy={problem?.at === "text" ? "post-text-help post-text-problem" : "post-text-help"}
             />
@@ -345,7 +346,12 @@ export function BlogForm({ post: given, made = false }: { post?: SavedPost | nul
           <div className="space-y-1.5">
             <p className="text-sm font-medium">Address on your website</p>
             <p className="break-all text-sm">/blog/{post.slug}</p>
-            <p className="text-xs text-muted-foreground">It stays the same now, so links to the post keep working.</p>
+            <p className="text-xs text-muted-foreground">
+              {/* Before websites open nobody can have linked to it: it is kept only while the post is ready (convex/blog.ts). */}
+              {websiteOn
+                ? "It stays the same now, so links to the post keep working."
+                : "It cannot be changed while the post is marked ready. Press Back to draft to change it."}
+            </p>
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -400,7 +406,7 @@ export function BlogForm({ post: given, made = false }: { post?: SavedPost | nul
           ) : null}
           {post.isPublished || post.slugFixed ? null : (
             <p className="text-sm text-muted-foreground">
-              Once this post is {websiteOn ? "on your website" : "marked ready"}, its address, /blog/{post.slug}, cannot be changed.
+              {websiteOn ? "Once this post is on your website" : "While this post is marked ready"}, its address, /blog/{post.slug}, cannot be changed.
             </p>
           )}
           <Button

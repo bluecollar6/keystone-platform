@@ -11,7 +11,18 @@ import { linkAddress } from "@/lib/link-address";
  * The box under the editor's buttons where a link's address is typed. It links the words that are selected, changes the
  * link the caret is in, or, with neither, puts the address itself in the text. Not a form of its own: it sits inside one.
  */
-export function LinkBox({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+export function LinkBox({
+  editor,
+  onClose,
+  sayChosen = false,
+  chosen = "",
+}: {
+  editor: Editor;
+  onClose: () => void;
+  /** Say what Add will link: the words chosen in the post now (`chosen`, kept up to date by the editor), or the address. */
+  sayChosen?: boolean;
+  chosen?: string;
+}) {
   const id = useId();
   const inLink = editor.isActive("link");
   const [typed, setTyped] = useState(() => (inLink ? String(editor.getAttributes("link").href ?? "").replace(/^mailto:/i, "") : ""));
@@ -33,6 +44,11 @@ export function LinkBox({ editor, onClose }: { editor: Editor; onClose: () => vo
 
   return (
     <div role="group" aria-label="Link" className="space-y-3 rounded-md border border-border bg-paper p-3">
+      {sayChosen && !inLink ? (
+        <p className="break-words text-sm">
+          {chosen ? `The words to link: “${chosen}”` : "No words are chosen, so the address itself goes in as the link."}
+        </p>
+      ) : null}
       <div className="space-y-1.5">
         <Label htmlFor={id}>Where the link goes</Label>
         <Input

@@ -444,7 +444,8 @@ it("while the website is not open a post is marked ready, and the screen never s
   state.post = draft;
   const view = await show(edit());
   expect(screen.getByText(NOT_OPEN)).toBeTruthy();
-  expect(screen.getByText("Once this post is marked ready, its address, /blog/spring-market, cannot be changed.")).toBeTruthy();
+  // Kept only while it is ready, until websites open (blog-address-words.test.tsx).
+  expect(screen.getByText("While this post is marked ready, its address, /blog/spring-market, cannot be changed.")).toBeTruthy();
   await press("Mark as ready");
   expect(state.calls).toEqual([{ name: "blog:publish", args: { id: "p1", savedAt: 100 } }]);
   state.post = { ...up, savedAt: 300 };

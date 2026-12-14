@@ -28,8 +28,13 @@ const LIST_PAGE_ROWS = 20;
 const savedAtOf = (post: Doc<"blogPosts">) => post.updatedAt ?? post.createdAt;
 /** The moment of this save, always later than the one before it. */
 const nextSave = (post: Doc<"blogPosts">) => Math.max(Date.now(), savedAtOf(post) + 1);
-/** Once a post has been on the website its address is kept: people may have linked to it. */
-const addressFixed = (post: Doc<"blogPosts">) => post.isPublished || post.publishedAt !== undefined;
+/**
+ * Once people could have linked to a post its address is kept: once agent websites are open and the post has been on
+ * one. Before they open nobody can have, so a ready post keeps its address only while it is ready (Back to draft frees
+ * it); a post marked ready before they open keeps its address from the moment they do.
+ */
+const linkedTo = (post: Doc<"blogPosts">) => AGENT_WEBSITES.open && post.publishedAt !== undefined;
+const addressFixed = (post: Doc<"blogPosts">) => post.isPublished || linkedTo(post);
 
 /** The workspace's posts, newest first, without their text. Everyone in the workspace may see them, drafts too. */
 export const list = query({
@@ -274,9 +279,9 @@ export const publish = mutation({
     // Only what the person has seen goes up.
     if (savedAtOf(post) !== args.savedAt) throw new ConvexError(POST_CHANGED);
     const { title, content } = checkPost({ title: post.title, content: post.content, published: true });
-    // Drafts kept before addresses were checked may share one, or have one that is not an address: it is tidied now, as
-    // nobody can have linked to it yet.
-    const slug = post.publishedAt === undefined ? await typedSlug(ctx, org._id, post.slug, post._id) : post.slug;
+    // Drafts kept before addresses were checked may share one, or have one that is not an address, and one changed after
+    // Back to draft is checked too: it is tidied now, as nobody can have linked to it yet.
+    const slug = linkedTo(post) ? post.slug : await typedSlug(ctx, org._id, post.slug, post._id);
     const updatedAt = nextSave(post);
     await ctx.db.patch(post._id, { title, content, slug, isPublished: true, publishedAt: post.publishedAt ?? Date.now(), updatedAt });
     return { savedAt: updatedAt };

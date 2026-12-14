@@ -1,15 +1,56 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
+import { useEditor, useEditorState, EditorContent, Extension } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { LinkBox } from "@/components/shared/link-box";
 import { Button } from "@/components/ui/button";
 import { Bold, Heading2, Italic, Link2, List, ListOrdered } from "lucide-react";
 
 /** A toolbar button: 40 px to tap on a phone, as small as before from a wider screen up; marked while it is on. */
-const tool = (on: boolean | undefined) => `size-10 sm:size-7${on ? " bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""}`;
+const marked = (on: boolean | undefined) => (on ? " bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : "");
+const tool = (on: boolean | undefined) => `size-10 sm:size-7${marked(on)}`;
+/** The same button with its word beside the icon: as tall, as wide as its word. */
+const wordTool = (on: boolean | undefined) => `h-10 gap-1.5 px-2.5 text-xs sm:h-7${marked(on)}`;
+
+/** The box as it always was. `prose` styles nothing (no typography plugin is installed), so lists and links look plain. */
+const PLAIN_LOOK = "prose prose-sm max-w-none";
+/** Headings, lists, links and paragraph gaps drawn as what they are, with the design's own tokens. */
+const SHOWN_LOOK = [
+  "max-w-none [&_p+p]:mt-3 [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3",
+  "[&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5",
+  "[&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2]:font-display [&_h2]:text-lg [&_h2]:text-primary [&_h2:first-child]:mt-0",
+  "[&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2 [&_strong]:font-semibold",
+].join(" ");
+
+/**
+ * The words chosen for a link, kept marked in the post while the link box has the focus (the browser's own selection is
+ * not shown then). Set with a transaction's meta: a range to mark, or null to clear.
+ */
+const chosenKey = new PluginKey<DecorationSet>("chosenWords");
+const ChosenWords = Extension.create({
+  name: "chosenWords",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DecorationSet>({
+        key: chosenKey,
+        state: {
+          init: () => DecorationSet.empty,
+          apply(tr, set) {
+            const range = tr.getMeta(chosenKey) as { from: number; to: number } | null | undefined;
+            if (range === null) return DecorationSet.empty;
+            if (range) return DecorationSet.create(tr.doc, [Decoration.inline(range.from, range.to, { class: "rounded-sm bg-gold-wash", "data-chosen": "" })]);
+            return set.map(tr.mapping, tr.doc);
+          },
+        },
+        props: { decorations: (state) => chosenKey.getState(state) },
+      }),
+    ];
+  },
+});
 
 export interface RichTextEditorProps {
   content: string;
@@ -27,6 +68,11 @@ export interface RichTextEditorProps {
   /** Also show a Heading button, and a Link button. Off unless asked for: emails do without them. */
   headings?: boolean;
   links?: boolean;
+  /**
+   * Draw headings, lists and links as what they are, put each button's word beside its icon, and have the link box say
+   * what it will link. Only the blog asks for it for now; for every screen, make the default true.
+   */
+  formattingShown?: boolean;
 }
 
 export function RichTextEditor({
@@ -40,6 +86,7 @@ export function RichTextEditor({
   onReady,
   headings = false,
   links = false,
+  formattingShown = false,
 }: RichTextEditorProps) {
   /** The link the caret was in when the link box was opened ("" for none), or null while it is closed. */
   const [linkBoxFor, setLinkBoxFor] = useState<string | null>(null);
@@ -48,6 +95,7 @@ export function RichTextEditor({
       StarterKit.configure({ link: false }),
       // With the Link button a link carries its address only, as a post is kept, so opening a saved one changes nothing.
       Link.configure({ openOnClick: false, ...(links ? { HTMLAttributes: { target: null, rel: null } } : {}) }),
+      ...(formattingShown ? [ChosenWords] : []),
     ],
     content,
     autofocus: autoFocus ? "end" : false,
@@ -63,7 +111,7 @@ export function RichTextEditor({
         ...(ariaLabelledBy ? { "aria-labelledby": ariaLabelledBy } : {}),
         ...(ariaDescribedBy ? { "aria-describedby": ariaDescribedBy } : {}),
         class:
-          "prose prose-sm max-w-none min-h-[200px] rounded-md border border-input bg-card px-3 py-2.5 text-sm transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20",
+          `${formattingShown ? SHOWN_LOOK : PLAIN_LOOK} min-h-[200px] rounded-md border border-input bg-card px-3 py-2.5 text-sm transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20`,
       },
     },
   });
@@ -77,10 +125,34 @@ export function RichTextEditor({
       orderedList: editor?.isActive("orderedList") ?? false,
       heading: editor?.isActive("heading") ?? false,
       link: editor?.isActive("link") ? String(editor.getAttributes("link").href ?? "") : "",
+      // The words chosen now, so the link box and its mark follow them (only where they are shown).
+      chosen: formattingShown && editor && !editor.state.selection.empty ? [editor.state.selection.from, editor.state.selection.to] : null,
     }),
   });
+  const chosenFrom = formatting?.chosen?.[0] ?? null;
+  const chosenTo = formatting?.chosen?.[1] ?? null;
   // Moving the caret to another link, or out of one, puts the box away: what it shows is no longer about that place.
   const linkBoxOpen = linkBoxFor !== null && linkBoxFor === (formatting?.link ?? "");
+
+  // The chosen words stay marked while the link box is open: the mark follows the words chosen now, and goes with the
+  // box (added, taken out, or put away) or when nothing is chosen.
+  useEffect(() => {
+    if (!editor || !formattingShown || editor.isDestroyed) return;
+    const range = linkBoxOpen && chosenFrom !== null && chosenTo !== null ? { from: chosenFrom, to: chosenTo } : null;
+    if (!range && (chosenKey.getState(editor.state)?.find().length ?? 0) === 0) return;
+    editor.view.dispatch(editor.state.tr.setMeta(chosenKey, range));
+  }, [editor, formattingShown, linkBoxOpen, chosenFrom, chosenTo]);
+  // Those words, as the link box says them.
+  const chosenWords = (() => {
+    if (!editor || chosenFrom === null || chosenTo === null) return "";
+    const words = editor.state.doc.textBetween(chosenFrom, chosenTo, " ").replace(/\s+/g, " ").trim();
+    return words.length > 80 ? `${words.slice(0, 79).trimEnd()}…` : words;
+  })();
+
+  // Each button's look, and its word beside the icon when asked for.
+  const look = (on: boolean | undefined) => (formattingShown ? wordTool(on) : tool(on));
+  const toolSize = formattingShown ? "sm" : "icon-sm";
+  const word = (text: string) => (formattingShown ? <span>{text}</span> : null);
 
   useEffect(() => {
     if (!editor || !onInsertReady) return;
@@ -132,56 +204,60 @@ export function RichTextEditor({
 
   return (
     <div className="space-y-2">
-      <div className="flex gap-1 rounded-md border border-border bg-muted/60 p-1">
+      <div className={`flex ${formattingShown ? "flex-wrap " : ""}gap-1 rounded-md border border-border bg-muted/60 p-1`}>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size={toolSize}
           onClick={() => editor.chain().focus().toggleBold().run()}
           aria-label="Bold"
           aria-pressed={formatting?.bold ?? false}
-          className={tool(formatting?.bold)}
+          className={look(formatting?.bold)}
         >
           <Bold className="h-4 w-4" strokeWidth={1.75} />
+          {word("Bold")}
         </Button>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size={toolSize}
           onClick={() => editor.chain().focus().toggleItalic().run()}
           aria-label="Italic"
           aria-pressed={formatting?.italic ?? false}
-          className={tool(formatting?.italic)}
+          className={look(formatting?.italic)}
         >
           <Italic className="h-4 w-4" strokeWidth={1.75} />
+          {word("Italic")}
         </Button>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size={toolSize}
           onClick={() => editor.chain().focus().toggleBulletList().run()}
           aria-label="Bullet list"
           aria-pressed={formatting?.bulletList ?? false}
-          className={tool(formatting?.bulletList)}
+          className={look(formatting?.bulletList)}
         >
           <List className="h-4 w-4" strokeWidth={1.75} />
+          {word("Bullet list")}
         </Button>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size={toolSize}
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
           aria-label="Numbered list"
           aria-pressed={formatting?.orderedList ?? false}
-          className={tool(formatting?.orderedList)}
+          className={look(formatting?.orderedList)}
         >
           <ListOrdered className="h-4 w-4" strokeWidth={1.75} />
+          {word("Numbered list")}
         </Button>
         {headings ? (
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size={toolSize}
             onClick={() => {
               // Pressed inside a heading of any size, it goes back to plain text. Asked of the editor itself, as
               // `formatting` is not filled in until something has happened in it.
@@ -190,26 +266,28 @@ export function RichTextEditor({
             }}
             aria-label="Heading"
             aria-pressed={formatting?.heading ?? false}
-            className={tool(formatting?.heading)}
+            className={look(formatting?.heading)}
           >
             <Heading2 className="h-4 w-4" strokeWidth={1.75} />
+            {word("Heading")}
           </Button>
         ) : null}
         {links ? (
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size={toolSize}
             onClick={() => setLinkBoxFor(linkBoxOpen ? null : (formatting?.link ?? ""))}
             aria-label="Link"
             aria-expanded={linkBoxOpen}
-            className={tool(Boolean(formatting?.link) || linkBoxOpen)}
+            className={look(Boolean(formatting?.link) || linkBoxOpen)}
           >
             <Link2 className="h-4 w-4" strokeWidth={1.75} />
+            {word("Link")}
           </Button>
         ) : null}
       </div>
-      {links && linkBoxOpen ? <LinkBox editor={editor} onClose={() => setLinkBoxFor(null)} /> : null}
+      {links && linkBoxOpen ? <LinkBox editor={editor} onClose={() => setLinkBoxFor(null)} sayChosen={formattingShown} chosen={chosenWords} /> : null}
       <EditorContent editor={editor} />
     </div>
   );
