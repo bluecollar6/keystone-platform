@@ -199,22 +199,35 @@ export function TestWorkspaceHome() {
     if (tasks === undefined || (entries.length === 0 && deals.looking)) {
       return (
         <p className="border-b py-8 text-sm text-muted-foreground">
-          Loading your tasks…
+          {tasks === undefined ? "Loading your tasks…" : "Loading what is due this week…"}
         </p>
       );
     }
+    // Said where a lookup stopped with more to read: what is shown may not be all.
+    const moreLine = deals.more ? (
+      <p className="border-b py-4 text-sm text-muted-foreground">
+        There may be more deal dates on the{" "}
+        <Link href="/dashboard/transactions?view=dates" className="font-medium text-primary underline-offset-4 hover:underline">
+          Dates list
+        </Link>
+        .
+      </p>
+    ) : null;
     if (entries.length === 0) {
       return (
-        <p className="border-b py-8 text-sm leading-6 text-muted-foreground">
-          Nothing is due in the next seven days.{" "}
-          <Link
-            href="/dashboard/tasks?new=true"
-            className="font-medium text-primary underline-offset-4 hover:underline"
-          >
-            Add a follow-up
-          </Link>{" "}
-          so it shows up here when it matters.
-        </p>
+        <>
+          <p className="border-b py-8 text-sm leading-6 text-muted-foreground">
+            Nothing is due in the next seven days.{" "}
+            <Link
+              href="/dashboard/tasks?new=true"
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              Add a follow-up
+            </Link>{" "}
+            so it shows up here when it matters.
+          </p>
+          {moreLine}
+        </>
       );
     }
     return (
@@ -249,15 +262,7 @@ export function TestWorkspaceHome() {
             );
           })}
         </ul>
-        {deals.more ? (
-          <p className="border-b py-4 text-sm text-muted-foreground">
-            More deal dates are on the{" "}
-            <Link href="/dashboard/transactions?view=dates" className="font-medium text-primary underline-offset-4 hover:underline">
-              Dates list
-            </Link>
-            .
-          </p>
-        ) : null}
+        {moreLine}
       </>
     );
   };

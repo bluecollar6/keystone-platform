@@ -113,7 +113,8 @@ it("puts tasks and deal dates together by day, what is overdue first; on one day
 it("says nothing is due only once the deal dates have been looked through, and there are none", () => {
   state.late = { ...none(), looking: true };
   const { rerender } = render(<TestWorkspaceHome />);
-  expect(due().getByText("Loading your tasks…")).toBeInTheDocument();
+  // The tasks are in; only the deal dates are still being looked through.
+  expect(due().getByText("Loading what is due this week…")).toBeInTheDocument();
   expect(due().queryByText(NOTHING, { exact: false })).toBeNull();
   state.late = none();
   rerender(<TestWorkspaceHome />);
@@ -124,17 +125,25 @@ it("shows a few of each, and says where the rest are", () => {
   state.coming = { ...none(), rows: Array.from({ length: 12 }, (_, n) => item("2026-12-15", `Item ${n + 1}`)) };
   render(<TestWorkspaceHome />);
   expect(due().getAllByRole("link", { name: /^Item \d+ · 12 Palm St/ })).toHaveLength(10);
-  const more = due().getByText(/More deal dates are on the/);
-  expect(more.textContent).toBe("More deal dates are on the Dates list.");
+  const more = due().getByText(/There may be more deal dates on the/);
+  expect(more.textContent).toBe("There may be more deal dates on the Dates list.");
   expect(within(more).getByRole("link", { name: "Dates list" })).toHaveAttribute("href", "/dashboard/transactions?view=dates");
   cleanup();
   // More still to read, though all that came are shown.
   state.coming = { ...none(), rows: [item("2026-12-15", "Inspection")] };
   state.late = { ...none(), more: true };
   render(<TestWorkspaceHome />);
-  expect(due().getByText(/More deal dates are on the/)).toBeInTheDocument();
+  expect(due().getByText(/There may be more deal dates on the/)).toBeInTheDocument();
   cleanup();
   state.late = none();
   render(<TestWorkspaceHome />);
-  expect(due().queryByText(/More deal dates are on the/)).toBeNull();
+  expect(due().queryByText(/There may be more deal dates on the/)).toBeNull();
+});
+
+it("with nothing found yet but more still to read, says so under the sentence", () => {
+  state.late = { ...none(), more: true };
+  render(<TestWorkspaceHome />);
+  expect(due().getByText(NOTHING, { exact: false })).toBeInTheDocument();
+  const more = due().getByText(/There may be more deal dates on the/);
+  expect(within(more).getByRole("link", { name: "Dates list" })).toHaveAttribute("href", "/dashboard/transactions?view=dates");
 });
