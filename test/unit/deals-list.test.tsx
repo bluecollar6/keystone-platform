@@ -270,6 +270,37 @@ describe("a person's deals, on their page", () => {
     expect(screen.getByText("These are the newest 2 they are on.")).toBeInTheDocument();
   });
 
+  it("with both lists empty, says there are none and offers to start one", () => {
+    state.theirs = { more: false, deals: [] };
+    render(person());
+    expect(screen.getByText("No deals with this person yet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start a deal" })).toHaveAttribute("href", "/dashboard/transactions/new?contact=c1");
+    expect(screen.queryByText(/These are the newest/)).toBeNull();
+    expect(screen.queryByText("Also on these deals")).toBeNull();
+  });
+
+  it("with more not listed and none here, never says there are none, nor that these are the newest", () => {
+    state.theirs = { more: true, deals: [] };
+    state.alsoOn = { more: true, rows: [] };
+    render(person());
+    expect(screen.queryByText("No deals with this person yet.")).toBeNull();
+    expect(screen.queryByText("Not the client on any deal yet.")).toBeNull();
+    expect(screen.queryByText(/These are the newest/)).toBeNull();
+    expect(screen.getByText(/^Their deals could not be listed here\./)).toHaveTextContent(
+      "Their deals could not be listed here. Search for this person in Deals to see them.",
+    );
+    expect(screen.getByText("Deals they are on as someone other than the client could not be listed here either.")).toBeInTheDocument();
+  });
+
+  it("with only the deals they are on as someone else not listed, says so, and not that there are none", () => {
+    state.theirs = { more: false, deals: [] };
+    state.alsoOn = { more: true, rows: [] };
+    render(person());
+    expect(screen.queryByText("No deals with this person yet.")).toBeNull();
+    expect(screen.getByText("Not the client on any deal yet.")).toBeInTheDocument();
+    expect(screen.getByText("Deals they are on as someone other than the client could not be listed here.")).toBeInTheDocument();
+  });
+
   it("waits for both lists before saying there are none", () => {
     state.theirs = { more: false, deals: [] };
     state.alsoOn = undefined;

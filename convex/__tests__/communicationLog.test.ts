@@ -297,4 +297,15 @@ describe("taking back a call: only by whoever logged it, or the owner", () => {
     expect(await kim.mutation(api.communicationLog.undoCall, { id })).toBe(false);
     expect(await asA.mutation(api.communicationLog.undoCall, { id })).toBe(true);
   });
+
+  it("an admin cannot take back someone else's call (whether they should is the owner's question)", async () => {
+    const { t, orgA, contactId, all } = await setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_kim", name: "Kim", email: "k@example.test", role: "agent", createdAt: 1 });
+      await ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_ada", name: "Ada", email: "a@example.test", role: "admin", createdAt: 1 });
+    });
+    const id = await t.withIdentity(makeIdentity("org_a", "user_kim")).mutation(api.communicationLog.logCall, { contactId, direction: "outbound" });
+    expect(await t.withIdentity(makeIdentity("org_a", "user_ada")).mutation(api.communicationLog.undoCall, { id })).toBe(false);
+    expect((await all()).map((row) => row._id)).toEqual([id]);
+  });
 });

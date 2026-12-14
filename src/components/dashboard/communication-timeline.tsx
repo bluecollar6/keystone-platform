@@ -37,9 +37,9 @@ const SEARCH_WAIT_MS = 300;
 /** How long the "Call logged" message, with its Undo, stays. */
 const UNDO_SHOWN_MS = 10_000;
 
-const FILTERS: Record<Filter, { name: string; none: string }> = {
-  // Said with only what can be sent from here now (see nothingYet).
-  all: { name: "Everything", none: "" },
+const FILTERS: Record<Filter, { name: string; none?: string }> = {
+  // Its "nothing yet" names only what can be sent from here now: nothingYet.
+  all: { name: "Everything" },
   email: { name: "Emails", none: "No emails yet." },
   sms: { name: "Texts", none: "No texts yet." },
   call: { name: "Calls", none: "No calls yet." },

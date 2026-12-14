@@ -333,4 +333,45 @@ describe("the deals a contact is on as someone other than the client", () => {
     expect(found.more).toBe(true);
     expect(found.rows[0].propertyAddress).toBe("25 Z St");
   });
+
+  /** `lines` lines of Lee, spread over `deals` deals Dana is the client on. */
+  const picked = (s: Setup, deals: number, lines: number) =>
+    s.t.run(async (ctx) => {
+      const ids = [];
+      for (let n = 0; n < deals; n++) {
+        ids.push(await ctx.db.insert("transactions", { organizationId: s.orgA, contactId: s.dana, propertyAddress: `${n} Y St`, type: "buyer", status: "active", createdAt: n }));
+      }
+      for (let n = 0; n < lines; n++) {
+        await ctx.db.insert("transactionPeople", { organizationId: s.orgA, transactionId: ids[n % deals], role: "lender", name: "Lee Lender", contactId: s.lee, order: 0, createdAt: n });
+      }
+    });
+
+  it("exactly 25 deals, or exactly 200 lines, are all of them: nothing more is said", async () => {
+    const s = await setup();
+    await picked(s, 25, 25);
+    expect(await alsoOn(s, s.lee)).toMatchObject({ more: false });
+    expect((await alsoOn(s, s.lee)).rows).toHaveLength(25);
+    const t = await setup();
+    await picked(t, 20, 200);
+    const found = await alsoOn(t, t.lee);
+    expect(found.rows).toHaveLength(20);
+    expect(found.more).toBe(false);
+  });
+
+  it("reads 200 lines at most, and past them says there may be more", async () => {
+    const s = await setup();
+    await picked(s, 1, 201);
+    const found = await alsoOn(s, s.lee);
+    expect(found.rows).toHaveLength(1);
+    expect(found.rows[0].roles).toEqual(["Lender"]);
+    expect(found.more).toBe(true);
+  });
+
+  it("is read by someone who can only look", async () => {
+    const s = await setup();
+    await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "lender", contactId: s.lee });
+    await s.t.run((ctx) => ctx.db.insert("users", { organizationId: s.orgA, clerkUserId: "looker", role: "assistant", email: "l@example.test", name: "L", createdAt: 1 }));
+    const look = s.t.withIdentity(makeIdentity("org_a", "looker"));
+    expect((await alsoOn(s, s.lee, look)).rows.map((row) => row.propertyAddress)).toEqual(["1 A St"]);
+  });
 });

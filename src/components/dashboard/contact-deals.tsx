@@ -33,8 +33,11 @@ export function ContactDeals({ contactId }: { contactId: Id<"contacts"> }) {
   }
   return (
     <div className="space-y-5">
-      {found.deals.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{alsoOn.rows.length === 0 ? "No deals with this person yet." : "Not the client on any deal yet."}</p>
+      {/* "None" only when the lists are whole: a list cut short with nothing in it says it could not be listed. */}
+      {found.deals.length === 0 && !found.more ? (
+        <p className="text-sm text-muted-foreground">
+          {alsoOn.rows.length === 0 && !alsoOn.more ? "No deals with this person yet." : "Not the client on any deal yet."}
+        </p>
       ) : null}
       {access ? (
         <Link
@@ -83,11 +86,17 @@ export function ContactDeals({ contactId }: { contactId: Id<"contacts"> }) {
       ) : null}
       {found.more ? (
         <p className="text-sm text-muted-foreground">
-          These are the newest {found.deals.length}. Search for this person in{" "}
+          {found.deals.length > 0 ? `These are the newest ${found.deals.length}.` : "Their deals could not be listed here."} Search for this
+          person in{" "}
           <Link href="/dashboard/transactions" className={LINK}>
             Deals
           </Link>{" "}
-          to see the rest.
+          to see {found.deals.length > 0 ? "the rest" : "them"}.
+        </p>
+      ) : null}
+      {alsoOn.more && alsoOn.rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Deals they are on as someone other than the client could not be listed here{found.more && found.deals.length === 0 ? " either" : ""}.
         </p>
       ) : null}
       {alsoOn.rows.length > 0 ? (
