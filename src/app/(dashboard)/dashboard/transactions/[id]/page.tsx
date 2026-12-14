@@ -17,6 +17,7 @@ import { changedWords, leavingSays, useReportUnsaved, useUnsaved, type ReportUns
 import { DealChecklist, MoveDatesDialog } from "@/components/dashboard/deal-checklist";
 import { DealDocuments } from "@/components/dashboard/deal-documents";
 import { DealForm, NotesFull } from "@/components/dashboard/deal-form";
+import { DealPeople } from "@/components/dashboard/deal-people";
 import { DealDelete, DealStatusCard } from "@/components/dashboard/deal-status";
 import { DealTasks } from "@/components/dashboard/deal-tasks";
 import { featureOn } from "@/lib/feature-readiness";
@@ -261,6 +262,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
               </>
             )}
           </section>
+          <DealPeople dealId={deal._id} canEdit={access} onUnsaved={report} />
           {featureOn("taskLinkTransaction") ? <DealTasks dealId={deal._id} today={today} canAdd={access && open} /> : null}
           {access ? (
             <DealDelete
