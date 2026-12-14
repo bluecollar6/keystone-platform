@@ -226,8 +226,11 @@ export const noteUpload = mutation({
 
 /**
  * Clears away the files noted a day ago and never kept, oldest first, so many at a time. One that anything uses by
- * then is left, and so is a video. NOT RUN BY ANYTHING: a job that deletes files is switched on by the owner. Then,
- * in crons.ts: crons.hourly("clear-unkept-document-files", { minuteUTC: 20 }, internal.documents.clearUnkeptFiles, {});
+ * then is left, and so is a video. NOT SEEN by the in-use check: a property's phone reels (an array, which has no
+ * index) and the video editor's download copies. They are protected only by the video rule and by their ids never
+ * reaching a browser. So this is NOT RUN BY ANYTHING, and must not be scheduled until the owner decides (the plan to
+ * let the check see them is on his list). Then, in crons.ts:
+ * crons.hourly("clear-unkept-document-files", { minuteUTC: 20 }, internal.documents.clearUnkeptFiles, {});
  */
 export const clearUnkeptFiles = internalMutation({
   args: {},

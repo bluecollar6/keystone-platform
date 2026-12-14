@@ -103,6 +103,8 @@ export function DealDocuments({
   const [problems, setProblems] = useState<Partial<Record<(typeof BOXES)[number], string>>>({});
   // A file can take minutes to arrive. What goes with it can still be changed until then, and the last of it is kept.
   const [sending, setSending] = useState(false);
+  // A file sent on an earlier press, cleared away since, being sent again.
+  const [again, setAgain] = useState(false);
   const locked = busy && !sending;
   const latest = useRef(form);
   useEffect(() => {
@@ -166,34 +168,46 @@ export function DealDocuments({
       return;
     }
     await run(async () => {
-      if (arrived.current?.file !== file) {
-        setSending(true);
-        const id = await generateUploadUrl({})
-          .then((to) => send(to, file))
-          // Noted at once, so that it is cleared away if it is never kept. Not noted, it is still kept as ever.
-          .then(async (arrivedId) => {
-            if (arrivedId) await noteUpload({ storageId: arrivedId }).catch(() => undefined);
-            return arrivedId;
-          })
-          .finally(() => setSending(false));
-        arrived.current = id ? { file, id } : null;
+      try {
+        for (;;) {
+          // Sent on an earlier press and kept waiting for it.
+          const earlier = arrived.current?.file === file;
+          if (!earlier) {
+            setSending(true);
+            const id = await generateUploadUrl({})
+              .then((to) => send(to, file))
+              .finally(() => setSending(false));
+            // Noted, so that it is cleared away if it is never kept. Not waited for: a note that comes after the file
+            // is kept finds it in use and writes nothing. Not noted, it is still kept as ever.
+            if (id) void noteUpload({ storageId: id }).catch(() => undefined);
+            arrived.current = id ? { file, id } : null;
+          }
+          const storageId = arrived.current?.id;
+          // A name emptied meanwhile would be refused, and the file sent for nothing: it keeps the one it had.
+          const now = latest.current ?? form;
+          // Changed meanwhile to something that would be refused, and the file deleted with it: said first, and the file waits.
+          if (storageId && badSign(now.sign)) {
+            setProblems({ sign: `${BAD_SIGN} Then press Upload file again: the file has arrived and is not sent twice.` });
+            document.getElementById("document-sign")?.focus();
+            return;
+          }
+          const kept = storageId ? await addFile({ ...typed(now.name.trim() ? now : { ...now, name: form.name }), storageId }) : { ok: false as const, message: DEAL_MESSAGES.fileNotThere };
+          // Kept, or refused and deleted there: either way it is not there to be used again.
+          arrived.current = null;
+          if (kept.ok) return setForm(null);
+          // It waited so long that it was cleared away: sent again, and said so. Once: what is sent now is not `earlier`.
+          if (earlier && kept.message === DEAL_MESSAGES.fileNotThere) {
+            setAgain(true);
+            continue;
+          }
+          // Beside the box it is about, and what was typed stays, to try again.
+          setProblems({ [boxOf(kept.message)]: kept.message });
+          document.getElementById(`document-${boxOf(kept.message)}`)?.focus();
+          return;
+        }
+      } finally {
+        setAgain(false);
       }
-      const storageId = arrived.current?.id;
-      // A name emptied meanwhile would be refused, and the file sent for nothing: it keeps the one it had.
-      const now = latest.current ?? form;
-      // Changed meanwhile to something that would be refused, and the file deleted with it: said first, and the file waits.
-      if (storageId && badSign(now.sign)) {
-        setProblems({ sign: `${BAD_SIGN} Then press Upload file again: the file has arrived and is not sent twice.` });
-        document.getElementById("document-sign")?.focus();
-        return;
-      }
-      const kept = storageId ? await addFile({ ...typed(now.name.trim() ? now : { ...now, name: form.name }), storageId }) : { ok: false as const, message: DEAL_MESSAGES.fileNotThere };
-      // Kept, or refused and deleted there: either way it is not there to be used again.
-      arrived.current = null;
-      if (kept.ok) return setForm(null);
-      // Beside the box it is about, and what was typed stays, to try again.
-      setProblems({ [boxOf(kept.message)]: kept.message });
-      document.getElementById(`document-${boxOf(kept.message)}`)?.focus();
     }, notDone("The file was not kept."));
   }
 
@@ -322,6 +336,11 @@ export function DealDocuments({
             </NativeSelect>
           </div>
           {box("sign", "Signing page (optional)", "If it still has to be signed, paste the link from your signing service.")}
+          {again ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              The file you sent earlier is no longer here, so it is being sent again.
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-3">
             <Button type="submit" disabled={busy}>
               {form.way === "file" ? (busy ? "Uploading…" : "Upload file") : busy ? "Saving…" : "Save link"}

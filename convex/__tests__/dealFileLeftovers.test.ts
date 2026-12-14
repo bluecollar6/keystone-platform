@@ -16,7 +16,7 @@ afterEach(() => void vi.useRealTimers());
 async function setup() {
   const t = createTestConvex();
   const orgA = await createTestOrg(t, { clerkOrgId: "org_a", subdomain: "a" });
-  await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
+  const orgB = await createTestOrg(t, { clerkOrgId: "org_b", subdomain: "b", ownerId: "user_b" });
   await t.run(async (ctx) => {
     for (const [clerkUserId, role] of [["user_two", "agent"], ["user_looks", "assistant"]]) {
       await ctx.db.insert("users", { organizationId: orgA, clerkUserId, role: role as "agent", name: clerkUserId, email: `${clerkUserId}@example.test`, createdAt: 1 });
@@ -43,7 +43,7 @@ async function setup() {
   const keep = (storageId: Id<"_storage">) =>
     a.mutation(api.documents.addFile, { transactionId: deal, name: "Signed contract", category: "contract", storageId });
   return {
-    t, orgA, a, deal, arrive, there, waiting, later, keep,
+    t, orgA, orgB, a, deal, arrive, there, waiting, later, keep,
     two: t.withIdentity(makeIdentity("org_a", "user_two")),
     looks: t.withIdentity(makeIdentity("org_a", "user_looks")),
     b: t.withIdentity(makeIdentity("org_b", "user_b")),
@@ -124,6 +124,47 @@ describe("a deal document's file that arrived and was never kept", () => {
     });
     await s.two.mutation(api.documents.noteUpload, { storageId: await s.arrive() });
     expect(await s.waiting()).toHaveLength(UPLOADS_WAITING_MAX);
+  });
+
+  it("is noted in the workspace of whoever noted it, and a full workspace holds back no other", async () => {
+    const s = await setup();
+    const [mine, theirs] = [await s.arrive(), await s.arrive()];
+    await s.a.mutation(api.documents.noteUpload, { storageId: mine });
+    await s.b.mutation(api.documents.noteUpload, { storageId: theirs });
+    const rows = () => s.t.run(async (ctx) => await ctx.db.query("pendingDocumentFiles").collect());
+    expect((await rows()).map((row) => [row.storageId, row.organizationId])).toEqual([[mine, s.orgA], [theirs, s.orgB]]);
+    await s.t.run(async (ctx) => {
+      for (let n = 1; n < UPLOADS_WAITING_MAX; n++) {
+        await ctx.db.insert("pendingDocumentFiles", { organizationId: s.orgA, storageId: await ctx.storage.store(new Blob(["x"])), createdAt: Date.now() });
+      }
+    });
+    await s.two.mutation(api.documents.noteUpload, { storageId: await s.arrive() });
+    await s.b.mutation(api.documents.noteUpload, { storageId: await s.arrive() });
+    const count = async (org: Id<"organizations">) => (await rows()).filter((row) => row.organizationId === org).length;
+    expect([await count(s.orgA), await count(s.orgB)]).toEqual([UPLOADS_WAITING_MAX, 2]);
+  });
+
+  it("a headshot, a photo's small copy, a film and its poster are kept when the day is up", async () => {
+    const s = await setup();
+    // The film and poster as the video maker's files may come: with no video type, so only the in-use check keeps them.
+    const kinds = ["headshot", "small", "film", "poster"] as const;
+    const files = {} as Record<(typeof kinds)[number], Id<"_storage">>;
+    for (const kind of kinds) {
+      files[kind] = await s.arrive(kind === "headshot" || kind === "small" ? "image/jpeg" : "application/octet-stream");
+      await s.a.mutation(api.documents.noteUpload, { storageId: files[kind] });
+    }
+    expect(await s.waiting()).toHaveLength(kinds.length);
+    await s.t.run(async (ctx) => {
+      const id = await ctx.db.insert("properties", {
+        organizationId: s.orgA, address: "7 Egret Ct", stage: "live", stageChangedAt: 1, photoCount: 1, photosReadCount: 0, createdAt: 1,
+        video: { slug: "x", state: "ready", phase: "making", run: 1, photosTotal: 0, photosSent: 0, photosAdded: 0, filmStorageId: files.film, posterStorageId: files.poster, updatedAt: 1 },
+      } as never);
+      await ctx.db.insert("propertyPhotos", { organizationId: s.orgA, propertyId: id, storageId: await ctx.storage.store(new Blob(["p"])), smallStorageId: files.small, position: 0, createdAt: 1 } as never);
+      await ctx.db.insert("agentStyles", { organizationId: s.orgA, clerkUserId: "user_a", headshotStorageId: files.headshot, updatedAt: 1 });
+    });
+    await s.later(25);
+    for (const kind of kinds) expect([kind, await s.there(files[kind])]).toEqual([kind, true]);
+    expect(await s.waiting()).toEqual([]);
   });
 
   it("is cleared so many at a time, the oldest first, and every one in the end", async () => {

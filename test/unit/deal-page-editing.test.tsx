@@ -37,6 +37,10 @@ const state = vi.hoisted(() => ({
   updated: { ok: true } as { ok: boolean; changed?: string[] },
   /** Whether noting an upload fails. */
   noteFails: false,
+  /** A note that is never answered. */
+  noteHangs: false,
+  /** What addFile says next, before it says `kept`. */
+  keptNext: [] as { ok: boolean; message?: string }[],
   calls: [] as { name: string; args: Record<string, unknown> }[],
   asked: [] as { name: string; args: unknown }[],
   push: vi.fn(),
@@ -53,10 +57,11 @@ vi.mock("convex/react", () => ({
     if (state.failure) throw state.failure;
     if (name === "documents:noteUpload" && state.noteFails) throw new Error("[Request ID: 1] Server Error");
     // Answered at once: the tests that hold saves hold the ones a person waits for.
+    if (name === "documents:noteUpload" && state.noteHangs) return await new Promise(() => undefined);
     if (name === "documents:noteUpload") return null;
     if (state.held) await new Promise<void>((done, no) => state.held!.push((failure) => (failure ? no(failure) : done())));
     if (name === "documents:generateUploadUrl") return "https://upload.test/1";
-    if (name === "documents:addFile") return state.kept;
+    if (name === "documents:addFile") return state.keptNext.shift() ?? state.kept;
     if (name === "transactions:update") return state.updated;
     return { done: true };
   },
@@ -86,7 +91,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
-  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, held: null, kept: { ok: true }, updated: { ok: true }, noteFails: false, calls: [], asked: [] });
+  Object.assign(state, { deal: null, documents: [], tasks: [], linkTasks: false, role: "owner", failure: null, held: null, kept: { ok: true }, updated: { ok: true }, noteFails: false, noteHangs: false, keptNext: [], calls: [], asked: [] });
 });
 
 const params = Promise.resolve({ id: "t1" });
@@ -1257,6 +1262,64 @@ describe("documents, notes and timeline", () => {
     expect(fetched).toHaveBeenCalledExactlyOnceWith("https://upload.test/1", { method: "POST", headers: { "Content-Type": "application/pdf" }, body: file });
     await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     expect(last("documents:create")).toBeUndefined();
+  });
+
+  it("keeps a file without waiting for its note", async () => {
+    sent(stored);
+    await open();
+    tab(/Documents/);
+    click("Upload a file");
+    chooseFile(pdf());
+    state.noteHangs = true;
+    click("Upload file");
+    await waitFor(() => expect(last("documents:addFile")).toMatchObject({ storageId: "s1" }));
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Upload a document" })).toBeNull());
+  });
+
+  it("a file that waited so long it was cleared away is sent again on the next press, once, and says so", async () => {
+    const gates: (() => void)[] = [];
+    let n = 0;
+    const fetched = sent(() => {
+      const storageId = `s${++n}`;
+      return new Promise((done) => gates.push(() => done({ ok: true, json: async () => ({ storageId }) })));
+    });
+    const notThere = { ok: false, message: "The file did not upload. Check your connection and try again." };
+    const sign = () => screen.getByLabelText("Signing page (optional)");
+    const uploads = () => state.calls.filter((call) => call.name === "documents:addFile").map((call) => call.args.storageId);
+    await open();
+    tab(/Documents/);
+    click("Upload a file");
+    chooseFile(pdf());
+    // Arrived while the signing page is no link: it waits for the next press.
+    await act(async () => click("Upload file"));
+    fireEvent.change(sign(), { target: { value: "not a link" } });
+    await act(async () => gates.shift()!());
+    await waitFor(() => expect(sign()).toHaveFocus());
+    // Pressed again a day later: it was cleared away meanwhile.
+    fireEvent.change(sign(), { target: { value: "" } });
+    state.keptNext = [notThere];
+    await act(async () => click("Upload file"));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    expect(screen.getByText("The file you sent earlier is no longer here, so it is being sent again.")).toHaveAttribute("role", "status");
+    expect(screen.queryByText(notThere.message)).toBeNull();
+    await act(async () => gates.shift()!());
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Upload a document" })).toBeNull());
+    expect(uploads()).toEqual(["s1", "s2"]);
+    expect(fetched).toHaveBeenCalledTimes(2);
+
+    // Not there even when sent again: said as it is, and not sent a third time.
+    click("Upload a file");
+    chooseFile(pdf());
+    await act(async () => click("Upload file"));
+    fireEvent.change(sign(), { target: { value: "not a link" } });
+    await act(async () => gates.shift()!());
+    fireEvent.change(sign(), { target: { value: "" } });
+    state.keptNext = [notThere, notThere];
+    await act(async () => click("Upload file"));
+    await act(async () => gates.shift()!());
+    await waitFor(() => expect(screen.getByText(notThere.message)).toBeInTheDocument());
+    expect(fetched).toHaveBeenCalledTimes(4);
+    expect(screen.queryByText(/being sent again/)).toBeNull();
   });
 
   it("keeps a file as ever when it could not be noted", async () => {
