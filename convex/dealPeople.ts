@@ -127,7 +127,8 @@ export const add = mutation({
       }
     };
     const typed = (text: string | undefined) => (text !== undefined && text.trim() ? text : undefined);
-    const name = cleanPersonName(typed(args.name) ?? from?.primaryName ?? "");
+    // A contact's name kept on two lines comes on one; one typed so is refused.
+    const name = cleanPersonName(typed(args.name) ?? from?.primaryName.replace(/\s+/g, " ") ?? "");
     const phone = typed(args.phone) !== undefined ? cleanPersonPhone(args.phone ?? "") : quiet(cleanPersonPhone, from?.primaryPhone);
     const email = typed(args.email) !== undefined ? cleanPersonEmail(args.email ?? "") : quiet(cleanPersonEmail, from?.primaryEmail);
     const roleWords = roleWordsFor(args.role, args.roleWords);

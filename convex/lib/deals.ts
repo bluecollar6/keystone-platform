@@ -101,10 +101,12 @@ export const DEAL_MESSAGES = {
   peopleFull: `A deal holds ${PEOPLE_MAX} people at most. Remove one you do not need first.`,
   personNameMissing: "Enter their name.",
   personNameLong: `Keep the name to ${DEAL_LIMITS.personName} characters.`,
+  personNameLine: "Keep the name on one line.",
   personRoleWordsMissing: "Say what they are, for example Appraiser.",
   personRoleWordsLong: `Keep what they are to ${DEAL_LIMITS.personRoleWords} characters.`,
+  personRoleWordsLine: "Keep what they are on one line.",
   personPhone: `Enter a phone number with at least ${PHONE_DIGITS_MIN} digits, like (239) 555-0142, or leave it empty.`,
-  personEmail: "Enter an email address like name@example.com, or leave it empty.",
+  personEmail: "Enter one email address like name@example.com, or leave it empty.",
   personNotFound: "That person is no longer on this deal. They may have been removed.",
   personCrossed: "Someone changed this person meanwhile, so yours was not saved. What they saved is shown now: change it again if you need to.",
 } as const;
@@ -124,27 +126,45 @@ export const cleanItemTitle = (text: string) =>
 export const cleanDocumentName = (text: string) =>
   required(text, DEAL_LIMITS.documentName, DEAL_MESSAGES.documentNameMissing, DEAL_MESSAGES.documentNameLong);
 
+/** Words on one line: they go into the deal's timeline. Any spacing but a plain space (line breaks, tabs) is refused. */
+function oneLine(text: string, line: string): string {
+  if (/[^\S ]/.test(text.trim())) throw new ConvexError(line);
+  return text;
+}
 export const cleanPersonName = (text: string) =>
-  required(text, DEAL_LIMITS.personName, DEAL_MESSAGES.personNameMissing, DEAL_MESSAGES.personNameLong);
+  required(oneLine(text, DEAL_MESSAGES.personNameLine), DEAL_LIMITS.personName, DEAL_MESSAGES.personNameMissing, DEAL_MESSAGES.personNameLong);
 export const cleanPersonRoleWords = (text: string) =>
-  required(text, DEAL_LIMITS.personRoleWords, DEAL_MESSAGES.personRoleWordsMissing, DEAL_MESSAGES.personRoleWordsLong);
+  required(
+    oneLine(text, DEAL_MESSAGES.personRoleWordsLine),
+    DEAL_LIMITS.personRoleWords,
+    DEAL_MESSAGES.personRoleWordsMissing,
+    DEAL_MESSAGES.personRoleWordsLong,
+  );
 
-/** A phone number as typed, trimmed, or undefined when empty: digits and the usual marks, with enough digits. */
+/**
+ * A phone number as typed, trimmed, or undefined when empty: digits, plain spaces and + - ( ) . only, with enough
+ * digits. Nothing else, so a tap to call holds only the number.
+ */
 export function cleanPersonPhone(text: string): string | undefined {
   const clean = text.trim();
   if (!clean) return undefined;
   const digits = clean.replace(/\D/g, "").length;
-  if (clean.length > DEAL_LIMITS.personPhone || /[^\d\s+\-().]/.test(clean) || digits < PHONE_DIGITS_MIN) {
+  if (clean.length > DEAL_LIMITS.personPhone || /[^\d +\-().]/.test(clean) || digits < PHONE_DIGITS_MIN) {
     throw new ConvexError(DEAL_MESSAGES.personPhone);
   }
   return clean;
 }
 
-/** An email address, trimmed, or undefined when empty: the same shape the public forms take. */
+/**
+ * One email address, trimmed, or undefined when empty: the shape the public forms take, and none of ? & % # , ; which
+ * would add a second address, a subject or a body to a tap to write.
+ */
 export function cleanPersonEmail(text: string): string | undefined {
   const clean = text.trim();
   if (!clean) return undefined;
-  if (clean.length > DEAL_LIMITS.personEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new ConvexError(DEAL_MESSAGES.personEmail);
+  if (clean.length > DEAL_LIMITS.personEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) || /[?&%#,;]/.test(clean)) {
+    throw new ConvexError(DEAL_MESSAGES.personEmail);
+  }
   return clean;
 }
 

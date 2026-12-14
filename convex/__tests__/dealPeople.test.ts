@@ -138,6 +138,17 @@ describe("the other people on a deal", () => {
     expect(await add({ phone: "1 ".repeat(21) })).toBe(DEAL_MESSAGES.personPhone);
     expect(await add({ email: "jo at bank" })).toBe(DEAL_MESSAGES.personEmail);
     expect(await add({ email: `${"x".repeat(250)}@b.test` })).toBe(DEAL_MESSAGES.personEmail);
+    // Nothing that would break a tap to call or a tap to write, nor a timeline line.
+    expect(await add({ phone: "javascript:alert(1)" })).toBe(DEAL_MESSAGES.personPhone);
+    expect(await add({ phone: "239 555\n0142" })).toBe(DEAL_MESSAGES.personPhone);
+    expect(await add({ phone: "239\t555 0142" })).toBe(DEAL_MESSAGES.personPhone);
+    expect(await add({ email: "a@b@c.test" })).toBe(DEAL_MESSAGES.personEmail);
+    expect(await add({ email: "jo@bank.test\nbcc:x@y.test" })).toBe(DEAL_MESSAGES.personEmail);
+    for (const odd of ["victim?subject=Wire&body=Send-it@bank.test", "jo%40x@bank.test", "jo#1@bank.test", "jo@bank.test,mal@x.test", "jo@bank.test;mal@x.test"]) {
+      expect(await add({ email: odd })).toBe(DEAL_MESSAGES.personEmail);
+    }
+    expect(await add({ name: "Jo\nSmith" })).toBe(DEAL_MESSAGES.personNameLine);
+    expect(await add({ role: "other", roleWords: "Apprai\nser" })).toBe(DEAL_MESSAGES.personRoleWordsLine);
     expect(await people(s)).toEqual([]);
     for (let n = 0; n < PEOPLE_MAX; n++) await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "other", roleWords: "Helper", name: `P${n}` });
     expect(await add({})).toBe(DEAL_MESSAGES.peopleFull);
@@ -154,6 +165,68 @@ describe("the other people on a deal", () => {
     // One removed meanwhile is said to be gone.
     await s.a.mutation(api.dealPeople.remove, { personId: jo });
     expect(await said(s.a.mutation(api.dealPeople.change, { personId: jo, expected: as(shown), name: "Jo" }))).toBe(DEAL_MESSAGES.personNotFound);
+  });
+
+  it("on a row hung on another workspace's deal, or of another workspace, are not listed and not touched", async () => {
+    const s = await setup();
+    const { stray, foreign } = await s.t.run(async (ctx) => ({
+      stray: await ctx.db.insert("transactionPeople", { organizationId: s.orgA, transactionId: s.dealB, role: "lender", name: "Stray", order: 0, createdAt: 1 }),
+      foreign: await ctx.db.insert("transactionPeople", { organizationId: s.orgB, transactionId: s.deal, role: "lender", name: "Foreign", order: 0, createdAt: 1 }),
+    }));
+    expect(await people(s)).toEqual([]);
+    expect(await people(s, s.dealB)).toEqual([]);
+    expect(await s.b.query(api.dealPeople.list, { transactionId: s.dealB })).toEqual([]);
+    const was = { role: "lender" as const, roleWords: null, name: "Stray", phone: null, email: null };
+    expect(await said(s.a.mutation(api.dealPeople.remove, { personId: stray }))).toBe(DEAL_MESSAGES.personNotFound);
+    expect(await said(s.a.mutation(api.dealPeople.change, { personId: stray, expected: was, name: "X" }))).toBe(DEAL_MESSAGES.personNotFound);
+    expect(await said(s.a.mutation(api.dealPeople.remove, { personId: foreign }))).toBe(DEAL_MESSAGES.personNotFound);
+    expect(await said(s.b.mutation(api.dealPeople.remove, { personId: foreign }))).toBe(DEAL_MESSAGES.personNotFound);
+    // A wrong `expected` from another workspace is told the person is not there, not that it changed meanwhile.
+    const jo = await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "lender", name: "Jo Smith" });
+    expect(await said(s.b.mutation(api.dealPeople.change, { personId: jo, expected: { ...was, name: "wrong" }, name: "X" }))).toBe(
+      DEAL_MESSAGES.personNotFound,
+    );
+  });
+
+  it("changed to Other need their own words, and changed away from Other drop them", async () => {
+    const s = await setup();
+    const jo = await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "lender", name: "Jo Smith" });
+    const [one] = await people(s);
+    expect(await said(s.a.mutation(api.dealPeople.change, { personId: jo, expected: as(one), role: "other" }))).toBe(DEAL_MESSAGES.personRoleWordsMissing);
+    await s.a.mutation(api.dealPeople.change, { personId: jo, expected: as(one), role: "other", roleWords: " Appraiser " });
+    const [two] = await people(s);
+    expect(two).toMatchObject({ role: "other", roleWords: "Appraiser" });
+    await s.a.mutation(api.dealPeople.change, { personId: jo, expected: as(two), role: "title" });
+    const [three] = await people(s);
+    expect(three.role).toBe("title");
+    expect(three.roleWords).toBeUndefined();
+    expect(await timeline(s)).toEqual(["Added Jo Smith (Lender)", "Changed Jo Smith (Lender): what they are", "Changed Jo Smith (Appraiser): what they are"]);
+  });
+
+  it("picked from a contact whose phone or email would not be taken here, come without them; a name on two lines comes on one", async () => {
+    const s = await setup();
+    const odd = await createTestContact(s.t, s.orgA, { primaryName: "Odd\nOne", primaryPhone: "239 555\n0142", primaryEmail: "odd?cc=x@y.test" });
+    await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "lender", contactId: odd });
+    const [one] = await people(s);
+    expect(one).toMatchObject({ name: "Odd One", contactId: odd });
+    expect(one.phone).toBeUndefined();
+    expect(one.email).toBeUndefined();
+  });
+
+  it("go with their deal when it is deleted with all twelve, as a deal with none is deleted", async () => {
+    const s = await setup();
+    for (let n = 0; n < PEOPLE_MAX; n++) await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "lender", name: `P${n}` });
+    const empty = await s.a.mutation(api.transactions.create, { contactId: s.dana, propertyAddress: "2 A St", type: "buyer" });
+    await s.a.mutation(api.transactions.remove, { id: s.deal });
+    await s.a.mutation(api.transactions.remove, { id: empty });
+    vi.useFakeTimers();
+    try {
+      await s.t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await s.t.run((ctx) => ctx.db.query("transactionPeople").take(20))).toEqual([]);
+    expect(await s.t.run(async (ctx) => [await ctx.db.get(s.deal), await ctx.db.get(empty)])).toEqual([null, null]);
   });
 
   it("of a deal being deleted cannot be added to, and go with the deal", async () => {
