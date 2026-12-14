@@ -34,7 +34,8 @@ export function MergeFieldHints({ id, text, into, onInsert }: { id: string; text
                 key={token}
                 type="button"
                 aria-label={`Insert ${name}`}
-                className="inline-flex min-h-8 items-center rounded-md border border-border bg-card px-2 text-xs font-medium text-primary hover:border-gold/60 hover:bg-muted"
+                // At least 40 px high: a thumb on a phone hits the one it means.
+                className="inline-flex min-h-10 items-center rounded-md border border-border bg-card px-2 text-xs font-medium text-primary hover:border-gold/60 hover:bg-muted"
                 // A key held down presses a button again with each repeat: one press, one field.
                 onKeyDown={(event) => {
                   if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();

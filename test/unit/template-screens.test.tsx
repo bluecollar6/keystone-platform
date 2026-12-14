@@ -165,6 +165,8 @@ describe("new template", () => {
       expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
         "Insert first name", "Insert last name", "Insert spouse's name", "Insert your name", "Insert your phone", "Insert your email", "Insert your company",
       ]);
+      // At least 40 px high, so a thumb on a phone hits the one it means.
+      for (const button of buttons) expect(button.className).toMatch(/(^| )min-h-10( |$)/);
     }
     expect(container.querySelectorAll("[placeholder]")).toHaveLength(0);
     // No categories anywhere.
@@ -257,8 +259,9 @@ describe("new template", () => {
     expect(screen.getByRole("link", { name: "Back to your campaign" })).toHaveAttribute("href", "/dashboard/campaigns/new");
     fill("Welcome", "Hi", "<p>Hello</p>");
     fireEvent.click(screen.getByRole("button", { name: "Create template" }));
-    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/new"));
-    expect(toast.success).toHaveBeenCalledWith("Template created. Now choose it in your campaign.");
+    // Back with the new one, which the campaign adds as its next email.
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/new?added=t1"));
+    expect(toast.success).toHaveBeenCalledWith("Template created. It goes into your campaign as the next email.");
     unmount();
     await renderNew(Promise.resolve({ campaign: "../../evil.example" }));
     expect(screen.getByRole("link", { name: "Back to templates" })).toBeInTheDocument();
@@ -397,7 +400,7 @@ describe("new template", () => {
     expect(state.push).toHaveBeenCalledWith("/dashboard/templates/t1?made=1");
   });
 
-  it("opened from a campaign: says to choose it there only once the page goes back there", async () => {
+  it("opened from a campaign: says where it goes only once the page goes back there", async () => {
     let answer!: () => void;
     state.wait = new Promise<void>((resolve) => (answer = resolve));
     const campaign = Promise.resolve({ campaign: "c1" });
@@ -412,8 +415,19 @@ describe("new template", () => {
     state.template = { _id: "t1", name: "Welcome", subject: "Hi", body: "<p>Hello</p>" };
     await act(async () => view.rerender(<NewTemplatePage searchParams={campaign} />));
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
-    expect(toast.success).toHaveBeenLastCalledWith("Template saved. Now choose it in your campaign.");
-    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c1");
+    // Made here: still the new one to add there, though saved again before going back.
+    expect(toast.success).toHaveBeenLastCalledWith("Template saved. It goes into your campaign as the next email.");
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c1?added=t1");
+  });
+
+  it("one already made, opened from a campaign's Edit: back to the campaign with nothing added", async () => {
+    state.template = { _id: "t1", name: "Welcome", subject: "Hi", body: "<p>Hello</p>" };
+    await act(async () => void render(<TemplateEditPage params={Promise.resolve({ id: "t1" })} searchParams={Promise.resolve({ campaign: "c1" })} />));
+    fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Welcome 2" } });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c1"));
+    expect(state.push).not.toHaveBeenCalledWith(expect.stringContaining("added="));
+    expect(toast.success).toHaveBeenLastCalledWith(expect.not.stringContaining("next email"));
   });
 
   it("a sign-in recheck does not take the form away; losing the right to edit still does", async () => {
@@ -489,7 +503,7 @@ describe("edit template", () => {
     state.template = template;
     state.list = [{ _id: "t9", usedIn: ["Other"] }, { _id: "t1", usedIn: ["Buyer drip", "Sphere"] }];
     await renderEdit();
-    const line = 'Used in the campaigns "Buyer drip" and "Sphere". People part-way through get the new words from their next email.';
+    const line = 'Used in the campaigns "Buyer drip" and "Sphere". Emails sent from now on use the new words.';
     expect(screen.getByText(line)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Open house 2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save template" }));
@@ -498,13 +512,48 @@ describe("edit template", () => {
 
   it("the preview signs off with the agent's own details and says when one is blank", async () => {
     state.template = { ...template, body: "<p>{{agentName}}, {{companyName}}, {{ agentPhone }}</p>" };
-    await renderEdit();
+    state.agent = { own: true };
+    const view = await renderEdit();
     const preview = screen.getByLabelText("Email preview");
     expect(preview).toHaveTextContent("Sam Agent, Sam & Co,");
     expect(preview).toHaveAccessibleDescription(
       "The contact, John Smith, is an example. The agent's name, phone, email and company are the real ones your emails carry. Updates as you type.",
     );
-    expect(screen.getByText("Your emails have no phone number to fill in, so that spot is left blank. Take the field out, or type it in yourself.")).toBeInTheDocument();
+    // Where to add it, as the name's line says.
+    expect(
+      screen.getByText("Your emails have no phone number to fill in, so that spot is left blank. Add it in Personalize, take the field out, or type it in yourself."),
+    ).toBeInTheDocument();
+    view.unmount();
+    // Both: said once, for both.
+    state.template = { ...template, body: "<p>{{agentPhone}} {{agentEmail}}</p>" };
+    state.agent = { own: true, agentEmail: "" };
+    const both = await renderEdit();
+    expect(
+      screen.getByText(
+        "Your emails have no phone number or email address to fill in, so those spots are left blank. Add them in Personalize, take the fields out, or type them in yourself.",
+      ),
+    ).toBeInTheDocument();
+    both.unmount();
+    // Another's details (the workspace owner's): only they can add them, in their own Personalize.
+    state.agent = { own: false, agentEmail: "" };
+    await renderEdit();
+    expect(
+      screen.getByText(
+        "The workspace owner has no phone number or email address in Personalize, so those spots are left blank. They can add them there, or you can take the fields out or type them in yourself.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Your emails have no/)).toBeNull();
+  });
+
+  it("what needs doing is read first: the red lines come before the grey ones under the preview", async () => {
+    state.template = { ...template, body: "<p>{{agentName}} {{agentPhone}}</p>" };
+    state.agent = { agentName: "Sam & Co", nameMissing: true, own: true, mailingAddress: null };
+    await renderEdit();
+    const name = screen.getByText(/where your name goes/);
+    const phone = screen.getByText(/^Your emails have no phone number/);
+    const footer = screen.getByText(/^The two lines at the bottom/);
+    expect(name.compareDocumentPosition(phone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(phone.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows the footer every campaign email carries, and what is missing from it", async () => {
@@ -513,10 +562,8 @@ describe("edit template", () => {
     const view = await renderEdit();
     const footer = "Sam & Co · 1 Main St, Naples, FLYou are getting this email because you are in Sam & Co's contacts. Unsubscribe from these emails.";
     expect(screen.getByLabelText("Email preview")).toHaveTextContent(footer);
-    // A sample, said plainly; with the address set, nothing about adding it.
-    expect(
-      screen.getByText("This is a sample of what a person receives. The two lines at the bottom, with your mailing address, are added to every campaign email."),
-    ).toBeInTheDocument();
+    // Short, so it is read; with the address set, nothing about adding it.
+    expect(screen.getByText("The two lines at the bottom, with your mailing address, go on every campaign email.")).toBeInTheDocument();
     expect(screen.queryByText(/add it in Settings/)).toBeNull();
     view.unmount();
     state.agent = { mailingAddress: null };
@@ -524,9 +571,10 @@ describe("edit template", () => {
     expect(screen.getByLabelText("Email preview")).toHaveTextContent("Sam & Co · (your mailing address goes here)");
     expect(
       screen.getByText(
-        'This is a sample of what a person receives. The two lines at the bottom are added to every campaign email. Your mailing address goes in the first line: add it in Settings, under "Mailing address for your emails". Campaign emails wait until it is there.',
+        'The two lines at the bottom go on every campaign email. Campaign emails wait for your mailing address: add it in Settings, under "Mailing address for your emails".',
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/This is a sample/)).toBeNull();
     expect(screen.queryByText(/no campaign email goes out without one/)).toBeNull();
   });
 
@@ -606,7 +654,8 @@ describe("edit template", () => {
     // One nobody has filled in is blank for them too, and said.
     state.agent = { agentPhone: "", agentEmail: "", withheld: { phone: false, email: true } };
     const one = await renderEdit();
-    expect(screen.getByText(/^Your emails have no phone number to fill in/)).toBeInTheDocument();
+    // Not the owner, and may not edit: who adds it, and nothing for them to do to the template.
+    expect(screen.getByText("The workspace owner has no phone number in Personalize, so that spot is left blank. They can add it there.")).toBeInTheDocument();
     const said = (what: string) =>
       expect(screen.getByLabelText("Email preview")).toHaveAccessibleDescription(
         `The contact, John Smith, is an example. The agent's name and company are the real ones these emails carry. Their ${what} is filled in when the email is sent; only people who can edit see it here.`,
@@ -1028,6 +1077,31 @@ describe("the templates list", () => {
     expect(screen.getByText(CAMPAIGN_SAID)).toBeInTheDocument();
     expect(screen.queryByText(/steps of a campaign/)).toBeNull();
     expect(screen.queryByRole("button", { name: /^(All|Drip|Newsletter|Alert|General)$/ })).toBeNull();
+  });
+
+  it("a click on a template's name opens it: one link over the whole card, with Delete still reachable above it", () => {
+    state.list = rows;
+    render(<TemplatesPage />);
+    const cards = within(screen.getByRole("list", { name: "Templates" })).getAllByRole("listitem");
+    for (const [card, name] of [[cards[0], "Spare"], [cards[1], "Welcome"]] as const) {
+      // One stop for the keyboard; its name holds the word seen on it.
+      const links = within(card).getAllByRole("link");
+      expect(links).toHaveLength(1);
+      expect(links[0]).toHaveAccessibleName(`Edit ${name}`);
+      expect(links[0]).toHaveTextContent("Edit");
+      expect(links[0]).toHaveAttribute("href", `/dashboard/templates/${name === "Spare" ? "t2" : "t1"}`);
+      // Its clickable area covers the card (the name included), and the card shows where the keyboard is.
+      expect(card.className).toMatch(/(^| )relative( |$)/);
+      expect(links[0].className).toMatch(/after:absolute/);
+      expect(links[0].className).toMatch(/after:inset-0/);
+      // Only while the link has the keyboard: Delete has its own ring.
+      expect(card.className).toMatch(/has-\[a:focus-visible\]:ring-2/);
+      expect(card.className).not.toMatch(/focus-within:/);
+      // Delete sits above it, for the mouse, and stays a button of its own for the keyboard.
+      const remove = within(card).getByRole("button", { name: `Delete ${name}` });
+      expect(remove.className).toMatch(/(^| )relative( |$)/);
+      expect(remove.className).toMatch(/(^| )z-10( |$)/);
+    }
   });
 
   it("with none: a true empty state", () => {

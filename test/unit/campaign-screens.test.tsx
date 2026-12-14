@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
+import { useInsertionEffect, type ReactNode } from "react";
 import CampaignsPage from "@/app/(dashboard)/dashboard/campaigns/page";
 import NewCampaignPage from "@/app/(dashboard)/dashboard/campaigns/new/page";
 import CampaignPage from "@/app/(dashboard)/dashboard/campaigns/[id]/page";
@@ -218,7 +219,7 @@ describe("a new campaign", () => {
     const { container } = render(<NewCampaignPage />);
     expect(screen.getByRole("button", { name: "Add an email" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add an email" })).toHaveAccessibleDescription(
-      "Write a template first: each email in a campaign is one of your templates.",
+      "Add an email is off until you have a template: Write a template, and it comes back here as email 1.",
     );
     // It comes back to this campaign, which is kept meanwhile.
     expect(screen.getByRole("link", { name: "Write a template" })).toHaveAttribute("href", "/dashboard/templates/new?campaign=new");
@@ -582,6 +583,126 @@ describe("a new campaign", () => {
     }
   });
 
+  describe("back from writing a template here", () => {
+    const at = (address: string) => window.history.replaceState(null, "", address);
+    afterEach(() => at("/"));
+    /** As Next does it: the address changes in an insertion effect, after the new page is drawn at the old one. */
+    function Arriving({ address, children }: { address: string; children: ReactNode }) {
+      useInsertionEffect(() => {
+        window.history.pushState(null, "", address);
+      }, [address]);
+      return <>{children}</>;
+    }
+
+    it("as Next really arrives: drawn while the address is still the template's, the new one is still added", async () => {
+      state.templates = templates;
+      at("/dashboard/templates/new?campaign=new");
+      render(
+        <Arriving address="/dashboard/campaigns/new?added=t2">
+          <NewCampaignPage />
+        </Arriving>,
+      );
+      await waitFor(() => expect(screen.getByLabelText("Template for email 1")).toHaveValue("t2"));
+      expect(screen.getByText(/^Added “Market update” as email 1\./)).toHaveAttribute("role", "status");
+      expect(window.location.pathname + window.location.search).toBe("/dashboard/campaigns/new");
+    });
+
+    it("as Next really arrives, on a saved campaign's page too", async () => {
+      state.campaign = campaign;
+      state.templates = templates;
+      state.people = nobody;
+      at("/dashboard/templates/new?campaign=c1");
+      await act(async () => {
+        render(
+          <Arriving address="/dashboard/campaigns/c1?added=t1">
+            <CampaignPage params={params} />
+          </Arriving>,
+        );
+      });
+      await waitFor(() => expect(screen.getByLabelText("Template for email 3")).toHaveValue("t1"));
+      expect(screen.getByText("Added “Welcome” as email 3. Not saved yet.")).toHaveAttribute("role", "status");
+      expect(window.location.pathname + window.location.search).toBe("/dashboard/campaigns/c1");
+    });
+
+    it("the new template is added as the next email, said in the status line, and the address forgets it", async () => {
+      state.templates = templates;
+      at("/dashboard/campaigns/new?added=t2");
+      render(<NewCampaignPage />);
+      expect(screen.getByLabelText("Template for email 1")).toHaveValue("t2");
+      expect(screen.getByLabelText("Days to wait before email 1")).toHaveValue("0");
+      expect(screen.getByText(/^Added “Market update” as email 1\. Not made yet\./)).toHaveAttribute("role", "status");
+      // A reload, or Back to here, adds nothing again.
+      expect(window.location.search).toBe("");
+      expect(screen.queryByLabelText("Template for email 2")).toBeNull();
+      // Typing on: the note is done with.
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Buyers" } });
+      expect(screen.queryByText(/^Added “/)).toBeNull();
+    });
+
+    it("after the emails already there it waits 3 days, as Add an email does", async () => {
+      state.campaign = campaign;
+      state.templates = templates;
+      state.people = nobody;
+      at("/dashboard/campaigns/c1?added=t1");
+      await renderCampaign();
+      expect(screen.getByLabelText("Template for email 3")).toHaveValue("t1");
+      expect(screen.getByLabelText("Days to wait before email 3")).toHaveValue("3");
+      expect(screen.getByText("Added “Welcome” as email 3. Not saved yet.")).toHaveAttribute("role", "status");
+      expect(callNames()).not.toContain("campaigns:update");
+    });
+
+    it("an address naming a template that is not one of this workspace's adds nothing", async () => {
+      state.templates = templates;
+      at("/dashboard/campaigns/new?added=t999");
+      render(<NewCampaignPage />);
+      expect(screen.queryByLabelText("Template for email 1")).toBeNull();
+      expect(screen.queryByText(/^Added/)).toBeNull();
+      expect(window.location.search).toBe("");
+    });
+
+    it("waits for the templates, then adds it once", async () => {
+      Object.assign(state, { templates: undefined });
+      at("/dashboard/campaigns/new?added=t1");
+      const view = render(<NewCampaignPage />);
+      expect(screen.queryByLabelText("Template for email 1")).toBeNull();
+      state.templates = templates;
+      view.rerender(<NewCampaignPage />);
+      view.rerender(<NewCampaignPage />);
+      expect(screen.getByLabelText("Template for email 1")).toHaveValue("t1");
+      expect(screen.queryByLabelText("Template for email 2")).toBeNull();
+    });
+
+    it("while another workspace is open, nothing is added; back in this one, it is", async () => {
+      state.campaign = campaign;
+      Object.assign(state, { templates: undefined });
+      state.people = nobody;
+      at("/dashboard/campaigns/c1?added=t1");
+      const view = await renderCampaign();
+      const show = () => act(async () => view.rerender(<CampaignPage params={params} />));
+      // Another workspace opened before the templates came: that workspace's list is not this one's.
+      Object.assign(state, { org: "o2", campaign: null, people: null, templates });
+      await show();
+      expect(screen.queryByLabelText("Template for email 3")).toBeNull();
+      expect(screen.queryByText(/^Added/)).toBeNull();
+      Object.assign(state, { org: "o1", campaign, people: nobody });
+      await show();
+      expect(screen.getByLabelText("Template for email 3")).toHaveValue("t1");
+    });
+
+    it("a campaign that has the most emails it may have says it could not be added", async () => {
+      state.campaign = {
+        ...campaign,
+        steps: Array.from({ length: 20 }, (_, n) => ({ delayDays: n === 0 ? 0 : 1, templateId: "t1", channel: "email" })),
+      };
+      state.templates = templates;
+      state.people = nobody;
+      at("/dashboard/campaigns/c1?added=t2");
+      await renderCampaign();
+      expect(screen.queryByLabelText("Template for email 21")).toBeNull();
+      expect(screen.getByText("“Market update” was not added: a campaign can have at most 20 emails.")).toHaveAttribute("role", "status");
+    });
+  });
+
   it("with no template yet, a refused Make goes to the line that says why Add an email is off", async () => {
     state.templates = [];
     render(<NewCampaignPage />);
@@ -688,7 +809,8 @@ describe("a new campaign", () => {
     const dialog = screen.getByRole("dialog", { name: "Welcome" });
     expect(within(dialog).getByText("Hi John from Sam & Co")).toBeInTheDocument();
     expect(within(dialog).getByText(/^Call Sam Agent on/)).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("Your emails have no phone number to fill in, so that spot is left blank.");
+    // The emails are signed with the workspace owner's details, and the owner here is someone else: they add it.
+    expect(dialog).toHaveTextContent("The workspace owner has no phone number in Personalize, so that spot is left blank. They can add it there");
   });
 });
 

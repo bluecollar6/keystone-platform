@@ -54,13 +54,7 @@ export function TemplatePreview({ subject, body, live = false, held = false }: {
         )}
         <MarketingFooterPreview workspace={agent?.companyName} mailingAddress={agent?.mailingAddress} />
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {agent?.mailingAddress === null
-          ? 'This is a sample of what a person receives. The two lines at the bottom are added to every campaign email. Your mailing address goes in the first line: add it in Settings, under "Mailing address for your emails". Campaign emails wait until it is there.'
-          : agent?.mailingAddress
-            ? "This is a sample of what a person receives. The two lines at the bottom, with your mailing address, are added to every campaign email."
-            : "This is a sample of what a person receives. The two lines at the bottom are added to every campaign email."}
-      </p>
+      {/* What needs doing first, in red; then the calm lines. */}
       {agent?.nameMissing && uses(words, "agentName") ? (
         <p role="status" className="mt-2 text-xs font-medium text-error">
           {agent.own
@@ -68,6 +62,18 @@ export function TemplatePreview({ subject, body, live = false, held = false }: {
             : `The email says ${agent.agentName} where the workspace owner's name goes. They can add it in Personalize.`}
         </p>
       ) : null}
+      {agent && blank.length > 0 ? (
+        <p role="status" className="mt-2 text-xs font-medium text-error">
+          {blankLine(blank, agent.own, live)}
+        </p>
+      ) : null}
+      <p className="mt-2 text-xs text-muted-foreground">
+        {agent?.mailingAddress === null
+          ? 'The two lines at the bottom go on every campaign email. Campaign emails wait for your mailing address: add it in Settings, under "Mailing address for your emails".'
+          : agent?.mailingAddress
+            ? "The two lines at the bottom, with your mailing address, go on every campaign email."
+            : "The two lines at the bottom go on every campaign email."}
+      </p>
       {agent?.nameIsWorkspace && uses(words, "agentName") ? (
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           {agent.own
@@ -82,13 +88,22 @@ export function TemplatePreview({ subject, body, live = false, held = false }: {
             : `The email address in it, ${agent.agentEmail}, is the one the workspace's owner signs in with. They can put another in Personalize.`}
         </p>
       ) : null}
-      {blank.length > 0 ? (
-        <p role="status" className="mt-2 text-xs font-medium text-error">
-          Your emails have no {blank.join(" or ")} to fill in, so that spot is left blank. Take the field out, or type it in yourself.
-        </p>
-      ) : null}
     </div>
   );
+}
+
+/**
+ * The agent's details that go out blank, and where they are added: the workspace owner's own Personalize, which the
+ * campaign's emails are signed from (campaignAgent). Someone else cannot change the owner's there.
+ */
+function blankLine(blank: string[], own: boolean | undefined, canEdit: boolean): string {
+  const one = blank.length === 1;
+  const what = blank.join(" or ");
+  const spots = one ? "that spot is" : "those spots are";
+  const [it, field] = one ? ["it", "field"] : ["them", "fields"];
+  if (own) return `Your emails have no ${what} to fill in, so ${spots} left blank. Add ${it} in Personalize, take the ${field} out, or type ${it} in yourself.`;
+  // Someone who may only look is offered nothing to do to the template.
+  return `The workspace owner has no ${what} in Personalize, so ${spots} left blank. They can add ${it} there${canEdit ? `, or you can take the ${field} out or type ${it} in yourself` : ""}.`;
 }
 
 /** "Read it": one saved template as it reads, over the campaign. */

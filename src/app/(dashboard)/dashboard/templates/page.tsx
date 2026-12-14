@@ -114,9 +114,11 @@ export default function TemplatesPage() {
       ) : (
         <ul aria-label="Templates" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {templates.map((template) => (
+            // The whole card opens it: its one link is stretched over it, so a click on the name or the subject does too.
+            // The ring shows on the card while the keyboard is on that link (not on Delete, which has its own).
             <li
               key={template._id}
-              className="flex flex-col justify-between rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] transition-shadow hover:shadow-md"
+              className="relative flex flex-col justify-between rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] transition-shadow has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-gold hover:shadow-md"
             >
               <div>
                 <h2 className="break-words font-display text-lg font-normal text-primary">{template.name}</h2>
@@ -127,13 +129,20 @@ export default function TemplatesPage() {
                 <Link
                   href={`/dashboard/templates/${template._id}`}
                   aria-label={`${access ? "Edit" : "Open"} ${template.name}`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-[0.8rem] font-medium text-primary transition-colors hover:border-gold/60 hover:bg-muted"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-[0.8rem] font-medium text-primary transition-colors outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:border-gold/60 hover:bg-muted"
                 >
                   <Pencil className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
                   {access ? "Edit" : "Open"}
                 </Link>
                 {access ? (
-                  <Button size="sm" variant="outline" aria-label={`Delete ${template.name}`} onClick={() => setAsking(template)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    // Above the stretched link, so a click on it deletes rather than opens.
+                    className="relative z-10"
+                    aria-label={`Delete ${template.name}`}
+                    onClick={() => setAsking(template)}
+                  >
                     <Trash2 className="mr-1.5 h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
                     Delete
                   </Button>

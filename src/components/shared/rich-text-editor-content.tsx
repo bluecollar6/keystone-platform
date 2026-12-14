@@ -87,8 +87,31 @@ export function RichTextEditor({
       touched = true;
     };
     editor.on("focus", onFocus);
+    // Where the person put the caret (or chose some words) in the email, read from the browser at this moment. The
+    // editor reads a moved caret only while it has focus, so a click or arrow keys just before the button took focus
+    // can still be unread there, and the field went where the caret had been before. Null when the browser's selection
+    // is not in the email, or is somewhere the editor cannot place.
+    const placed = (): { from: number; to: number } | null => {
+      const { view } = editor;
+      const selection = view.dom.ownerDocument.getSelection();
+      const { anchorNode, focusNode } = selection ?? {};
+      if (!selection || selection.rangeCount === 0 || !anchorNode || !focusNode) return null;
+      if (!view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return null;
+      try {
+        const anchor = view.posAtDOM(anchorNode, selection.anchorOffset);
+        const head = view.posAtDOM(focusNode, selection.focusOffset);
+        const size = view.state.doc.content.size;
+        if (![anchor, head].every((at) => Number.isInteger(at) && at >= 0 && at <= size)) return null;
+        return { from: Math.min(anchor, head), to: Math.max(anchor, head) };
+      } catch {
+        return null;
+      }
+    };
     onInsertReady((text) => {
-      editor.chain().focus(touched ? null : "end").insertContent(text).run();
+      const at = placed();
+      // Chosen words are replaced by the field, as typing would.
+      const chain = editor.chain().focus(at || touched ? null : "end");
+      (at ? chain.setTextSelection(at) : chain).insertContent(text).run();
       // The caret into the text at once: focus() above gets there only a frame later, and until then the button that
       // was pressed keeps it, so a comma typed straight after was lost and a space pressed the button a second time.
       // The editor's own focus, not its box's: focusing the box puts the browser's caret at the start of the email,

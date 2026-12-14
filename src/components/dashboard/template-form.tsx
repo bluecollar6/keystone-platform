@@ -33,7 +33,7 @@ const copyOf = (template: SavedTemplate | null | undefined): Copy =>
 const same = (one: Copy, other: Copy) => one.name === other.name && one.subject === other.subject && one.body === other.body;
 
 /** Said wherever a template in use is changed: the send reads the template's words when each email goes. */
-const PART_WAY_LINE = "People part-way through get the new words from their next email.";
+const PART_WAY_LINE = "Emails sent from now on use the new words.";
 
 /** While another workspace is open: with words typed here, and with none. */
 const HELD = {
@@ -227,7 +227,9 @@ export function TemplateForm({
       const more = [usedLine, same(latest.current, sent) ? goOn : "What you changed since is not saved yet."].filter(Boolean);
       toast.success(more.length > 0 ? `${done}. ${more.join(" ")}` : done);
     };
-    const toCampaign = from && !given ? "Now choose it in your campaign." : null;
+    // Written from a campaign: it goes back with the new one, which the campaign adds as its next email.
+    const toCampaign = from && !given ? "It goes into your campaign as the next email." : null;
+    const backWith = (id: string) => (from ? `${from}?added=${id}` : null);
     working.current = true;
     setSaving(true);
     setDoing(template ? "update" : "create");
@@ -244,13 +246,13 @@ export function TemplateForm({
         });
         keep();
         say("Template saved", toCampaign);
-        setNext(from ?? (madeId ? ownPage(madeId) : LIST));
+        setNext((madeId && !given ? backWith(madeId) : from) ?? (madeId ? ownPage(madeId) : LIST));
       } else {
         const id = await create({ name: sent.name, subject: sent.subject, body: sent.body, ...(workspace ? { workspace } : {}) });
         keep();
         setMadeId(id);
         say("Template created", toCampaign);
-        setNext(from ?? ownPage(id));
+        setNext(backWith(id) ?? ownPage(id));
       }
     } catch (cause) {
       // Another workspace open now is said in the server's own words, which survive on a live server.

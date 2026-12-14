@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "../../convex/_generated/dataModel";
 
 // The real TipTap editor, not a stand-in: it reads its text only when it is made.
@@ -137,6 +137,80 @@ it("what is typed a moment after an insert lands right after the field: in an em
   await later(300);
   await act(async () => editorBox()!.editor.commands.insertContent("!"));
   expect(editorBox()!.textContent).toBe("Old{{firstName}}! body");
+});
+
+describe("an insert pressed the moment after a click or arrow keys mid-text, before the editor has read where the caret went", () => {
+  // The browser has the caret where the click put it; the editor reads a moved caret only while it has focus, so with
+  // the button pressed at once it still has the old one (here the end, as after an earlier insert).
+  const insertButton = () => within(screen.getByRole("group", { name: "Insert into the email" })).getByRole("button", { name: "Insert first name" });
+  const text = () => editorBox()!.querySelector("p")!.firstChild!;
+  const outAtTheEnd = async () => {
+    render(<TemplateForm template={v1} canEdit />);
+    await shown("Old body");
+    await act(async () => editorBox()!.focus());
+    act(() => editorBox()!.editor.commands.setTextSelection(9));
+    act(() => insertButton().focus());
+  };
+  const caretIsAfter = (at: number) => {
+    const selection = window.getSelection()!;
+    expect(editorBox()!.contains(selection.anchorNode)).toBe(true);
+    expect(editorBox()!.editor.view.posAtDOM(selection.anchorNode!, selection.anchorOffset)).toBe(at);
+    expect(editorBox()!.editor.state.selection.from).toBe(at);
+  };
+
+  it("goes where the browser's caret is", async () => {
+    await outAtTheEnd();
+    act(() => void window.getSelection()!.collapse(text(), 3));
+    act(() => void fireEvent.click(insertButton()));
+    await shown("Old{{firstName}} body");
+    caretIsAfter(4 + "{{firstName}}".length);
+  });
+
+  it("a range chosen there is replaced by the field, as typing would", async () => {
+    await outAtTheEnd();
+    act(() => void window.getSelection()!.setBaseAndExtent(text(), 0, text(), 3));
+    act(() => void fireEvent.click(insertButton()));
+    await shown("{{firstName}} body");
+  });
+
+  it("a caret the editor cannot place is left alone: the field goes where the editor's own caret is", async () => {
+    await outAtTheEnd();
+    act(() => void window.getSelection()!.collapse(text(), 3));
+    const { view } = editorBox()!.editor;
+    const place = vi.spyOn(view, "posAtDOM").mockImplementation(() => {
+      throw new Error("not in the document");
+    });
+    act(() => void fireEvent.click(insertButton()));
+    place.mockRestore();
+    await shown("Old body{{firstName}}");
+  });
+
+  it("with the caret in the subject, the subject's own buttons fill the subject; the email's then go where its caret was left", async () => {
+    render(<TemplateForm template={v1} canEdit />);
+    await shown("Old body");
+    await act(async () => editorBox()!.focus());
+    act(() => editorBox()!.editor.commands.setTextSelection(4));
+    // To the subject: the page's selection may stay in the email (some browsers keep it there).
+    const subject = screen.getByLabelText("Subject") as HTMLInputElement;
+    act(() => subject.focus());
+    act(() => subject.setSelectionRange(2, 2));
+    act(() => void window.getSelection()!.collapse(text(), 3));
+    act(() => void fireEvent.click(within(screen.getByRole("group", { name: "Insert into the subject" })).getByRole("button", { name: "Insert first name" })));
+    expect(subject).toHaveValue("Hi{{firstName}} {{firstName}}");
+    expect(editorBox()!.textContent).toBe("Old body");
+    act(() => insertButton().focus());
+    act(() => void fireEvent.click(insertButton()));
+    await shown("Old{{firstName}} body");
+  });
+
+  it("with no caret in the email at all, never clicked into: still at the end", async () => {
+    render(<TemplateForm template={v1} canEdit />);
+    await shown("Old body");
+    act(() => void window.getSelection()!.removeAllRanges());
+    act(() => insertButton().focus());
+    act(() => void fireEvent.click(insertButton()));
+    await shown("Old body{{firstName}}");
+  });
 });
 
 it("Show the saved version instead: the editor shows the saved email", async () => {

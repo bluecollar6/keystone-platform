@@ -67,6 +67,8 @@ type Copy = { name: string; rows: Row[] };
 const LIST = "/dashboard/campaigns";
 /** The Add an email button, the box to go to when a campaign has no emails. */
 const ADD_EMAIL = "campaign-add-email";
+/** The key of the email added on coming back from writing a template here. */
+const ADDED_KEY = -1;
 /** The line saying why Add an email is off, the place to go instead while it is. */
 const ADD_REASON = "campaign-add-reason";
 /** Under the wait of an email after the first, when it is not a whole number of days from 1 to 365. */
@@ -290,7 +292,45 @@ export function CampaignForm({
     setForm(change);
     // Still changing after a save: only the next save leads away.
     setOpening(false);
+    setAddedNote(null);
   };
+
+  // A template written from here comes back as ?added=<id> (template-form): it is added as the next email, once this
+  // workspace's own templates show it is one of them (the address is never trusted on its own), and never while
+  // another workspace is open. Read in the effect below, not while drawing: Next puts the new address in only once the
+  // page has been drawn, so at the first drawing the address is still the template's.
+  const [added, setAdded] = useState<string | null>(null);
+  // Said beside the button until the next change.
+  const [addedNote, setAddedNote] = useState<string | null>(null);
+  if (added !== null && canEdit && !elsewhere && templates !== undefined) {
+    setAdded(null);
+    const template = templates.find((one) => one._id === added);
+    if (template && form.rows.at(-1)?.templateId !== added) {
+      if (form.rows.length >= CAMPAIGN_LIMITS.steps) {
+        setAddedNote(`“${template.name}” was not added: a campaign can have at most ${CAMPAIGN_LIMITS.steps} emails.`);
+      } else {
+        // Its own key, apart from the saved emails' (from 0) and Add an email's (from 1001): only one is ever added here,
+        // and the key in the form itself says so, so a render run twice (development) cannot add it twice.
+        setForm((now) =>
+          now.rows.some((row) => row.key === ADDED_KEY)
+            ? now
+            : { ...now, rows: [...now.rows, { key: ADDED_KEY, templateId: template._id, delay: now.rows.length === 0 ? "0" : "3", wasText: false }] },
+        );
+        setAddedNote(`Added “${template.name}” as email ${form.rows.length + 1}.`);
+      }
+    }
+  }
+  // Read once the page is in its address (after Next's own update of it), and taken out of it at once, so a reload or
+  // Back to here adds nothing again.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("added");
+    if (id === null) return;
+    url.searchParams.delete("added");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is the browser's, known only after drawing
+    setAdded(id);
+  }, []);
   // One that was made here and is gone has only its own page to say so, once there is nothing left to save.
   const leaving = (opening || gone) && madeId !== null && !changed && saving === null;
   useEffect(() => {
@@ -512,6 +552,7 @@ export function CampaignForm({
         more = settle(sent);
         // Saved: what is said about a refused save waits for the next press of Save.
         setTried(false);
+        setAddedNote(null);
         setSaved({ rewaited });
         toast.success(more ? `Campaign saved. ${since}` : "Campaign saved");
       } else {
@@ -579,7 +620,7 @@ export function CampaignForm({
   const noTemplates = templates !== undefined && templates.length === 0;
   const full = form.rows.length >= CAMPAIGN_LIMITS.steps;
   const addReason = noTemplates
-    ? "Write a template first: each email in a campaign is one of your templates."
+    ? "Add an email is off until you have a template: Write a template, and it comes back here as email 1."
     : full
       ? `A campaign can have at most ${CAMPAIGN_LIMITS.steps} emails.`
       : null;
@@ -833,13 +874,18 @@ export function CampaignForm({
             ? "Making your campaign. It opens by itself; this can take a moment."
             : refusal
             ? refusal
-            : changed
-            ? toKeep
-              ? "Not made yet. It is kept in this tab while you look around or write a template."
-              : "Not saved yet."
-            : saved
-              ? `Saved.${saved.rewaited ? ` ${rewaitLine(on)}` : ""}${next ? ` Next: ${next}` : ""}`
-              : ""}
+            : [
+                addedNote,
+                changed
+                  ? toKeep
+                    ? "Not made yet. It is kept in this tab while you look around or write a template."
+                    : "Not saved yet."
+                  : saved
+                    ? `Saved.${saved.rewaited ? ` ${rewaitLine(on)}` : ""}${next ? ` Next: ${next}` : ""}`
+                    : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
         </span>
       </div>
       {rewaiting ? <p className="text-sm">{rewaitLine(on)}</p> : null}

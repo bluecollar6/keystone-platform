@@ -462,7 +462,10 @@ describe("writing one", () => {
     expect(preview).toHaveTextContent("Hi John, from Sam Agent");
     expect(preview).toHaveTextContent("Sam & Co · 1 Main St");
     expect(preview).toHaveTextContent("You are getting this email because you are in Sam & Co's contacts. Unsubscribe from these emails.");
-    expect(screen.getByText("No phone number is saved for you, so that spot is left blank in the email. Take the field out, or type it in yourself.")).toBeInTheDocument();
+    // Where to add it, as the name's line says: a newsletter is signed by whoever sends it, from their own Personalize.
+    expect(
+      screen.getByText("No phone number is saved for you, so that spot is left blank in the email. Add it in Personalize, take the field out, or type it in yourself."),
+    ).toBeInTheDocument();
     expect(screen.getByText("Replies go to sam@example.test.")).toBeInTheDocument();
   });
 

@@ -63,7 +63,9 @@ export function NewsletterPreview({ subject, body, sender, live = false }: { sub
       ) : null}
       {blank.length > 0 ? (
         <p role="status" className="mt-2 text-xs font-medium text-error">
-          No {blank.join(" or ")} is saved for {whose}, so that spot is left blank in the email.{live ? " Take the field out, or type it in yourself." : ""}
+          {/* Signed by whoever sends it, from their own Personalize: where to add it is said to that person. */}
+          No {blank.join(" or ")} is saved for {whose}, so that spot is left blank in the email.
+          {live ? ` Add ${blank.length > 1 ? "them" : "it"} in Personalize, take the field out, or type it in yourself.` : ""}
         </p>
       ) : null}
     </div>
