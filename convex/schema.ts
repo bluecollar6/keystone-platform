@@ -219,7 +219,8 @@ export default defineSchema({
     websiteBrokerageOk: v.optional(v.object({ name: v.string(), at: v.number(), clerkUserId: v.string() })),
 
     // Integration status
-    emailDnsRecords: v.optional(v.array(v.object({ type: v.string(), name: v.string(), value: v.string() }))),
+    // `priority`: a mail (MX) record's, which the agent's domain host asks for.
+    emailDnsRecords: v.optional(v.array(v.object({ type: v.string(), name: v.string(), value: v.string(), priority: v.optional(v.number()) }))),
     // The tags Settings → Tags lists even when no contact has them, as renamed or removed there (tags.ts). Unset:
     // the standard ones (PREDEFINED_TAGS). An empty list is real: the agent removed them all. At most 50, each at
     // most 60 characters (lib/tagText suggestedTagsAfter).

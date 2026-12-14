@@ -180,7 +180,7 @@ export const applyProviderStatus = internalMutation({
     organizationId: v.id("organizations"), expectedDomain: v.string(),
     cloudflareHostnameId: v.optional(v.string()), customDomainVerified: v.optional(v.boolean()),
     resendDomainId: v.optional(v.string()), resendDomainVerified: v.optional(v.boolean()),
-    emailDnsRecords: v.optional(v.array(v.object({ type: v.string(), name: v.string(), value: v.string() }))),
+    emailDnsRecords: v.optional(v.array(v.object({ type: v.string(), name: v.string(), value: v.string(), priority: v.optional(v.number()) }))),
   },
   handler: async (ctx, args) => {
     const org = await ctx.db.get(args.organizationId);

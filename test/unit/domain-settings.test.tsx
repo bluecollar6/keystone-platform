@@ -28,7 +28,7 @@ vi.mock("@/lib/feature-readiness", async (original) => ({
 
 const base = {
   canEdit: true, subdomain: "sam", customDomain: null as string | null, customDomainVerified: false, websiteStarted: false,
-  emailStarted: false, resendDomainVerified: false, emailDnsRecords: [] as { type: string; name: string; value: string }[],
+  emailStarted: false, resendDomainVerified: false, emailDnsRecords: [] as { type: string; name: string; value: string; priority?: number }[],
   cnameTarget: "sites.platform.test", canConnect: true, canSendFrom: true,
 };
 const SAVED = { customDomain: "www.sam.test", websiteStarted: true };
@@ -262,6 +262,19 @@ describe("Settings → Domain, email and removing", () => {
     for (const record of RECORDS) expect(screen.getByText(record.value)).toBeInTheDocument();
     await press("Check the email records");
     expect(screen.getByText(/^Not ready yet\./)).toBeInTheDocument();
+  });
+
+  it("a mail record shows the priority its domain host asks for, with its own Copy; other records have none", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write } });
+    open({ ...CONNECTED, emailStarted: true, emailDnsRecords: [{ ...RECORDS[0], priority: 10 }, RECORDS[1]] });
+    const [mail, key] = screen.getAllByRole("listitem").filter((item) => /record$/.test(item.querySelector("p")?.textContent ?? ""));
+    expect(within(mail).getAllByRole("term").map((term) => term.textContent)).toEqual(["Name", "Value", "Priority"]);
+    expect(within(mail).getByText("10")).toBeInTheDocument();
+    expect(within(key).getAllByRole("term").map((term) => term.textContent)).toEqual(["Name", "Value"]);
+    await press("Copy the priority of record 1");
+    expect(write).toHaveBeenCalledWith("10");
+    vi.unstubAllGlobals();
   });
 
   it("names the address emails go out from only once its records are proven", () => {

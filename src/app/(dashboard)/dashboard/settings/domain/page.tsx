@@ -67,6 +67,8 @@ function Records({ records }: { records: DnsRecord[] }) {
             <dl className="mt-3 space-y-3">
               <Part label="Name" value={record.name} of={of} />
               <Part label="Value" value={record.value} of={of} />
+              {/* A mail record's priority: the domain host asks for it. */}
+              {record.priority !== undefined ? <Part label="Priority" value={String(record.priority)} of={of} /> : null}
             </dl>
           </li>
         );

@@ -15,6 +15,12 @@ const NOT_CHECKED = "The address could not be checked just now. Try again in a f
 const EMAIL_NOT_SET_UP = "Email from your address could not be set up just now. Try again in a few minutes.";
 const EMAIL_NOT_CHECKED = "The email records could not be checked just now. Try again in a few minutes.";
 
+/** A record to add, as the email service gave it: a mail (MX) record keeps its priority, when it is a number. */
+function recordToAdd(record: { type: string; name: string; value: string; priority?: unknown }) {
+  const { type, name, value, priority } = record;
+  return typeof priority === "number" && Number.isFinite(priority) ? { type, name, value, priority } : { type, name, value };
+}
+
 /** What the outside service said goes to the log; the person gets our own plain words. */
 function refused(words: string, theirs: unknown): ConvexError<string> {
   logger.error("A domain or email service refused", {
@@ -75,7 +81,7 @@ export const configureEmail = action({
     if (org.resendDomainId) return;
     const { data, error } = await emailService(EMAIL_NOT_SET_UP).domains.create({ name: org.customDomain });
     if (error || !data) throw refused(EMAIL_NOT_SET_UP, error);
-    await ctx.runMutation(internal.domains.applyProviderStatus, { organizationId: org._id, expectedDomain: org.customDomain, resendDomainId: data.id, resendDomainVerified: false, emailDnsRecords: data.records.map((record) => ({ type: record.type, name: record.name, value: record.value })) });
+    await ctx.runMutation(internal.domains.applyProviderStatus, { organizationId: org._id, expectedDomain: org.customDomain, resendDomainId: data.id, resendDomainVerified: false, emailDnsRecords: data.records.map(recordToAdd) });
   },
 });
 export const verifyEmail = action({
@@ -89,7 +95,7 @@ export const verifyEmail = action({
     const { data, error } = await client.domains.get(org.resendDomainId);
     if (error || !data || data.name !== org.customDomain) throw refused(EMAIL_NOT_CHECKED, error ?? { message: "Domain mismatch" });
     const verified = data.status === "verified";
-    await ctx.runMutation(internal.domains.applyProviderStatus, { organizationId: org._id, expectedDomain: org.customDomain, resendDomainVerified: verified, emailDnsRecords: data.records.map((record) => ({ type: record.type, name: record.name, value: record.value })) });
+    await ctx.runMutation(internal.domains.applyProviderStatus, { organizationId: org._id, expectedDomain: org.customDomain, resendDomainVerified: verified, emailDnsRecords: data.records.map(recordToAdd) });
     return { verified };
   },
 });
