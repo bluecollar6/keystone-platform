@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { api } from "../_generated/api";
+import { AGENT_WEBSITES } from "../lib/blogWords";
 import {
   createTestConvex,
   createTestOrg,
@@ -276,7 +277,19 @@ describe("blog:create and list", () => {
   });
 });
 
+/** The public blog readers as they are once agent websites are open (while not, they show nothing: blogClosedUntilWebsite.test.ts). */
+function withWebsitesOpen() {
+  beforeEach(() => {
+    AGENT_WEBSITES.open = true;
+  });
+  afterEach(() => {
+    AGENT_WEBSITES.open = false;
+  });
+}
+
 describe("blog:getBySlug", () => {
+  withWebsitesOpen();
+
   it("returns the correct published post by slug", async () => {
     const t = createTestConvex();
     const orgId = await createTestOrg(t, {
@@ -315,6 +328,8 @@ describe("blog:getBySlug", () => {
 });
 
 describe("the public blog, as a stranger reads it", () => {
+  withWebsitesOpen();
+
   async function blogWith(n: number) {
     const t = createTestConvex();
     const orgId = await createTestOrg(t, { clerkOrgId: "org_pub", subdomain: "pub-org" });

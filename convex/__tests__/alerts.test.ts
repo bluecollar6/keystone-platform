@@ -75,9 +75,10 @@ describe("H3: notifications", () => {
     await expect(helper.mutation(api.alerts.dismiss, { id })).rejects.toThrow("but not change it");
     expect(await stranger.query(api.alerts.list, {})).toEqual([]);
     expect(await stranger.query(api.alerts.unreadCount, {})).toEqual({ count: 0, more: false });
-    await expect(stranger.mutation(api.alerts.markAsRead, { id })).rejects.toThrow("Alert not found");
-    // Removing another workspace's does nothing and answers as for one that is gone: it does not say the id exists.
+    // Marking or removing another workspace's does nothing and answers as for one that is gone: it does not say the id exists.
     const before = await t.run((ctx) => ctx.db.get(id));
+    expect(await stranger.mutation(api.alerts.markAsRead, { id })).toBeFalsy();
+    expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
     expect(await stranger.mutation(api.alerts.dismiss, { id })).toBeFalsy();
     expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
     await owner.mutation(api.alerts.markAsRead, { id });

@@ -213,9 +213,10 @@ describe("after review", () => {
     expect(dismissed()).toEqual([{ id: "a1" }, { id: "a2" }]);
   });
 
-  it("one already removed elsewhere counts as removed; any other failure brings it back and says so", async () => {
+  it("one already removed elsewhere counts as removed (the server answers quietly); a failure brings it back and says so", async () => {
     state.list = rows;
-    state.dismissFailure = new Error("[CONVEX M(alerts:dismiss)] Server Error\nUncaught Error: Alert not found");
+    // The server no longer refuses one that is gone: it returns without doing anything.
+    state.dismissFailure = null;
     const first = render(<AlertsPage />);
     fireEvent.click(screen.getAllByRole("button", { name: /^Remove: / })[0]);
     fireEvent.click(screen.getAllByRole("button", { name: /^Remove: / })[0]);
@@ -223,6 +224,15 @@ describe("after review", () => {
     expect(messages()).toEqual(["The drip email to Cy could not be sent"]);
     expect(state.toast.error).not.toHaveBeenCalled();
     first.unmount();
+
+    // Any refusal now is a real one, even with the old words in it: it is shown again and the agent is told.
+    state.dismissFailure = new Error("[CONVEX M(alerts:dismiss)] Server Error\nUncaught Error: Alert not found");
+    const second = render(<AlertsPage />);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove: / })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove: / })[0]);
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith("That notification could not be removed. Try again."));
+    second.unmount();
+    state.toast.error.mockClear();
 
     state.dismissFailure = new Error("Connection lost");
     render(<AlertsPage />);

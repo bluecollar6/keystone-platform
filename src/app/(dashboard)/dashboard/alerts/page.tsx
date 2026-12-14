@@ -75,9 +75,8 @@ export default function AlertsPage() {
     clearTimeout(now.timer);
     // Once the delete is sent, Undo is gone from the screen (the toast pauses on hover; the timer does not).
     toast.dismiss(TOAST_ID);
-    dismissRef.current({ id: now.id }).catch((cause: unknown) => {
-      // Already gone (removed in another tab): what was asked for is done.
-      if (cause instanceof Error && cause.message.includes("Alert not found")) return;
+    // One already removed in another tab is not a failure: the server returns quietly for it.
+    dismissRef.current({ id: now.id }).catch(() => {
       show(now.id);
       toast.error("That notification could not be removed. Try again.");
     });

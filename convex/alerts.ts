@@ -66,9 +66,8 @@ export const markAsRead = mutation({
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
     const alert = await ctx.db.get(args.id);
-    if (!alert || alert.organizationId !== org._id) {
-      throw new Error("Alert not found");
-    }
+    // Gone (removed in another tab) or another workspace's: nothing to do, and nothing said about whether the id exists.
+    if (!alert || alert.organizationId !== org._id) return;
 
     await ctx.db.patch(args.id, { isRead: true });
   },

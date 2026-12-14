@@ -4,6 +4,7 @@ import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { cleanPost } from "../lib/blogPost";
 import {
+  AGENT_WEBSITES,
   CONTENT_MAX,
   CONTENT_MISSING,
   CONTENT_TOO_LONG,
@@ -28,8 +29,16 @@ import {
 import { createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 const NOW = new Date("2026-12-10T15:00:00Z");
-beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOW }));
-afterEach(() => void vi.useRealTimers());
+// These tests read the public blog as it is once agent websites are open; while they are not, it shows nothing
+// (blogClosedUntilWebsite.test.ts).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  AGENT_WEBSITES.open = true;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  AGENT_WEBSITES.open = false;
+});
 
 const FIRST = { paginationOpts: { numItems: 20, cursor: null } };
 

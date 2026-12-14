@@ -234,7 +234,7 @@ describe("drips", () => {
     expect(alerts).toEqual([
       expect.objectContaining({
         organizationId: orgA, type: "system", isRead: false,
-        message: `Drip messages that use the template "Welcome" are waiting and have not been sent. This uses {{propertyAddress}}, which cannot be filled in. Remove it or use one of: ${KNOWN}.`,
+        message: `Campaign emails that use the template "Welcome" are waiting and have not been sent. This uses {{propertyAddress}}, which cannot be filled in. Remove it or use one of: ${KNOWN}.`,
       }),
     ]);
   });

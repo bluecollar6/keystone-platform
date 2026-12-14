@@ -7,6 +7,7 @@ import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/s
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { checkPost } from "./lib/blogPost";
 import {
+  AGENT_WEBSITES,
   POSTS_A_DAY,
   POST_CHANGED,
   POST_GONE,
@@ -100,8 +101,9 @@ const SAME_SLUG_READ = 10;
 const EXCERPT_FROM = 5_000;
 const EXCERPT_MAX = 200;
 
-/** Whether a workspace's posts may be read by the public: it exists and is not canceled. */
+/** Whether a workspace's posts may be read by the public: agent websites are open, and it exists and is not canceled. */
 async function blogOpen(ctx: QueryCtx, organizationId: Id<"organizations">): Promise<boolean> {
+  if (!AGENT_WEBSITES.open) return false;
   const org = await ctx.db.get(organizationId);
   return org !== null && org.status !== "canceled";
 }

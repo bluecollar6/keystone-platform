@@ -13,6 +13,14 @@ export const CONTENT_MAX = 50_000;
  */
 export const RAW_CONTENT_MAX = 100_000;
 export const TAGS_MAX = 4_000;
+/**
+ * Whether agent websites are open to the public. While false, the public blog readers answer as for a workspace with
+ * no posts, so a post marked ready cannot be read by anyone. Switch it together with the `agentWebsite` screen switch
+ * in src/lib/feature-readiness.ts (test/unit/agent-websites-open.test.ts fails if they differ). An object, so a test
+ * can open them.
+ */
+export const AGENT_WEBSITES = { open: false };
+
 /** Posts a workspace may start in a day. */
 export const POSTS_A_DAY = 20;
 

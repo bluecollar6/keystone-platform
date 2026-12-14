@@ -637,12 +637,12 @@ export const recordFailedSend = internalMutation({
     const contact = await ctx.db.get(enrollment.contactId);
     const campaign = await ctx.db.get(enrollment.campaignId);
     const who = contact?.primaryName ?? "a contact";
-    const which = campaign ? `"${campaign.name}"` : "a drip campaign";
+    const which = campaign ? `"${campaign.name}"` : "their campaign";
     await ctx.db.insert("alerts", {
       organizationId: enrollment.organizationId,
       contactId: enrollment.contactId,
       type: "system",
-      message: `The drip email to ${who} could not be sent after ${MAX_DRIP_SEND_ATTEMPTS} tries because ${NOT_SENT_BECAUSE[args.kind]}, so ${which} has stopped for them. Check the email address on their contact page.`,
+      message: `The follow-up email to ${who} could not be sent after ${MAX_DRIP_SEND_ATTEMPTS} tries because ${NOT_SENT_BECAUSE[args.kind]}, so ${which} has stopped for them. Check the email address on their contact page.`,
       isRead: false,
       createdAt: Date.now(),
     });
@@ -661,7 +661,7 @@ export const alertUnknownMergeFields = internalMutation({
   handler: async (ctx, args) => {
     const template = await ctx.db.get(args.templateId);
     if (!template) return null;
-    const message = `Drip messages that use the template "${template.name}" are waiting and have not been sent. ${unknownMergeFieldsMessage(args.unknown)}`;
+    const message = `Campaign emails that use the template "${template.name}" are waiting and have not been sent. ${unknownMergeFieldsMessage(args.unknown)}`;
     // Once per template: the same alert among this workspace's recent ones of its kind means the agent has been told.
     // Only its kind is read, so a busy day of website forms and replies cannot push it out of sight.
     const recent = await ctx.db
@@ -771,7 +771,7 @@ export const alertDripTooLong = internalMutation({
   },
 });
 
-export const EMAIL_NOT_SET_UP_ALERT =`Drip emails are waiting because ${NOT_SENT_BECAUSE.not_set_up}. They have not gone out, and will be tried again each day.`;
+export const EMAIL_NOT_SET_UP_ALERT =`Follow-up emails are waiting because ${NOT_SENT_BECAUSE.not_set_up}. They have not gone out, and will be tried again each day.`;
 
 /** One "sending is not set up" alert per organization per day, however many contacts are waiting. */
 async function alertSendingNotSetUp(ctx: MutationCtx, organizationId: Id<"organizations">) {
