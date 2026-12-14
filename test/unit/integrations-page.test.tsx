@@ -18,6 +18,13 @@ describe("Settings → Integrations", () => {
     for (const link of links) expect(isFeatureRouteAvailable(link.getAttribute("href")!.split("?")[0], false)).toBe(true);
   });
 
+  it("brings in a listing the way the Add property form says first: its link, then the saved page", () => {
+    render(<IntegrationsPage />);
+    expect(part("Works").getByText(/^Paste your listing’s link on the Add property form\./)).toHaveTextContent(
+      "Paste your listing’s link on the Add property form. For your own listing on Zillow, that brings in the details and every photo. Or save the listing page in your browser and choose that file.",
+    );
+  });
+
   it("says what is not available, with nothing to press, fill in or connect anywhere", () => {
     render(<IntegrationsPage />);
     const missing = part("Not available yet");

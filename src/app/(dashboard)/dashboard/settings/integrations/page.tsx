@@ -14,7 +14,8 @@ const WORKS = [
   },
   {
     name: "Your own listing, from its web page",
-    words: "Open your listing in your browser and save the page. Then choose the saved file on the Add property form. This has been tried with Zillow pages.",
+    words:
+      "Paste your listing’s link on the Add property form. For your own listing on Zillow, that brings in the details and every photo. Or save the listing page in your browser and choose that file.",
     href: "/dashboard/properties?new=true",
     link: "Add a property",
   },
