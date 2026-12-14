@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { toast } from "sonner";
+import { TemplatePreview } from "@/components/dashboard/template-preview";
 import TemplatesPage from "@/app/(dashboard)/dashboard/templates/page";
 import NewTemplatePage from "@/app/(dashboard)/dashboard/templates/new/page";
 import TemplateEditPage from "@/app/(dashboard)/dashboard/templates/[id]/page";
@@ -28,6 +30,10 @@ const state = vi.hoisted(() => ({
   // A save waits for this before the server answers.
   wait: null as Promise<void> | null,
   calls: [] as Array<{ name: string; args: unknown }>,
+  /** Every query asked, with what it was asked with. */
+  asked: [] as Array<{ name: string; args: unknown }>,
+  /** The workspace the server answers for now. */
+  org: "o1",
   push: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -50,10 +56,17 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args?: unknown) => {
-    if (state.rechecking || args === "skip") return undefined;
     const name = getFunctionName(ref);
-    if (name === "organizations:getCurrent") return { ownerId: "someone else" };
+    state.asked.push({ name, args });
+    if (state.rechecking || args === "skip") return undefined;
+    if (name === "organizations:getCurrent") return { _id: state.org, ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
+    // Another workspace: this template is not in it, and it has its own templates and its own agent.
+    if (state.org !== "o1") {
+      if (name === "templates:list") return { templates: [{ _id: "tb", usedIn: ["Their drip"] }], full: false, more: false, usedInComplete: true };
+      if (name === "templates:previewAgent") return { agentName: "Tess Theirs", agentPhone: "555-0199", agentEmail: "tess@their.test", companyName: "Their Co" };
+      return null;
+    }
     if (name === "templates:list") return state.list === undefined ? undefined : { templates: state.list, full: state.full, more: state.more, usedInComplete: state.complete };
     if (name === "templates:previewAgent") return { agentName: "Sam Agent", agentPhone: "", agentEmail: "sam@example.test", companyName: "Sam & Co", ...state.agent };
     // A new copy each time it is read: nothing may count on getting the same object back.
@@ -86,6 +99,8 @@ afterEach(() => {
   state.complete = true;
   state.role = "owner";
   state.agent = {};
+  state.asked = [];
+  state.org = "o1";
 });
 
 const body = () => screen.getByRole("textbox", { name: "Email" });
@@ -224,7 +239,10 @@ describe("new template", () => {
     expect(state.calls).toEqual([]);
     fill("Welcome", "Hi {{firstName}}", "<p>Hello</p>");
     fireEvent.click(screen.getByRole("button", { name: "Create template" }));
-    await waitFor(() => expect(state.calls).toEqual([{ name: "templates:create", args: { name: "Welcome", subject: "Hi {{firstName}}", body: "<p>Hello</p>" } }]));
+    // With the workspace it was written in, which the server checks is still the one open.
+    await waitFor(() =>
+      expect(state.calls).toEqual([{ name: "templates:create", args: { name: "Welcome", subject: "Hi {{firstName}}", body: "<p>Hello</p>", workspace: "o1" } }]),
+    );
     await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/templates/t1?made=1"));
     // Made, and the next page is still loading: another press makes no second one.
     const button = screen.getByRole("button", { name: "Creating…" });
@@ -528,7 +546,9 @@ describe("edit template", () => {
     expect(screen.getByText("This template was deleted somewhere else. What you wrote is still here: save it as a new template to keep it.")).toBeInTheDocument();
     expect(body()).toHaveValue("<p>My words</p>");
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save as a new template" })));
-    expect(state.calls).toEqual([{ name: "templates:create", args: { name: "Open house", subject: "Great meeting you", body: "<p>My words</p>" } }]);
+    expect(state.calls).toEqual([
+      { name: "templates:create", args: { name: "Open house", subject: "Great meeting you", body: "<p>My words</p>", workspace: "o1" } },
+    ]);
     expect(state.push).toHaveBeenCalledWith("/dashboard/templates/t1?made=1");
   });
 
@@ -666,6 +686,120 @@ describe("edit template", () => {
     expect(screen.getByLabelText("Email preview")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: /Save/ })).toBeNull();
+  });
+});
+
+describe("a template while another workspace is open in another tab", () => {
+  const TYPED =
+    "Another workspace is open now, so this template cannot be saved here. What you wrote is still here. In the tab where you changed workspace, go back to the one you wrote this in: saving then comes on again by itself.";
+  const UNTYPED =
+    "Another workspace is open now, so nothing can be saved here. In the tab where you changed workspace, go back to the one you opened this in: it all comes on again by itself.";
+  const template = { _id: "t1", name: "Open house", subject: "Hi {{firstName}}", body: "<p>Call {{agentName}} at {{companyName}}</p>" };
+  const params = Promise.resolve({ id: "t1" });
+  const page = () => <TemplateEditPage params={params} searchParams={fromNowhere} />;
+  const openIt = async () => {
+    state.template = template;
+    state.list = [{ _id: "t1", usedIn: ["Buyer drip"] }];
+    let view!: ReturnType<typeof render>;
+    await act(async () => void (view = render(page())));
+    return { again: () => act(async () => view.rerender(page())) };
+  };
+
+  it("the page holds still as its own workspace had it: nothing of the other one shows, nothing can be saved, and back again it can", async () => {
+    const { again } = await openIt();
+    fireEvent.change(body(), { target: { value: "<p>Mine</p>" } });
+    state.org = "o2";
+    await again();
+    expect(screen.getByText(TYPED)).toHaveAttribute("role", "status");
+    expect(screen.queryByText(/deleted/)).toBeNull();
+    expect(body()).toHaveValue("<p>Mine</p>");
+    // This workspace's campaigns and agent, not the other one's; neither is asked for meanwhile.
+    expect(screen.getByText(/Used in the campaign "Buyer drip"/)).toBeInTheDocument();
+    expect(screen.queryByText(/Their drip|Tess Theirs|Their Co/)).toBeNull();
+    const last = (name: string) => state.asked.filter((one) => one.name === name).at(-1)?.args;
+    expect([last("templates:list"), last("templates:previewAgent")]).toEqual(["skip", "skip"]);
+    const save = screen.getByRole("button", { name: "Save template" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription(TYPED);
+    await act(async () => void fireEvent.submit(save.closest("form")!));
+    expect(state.calls).toEqual([]);
+    state.org = "o1";
+    await again();
+    expect(screen.queryByText(TYPED)).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
+    expect(state.calls).toEqual([{ name: "templates:update", args: expect.objectContaining({ id: "t1", body: "<p>Mine</p>" }) }]);
+  });
+
+  it("with nothing typed it says another workspace is open, not that it may have been deleted; coming back, it never reads as deleted while it loads", async () => {
+    const { again } = await openIt();
+    state.org = "o2";
+    await again();
+    expect(screen.getByText(UNTYPED)).toBeInTheDocument();
+    expect(screen.queryByText(/deleted/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Save template" })).toBeDisabled();
+    // Back, with its answer still on the way.
+    Object.assign(state, { org: "o1", template: undefined });
+    await again();
+    expect(screen.queryByText(/deleted/)).toBeNull();
+    expect(screen.getByLabelText("Name")).toHaveValue("Open house");
+    state.template = template;
+    await again();
+    expect(screen.getByRole("button", { name: "Save template" })).toBeEnabled();
+  });
+
+  it("a new one refused because another workspace is open now: its words are said, and what was typed stays", async () => {
+    state.failure = Object.assign(
+      new ConvexError({ code: "other_workspace", message: "Another workspace is open now, so this was not saved. What you wrote is still here." }),
+      { message: "Server Error" },
+    );
+    await renderNew();
+    fill("Welcome", "Hi", "<p>Hello</p>");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Create template" })));
+    expect(screen.getByRole("alert")).toHaveTextContent("Another workspace is open now, so this was not saved. What you wrote is still here.");
+    expect(body()).toHaveValue("<p>Hello</p>");
+    expect(state.calls[0].args).toMatchObject({ workspace: "o1" });
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("the preview without the hold reads exactly as it always has", () => {
+    const shown = (held?: boolean) => {
+      const { container, unmount } = render(<TemplatePreview subject="Hi {{firstName}}" body="<p>Call {{agentName}}</p>" live {...(held === undefined ? {} : { held })} />);
+      const html = container.innerHTML;
+      unmount();
+      return html;
+    };
+    const before = shown();
+    expect(before).toContain("Sam Agent");
+    expect(shown(false)).toBe(before);
+  });
+});
+
+describe("a template's save, kept true", () => {
+  const template = { _id: "t1", name: "Open house", subject: "Hi", body: "<p>Hello</p>" };
+  const params = Promise.resolve({ id: "t1" });
+
+  it("typed and taken back while the save is on its way: it does not say something is not saved, and goes on", async () => {
+    state.template = template;
+    await act(async () => void render(<TemplateEditPage params={params} searchParams={fromNowhere} />));
+    let answer!: () => void;
+    state.wait = new Promise<void>((resolve) => (answer = resolve));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Open house 2" } });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
+    fireEvent.change(body(), { target: { value: "<p>Hello, more</p>" } });
+    fireEvent.change(body(), { target: { value: "<p>Hello</p>" } });
+    await act(async () => answer());
+    expect(toast.success).toHaveBeenCalledWith("Template saved");
+    expect(state.push).toHaveBeenCalledWith("/dashboard/templates");
+  });
+
+  it("made, and its page coming: the button keeps saying Creating, never Saving", async () => {
+    const view = await renderNew();
+    fill("Welcome", "Hi", "<p>Hello</p>");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Create template" })));
+    expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
+    state.template = { _id: "t1", name: "Welcome", subject: "Hi", body: "<p>Hello</p>" };
+    await act(async () => view.rerender(<NewTemplatePage searchParams={fromNowhere} />));
+    expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
   });
 });
 

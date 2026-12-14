@@ -5,6 +5,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { templateProblem } from "../../../convex/lib/templateText";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { MarketingFooterPreview } from "@/components/dashboard/marketing-footer-preview";
+import { useKeptWhile } from "@/hooks/use-another-workspace";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { safeHtml } from "@/lib/safe-html";
 import { fillTemplatePreview, type PreviewAgent } from "@/lib/template-variables";
@@ -19,9 +20,13 @@ function blankDetails(text: string, agent: PreviewAgent): string[] {
   ].filter(Boolean);
 }
 
-/** How an email reads: an example contact, signed with the agent's own name, phone, email and company, and the footer each one carries. */
-export function TemplatePreview({ subject, body, live = false }: { subject: string; body: string; live?: boolean }) {
-  const agent = useAuthedQuery(api.templates.previewAgent, {}) as PreviewAgent | undefined;
+/**
+ * How an email reads: an example contact, signed with the agent's own name, phone, email and company, and the footer
+ * each one carries. `held`: another workspace is open, so the agent is not asked for again and stays as this workspace
+ * last had it. Left out, it reads as it always has.
+ */
+export function TemplatePreview({ subject, body, live = false, held = false }: { subject: string; body: string; live?: boolean; held?: boolean }) {
+  const agent = useKeptWhile(useAuthedQuery(api.templates.previewAgent, held ? "skip" : {}) as PreviewAgent | undefined, held);
   const words = `${subject} ${body}`;
   const blank = agent ? blankDetails(words, agent) : [];
   // Only what there is: a phone or an email nobody has filled in is not "filled in when the email is sent".

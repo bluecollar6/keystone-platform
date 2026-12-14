@@ -9,11 +9,13 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { OTHER_WORKSPACE, isOtherWorkspace } from "../../../convex/lib/otherWorkspace";
 import { templateProblem, templateVersion, usedInWords, type TemplateField } from "../../../convex/lib/templateText";
 import { RichTextEditor } from "@/components/shared/rich-text-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useKeptWhile } from "@/hooks/use-another-workspace";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useLeaveWarning } from "@/hooks/use-leave-warning";
 import { MergeFieldHints, mergeFieldHintIds } from "@/components/dashboard/merge-field-hints";
@@ -34,6 +36,14 @@ const same = (one: Copy, other: Copy) => one.name === other.name && one.subject 
 /** Said wherever a template in use is changed: the send reads the template's words when each email goes. */
 const PART_WAY_LINE = "People part-way through get the new words from their next email.";
 
+/** While another workspace is open: with words typed here, and with none. */
+const HELD = {
+  typed:
+    "Another workspace is open now, so this template cannot be saved here. What you wrote is still here. In the tab where you changed workspace, go back to the one you wrote this in: saving then comes on again by itself.",
+  untyped:
+    "Another workspace is open now, so nothing can be saved here. In the tab where you changed workspace, go back to the one you opened this in: it all comes on again by itself.",
+};
+
 /**
  * The campaign this screen was opened from (?campaign=new, or the campaign's id), to go back to: "Write a template"
  * and "Edit" in a campaign carry it. Anything else is ignored.
@@ -52,26 +62,39 @@ export const campaignFrom = (value: string | string[] | undefined): string | nul
  *
  * `template`: undefined for a new one, null when it is not there. One deleted while it was open here keeps the form as
  * long as there are words in it that were not saved, to save as a new template.
+ *
+ * `elsewhere`: another workspace is open than the one this was opened in. Nothing is saved then, since it would land
+ * there, and nothing the server says then is taken for this one's: the form goes on as this workspace last had it.
+ * `workspace`: the one it was opened in, sent with a new one, which the server refuses if another is open by then.
  */
 export function TemplateForm({
   template: given,
   canEdit,
   from = null,
   made = false,
+  elsewhere = false,
+  workspace,
 }: {
   template?: SavedTemplate | null;
   canEdit: boolean;
   from?: string | null;
   made?: boolean;
+  elsewhere?: boolean;
+  workspace?: Id<"organizations">;
 }) {
   const router = useRouter();
   const [madeId, setMadeId] = useState<Id<"emailTemplates"> | null>(null);
-  const madeHere = useAuthedQuery(api.templates.get, madeId ? { id: madeId } : "skip") as SavedTemplate | null | undefined;
-  const template = madeId ? madeHere : given;
+  const madeHere = useAuthedQuery(api.templates.get, madeId && !elsewhere ? { id: madeId } : "skip") as SavedTemplate | null | undefined;
+  // Not in the workspace open now says nothing of whether it was deleted or changed in its own.
+  const template = useKeptWhile(madeId ? madeHere : given, elsewhere);
   const gone = template === null;
-  const listed = useAuthedQuery(api.templates.list, template ? {} : "skip") as
-    | { templates: Array<{ _id: string; usedIn: string[] }>; usedInComplete: boolean }
-    | undefined;
+  // Not asked for while another workspace is open: its campaigns are not this one's.
+  const listed = useKeptWhile(
+    useAuthedQuery(api.templates.list, template && !elsewhere ? {} : "skip") as
+      | { templates: Array<{ _id: string; usedIn: string[] }>; usedInComplete: boolean }
+      | undefined,
+    elsewhere,
+  );
   const usedIn = listed?.templates.find((one) => one._id === template?._id)?.usedIn ?? [];
   const usedLine = usedIn.length
     ? `Used in the ${usedIn.length === 1 ? "campaign" : "campaigns"} ${usedInWords(usedIn.map((name) => `"${name}"`))}${listed?.usedInComplete === false ? ", and possibly more" : ""}. ${PART_WAY_LINE}`
@@ -90,12 +113,17 @@ export function TemplateForm({
   const [form, setForm] = useState<Copy>(() => copyOf(given));
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
+  // What the last save did, for its button: one made here stays "Creating…" while its own page is coming.
+  const [doing, setDoing] = useState<"create" | "update">(given ? "update" : "create");
   // Set at once, where `saving` waits for the next drawing: two quick presses make one template.
   const working = useRef(false);
   const [error, setError] = useState("");
   const changed = !same(form, loaded);
-  // How many changes have been made here: a save sees whether there were any while it was on its way.
-  const edits = useRef(0);
+  // The form as it is now: a save sees whether it says something else by the time the answer comes.
+  const latest = useRef(form);
+  useEffect(() => {
+    latest.current = form;
+  }, [form]);
   // Where the last save leads, followed only when nothing was typed while it was on its way. After one that worked this
   // page stays on the screen until the next has loaded, and nothing can be typed or saved in it.
   const [next, setNext] = useState<string | null>(null);
@@ -133,15 +161,14 @@ export function TemplateForm({
 
   // Nothing is kept in the tab here, so leaving loses what was typed. Only with the form on the screen: someone who may
   // not edit any more has no form to ask in, and their links must work.
-  const leaveWarning = useLeaveWarning(changed && canEdit,"What you changed in this template is lost if you leave now.");
+  const leaveWarning = useLeaveWarning(changed && canEdit, "What you changed in this template is lost if you leave now.");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setTried(true);
     setError("");
-    if (working.current || busy || problems.name || problems.subject || problems.body) return;
+    if (working.current || busy || elsewhere || problems.name || problems.subject || problems.body) return;
     const sent = form;
-    const before = edits.current;
     /** The saved words are the ones to compare with now; what was typed while they saved is kept, as not saved yet. */
     const keep = () => {
       const stored = { ...sent, name: sent.name.trim(), subject: sent.subject.trim() };
@@ -153,14 +180,18 @@ export function TemplateForm({
       }));
     };
     const ownPage = (id: string) => `${LIST}/${id}?made=1`;
-    /** What to say after a save: where to go on only when the page does, which it does not with something typed since. */
+    /**
+     * What to say after a save: where to go on only when the page does, which it does not when the form says something
+     * else by then (typed and taken back again is nothing changed).
+     */
     const say = (done: string, goOn: string | null) => {
-      const more = [usedLine, edits.current === before ? goOn : "What you changed since is not saved yet."].filter(Boolean);
+      const more = [usedLine, same(latest.current, sent) ? goOn : "What you changed since is not saved yet."].filter(Boolean);
       toast.success(more.length > 0 ? `${done}. ${more.join(" ")}` : done);
     };
     const toCampaign = from && !given ? "Now choose it in your campaign." : null;
     working.current = true;
     setSaving(true);
+    setDoing(template ? "update" : "create");
     try {
       if (template) {
         // Based on the saved version on screen now: if another save lands first, the server refuses this one.
@@ -176,14 +207,14 @@ export function TemplateForm({
         say("Template saved", toCampaign);
         setNext(from ?? (madeId ? ownPage(madeId) : LIST));
       } else {
-        const id = await create({ name: sent.name, subject: sent.subject, body: sent.body });
+        const id = await create({ name: sent.name, subject: sent.subject, body: sent.body, ...(workspace ? { workspace } : {}) });
         keep();
         setMadeId(id);
         say("Template created", toCampaign);
         setNext(from ?? ownPage(id));
       }
     } catch (cause) {
-      setError(serverMessage(cause, "The template could not be saved. Try again."));
+      setError(isOtherWorkspace(cause) ? OTHER_WORKSPACE : serverMessage(cause, "The template could not be saved. Try again."));
     } finally {
       working.current = false;
       setSaving(false);
@@ -196,7 +227,7 @@ export function TemplateForm({
   const preview = (
     <div>
       <p className="mb-1 text-sm font-medium">Preview</p>
-      <TemplatePreview subject={seen.subject} body={seen.body} live={canEdit} />
+      <TemplatePreview subject={seen.subject} body={seen.body} live={canEdit} held={elsewhere} />
     </div>
   );
 
@@ -228,7 +259,6 @@ export function TemplateForm({
   }
 
   const set = (field: TemplateField) => (value: string) => {
-    edits.current += 1;
     setForm((now) => ({ ...now, [field]: value }));
     // Still writing after a save: only the next save leads away, never taking back what was typed since.
     setNext(null);
@@ -265,7 +295,11 @@ export function TemplateForm({
           </p>
         ) : null}
       </div>
-      {gone ? (
+      {elsewhere ? (
+        <p id="template-elsewhere" role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
+          {changed ? HELD.typed : HELD.untyped}
+        </p>
+      ) : gone ? (
         <p role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
           This template was deleted somewhere else. What you wrote is still here: save it as a new template to keep it.
         </p>
@@ -337,8 +371,8 @@ export function TemplateForm({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={busy}>
-          {busy ? (template ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : gone ? "Save as a new template" : "Create template"}
+        <Button type="submit" disabled={busy || elsewhere} aria-describedby={elsewhere ? "template-elsewhere" : undefined}>
+          {busy ? (doing === "update" ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : gone ? "Save as a new template" : "Create template"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
           {busy ? "" : changed ? "Not saved yet." : editing && !error ? "Saved." : ""}

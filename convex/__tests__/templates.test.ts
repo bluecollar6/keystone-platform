@@ -1,5 +1,7 @@
+import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import { api } from "../_generated/api";
+import { OTHER_WORKSPACE, isOtherWorkspace } from "../lib/otherWorkspace";
 import { TEMPLATES_MAX } from "../templates";
 import {
   byteSize,
@@ -271,5 +273,38 @@ describe("H2: email templates", () => {
     expect(usedInWords(["A", "B"])).toBe("A and B");
     expect(usedInWords(["A", "B", "C"])).toBe("A, B and C");
     expect(usedInWords(["A", "B", "C", "D"])).toBe("A, B and 2 more");
+  });
+});
+
+describe("a new template made from a page opened in another workspace", () => {
+  const orgB = (t: Awaited<ReturnType<typeof setup>>["t"]) =>
+    t.run(async (ctx) => (await ctx.db.query("organizations").withIndex("by_clerkOrgId", (q) => q.eq("clerkOrgId", "org_b")).unique())!._id);
+  const made = (t: Awaited<ReturnType<typeof setup>>["t"]) => t.run((ctx) => ctx.db.query("emailTemplates").collect());
+
+  it("is refused with its own code, before what they may do there is looked at, and neither workspace gets one", async () => {
+    const { t, orgA, stranger, helper } = await setup();
+    for (const [who, openedIn] of [[stranger, orgA], [helper, await orgB(t)]] as const) {
+      const error = await who.mutation(api.templates.create, { ...write, workspace: openedIn }).then(() => null, (cause: unknown) => cause);
+      expect(error).toBeInstanceOf(ConvexError);
+      expect(isOtherWorkspace(error)).toBe(true);
+      expect((error as ConvexError<{ message: string }>).data.message).toBe(OTHER_WORKSPACE);
+    }
+    expect(await made(t)).toEqual([]);
+  });
+
+  it("in its own workspace it is made as before, and so is one that does not say; the workspace given is not kept", async () => {
+    const { t, orgA, owner, helper } = await setup();
+    await owner.mutation(api.templates.create, { ...write, workspace: orgA });
+    await owner.mutation(api.templates.create, { ...write, name: "Second" });
+    // Someone who may only look is still told that.
+    const role = await helper.mutation(api.templates.create, { ...write, workspace: orgA }).then(() => null, (cause: unknown) => cause);
+    expect(role).toBeInstanceOf(Error);
+    expect(isOtherWorkspace(role)).toBe(false);
+    const rows = await made(t);
+    expect(rows.map((row) => row.name)).toEqual(["Welcome", "Second"]);
+    for (const row of rows) {
+      expect(row.organizationId).toBe(orgA);
+      expect(row).not.toHaveProperty("workspace");
+    }
   });
 });

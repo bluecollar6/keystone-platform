@@ -6,6 +6,7 @@ import { agentDetails } from "./communications";
 import { canEdit } from "./lib/permissions";
 import { styleOf } from "./personalize";
 import { isGone } from "./lib/campaignEligibility";
+import { refuseOtherWorkspace } from "./lib/otherWorkspace";
 import { fillMergeFields, MERGE_FIELD_SAMPLES, refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
 import {
   CAMPAIGNS_READ,
@@ -245,8 +246,11 @@ export const create = mutation({
       )
     ),
     variables: v.optional(v.array(v.string())),
+    /** The workspace the form was opened in: refused when another one is signed in to now. */
+    workspace: v.optional(v.id("organizations")),
   },
   handler: async (ctx, args) => {
+    if (args.workspace !== undefined) refuseOtherWorkspace((await getAuthenticatedOrg(ctx)).org._id, args.workspace);
     const { org } = await getWritableOrg(ctx);
     refuseProblems({ name: args.name, subject: args.subject, body: args.body });
     // A field nothing can fill would stop every drip step that uses this template, so it is refused here.
