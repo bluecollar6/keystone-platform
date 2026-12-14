@@ -5,6 +5,13 @@ import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { FileText, Plus, Trash2, Upload } from "lucide-react";
 import { DealDownload } from "@/components/dashboard/deal-download";
+import {
+  DOCUMENT_KINDS,
+  DocumentHistory,
+  DocumentStatusChip,
+  DocumentStatusForm,
+  RemovedDocuments,
+} from "@/components/dashboard/deal-document-record";
 import { useRun } from "@/hooks/use-run";
 import { unsavedLines, useReportUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
 import {
@@ -38,16 +45,7 @@ import {
 type DealDocument = FunctionReturnType<typeof api.documents.listByTransaction>[number];
 type Kind = DealDocument["category"];
 
-const KINDS: Record<Kind, string> = {
-  contract: "Contract",
-  disclosure: "Disclosure",
-  hoa: "HOA",
-  financing: "Financing",
-  title: "Title",
-  insurance: "Insurance",
-  inspection: "Inspection",
-  other: "Other",
-};
+const KINDS = DOCUMENT_KINDS as Record<Kind, string>;
 
 /** `way`: a file to upload, or a link to one kept somewhere else. */
 /** `kindChosen`: the agent chose the kind, so a file's name no longer guesses it. */
@@ -119,6 +117,22 @@ export function DealDocuments({
   const removeDocument = useMutation(api.documents.remove);
   const { busy, run } = useRun();
   const [removing, setRemoving] = useState<DealDocument | null>(null);
+  // The one document whose status is being changed: open only while it is still here and this person can still edit.
+  // Gone, or the right to edit gone, it closes for good, and nothing stays locked by it.
+  const [changing, setChanging] = useState<Id<"transactionDocuments"> | null>(null);
+  const statusOpen = changing !== null && canEdit && documents?.some((doc) => doc._id === changing) ? changing : null;
+  if (changing !== null && statusOpen === null && (!canEdit || documents !== undefined)) setChanging(null);
+  // Closed by Cancel or Save: the keys go back to its Change status.
+  const backTo = useRef<Id<"transactionDocuments"> | null>(null);
+  useEffect(() => {
+    if (backTo.current === null) return;
+    document.getElementById(`document-status-open-${backTo.current}`)?.focus();
+    backTo.current = null;
+  });
+  const closeStatus = (id: Id<"transactionDocuments">) => {
+    backTo.current = id;
+    setChanging(null);
+  };
   const [form, setForm] = useState<typeof EMPTY | null>(null);
   const [problems, setProblems] = useState<Partial<Record<(typeof BOXES)[number], string>>>({});
   // A file can take minutes to arrive. What goes with it can still be changed until then, and the last of it is kept.
@@ -277,6 +291,11 @@ export function DealDocuments({
         Upload a file here, or add a link to one you keep somewhere else, like Google Drive, Dropbox or your signing
         service.
       </p>
+      {canEdit ? null : (
+        <p className="max-w-xl text-sm text-muted-foreground">
+          You can see each document&apos;s status and history. Only someone who can edit this deal can change them.
+        </p>
+      )}
 
       {documents === undefined ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -301,6 +320,27 @@ export function DealDocuments({
                   {KINDS[doc.category]} · {doc.uploaded ? "uploaded" : "link added"}{" "}
                   {new Date(doc.uploadedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                 </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <DocumentStatusChip status={doc.status} />
+                  {canEdit && statusOpen !== doc._id ? (
+                    <Button
+                      id={`document-status-open-${doc._id}`}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-10"
+                      aria-label={`Change status: ${doc.name}`}
+                      disabled={statusOpen !== null}
+                      aria-describedby={statusOpen !== null ? "document-status-one" : undefined}
+                      onClick={() => setChanging(doc._id)}
+                    >
+                      Change status
+                    </Button>
+                  ) : null}
+                </div>
+                {statusOpen === doc._id ? (
+                  <DocumentStatusForm document={doc} onDone={() => closeStatus(doc._id)} onUnsaved={onUnsaved} />
+                ) : null}
                 {documentAddress(doc) ? null : (
                   <p className="mt-1 text-xs text-error">
                     This link cannot be opened.{canEdit ? " Delete it, then add it again with its web address." : ""}
@@ -311,6 +351,7 @@ export function DealDocuments({
                     Open the signing page <span className="sr-only">for {doc.name} (opens in a new tab)</span>
                   </a>
                 ) : null}
+                <DocumentHistory dealId={dealId} documentId={doc._id} name={doc.name} />
               </div>
               {canEdit ? (
                 <Button type="button" variant="ghost" size="sm" aria-label={`Delete the ${doc.uploaded ? "file" : "link to"} ${doc.name}`} onClick={() => setRemoving(doc)}>
@@ -321,6 +362,12 @@ export function DealDocuments({
           ))}
         </ul>
       )}
+      {/* A disabled Change status says why: one document's status is changed at a time. */}
+      {statusOpen !== null ? (
+        <p id="document-status-one" className="sr-only">
+          Save or cancel the status being changed first.
+        </p>
+      ) : null}
       <DealDownload address={address} documents={documents ?? []} />
 
       {!canEdit ? null : form ? (
@@ -431,6 +478,8 @@ export function DealDocuments({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <RemovedDocuments dealId={dealId} />
     </div>
   );
 }
