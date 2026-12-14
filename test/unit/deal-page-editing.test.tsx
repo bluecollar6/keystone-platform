@@ -1041,10 +1041,13 @@ describe("typed and not saved", () => {
     // Kept for when the right comes back, out of everyone's reach meanwhile: not seen, not reached by keyboard or reader.
     expect(dateBox()).not.toBeVisible();
     expect(dateBox().closest("[hidden]")).toHaveAttribute("inert");
-    expect(screen.queryByRole("textbox", { name: /^Date for/ })).toBeNull();
+    const reachable = () => screen.queryAllByLabelText(/^Date for/).filter((box) => !box.closest("[hidden], [inert]"));
+    expect(reachable()).toEqual([]);
     expect(screen.getByText("Jan 5, 2027")).toBeVisible();
     state.role = "owner";
     await change(base());
+    // With the right back, the same query finds the boxes: it is not empty whatever happens.
+    expect(reachable()).toHaveLength(3);
     fireEvent.keyDown(dateBox(), { key: "Escape" });
     expect(closing()).toBe(false);
     // Typed and not left yet; emptied; partly typed.
@@ -1063,6 +1066,32 @@ describe("typed and not saved", () => {
     await change(base());
     expect(screen.getByRole("textbox", { name: "Checklist" })).toHaveValue("New date for “Order survey”: (partly typed)");
     expect(state.calls.filter((call) => call.name === "transactions:updateChecklistItem")).toHaveLength(1);
+  });
+
+  it("a date on its way is told until it is saved, typed over with that same date or not, and no longer once saved", async () => {
+    const SENDING = "What you changed on this deal is still being saved. If you leave now, you may not see whether it worked.";
+    const change = await open();
+    const dateBox = () => screen.getByLabelText(/^Date for Order/) as HTMLInputElement;
+    state.held = [];
+    fireEvent.change(dateBox(), { target: { value: "2027-01-09" } });
+    await act(async () => void fireEvent.blur(dateBox()));
+    // Typed over while it is on its way, then back to the very date on its way: still on its way.
+    fireEvent.change(dateBox(), { target: { value: "2027-01-10" } });
+    fireEvent.change(dateBox(), { target: { value: "2027-01-09" } });
+    expect(closing()).toBe(true);
+    fireEvent.click(screen.getByRole("link", { name: "Back to deals" }));
+    expect(screen.getByRole("alertdialog", { name: "Leave with changes not saved?" })).toHaveTextContent(SENDING);
+    click("Stay here", within(screen.getByRole("alertdialog")));
+    await act(async () => void fireEvent.blur(dateBox()));
+    expect(state.calls.filter((call) => call.name === "transactions:updateChecklistItem")).toHaveLength(1);
+    // Saved: nothing more is told, before the deal shows it and after.
+    await act(async () => state.held!.shift()!());
+    expect(closing()).toBe(false);
+    await change({ ...base(), checklist: base().checklist.map((item) => (item.id === "b" ? { ...item, dueDate: day("2027-01-09") } : item)) });
+    expect(closing()).toBe(false);
+    state.role = "assistant";
+    await change(base());
+    expect(screen.queryByRole("textbox", { name: "Checklist" })).toBeNull();
   });
 
   it("a date not saved on an item removed somewhere else goes with the item", async () => {
@@ -1397,6 +1426,9 @@ describe("documents, notes and timeline", () => {
     chooseFile(pdf());
     expect(again()).toHaveAttribute("role", "status");
     expect(again()).toHaveTextContent(/^$/);
+    // Kept in what a screen reader reads while empty: drawn out of sight, never display:none.
+    expect(again()).toHaveClass("sr-only");
+    expect(again()).not.toHaveClass("hidden");
     // Arrived while the signing page is no link: it waits for the next press.
     await act(async () => click("Upload file"));
     fireEvent.change(sign(), { target: { value: "not a link" } });
@@ -1408,6 +1440,7 @@ describe("documents, notes and timeline", () => {
     await act(async () => click("Upload file"));
     await waitFor(() => expect(gates).toHaveLength(1));
     expect(again()).toHaveTextContent(/^The file you sent earlier is no longer here, so it is being sent again\.$/);
+    expect(again()).not.toHaveClass("sr-only");
     expect(screen.queryByText(notThere.message)).toBeNull();
     await act(async () => gates.shift()!());
     await waitFor(() => expect(screen.queryByRole("form", { name: "Upload a document" })).toBeNull());

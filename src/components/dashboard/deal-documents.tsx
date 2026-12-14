@@ -336,8 +336,9 @@ export function DealDocuments({
             </NativeSelect>
           </div>
           {box("sign", "Signing page (optional)", "If it still has to be signed, paste the link from your signing service.")}
-          {/* In the page from the start and empty, so that what comes into it is read out. */}
-          <p id="document-again" role="status" className="text-sm text-muted-foreground empty:hidden">
+          {/* In the page from the start, so that what comes into it is read out: while empty it is drawn out of sight
+              (sr-only) and not removed (display:none), which would take it out of what a screen reader follows. */}
+          <p id="document-again" role="status" className={again ? "text-sm text-muted-foreground" : "sr-only"}>
             {again ? "The file you sent earlier is no longer here, so it is being sent again." : null}
           </p>
           <div className="flex flex-wrap gap-3">

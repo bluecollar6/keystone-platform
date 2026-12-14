@@ -460,14 +460,16 @@ function ItemDate({
     setPartly(part);
   }
   const inWords = (date: string) => (date ? dealDate(Date.parse(date)) : "(emptied)");
-  const words = typed === null ? (sent === null ? "" : inWords(sent)) : partly ? "(partly typed)" : typed === shown ? "" : inWords(typed);
+  // Something else than is shown is in the box. Otherwise what is told is the date on its way, if one is.
+  const editing = typed !== null && (partly || typed !== shown);
+  const words = editing ? (partly ? "(partly typed)" : inWords(typed)) : sent === null ? "" : inWords(sent);
   const report = useRef(onUnsaved);
   useEffect(() => {
     report.current = onUnsaved;
   });
   useEffect(() => {
-    report.current(words, typed === null && sent !== null);
-  }, [words, typed, sent]);
+    report.current(words, !editing && sent !== null);
+  }, [words, editing, sent]);
 
   async function leave(box: HTMLInputElement) {
     // "badInput" is a date only partly typed: put the last one back.
