@@ -49,6 +49,7 @@ const SEEDED_TABLES = [
   "transactionChecklistItems",
   "transactionTimelineEvents",
   "transactionDocuments",
+  "transactionPeople",
   "emailTemplates",
   "dripCampaigns",
   "dripEnrollments",
