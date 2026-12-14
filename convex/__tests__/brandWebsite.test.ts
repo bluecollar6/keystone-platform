@@ -256,7 +256,12 @@ describe("bringing the agent's brand in from their website", () => {
   });
 
   it("allows about ten reads an hour per workspace, and another workspace keeps its own allowance", async () => {
-    const { asA, asA2, asB } = await setup();
+    const { t, asA, asA2, asB } = await setup();
+    // The colleague may edit: someone who can only look reads nothing and uses up none of the reads (team.test.ts).
+    await t.run(async (ctx) => {
+      const org = await ctx.db.query("organizations").withIndex("by_clerkOrgId", (q) => q.eq("clerkOrgId", "org_a")).unique();
+      await ctx.db.insert("users", { organizationId: org!._id, clerkUserId: "user_a2", role: "agent", name: "Colleague", email: "a2@example.test", createdAt: 1 });
+    });
     routes[SITE] = html("<html></html>");
     for (let read = 0; read < BRAND_READS_PER_HOUR; read++) {
       const who = read % 2 ? asA2 : asA;

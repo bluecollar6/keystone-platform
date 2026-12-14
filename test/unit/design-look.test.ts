@@ -81,10 +81,10 @@ describe("what goes on a picture post", () => {
     expect(picturePostContent({ address: "9 Bay St" }, null, "just_listed")).toMatchObject({ sub: "", big: null, agentName: "", agentLines: [] });
   });
 
-  it("says what would make the picture better (a missing brokerage name stops the download instead, A24)", () => {
+  it("says what would make the picture better", () => {
     expect(picturePostGaps(3, AGENT)).toEqual([]);
     expect(picturePostGaps(0, { name: "Sam" })).toEqual([
-      "a photo", "your phone number (add it in Personalize)",
+      "a photo", "your brokerage name (add it in Personalize)", "your phone number (add it in Personalize)",
     ]);
   });
 });
