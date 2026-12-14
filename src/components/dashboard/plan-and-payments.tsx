@@ -9,6 +9,8 @@ import { SUBSCRIPTION_TIERS } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
 import { Card } from "@/components/ui/card";
 import { serverMessage } from "@/lib/server-message";
+import { featureOn } from "@/lib/feature-readiness";
+import { useAuth } from "@clerk/nextjs";
 import { toast } from "sonner";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -56,8 +58,9 @@ function UsageBar({
         />
       </div>
       {isLimit && (
+        // Nothing is stopped at a plan's amount (usage.ts): this only says where it stands.
         <p className="mt-2 text-xs text-error">
-          Limit reached — sends blocked. Upgrade your plan.
+          You have used this plan&apos;s monthly amount of {label.toLowerCase()}.
         </p>
       )}
     </div>
@@ -78,6 +81,10 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
   const trialPassed = trialEndsAt !== null && trialEndsAt <= now;
   const usage = useAuthedQuery(api.usage.getCurrent);
   const org = useAuthedQuery(api.organizations.getCurrent);
+  // Only the owner can open checkout or Stripe's payment page (stripeActions, which compare the sign-in with ownerId):
+  // nobody else is offered them, nor anyone while the sign-in service has not said who they are.
+  const { userId } = useAuth();
+  const isOwner = Boolean(org && userId && userId === org.ownerId);
   const createCheckout = useAction(api.stripeActions.createCheckoutSession);
   const createPortalSession = useAction(api.stripeActions.createPortalSession);
 
@@ -104,7 +111,7 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
   };
 
   if (!usage || !org) {
-    return <p className="text-sm text-muted-foreground">Loading...</p>;
+    return <p className="text-sm text-muted-foreground">Loading…</p>;
   }
 
   // Past due with nothing ever paid is a trial that ended, also where this computer's clock has not got there yet.
@@ -115,14 +122,20 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
       ? SUBSCRIPTION_TIERS.team
       : usage.tier === "brokerage"
         ? SUBSCRIPTION_TIERS.brokerage
-        : SUBSCRIPTION_TIERS.solo;
+        : { ...SUBSCRIPTION_TIERS.solo, name: "Solo" };
+  // A plan is theirs once they pay for it: on a trial, every plan can still be chosen, Solo too. Read from the status,
+  // as the subscription's own id is never sent to the browser (convex/lib/workspaceRow.ts); a payment that failed after
+  // paying is still their plan, an ended trial (nothing ever paid) is not.
+  const paying = org.status === "active" || (org.status === "past_due" && !neverPaid);
 
   return (
     <div className="space-y-6">
       {trialEnded && (
         <div className="rounded-lg bg-info-container px-5 py-4 text-info">
           <p className="font-medium">Your free trial has ended</p>
-          <p className="mt-1 text-sm leading-6">No payment was taken. Choose a plan to carry on.</p>
+          <p className="mt-1 text-sm leading-6">
+            {isOwner ? "No payment was taken. To subscribe, press Change plan." : "No payment was taken."}
+          </p>
         </div>
       )}
 
@@ -131,27 +144,31 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
         <div className="rounded-lg bg-error-container px-5 py-4 text-error">
           <p className="font-medium">Payment failed</p>
           <p className="mt-1 text-sm leading-6">
-            Please update your payment method to avoid service interruption.
+            {isOwner
+              ? "Stripe could not take the last payment. Update the card on the payment page."
+              : "Stripe could not take the last payment. Ask the workspace's owner to update the card."}
           </p>
-          <Button
-            size="sm"
-            variant="outline"
-            className="mt-3"
-            onClick={handleManageBilling}
-          >
-            Update Payment Method
-          </Button>
+          {isOwner && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-3"
+              onClick={handleManageBilling}
+            >
+              Update the card
+            </Button>
+          )}
         </div>
       )}
 
       {/* Trial Banner */}
       {org.status === "trialing" && trialEndsAt !== null && !trialPassed && (
         <div className="rounded-lg bg-info-container px-5 py-4 text-info">
-          <p className="font-medium">Free Trial Active</p>
+          <p className="font-medium">Free trial active</p>
           <p className="mt-1 text-sm leading-6">
             Your trial ends on{" "}
-            {new Date(trialEndsAt).toLocaleDateString()}. You have full
-            Team-tier access during your trial.
+            {new Date(trialEndsAt).toLocaleDateString()}. Nothing is charged
+            unless you choose a plan.
           </p>
         </div>
       )}
@@ -159,9 +176,9 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
       {/* Cancellation Notice */}
       {org.subscriptionCanceledAt && org.status === "active" && (
         <div className="rounded-lg bg-warning-container px-5 py-4 text-warning">
-          <p className="font-medium">Cancellation Scheduled</p>
+          <p className="font-medium">Cancellation scheduled</p>
           <p className="mt-1 text-sm leading-6">
-            Your plan remains active until the end of the current billing period.
+            Your plan stays active until the end of the period you have paid for.
           </p>
         </div>
       )}
@@ -170,7 +187,7 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
       <Card className="gap-0 p-6 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:p-7">
         <div className="min-w-0">
         <h2 className="eyebrow">
-          Current Plan
+          Current plan
         </h2>
         <span aria-hidden="true" className="gold-rule mt-3" />
         <p className="mt-4 font-display text-3xl capitalize">{tierInfo.name}</p>
@@ -190,14 +207,20 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
             {trialEnded ? "Trial ended, not charged" : org.status.replace("_", " ")}
           </span>
         </p>
+        {!isOwner && userId && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            Only the workspace&apos;s owner can change the plan or the payment details.
+          </p>
+        )}
         </div>
+        {isOwner && (
         <div className="mt-5 flex flex-wrap gap-2 sm:mt-0">
           <Button
             variant="outline"
             size="sm"
             onClick={() => setShowChangePlan(!showChangePlan)}
           >
-            {showChangePlan ? "Hide Plans" : "Change Plan"}
+            {showChangePlan ? "Hide plans" : "Change plan"}
           </Button>
           {org.stripeCustomerId && (
             <>
@@ -206,30 +229,30 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
                 size="sm"
                 onClick={handleManageBilling}
               >
-                Manage Payment
+                Manage payment
               </Button>
-              {!org.subscriptionCanceledAt && (
+              {paying && !org.subscriptionCanceledAt && (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => setShowCancelConfirm(true)}
                 >
-                  Cancel Plan
+                  Cancel plan
                 </Button>
               )}
             </>
           )}
         </div>
+        )}
       </Card>
 
       {/* Receipts */}
-      {org.stripeCustomerId && (
+      {isOwner && org.stripeCustomerId && (
         <Card className="gap-3 p-6 sm:p-7">
           <h3 className="text-lg">Receipts for your records</h3>
           <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-            Every payment has an invoice showing the date, the amount and
-            who was paid. Download them for your bookkeeper or your tax
-            return.
+            Your invoices are on Stripe&apos;s payment page, which opens next.
+            Download them for your bookkeeper or your tax return.
           </p>
           <Button variant="outline" size="sm" className="self-start" onClick={handleManageBilling}>
             View and download receipts
@@ -238,20 +261,24 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
       )}
 
       {/* Plan Selection */}
-      {showChangePlan && (
+      {isOwner && showChangePlan && paying && (
+        <p className="text-sm text-muted-foreground">To change plan, you finish on Stripe&apos;s payment page.</p>
+      )}
+      {isOwner && showChangePlan && (
         <PlanSelection
-          currentTier={org.tier}
+          features="built"
+          currentTier={paying ? org.tier : undefined}
           onSelect={handleSelectPlan}
         />
       )}
 
       {/* Cancel Confirmation */}
-      {showCancelConfirm && (
+      {isOwner && showCancelConfirm && (
         <Card className="gap-3 p-6 ring-destructive/30 sm:p-7">
-          <h3 className="text-lg">Cancel Subscription?</h3>
+          <h3 className="text-lg">Cancel your plan?</h3>
           <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-            Your plan will remain active until the end of the current billing
-            period. You can reactivate anytime.
+            You cancel on Stripe&apos;s payment page, which opens next: confirm it there.
+            Your plan stays active until the end of the period you have paid for.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -259,14 +286,14 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
               size="sm"
               onClick={handleManageBilling}
             >
-              Confirm Cancellation
+              Open the payment page to cancel
             </Button>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => setShowCancelConfirm(false)}
             >
-              Keep Plan
+              Keep my plan
             </Button>
           </div>
         </Card>
@@ -276,7 +303,7 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
       <Card className="gap-6 p-6 sm:p-7">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="eyebrow">
-            Usage This Period
+            Usage this period
           </h2>
           <span className="text-xs tabular-nums text-muted-foreground">
             {new Date(usage.billingPeriodStart).toLocaleDateString()} —{" "}
@@ -288,11 +315,14 @@ export function PlanAndPayments({ trialEndsAt, neverPaid }: { trialEndsAt: numbe
           used={usage.emailsSent}
           limit={usage.emailsLimit}
         />
-        <UsageBar
-          label="SMS"
-          used={usage.smsSent}
-          limit={usage.smsLimit}
-        />
+        {/* Texts cannot be sent until texting is switched on: no amount of them is shown before. */}
+        {featureOn("contactTexting") && (
+          <UsageBar
+            label="Texts"
+            used={usage.smsSent}
+            limit={usage.smsLimit}
+          />
+        )}
       </Card>
     </div>
   );

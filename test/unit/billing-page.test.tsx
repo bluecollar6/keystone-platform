@@ -6,6 +6,8 @@ import { standingWords } from "@/lib/trial-words";
 
 const state = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, act: vi.fn() }));
 vi.mock("convex/react", () => ({ useAction: () => state.act }));
+// The payments part asks the sign-in service who is signed in (only the owner gets its buttons): nobody, here.
+vi.mock("@clerk/nextjs", () => ({ useAuth: () => ({ userId: undefined }) }));
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0]) => state.answers[getFunctionName(ref)],
 }));

@@ -50,13 +50,41 @@ const PLANS = [
   },
 ];
 
+type PlanKey = (typeof PLANS)[number]["key"];
+
+/**
+ * What Billing shows instead (`features="built"`): only what the product does today, and only what checkout charges.
+ * The public pricing page and the old onboarding do not pass it and are shown as before.
+ */
+const BUILT_FEATURES: Record<PlanKey, string[]> = {
+  solo: [
+    "Contacts, with import from a spreadsheet",
+    "Properties",
+    "Follow-up tasks",
+    "Email campaigns and templates",
+    "5,000 emails a month",
+  ],
+  team: ["Everything in Solo", "15,000 emails a month"],
+  brokerage: ["Everything in Solo", "50,000 emails a month"],
+};
+const BUILT_NAMES: Record<PlanKey, string> = {
+  solo: "Solo",
+  team: SUBSCRIPTION_TIERS.team.name,
+  brokerage: SUBSCRIPTION_TIERS.brokerage.name,
+};
+/** Checkout charges one seat, the owner's, and nothing asks for more. */
+export const SEATS_NOT_BILLED = "Includes you. More seats are not billed yet.";
+
 interface PlanSelectionProps {
   currentTier?: string;
   onSelect: (tier: string, isAnnual: boolean) => void;
+  /** "built": the plans as Billing shows them. Left out: as the public pricing page shows them. */
+  features?: "built";
 }
 
-export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
+export function PlanSelection({ currentTier, onSelect, features }: PlanSelectionProps) {
   const [isAnnual, setIsAnnual] = useState(false);
+  const built = features === "built";
 
   return (
     <div className="space-y-8">
@@ -71,6 +99,8 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
           variant="ghost"
           size="sm"
           onClick={() => setIsAnnual(!isAnnual)}
+          aria-label={built ? "Yearly prices" : undefined}
+          aria-pressed={built ? isAnnual : undefined}
           className={`relative h-6 min-h-6 w-11 rounded-full border border-input p-0 transition-colors hover:bg-surface-container-high ${isAnnual ? "border-primary bg-primary hover:bg-forest-soft" : "bg-muted"}`}
         >
           <span
@@ -80,8 +110,8 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
         <span
           className={`text-sm ${isAnnual ? "font-medium text-foreground" : "text-muted-foreground"}`}
         >
-          Annual{" "}
-          <span className="text-xs text-gold-deep">(2 months free)</span>
+          {built ? "Yearly" : "Annual"}{" "}
+          <span className="text-xs text-gold-deep">{built ? "(Solo only: 2 months free)" : "(2 months free)"}</span>
         </span>
       </div>
 
@@ -93,6 +123,45 @@ export function PlanSelection({ currentTier, onSelect }: PlanSelectionProps) {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             ? Math.round((plan as any).annual / 12)
             : plan.monthly;
+          if (built) {
+            const name = BUILT_NAMES[plan.key];
+            const yearly = isAnnual && "annual" in plan;
+            return (
+              <div
+                key={plan.key}
+                className="relative flex flex-col overflow-hidden rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7"
+              >
+                <p className="eyebrow min-h-4">{isCurrent ? "Your plan" : null}</p>
+                <h3 className="mt-3 text-2xl">{name}</h3>
+                <div className="mt-4 border-b pb-5">
+                  <span className="font-display text-4xl tabular-nums">
+                    ${yearly ? SUBSCRIPTION_TIERS.solo.annualPrice : plan.monthly}
+                  </span>
+                  <span className="ml-1 text-sm text-muted-foreground">{yearly ? "/yr" : "/mo"}</span>
+                  {isAnnual && !("annual" in plan) && (
+                    <p className="mt-1 text-sm text-muted-foreground">Monthly only</p>
+                  )}
+                  {"seatPrice" in plan && <p className="mt-1 text-sm text-muted-foreground">{SEATS_NOT_BILLED}</p>}
+                </div>
+                <ul className="mt-5 flex-1 space-y-2.5">
+                  {BUILT_FEATURES[plan.key].map((feature) => (
+                    <li key={feature} className="flex items-start gap-2.5 text-sm leading-6">
+                      <span aria-hidden="true" className="text-gold-deep">✓</span>
+                      {feature}
+                    </li>
+                  ))}
+                </ul>
+                <Button
+                  className="mt-7 w-full"
+                  variant="outline"
+                  disabled={isCurrent}
+                  onClick={() => onSelect(plan.key, yearly)}
+                >
+                  {isCurrent ? "Your current plan" : `Choose ${name}${yearly ? ", yearly" : ""}`}
+                </Button>
+              </div>
+            );
+          }
 
           return (
             <div
