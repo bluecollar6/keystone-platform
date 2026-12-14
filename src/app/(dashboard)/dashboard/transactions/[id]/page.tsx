@@ -14,10 +14,10 @@ import { useLeaveWarning } from "@/hooks/use-leave-warning";
 import { useLocalToday } from "@/hooks/use-local-today";
 import { useRun } from "@/hooks/use-run";
 import { changedWords, leavingSays, useReportUnsaved, useUnsaved, type ReportUnsaved, type Unsaved } from "@/hooks/use-unsaved";
-import { DealChecklist, MoveDatesDialog } from "@/components/dashboard/deal-checklist";
+import { dayCount, DealChecklist, MoveDatesDialog, movedWords } from "@/components/dashboard/deal-checklist";
 import { DealDocuments } from "@/components/dashboard/deal-documents";
 import { DealForm, NotesFull } from "@/components/dashboard/deal-form";
-import { DealPeople } from "@/components/dashboard/deal-people";
+import { DealPeople, mailLink, telLink } from "@/components/dashboard/deal-people";
 import { DealDelete, DealStatusCard } from "@/components/dashboard/deal-status";
 import { DealTasks } from "@/components/dashboard/deal-tasks";
 import { featureOn } from "@/lib/feature-readiness";
@@ -51,6 +51,11 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   const [deleting, setDeleting] = useState(false);
   // Open when set; `by` is how far the closing date has just moved, when that is why.
   const [moving, setMoving] = useState<{ by?: number } | null>(null);
+  // Said once the open dates have moved, with a way to move them back; `back` once they have been.
+  // `lines`: the checklist as the move left it, before or after it arrived here (see linesOf); any other, and it goes.
+  const [moved, setMoved] = useState<{ by: number; count: number; lines: string[]; back?: true } | null>(null);
+  const shift = useMutation(api.transactions.shiftDeadlines);
+  const { busy: movingBack, run } = useRun();
   const [unsaved, report] = useUnsaved();
   const update = useMutation(api.transactions.update);
   // Deleted from this page, its words go with it, as was asked.
@@ -119,6 +124,9 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   });
   const others = items.filter((item) => !item.closing);
   const progress = dealProgress(deal.status, items, today);
+  // The note about moved dates is about the dates as moved: a date changed, a line ticked, added or removed since, or a
+  // deal no longer open, and it goes, with its Undo, which would move something else than was moved.
+  if (moved && (!open || !moved.lines.includes(linesOf(items, 0)))) setMoved(null);
   const before = deal.closingDate;
   /** Offers to move the other open dates when the closing date moved. */
   const offerMove = (from: number | undefined, to: number | undefined) => {
@@ -206,6 +214,36 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
 
           <Progress done={progress.done} total={progress.total} late={progress.late} />
 
+          {moved ? (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-sm">
+              <p className="min-w-0">
+                {moved.back
+                  ? `Moved ${moved.count} open date${moved.count === 1 ? "" : "s"} back ${dayCount(moved.by)}.`
+                  : `Moved ${moved.count} open date${moved.count === 1 ? "" : "s"} ${movedWords(moved.by)}. Check each one.`}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {!moved.back && access ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={movingBack}
+                    onClick={() =>
+                      void run(() => shift({ transactionId: deal._id, shiftDays: -moved.by }), notDone("The dates were not moved back.")).then((done) =>
+                        done ? setMoved({ ...moved, back: true }) : undefined,
+                      )
+                    }
+                  >
+                    Undo: move {moved.count === 1 ? "it" : "them"} {movedWords(-moved.by)}
+                  </Button>
+                ) : null}
+                <Button type="button" variant="ghost" size="sm" disabled={movingBack} onClick={() => setMoved(null)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           <Tabs defaultValue="checklist">
             <div>
               {/* On a phone the tabs go onto a second row rather than off the edge of the screen. */}
@@ -224,6 +262,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
                 onClosingDate={saveClosing}
                 open={open}
                 today={today}
+                closingDate={open ? before : undefined}
                 canEdit={access}
                 onMoveDates={() => setMoving({})}
                 onUnsaved={report}
@@ -257,8 +296,20 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
                 <Link href={`/dashboard/contacts/${deal.contactId}`} className="break-words font-medium text-primary hover:underline">
                   {deal.contactName}
                 </Link>
-                {deal.contactEmail ? <p className="break-words text-sm text-muted-foreground">{deal.contactEmail}</p> : null}
-                {deal.contactPhone ? <p className="text-sm text-muted-foreground">{deal.contactPhone}</p> : null}
+                {deal.contactEmail ? (
+                  <p>
+                    <a href={mailLink(deal.contactEmail)} className="break-words text-sm text-primary underline-offset-4 hover:underline">
+                      {deal.contactEmail}
+                    </a>
+                  </p>
+                ) : null}
+                {deal.contactPhone ? (
+                  <p>
+                    <a href={telLink(deal.contactPhone)} className="text-sm text-primary underline-offset-4 hover:underline">
+                      {deal.contactPhone}
+                    </a>
+                  </p>
+                ) : null}
               </>
             )}
           </section>
@@ -279,10 +330,31 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
         </div>
       </div>
 
-      {moving ? <MoveDatesDialog dealId={deal._id} items={others} movedBy={moving.by} onClose={() => setMoving(null)} /> : null}
+      {moving ? <MoveDatesDialog
+          dealId={deal._id}
+          items={others}
+          movedBy={moving.by}
+          onClose={() => setMoving(null)}
+          // As shown when it moved, which may be before or after the move arrived here; and moved back by its Undo.
+          onMoved={(by, count) => setMoved({ by, count, lines: [linesOf(items, 0), linesOf(items, by), linesOf(items, -by)] })}
+        /> : null}
       {leaveWarning}
     </div>
   );
+}
+
+/**
+ * The checklist in one string, each line by id, tick and date, with the open dates (not the closing line's) moved by
+ * `by` days: what moving the open dates does to it.
+ */
+function linesOf(items: { id: string; completed: boolean; closing?: boolean; dueDate?: number }[], by: number): string {
+  return items
+    .map(({ id, completed, closing, dueDate }) => {
+      const due = dueDate !== undefined && !completed && !closing ? dueDate + by * 24 * 60 * 60 * 1000 : dueDate;
+      return `${id}:${completed ? 1 : 0}:${due ?? ""}`;
+    })
+    .sort()
+    .join("|");
 }
 
 /** What was typed and can no longer be saved, to be copied. */

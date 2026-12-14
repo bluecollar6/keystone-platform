@@ -42,17 +42,19 @@ type Person = {
   role: PersonRole;
   roleWords?: string;
   name: string;
+  company?: string;
   phone?: string;
   email?: string;
   contactId?: Id<"contacts">;
 };
-type Box = "role" | "roleWords" | "name" | "phone" | "email";
+type Box = "role" | "roleWords" | "name" | "company" | "phone" | "email";
 type Boxes = Record<Box, string>;
-const BOXES: Box[] = ["role", "roleWords", "name", "phone", "email"];
+const BOXES: Box[] = ["role", "roleWords", "name", "company", "phone", "email"];
 const boxesOf = (person?: Person): Boxes => ({
   role: person?.role ?? "",
   roleWords: person?.roleWords ?? "",
   name: person?.name ?? "",
+  company: person?.company ?? "",
   phone: person?.phone ?? "",
   email: person?.email ?? "",
 });
@@ -70,6 +72,8 @@ const BOX_OF: [message: string, box: Box][] = [
   [DEAL_MESSAGES.personNameMissing, "name"],
   [DEAL_MESSAGES.personNameLong, "name"],
   [DEAL_MESSAGES.personNameLine, "name"],
+  [DEAL_MESSAGES.personCompanyLong, "company"],
+  [DEAL_MESSAGES.personCompanyLine, "company"],
   [DEAL_MESSAGES.personRoleWordsMissing, "roleWords"],
   [DEAL_MESSAGES.personRoleWordsLong, "roleWords"],
   [DEAL_MESSAGES.personRoleWordsLine, "roleWords"],
@@ -168,7 +172,10 @@ export function DealPeople({ dealId, canEdit, onUnsaved }: { dealId: Id<"transac
               </li>
             ) : (
               <li key={person._id} className="space-y-0.5 py-3 first:pt-0">
-                <p className="break-words font-medium">{person.name}</p>
+                <p className="break-words font-medium">
+                  {person.name}
+                  {person.company ? <span className="font-normal text-muted-foreground">, {person.company}</span> : null}
+                </p>
                 <p className="text-sm text-muted-foreground">{personRoleText(person)}</p>
                 {person.phone ? (
                   <p>
@@ -337,6 +344,7 @@ function PersonForm({
       ["From your contacts", contact?.primaryName],
       ["What they are", roleChanged && role ? (other ? value("roleWords") || PERSON_ROLE_WORDS.other : PERSON_ROLE_WORDS[role as PersonRole]) : ""],
       ["Name", changedWords(value("name"), start.name)],
+      ["Company", changedWords(value("company"), start.company)],
       ["Phone", changedWords(value("phone"), start.phone)],
       ["Email", changedWords(value("email"), start.email)],
     ]),
@@ -367,24 +375,27 @@ function PersonForm({
           role: to,
           ...(to === "other" ? filled("roleWords") : {}),
           ...filled("name"),
+          ...filled("company"),
           ...filled("phone"),
           ...filled("email"),
           ...(contact ? { contactId: contact._id } : {}),
         });
       } else {
-        const changed = (box: "name" | "phone" | "email") => (typedInto(box) ? { [box]: value(box) } : {});
+        const changed = (box: "name" | "company" | "phone" | "email") => (typedInto(box) ? { [box]: value(box) } : {});
         await change({
           personId: base._id,
           expected: {
             role: base.role,
             roleWords: base.roleWords ?? null,
             name: base.name,
+            company: base.company ?? null,
             phone: base.phone ?? null,
             email: base.email ?? null,
           },
           ...(to !== base.role ? { role: to } : {}),
           ...(to === "other" && (to !== base.role || typedInto("roleWords")) ? { roleWords: value("roleWords") } : {}),
           ...changed("name"),
+          ...changed("company"),
           ...changed("phone"),
           ...changed("email"),
         });
@@ -423,7 +434,7 @@ function PersonForm({
     );
   };
   /** One box to type into: switched to read-only while saving, so a refusal can still give it the keys. */
-  const box = (which: "roleWords" | "name" | "phone" | "email", label: string, more: { type?: string; max: number; hint?: string }) => (
+  const box = (which: "roleWords" | "name" | "company" | "phone" | "email", label: string, more: { type?: string; max: number; hint?: string }) => (
     <div>
       <Label htmlFor={`${id}-${which}`}>{label}</Label>
       <Input
@@ -502,7 +513,8 @@ function PersonForm({
 
       {other ? box("roleWords", "What they are, in your words", { max: DEAL_LIMITS.personRoleWords, hint: "For example Appraiser or Surveyor." }) : null}
       {box("name", "Name", { max: DEAL_LIMITS.personName })}
-      {box("phone", "Phone (optional)", { type: "tel", max: DEAL_LIMITS.personPhone, hint: "Like (239) 555-0142." })}
+      {box("company", "Company (optional)", { max: DEAL_LIMITS.personCompany, hint: "Where they work, for example Gulf Shore Lending." })}
+      {box("phone", "Phone (optional)", { type: "tel", max: DEAL_LIMITS.personPhone, hint: "Like (239) 555-0142: 7 digits, or 10 or more with the area code." })}
       {box("email", "Email (optional)", { type: "email", max: DEAL_LIMITS.personEmail, hint: "Like name@example.com. Nothing is sent to them from here." })}
 
       <div className="flex flex-wrap items-center gap-3">

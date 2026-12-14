@@ -824,6 +824,8 @@ export default defineSchema({
     details: v.optional(v.string()),
   })
     .index("by_transactionId", ["transactionId"])
+    // A deal's newest status change in one read: the day a closed deal was closed (transactions.closedAtOf).
+    .index("by_transactionId_and_action", ["transactionId", "action"])
     .index("by_organizationId", ["organizationId"]),
 
   // ─── Transaction Documents ─────────────────────────────────────────
@@ -881,6 +883,8 @@ export default defineSchema({
     // What they are, in the agent's words: only for "other".
     roleWords: v.optional(v.string()),
     name: v.string(),
+    // Where they work ("Gulf Shore Lending"): shown after the name.
+    company: v.optional(v.string()),
     phone: v.optional(v.string()),
     email: v.optional(v.string()),
     contactId: v.optional(v.id("contacts")),

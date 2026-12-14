@@ -85,6 +85,34 @@ describe("people on a deal", () => {
     expect(mailLink("jo@bank.test&body=hi")).toBe("mailto:jo@bank.test%26body%3Dhi");
   });
 
+  it("shows a company after the name, takes one when adding, and changes it like any box", async () => {
+    state.people = [{ ...jo, company: "Gulf Shore Lending" }, al];
+    show();
+    expect(within(screen.getAllByRole("listitem")[0]).getByText("Jo Smith").closest("p")).toHaveTextContent(/^Jo Smith, Gulf Shore Lending$/);
+    click("Add a person");
+    expect(screen.getByLabelText("Company (optional)")).not.toHaveAttribute("placeholder");
+    set("What they are", "title");
+    set("Name", "Tia");
+    set("Company (optional)", "Sunshine Title");
+    await act(async () => click("Add"));
+    expect(last("dealPeople:add")).toEqual({ transactionId: "t1", role: "title", name: "Tia", company: "Sunshine Title" });
+    click("Change Jo Smith");
+    expect(screen.getByLabelText("Company (optional)")).toHaveValue("Gulf Shore Lending");
+    set("Company (optional)", "");
+    await act(async () => click("Save changes"));
+    expect(last("dealPeople:change")).toEqual({
+      personId: "p1",
+      expected: { role: "lender", roleWords: null, name: "Jo Smith", company: "Gulf Shore Lending", phone: "(239) 555-0199", email: "jo@bank.test" },
+      company: "",
+    });
+  });
+
+  it("says under the phone box which lengths are taken", () => {
+    show();
+    click("Add a person");
+    expect(screen.getByText("Like (239) 555-0142: 7 digits, or 10 or more with the area code.")).toBeInTheDocument();
+  });
+
   it("gives someone who can only look the same people and links, and no way to change them", () => {
     show(false);
     expect(screen.queryAllByRole("button")).toEqual([]);
@@ -162,7 +190,7 @@ describe("people on a deal", () => {
     await act(async () => click("Save changes"));
     expect(last("dealPeople:change")).toEqual({
       personId: "p1",
-      expected: { role: "lender", roleWords: null, name: "Jo Smith", phone: "(239) 555-0199", email: "jo@bank.test" },
+      expected: { role: "lender", roleWords: null, name: "Jo Smith", company: null, phone: "(239) 555-0199", email: "jo@bank.test" },
       phone: "239-555-0111",
       email: "",
     });
@@ -215,7 +243,7 @@ describe("people on a deal", () => {
     await act(async () => click("Save changes"));
     expect(last("dealPeople:change")).toEqual({
       personId: "p2",
-      expected: { role: "other", roleWords: "Appraiser", name: "Al Price", phone: null, email: null },
+      expected: { role: "other", roleWords: "Appraiser", name: "Al Price", company: null, phone: null, email: null },
       role: "title",
     });
   });
@@ -244,7 +272,7 @@ describe("people on a deal", () => {
     // Sent over what was shown when the form opened: the server refuses it as changed meanwhile.
     expect(last("dealPeople:change")).toEqual({
       personId: "p1",
-      expected: { role: "lender", roleWords: null, name: "Jo Smith", phone: "(239) 555-0199", email: "jo@bank.test" },
+      expected: { role: "lender", roleWords: null, name: "Jo Smith", company: null, phone: "(239) 555-0199", email: "jo@bank.test" },
       name: "Jo Smith-Jones",
     });
   });
@@ -272,7 +300,7 @@ describe("people on a deal", () => {
     await act(async () => click("Save changes"));
     expect(last("dealPeople:change")).toEqual({
       personId: "p1",
-      expected: { role: "lender", roleWords: null, name: "Joanna Smith", phone: "239-555-0000", email: "jo@bank.test" },
+      expected: { role: "lender", roleWords: null, name: "Joanna Smith", company: null, phone: "239-555-0000", email: "jo@bank.test" },
       name: "Jo Smith-Jones",
       email: "jo@new.test",
     });

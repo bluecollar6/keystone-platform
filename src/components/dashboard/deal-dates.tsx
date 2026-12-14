@@ -163,6 +163,8 @@ function Rows({ label, rows, today }: { label: string; rows: Dates["rows"]; toda
                 {late}
               </p>
             ) : null}
+            {/* Said, never refused: a date after the closing may be right. */}
+            {"afterClosing" in row && row.afterClosing ? <p className="text-sm text-warning">After this deal&apos;s closing date</p> : null}
           </li>
         );
       })}

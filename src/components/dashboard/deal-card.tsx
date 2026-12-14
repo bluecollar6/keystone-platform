@@ -2,11 +2,17 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { AlertCircle } from "lucide-react";
 import type { DealRow } from "@/hooks/use-deal-pages";
-import { closingWords, dealDate, dealPrice } from "@/lib/deal-words";
+import { localToday } from "@/hooks/use-local-today";
+import { closingWords, dayOf, dealDate, dealPrice } from "@/lib/deal-words";
 
 /** One deal in a list: on the Deals page and on its client's page. `about` is the line under the address. */
 export function DealCard({ deal, today, about, children }: { deal: DealRow; today: string; about: string; children?: ReactNode }) {
   const closing = closingWords(deal, today);
+  // A deal closed on another day than its closing date says that date too, after the day it closed.
+  const planned =
+    deal.closedAt !== undefined && deal.status === "closed" && deal.closingDate !== undefined && localToday(new Date(deal.closedAt)) !== dayOf(deal.closingDate)
+      ? deal.closingDate
+      : undefined;
   return (
     <li className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:px-6">
       <div className="flex flex-col gap-x-6 gap-y-2 sm:flex-row sm:items-start sm:justify-between">
@@ -24,6 +30,7 @@ export function DealCard({ deal, today, about, children }: { deal: DealRow; toda
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-border pt-3 text-sm text-muted-foreground">
         <span className={closing.passed ? "font-medium text-error" : ""}>{closing.text}</span>
+        {planned === undefined ? null : <span>Planned for {dealDate(planned)}</span>}
         <span>
           {deal.total === 0 ? "No checklist items" : `${deal.done} of ${deal.total} checklist items done`}
         </span>

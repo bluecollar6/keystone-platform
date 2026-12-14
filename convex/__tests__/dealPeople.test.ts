@@ -134,6 +134,12 @@ describe("the other people on a deal", () => {
     expect(await add({ role: "other", roleWords: "x".repeat(61) })).toBe(DEAL_MESSAGES.personRoleWordsLong);
     expect(await add({ phone: "call me" })).toBe(DEAL_MESSAGES.personPhone);
     expect(await add({ phone: "555-01" })).toBe(DEAL_MESSAGES.personPhone);
+    // 8 or 9 digits is a number cut short: 7 (no area code) or 10 and more only.
+    expect(await add({ phone: "(239) 555-01" })).toBe(DEAL_MESSAGES.personPhone);
+    expect(await add({ phone: "239 555 014" })).toBe(DEAL_MESSAGES.personPhone);
+    expect(DEAL_MESSAGES.personPhone).toMatch(/7 digits, or 10 or more/);
+    expect(await add({ company: "x".repeat(121) })).toBe(DEAL_MESSAGES.personCompanyLong);
+    expect(await add({ company: "Gulf\nShore" })).toBe(DEAL_MESSAGES.personCompanyLine);
     // 41 characters once trimmed.
     expect(await add({ phone: "1 ".repeat(21) })).toBe(DEAL_MESSAGES.personPhone);
     expect(await add({ email: "jo at bank" })).toBe(DEAL_MESSAGES.personEmail);
@@ -227,6 +233,35 @@ describe("the other people on a deal", () => {
     }
     expect(await s.t.run((ctx) => ctx.db.query("transactionPeople").take(20))).toEqual([]);
     expect(await s.t.run(async (ctx) => [await ctx.db.get(s.deal), await ctx.db.get(empty)])).toEqual([null, null]);
+  });
+
+  it("keep a company, if one is given, after the name, in the list and the timeline; a phone of 7 or 10 digits is taken", async () => {
+    const s = await setup();
+    const dana = await s.a.mutation(api.dealPeople.add, {
+      transactionId: s.deal,
+      role: "lender",
+      name: "Dana Whitfield",
+      company: " Gulf Shore Lending ",
+      phone: "(239) 555-0142",
+    });
+    await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "inspector", name: "Ike", phone: "555-0142" });
+    const [one, two] = await people(s);
+    expect(one).toMatchObject({ name: "Dana Whitfield", company: "Gulf Shore Lending", phone: "(239) 555-0142" });
+    expect(two.company).toBeUndefined();
+    // `expected` may leave the company out (a screen from before it was kept), or say it.
+    await s.a.mutation(api.dealPeople.change, { personId: dana, expected: as(one), company: "Gulf Shore Bank" });
+    const [changed] = await people(s);
+    expect(await said(s.a.mutation(api.dealPeople.change, { personId: dana, expected: { ...as(changed), company: "Gulf Shore Lending" }, name: "X" }))).toBe(
+      DEAL_MESSAGES.personCrossed,
+    );
+    await s.a.mutation(api.dealPeople.change, { personId: dana, expected: { ...as(changed), company: "Gulf Shore Bank" }, company: "" });
+    expect((await people(s))[0].company).toBeUndefined();
+    expect(await timeline(s)).toEqual([
+      "Added Dana Whitfield, Gulf Shore Lending (Lender)",
+      "Added Ike (Inspector)",
+      "Changed Dana Whitfield, Gulf Shore Lending (Lender): company",
+      "Changed Dana Whitfield, Gulf Shore Bank (Lender): company",
+    ]);
   });
 
   it("of a deal being deleted cannot be added to, and go with the deal", async () => {

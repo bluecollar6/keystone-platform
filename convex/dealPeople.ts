@@ -4,6 +4,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { findDeal, ownedDeal } from "./lib/dealRecords";
 import {
+  cleanPersonCompany,
   cleanPersonEmail,
   cleanPersonName,
   cleanPersonPhone,
@@ -37,6 +38,7 @@ const shownPerson = v.object({
   role,
   roleWords: v.optional(v.string()),
   name: v.string(),
+  company: v.optional(v.string()),
   phone: v.optional(v.string()),
   email: v.optional(v.string()),
   // Only while that contact is still in the workspace's contacts.
@@ -65,8 +67,9 @@ function roleWordsFor(to: PersonRole, words: string | undefined): string | undef
   return to === "other" ? cleanPersonRoleWords(words ?? "") : undefined;
 }
 
-/** How a person is named in the timeline: "Jo Smith (Lender)". */
-const told = (person: { name: string; role: PersonRole; roleWords?: string }) => `${person.name} (${personRoleText(person)})`;
+/** How a person is named in the timeline: "Jo Smith (Lender)", or "Jo Smith, Gulf Shore Lending (Lender)". */
+const told = (person: { name: string; company?: string; role: PersonRole; roleWords?: string }) =>
+  `${person.name}${person.company ? `, ${person.company}` : ""} (${personRoleText(person)})`;
 
 export const list = query({
   args: { transactionId: v.id("transactions") },
@@ -85,6 +88,7 @@ export const list = query({
           role: row.role,
           ...(row.roleWords === undefined ? {} : { roleWords: row.roleWords }),
           name: row.name,
+          ...(row.company === undefined ? {} : { company: row.company }),
           ...(row.phone === undefined ? {} : { phone: row.phone }),
           ...(row.email === undefined ? {} : { email: row.email }),
           ...(linked && row.contactId !== undefined ? { contactId: row.contactId } : {}),
@@ -105,6 +109,7 @@ export const add = mutation({
     role,
     roleWords: v.optional(v.string()),
     name: v.optional(v.string()),
+    company: v.optional(v.string()),
     phone: v.optional(v.string()),
     email: v.optional(v.string()),
     contactId: v.optional(v.id("contacts")),
@@ -132,6 +137,7 @@ export const add = mutation({
     const phone = typed(args.phone) !== undefined ? cleanPersonPhone(args.phone ?? "") : quiet(cleanPersonPhone, from?.primaryPhone);
     const email = typed(args.email) !== undefined ? cleanPersonEmail(args.email ?? "") : quiet(cleanPersonEmail, from?.primaryEmail);
     const roleWords = roleWordsFor(args.role, args.roleWords);
+    const company = args.company === undefined ? undefined : cleanPersonCompany(args.company);
 
     const people = await peopleOf(ctx, deal);
     if (people.length >= PEOPLE_MAX) throw new ConvexError(DEAL_MESSAGES.peopleFull);
@@ -141,20 +147,22 @@ export const add = mutation({
       role: args.role,
       roleWords,
       name,
+      company,
       phone,
       email,
       contactId: from?._id,
       order: people.reduce((most, one) => Math.max(most, one.order + 1), 0),
       createdAt: Date.now(),
     });
-    await addToTimeline(ctx, deal, "person_added", `Added ${told({ name, role: args.role, roleWords })}`);
+    await addToTimeline(ctx, deal, "person_added", `Added ${told({ name, company, role: args.role, roleWords })}`);
     return id;
   },
 });
 
 /**
  * Change a person. `expected` is what the person saw: one changed by someone else since is refused, and nothing is
- * changed. An empty phone or email clears it.
+ * changed. An empty company, phone or email clears it. `expected.company` is left out by a screen from before the company
+ * was kept, and is then not compared.
  */
 export const change = mutation({
   args: {
@@ -163,12 +171,14 @@ export const change = mutation({
       role,
       roleWords: v.union(v.string(), v.null()),
       name: v.string(),
+      company: v.optional(v.union(v.string(), v.null())),
       phone: v.union(v.string(), v.null()),
       email: v.union(v.string(), v.null()),
     }),
     role: v.optional(role),
     roleWords: v.optional(v.string()),
     name: v.optional(v.string()),
+    company: v.optional(v.string()),
     phone: v.optional(v.string()),
     email: v.optional(v.string()),
   },
@@ -181,6 +191,7 @@ export const change = mutation({
       was.role !== person.role ||
       was.roleWords !== (person.roleWords ?? null) ||
       was.name !== person.name ||
+      (was.company !== undefined && was.company !== (person.company ?? null)) ||
       was.phone !== (person.phone ?? null) ||
       was.email !== (person.email ?? null)
     ) {
@@ -191,12 +202,14 @@ export const change = mutation({
       role: to,
       roleWords: args.role === undefined && args.roleWords === undefined ? person.roleWords : roleWordsFor(to, args.roleWords ?? person.roleWords),
       name: args.name === undefined ? person.name : cleanPersonName(args.name),
+      company: args.company === undefined ? person.company : cleanPersonCompany(args.company),
       phone: args.phone === undefined ? person.phone : cleanPersonPhone(args.phone),
       email: args.email === undefined ? person.email : cleanPersonEmail(args.email),
     };
     const changed = [
       ...(next.role !== person.role || next.roleWords !== person.roleWords ? ["what they are"] : []),
       ...(next.name !== person.name ? ["name"] : []),
+      ...(next.company !== person.company ? ["company"] : []),
       ...(next.phone !== person.phone ? ["phone"] : []),
       ...(next.email !== person.email ? ["email"] : []),
     ];

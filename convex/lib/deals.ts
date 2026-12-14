@@ -27,6 +27,7 @@ export const DEAL_LIMITS = {
   documentName: 200,
   link: 2000,
   personName: 120,
+  personCompany: 120,
   personRoleWords: 60,
   personPhone: 40,
   personEmail: 254,
@@ -36,8 +37,10 @@ export const CHECKLIST_MAX = 200;
 export const DOCUMENTS_MAX = 200;
 /** The most other people (co-buyer, lender…) one deal holds. */
 export const PEOPLE_MAX = 12;
-/** The fewest digits a phone number has. */
+/** The fewest digits a phone number has: 7 without the area code. */
 const PHONE_DIGITS_MIN = 7;
+/** With the area code, at least this many: 8 or 9 digits is a number cut short. */
+const PHONE_DIGITS_WITH_AREA = 10;
 
 /** What another person on a deal is: a short fixed list, and Other in their own words. */
 export const PERSON_ROLES = ["co_buyer", "co_seller", "lender", "title", "other_agent", "attorney", "inspector", "other"] as const;
@@ -102,10 +105,12 @@ export const DEAL_MESSAGES = {
   personNameMissing: "Enter their name.",
   personNameLong: `Keep the name to ${DEAL_LIMITS.personName} characters.`,
   personNameLine: "Keep the name on one line.",
+  personCompanyLong: `Keep the company to ${DEAL_LIMITS.personCompany} characters.`,
+  personCompanyLine: "Keep the company on one line.",
   personRoleWordsMissing: "Say what they are, for example Appraiser.",
   personRoleWordsLong: `Keep what they are to ${DEAL_LIMITS.personRoleWords} characters.`,
   personRoleWordsLine: "Keep what they are on one line.",
-  personPhone: `Enter a phone number with at least ${PHONE_DIGITS_MIN} digits, like (239) 555-0142, or leave it empty.`,
+  personPhone: `Enter a phone number of ${PHONE_DIGITS_MIN} digits, or ${PHONE_DIGITS_WITH_AREA} or more with the area code, like (239) 555-0142, or leave it empty.`,
   personEmail: "Enter one email address like name@example.com, or leave it empty.",
   personNotFound: "That person is no longer on this deal. They may have been removed.",
   personCrossed: "Someone changed this person meanwhile, so yours was not saved. What they saved is shown now: change it again if you need to.",
@@ -142,16 +147,25 @@ export const cleanPersonRoleWords = (text: string) =>
   );
 
 /**
- * A phone number as typed, trimmed, or undefined when empty: digits, plain spaces and + - ( ) . only, with enough
- * digits. Nothing else, so a tap to call holds only the number.
+ * A phone number as typed, trimmed, or undefined when empty: digits, plain spaces and + - ( ) . only, with 7 digits, or
+ * 10 and more. Nothing else, so a tap to call holds only the number, and never one cut short.
  */
 export function cleanPersonPhone(text: string): string | undefined {
   const clean = text.trim();
   if (!clean) return undefined;
   const digits = clean.replace(/\D/g, "").length;
-  if (clean.length > DEAL_LIMITS.personPhone || /[^\d +\-().]/.test(clean) || digits < PHONE_DIGITS_MIN) {
+  const counted = digits === PHONE_DIGITS_MIN || digits >= PHONE_DIGITS_WITH_AREA;
+  if (clean.length > DEAL_LIMITS.personPhone || /[^\d +\-().]/.test(clean) || !counted) {
     throw new ConvexError(DEAL_MESSAGES.personPhone);
   }
+  return clean;
+}
+
+/** A company, trimmed and on one line, or undefined when empty. */
+export function cleanPersonCompany(text: string): string | undefined {
+  const clean = oneLine(text, DEAL_MESSAGES.personCompanyLine).trim();
+  if (!clean) return undefined;
+  if (clean.length > DEAL_LIMITS.personCompany) throw new ConvexError(DEAL_MESSAGES.personCompanyLong);
   return clean;
 }
 

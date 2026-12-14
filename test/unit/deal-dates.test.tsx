@@ -103,6 +103,17 @@ describe("the dates of every open deal", () => {
     expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
   });
 
+  it("flags a date that comes after its deal's closing date", () => {
+    state.items = (stretch) => ({
+      status: "Exhausted",
+      results: late(stretch) ? [] : [{ ...item("Order survey", "2027-01-20"), afterClosing: true }, item("Open escrow", "2027-01-21")],
+    });
+    show();
+    const [after, plain] = screen.getAllByRole("listitem").filter((row) => /Order survey|Open escrow/.test(row.textContent ?? ""));
+    expect(within(after).getByText("After this deal's closing date")).toBeInTheDocument();
+    expect(within(plain).queryByText(/closing date/)).toBeNull();
+  });
+
   it("asks for the late ones up to yesterday, and for everything from today on", () => {
     show();
     expect(state.asked).toEqual(expect.arrayContaining([{ to: "2026-12-09" }, { from: "2026-12-10", to: "2100-12-31" }]));

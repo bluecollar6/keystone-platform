@@ -536,6 +536,7 @@ export const updateChecklistItem = mutation({
     // The closing line's own date, where the deal has a closing date, is shown nowhere: letting it go says nothing.
     const unseen = deal.closingDate !== undefined && closingLine(items) === item;
     const line = unseen ? null : dateChangeLine(`Date for “${title}”`, item.dueDate, dueDate);
+    if (title !== item.title) await addToTimeline(ctx, deal, "item_renamed", `Renamed “${item.title}” to “${title}”`);
     if (line) await addToTimeline(ctx, deal, "item_date", line);
   },
 });
@@ -602,10 +603,27 @@ const dealRow = v.object({
   total: v.number(),
   late: v.number(),
   nextDue: v.optional(v.number()),
+  /** When a closed deal was closed, where its timeline still says. */
+  closedAt: v.optional(v.number()),
 });
+
+/**
+ * When a closed deal was closed: its newest status change, when that was the move to closed. One read, by index. A deal
+ * closed before moves were kept, or not closed, has none: it is not known.
+ */
+async function closedAtOf(ctx: QueryCtx, deal: Doc<"transactions">): Promise<number | undefined> {
+  if (deal.status !== "closed") return undefined;
+  const newest = await ctx.db
+    .query("transactionTimelineEvents")
+    .withIndex("by_transactionId_and_action", (q) => q.eq("transactionId", deal._id).eq("action", "status_change"))
+    .order("desc")
+    .first();
+  return newest && / to closed$/.test(newest.details ?? "") ? newest.timestamp : undefined;
+}
 
 async function toRow(ctx: QueryCtx, deal: Doc<"transactions">, today: string): Promise<Infer<typeof dealRow>> {
   const { contactName, contactGone } = await clientOf(ctx, deal);
+  const closedAt = await closedAtOf(ctx, deal);
   return {
     _id: deal._id,
     propertyAddress: deal.propertyAddress,
@@ -616,6 +634,7 @@ async function toRow(ctx: QueryCtx, deal: Doc<"transactions">, today: string): P
     contactId: deal.contactId,
     contactName,
     contactGone,
+    ...(closedAt === undefined ? {} : { closedAt }),
     ...dealProgress(deal.status, withClosingDate(await checklistOf(ctx, deal._id), deal.closingDate), today),
   };
 }
@@ -683,7 +702,16 @@ const openDate = {
  */
 export const openItemDates = query({
   args: { paginationOpts: paginationOptsValidator, ...stretch },
-  returns: paginationResultValidator(v.object({ _id: v.id("transactionChecklistItems"), itemId: v.string(), title: v.string(), ...openDate })),
+  returns: paginationResultValidator(
+    v.object({
+      _id: v.id("transactionChecklistItems"),
+      itemId: v.string(),
+      title: v.string(),
+      ...openDate,
+      /** Its date comes after its deal's closing date: said, never refused (it may be right). */
+      afterClosing: v.optional(v.boolean()),
+    }),
+  ),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     requirePageSize(args.paginationOpts.numItems, "dates");
@@ -710,14 +738,26 @@ export const openItemDates = query({
             deal.closingDate !== undefined && result.page.some((item) => item.transactionId === id && mayBeClosingLine(item))
               ? closingLine(await checklistOf(ctx, id))?._id
               : undefined;
-          return [id, { shown: { propertyAddress: deal.propertyAddress, contactName: (await clientOf(ctx, deal)).contactName }, unseen }] as const;
+          const shown = { propertyAddress: deal.propertyAddress, contactName: (await clientOf(ctx, deal)).contactName };
+          return [id, { shown, unseen, closingDate: deal.closingDate }] as const;
         }),
       ),
     );
     const page = result.page.flatMap((item) => {
       const deal = open.get(item.transactionId);
       if (!deal || item.dueDate === undefined || item._id === deal.unseen) return [];
-      return [{ _id: item._id, itemId: item.itemId, title: item.title, transactionId: item.transactionId, day: utcDay(item.dueDate), ...deal.shown }];
+      const afterClosing = deal.closingDate !== undefined && item.dueDate > deal.closingDate;
+      return [
+        {
+          _id: item._id,
+          itemId: item.itemId,
+          title: item.title,
+          transactionId: item.transactionId,
+          day: utcDay(item.dueDate),
+          ...deal.shown,
+          ...(afterClosing ? { afterClosing } : {}),
+        },
+      ];
     });
     return { ...result, page };
   },
@@ -864,12 +904,8 @@ export const get = query({
       .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
       .order("desc")
       .take(TIMELINE_SHOWN + 1);
-    // When it was closed: the newest move to closed among the lines read above. None there (or a deal closed before
-    // moves were kept), and the page says the closing date as before.
-    const closedAt =
-      deal.status === "closed"
-        ? newest.find((event) => event.action === "status_change" && / to closed$/.test(event.details ?? ""))?.timestamp
-        : undefined;
+    // When it was closed. Not known (a deal closed before moves were kept), and the page says the closing date as before.
+    const closedAt = await closedAtOf(ctx, deal);
 
     return {
       ...deal,

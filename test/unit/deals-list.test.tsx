@@ -148,6 +148,26 @@ describe("the deals list", () => {
     expect(screen.getAllByText("Loading your deals…").length).toBeGreaterThan(0);
   });
 
+  it("a closed deal says the day it was closed first, and the planned closing date after it only when that was another day", () => {
+    state.serve = () => ({
+      status: "Exhausted",
+      results: [
+        deal("Late", { status: "closed", closingDate: day("2027-01-21"), closedAt: new Date(2026, 11, 14, 15, 0).getTime() }),
+        deal("OnTime", { status: "closed", closingDate: day("2026-12-14"), closedAt: new Date(2026, 11, 14, 9, 0).getTime() }),
+        deal("Old", { status: "closed", closingDate: day("2026-11-01") }),
+      ],
+    });
+    render(<DealsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Closed" }));
+    const [late, onTime, old] = screen.getAllByRole("listitem");
+    expect(late).toHaveTextContent("Closed on Dec 14, 2026");
+    expect(late).toHaveTextContent("Planned for Jan 21, 2027");
+    expect(late.textContent!.indexOf("Closed on")).toBeLessThan(late.textContent!.indexOf("Planned for"));
+    expect(onTime).toHaveTextContent("Closed on Dec 14, 2026");
+    expect(onTime).not.toHaveTextContent("Planned for");
+    expect(old).toHaveTextContent("Closing date: Nov 1, 2026");
+  });
+
   it("searches on the server, keeps looking through short pages, and says plainly when nothing matches", async () => {
     render(<DealsPage />);
     const box = screen.getByLabelText("Search by address or client");

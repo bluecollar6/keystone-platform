@@ -729,7 +729,7 @@ describe("what a new person met on a deal", () => {
     expect(lines.filter((line) => line.closing).map((line) => line.title)).toEqual(["Attend closing"]);
   });
 
-  it("puts each change of a date in the timeline, in plain words, and nothing for the same day or a new name", async () => {
+  it("puts each change of a date in the timeline, in plain words, and nothing for the same day; a new name is its own line", async () => {
     const s = await setup();
     const id = await s.deal("1 A St", { closingDate: day("2027-01-18") });
     const lines = async () => (await detail(s, id)).timeline.map((e) => e.details).slice(1);
@@ -748,12 +748,13 @@ describe("what a new person met on a deal", () => {
       "Closing date removed (it was Mar 1, 2027)",
       "Closing date set: Apr 2, 2027",
       "Date for “Open escrow” set: Jan 4, 2027",
+      "Renamed “Open escrow” to “Open escrow early”",
       "Date for “Open escrow early” changed from Jan 4, 2027 to Jan 6, 2027",
       "Date for “Open escrow early” removed (it was Jan 6, 2027)",
     ]);
     // Refused because it was changed somewhere else: nothing changed, nothing said.
     await s.a.mutation(api.transactions.update, { id, closingDate: day("2027-05-01"), expected: { closingDate: day("2027-01-01") } });
-    expect(await lines()).toHaveLength(6);
+    expect(await lines()).toHaveLength(7);
   });
 
   it("says when a closed deal was closed, from its timeline; a reopened one has no such day", async () => {
@@ -884,5 +885,55 @@ describe("one rule for the closing line, on the page, the list, the Dates view a
       ["Attend closing", day("2026-12-16")],
       ["Walkthrough", day("2026-12-14")],
     ]);
+  });
+});
+
+describe("what the 20th walk met", () => {
+  const datesWithFlags = async (s: Setup) =>
+    (await s.a.query(api.transactions.openItemDates, { from: "2026-12-01", to: "2026-12-31", paginationOpts: { numItems: 50, cursor: null } })).page.map(
+      (row) => `${row.day} ${row.title}${row.afterClosing ? " (after the closing date)" : ""}`,
+    );
+  const dated = (s: Setup, id: Id<"transactions">, dates: Record<string, string>) =>
+    s.t.run(async (ctx) => {
+      const rows = await ctx.db.query("transactionChecklistItems").withIndex("by_transactionId", (q) => q.eq("transactionId", id)).take(200);
+      for (const row of rows) if (dates[row.title]) await ctx.db.patch(row._id, { dueDate: day(dates[row.title]) });
+    });
+
+  it("the Dates view says which open dates come after their deal's closing date", async () => {
+    const s = await setup();
+    const closing = await s.deal("1 A St", { closingDate: day("2026-12-15") });
+    const none = await s.deal("2 B St");
+    await dated(s, closing, { "Open escrow": "2026-12-12", "Order title search": "2026-12-20" });
+    await dated(s, none, { "Open escrow": "2026-12-22" });
+    expect(await datesWithFlags(s)).toEqual(["2026-12-12 Open escrow", "2026-12-20 Order title search (after the closing date)", "2026-12-22 Open escrow"]);
+  });
+
+  it("a checklist line renamed is told in the timeline; one given the same name is not", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    const [first] = (await detail(s, id)).checklist;
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: first.id, title: `${first.title} soon` });
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: first.id, title: ` ${first.title} soon ` });
+    const lines = (await detail(s, id)).timeline.map((event) => event.details);
+    expect(lines.filter((line) => line?.startsWith("Renamed"))).toEqual([`Renamed “${first.title}” to “${first.title} soon”`]);
+  });
+
+  it("the Closed list knows the day each deal was closed, where it is known", async () => {
+    const s = await setup();
+    const id = await s.deal("1 A St", { closingDate: day("2027-01-21") });
+    const open = await s.deal("2 B St");
+    await s.a.mutation(api.transactions.updateStatus, { id, status: "pending" });
+    const before = Date.now();
+    await s.a.mutation(api.transactions.updateStatus, { id, status: "closed" });
+    const [closed] = (await page(s, { status: "closed" })).page;
+    expect(closed._id).toBe(id);
+    expect(closed.closedAt).toBeGreaterThanOrEqual(before);
+    expect((await detail(s, id)).closedAt).toBe(closed.closedAt);
+    expect((await page(s, { status: "active" })).page.find((row) => row._id === open)?.closedAt).toBeUndefined();
+    // Closed before moves were kept: not known, and nothing is made up.
+    const old = await s.t.run((ctx) =>
+      ctx.db.insert("transactions", { organizationId: s.orgA, contactId: s.dana, propertyAddress: "9 Old Rd", type: "buyer", status: "closed", closingDate: day("2026-01-02"), createdAt: 1 }),
+    );
+    expect((await page(s, { status: "closed" })).page.find((row) => row._id === old)?.closedAt).toBeUndefined();
   });
 });

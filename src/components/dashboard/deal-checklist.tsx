@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import { ArrowDown, ArrowUp, Calendar, Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
 import { useInTurn } from "@/hooks/use-in-turn";
 import { useRun } from "@/hooks/use-run";
 import { unsavedLines, useReportUnsaved, useUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
@@ -52,6 +51,7 @@ export function DealChecklist({
   items,
   open,
   today,
+  closingDate,
   canEdit,
   onMoveDates,
   onClosingDate,
@@ -61,6 +61,8 @@ export function DealChecklist({
   items: ChecklistItem[];
   open: boolean;
   today: string;
+  /** The deal's closing date, on an open deal: an open date after it is said beside its own line. */
+  closingDate?: number;
   canEdit: boolean;
   onMoveDates: () => void;
   /**
@@ -161,7 +163,17 @@ export function DealChecklist({
       ) : (
         <ul aria-label="Checklist" className="space-y-2">
           {items.map((item, index) => (
-            <Item key={item.id} dealId={dealId} item={item} open={open} today={today} canEdit={canEdit} onClosingDate={onClosingDate} onUnsaved={reportName}>
+            <Item
+              key={item.id}
+              dealId={dealId}
+              item={item}
+              open={open}
+              today={today}
+              closingDate={closingDate}
+              canEdit={canEdit}
+              onClosingDate={onClosingDate}
+              onUnsaved={reportName}
+            >
               {(name) => (
                 <>
                   <Button
@@ -288,6 +300,7 @@ function Item({
   item,
   open,
   today,
+  closingDate,
   canEdit,
   onClosingDate,
   onUnsaved,
@@ -297,6 +310,8 @@ function Item({
   item: ChecklistItem;
   open: boolean;
   today: string;
+  /** The deal's closing date, on an open deal. */
+  closingDate?: number;
   canEdit: boolean;
   onClosingDate?: (dueDate: number | undefined, from: number | undefined) => Promise<void>;
   onUnsaved: ReportUnsaved;
@@ -445,6 +460,10 @@ function Item({
         onUnsaved={(words, sending) => onUnsaved(`${item.id}${DATE_PART}`, item.title, words, sending)}
       />
       {item.closing ? <span className="text-xs text-muted-foreground">The deal&rsquo;s closing date</span> : null}
+      {/* Said, never refused: a date after the closing may be right. Also said at the top of the page. */}
+      {!item.closing && !item.completed && closingDate !== undefined && item.dueDate !== undefined && item.dueDate > closingDate ? (
+        <span className="text-xs font-medium text-warning">After the closing date ({dealDate(closingDate)})</span>
+      ) : null}
       {canEdit ? (
         <div className="flex items-center">{children(shown)}</div>
       ) : item.dueDate !== undefined ? (
@@ -511,7 +530,9 @@ const DATE_PART = " date";
 
 /**
  * An item's date. Saved when the agent leaves the box, so a date half typed, or a box emptied on the way to another
- * date, never saves or clears anything by itself.
+ * date, never saves or clears anything by itself. Not on Tab: inside the box it goes from month to day to year and on to
+ * the calendar button, and a box holding a date is whole after each part, so one edit would be saved again and again.
+ * Until it is left, a whole date typed is told to the page, whose leave warning asks first.
  */
 function ItemDate({
   id,
@@ -644,27 +665,52 @@ function ItemDate({
   );
 }
 
-/** Move every open date by the same number of days: asked by the agent, or offered after the closing date moved. */
+const DAY = 24 * 60 * 60 * 1000;
+/** How many lines a move names; the rest are counted. */
+const MOVES_NAMED = 5;
+export const dayCount = (days: number) => `${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"}`;
+/** "7 days later", "1 day earlier". */
+export const movedWords = (days: number) => `${dayCount(days)} ${days > 0 ? "later" : "earlier"}`;
+
+/**
+ * Move every open date by the same number of days: asked by the agent, or offered after the closing date moved. Says
+ * before anything moves which lines will, and to when. `onMoved`: how far, and how many lines, once they have.
+ */
 export function MoveDatesDialog({
   dealId,
   items,
   movedBy,
   onClose,
+  onMoved,
 }: {
   dealId: Id<"transactions">;
   items: ChecklistItem[];
   /** How many days the closing date has just moved, when that is why this opened. */
   movedBy?: number;
   onClose: () => void;
+  onMoved?: (days: number, count: number) => void;
 }) {
   const shift = useMutation(api.transactions.shiftDeadlines);
   const { busy, run } = useRun();
   const [typed, setTyped] = useState(movedBy === undefined ? "" : String(movedBy));
   const [problem, setProblem] = useState("");
+  const daysTyped = /^[+-]?\d+$/.test(typed.trim()) ? Number(typed) : 0;
+  // What moves: every line not ticked that has a date. The closing line is not among `items`.
+  const moving = items.flatMap((item) => (!item.completed && item.dueDate !== undefined ? [{ title: item.title, due: item.dueDate }] : []));
+  const sure = daysTyped !== 0 && !shiftProblem(items, daysTyped);
+  // While a move is on its way, what it moves is still there.
+  const none = moving.length === 0 && !busy;
+  const named = moving
+    .slice(0, MOVES_NAMED)
+    .map(({ title, due }) => `“${title}” (${dealDate(due)}${sure ? ` to ${dealDate(due + daysTyped * DAY)}` : ""})`);
+  const which = `${moving.length} open date${moving.length === 1 ? "" : "s"} will move${sure ? ` ${movedWords(daysTyped)}` : ""}: ${named.join(", ")}${
+    moving.length > MOVES_NAMED ? `, and ${moving.length - MOVES_NAMED} more` : ""
+  }.`;
 
   async function move(event: FormEvent) {
     event.preventDefault();
-    const days = /^[+-]?\d+$/.test(typed.trim()) ? Number(typed) : 0;
+    if (none) return;
+    const days = daysTyped;
     const wrong = shiftProblem(items, days);
     if (wrong) {
       setProblem(wrong);
@@ -672,7 +718,7 @@ export function MoveDatesDialog({
       return;
     }
     if (await run(() => shift({ transactionId: dealId, shiftDays: days }), notDone("The dates were not moved."))) {
-      toast.success("Open dates moved. Check each one.");
+      onMoved?.(days, moving.length);
       onClose();
     }
   }
@@ -687,38 +733,53 @@ export function MoveDatesDialog({
               {movedBy === undefined
                 ? "Every date on an item not ticked yet moves by the same number of days."
                 : `The closing date moved by ${Math.abs(movedBy)} day${Math.abs(movedBy) === 1 ? "" : "s"}. Move the open dates by the same amount?`}{" "}
-              Check each date afterwards; nothing is worked out from the contract.
+              Check each date afterwards; nothing is worked out from the contract. Ticked lines, lines with no date and the
+              closing date stay as they are.
             </DialogDescription>
           </DialogHeader>
-          <div>
-            <Label htmlFor="deal-move-days">Days</Label>
-            <Input
-              id="deal-move-days"
-              className="mt-1.5 w-28"
-              maxLength={5}
-              readOnly={busy}
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-              aria-invalid={problem ? true : undefined}
-              aria-describedby={problem ? "deal-move-problem deal-move-hint" : "deal-move-hint"}
-            />
-            {problem ? (
-              <p id="deal-move-problem" className="mt-1.5 text-sm text-error">
-                {problem}
+          <p id="deal-move-which" className="text-sm" aria-live="polite">
+            {none ? "No open dates are left to move: every line is ticked or has no date." : which}
+          </p>
+          {none ? null : (
+            <div>
+              <Label htmlFor="deal-move-days">Days</Label>
+              <Input
+                id="deal-move-days"
+                className="mt-1.5 w-28"
+                maxLength={5}
+                readOnly={busy}
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+                aria-invalid={problem ? true : undefined}
+                aria-describedby={problem ? "deal-move-problem deal-move-hint" : "deal-move-hint"}
+              />
+              {problem ? (
+                <p id="deal-move-problem" className="mt-1.5 text-sm text-error">
+                  {problem}
+                </p>
+              ) : null}
+              <p id="deal-move-hint" className="mt-1.5 text-xs text-muted-foreground">
+                7 moves them a week later. -7 moves them a week earlier.
               </p>
-            ) : null}
-            <p id="deal-move-hint" className="mt-1.5 text-xs text-muted-foreground">
-              7 moves them a week later. -7 moves them a week earlier.
-            </p>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-              Leave them
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? "Moving…" : "Move the dates"}
-            </Button>
-          </DialogFooter>
+            </div>
+          )}
+          {/* Ticked or emptied somewhere else while this was open: nothing to move, so nothing offered. */}
+          {none ? (
+            <DialogFooter>
+              <Button type="button" onClick={onClose}>
+                OK
+              </Button>
+            </DialogFooter>
+          ) : (
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+                Leave them
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Moving…" : "Move the dates"}
+              </Button>
+            </DialogFooter>
+          )}
         </form>
       </DialogContent>
     </Dialog>

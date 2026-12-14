@@ -1971,3 +1971,144 @@ describe("who is looking", () => {
     expect(screen.getByRole("link", { name: "Back to deals" })).toHaveAttribute("href", "/dashboard/transactions");
   });
 });
+
+describe("what the 20th walk met", () => {
+  const dateBox = () => screen.getByLabelText("Date for Order survey") as HTMLInputElement;
+
+  it("Tab inside the date box (month to day to year, or on to its calendar button) sends nothing; leaving it sends the date once", async () => {
+    await open();
+    fireEvent.change(dateBox(), { target: { value: "2027-02-05" } });
+    await act(async () => void fireEvent.keyDown(dateBox(), { key: "Tab" }));
+    fireEvent.change(dateBox(), { target: { value: "2027-02-09" } });
+    await act(async () => void fireEvent.keyDown(dateBox(), { key: "Tab", shiftKey: true }));
+    expect(last("transactions:updateChecklistItem")).toBeUndefined();
+    await act(async () => void fireEvent.blur(dateBox()));
+    await waitFor(() => expect(last("transactions:updateChecklistItem")).toEqual({ transactionId: "t1", itemId: "b", dueDate: day("2027-02-09") }));
+    expect(state.calls.filter((call) => call.name === "transactions:updateChecklistItem")).toHaveLength(1);
+  });
+
+  it("a date only partly typed and Tabbed through is not sent; it waits for the box to be left", async () => {
+    await open();
+    Object.defineProperty(dateBox(), "validity", { configurable: true, value: { badInput: true, valid: false } });
+    fireEvent.change(dateBox(), { target: { value: "" } });
+    await act(async () => void fireEvent.keyDown(dateBox(), { key: "Tab" }));
+    expect(last("transactions:updateChecklistItem")).toBeUndefined();
+  });
+
+  it("a whole date typed and not yet saved counts as typed and not saved, so leaving asks first", async () => {
+    const change = await open();
+    fireEvent.change(dateBox(), { target: { value: "2027-01-25" } });
+    state.role = "assistant";
+    await change(base());
+    expect(screen.getByRole("textbox", { name: "Checklist" })).toHaveValue("New date for “Order survey”: Jan 25, 2027");
+  });
+
+  it("a line dated after the closing date says so beside it, not only at the top", async () => {
+    await open({ closingDate: day("2027-01-03") });
+    const line = within(document.getElementById("deal-item-b")!);
+    expect(line.getByText("After the closing date (Jan 3, 2027)")).toBeInTheDocument();
+    cleanup();
+    await open({ closingDate: day("2027-01-03"), checklist: base().checklist.map((item) => (item.id === "b" ? { ...item, completed: true } : item)) });
+    expect(screen.queryByText(/^After the closing date/)).toBeNull();
+    cleanup();
+    await open({ closingDate: day("2027-01-03"), status: "closed" });
+    expect(screen.queryByText(/^After the closing date/)).toBeNull();
+  });
+
+  it("the client's phone and email are a tap to call and a tap to write", async () => {
+    await open({ contactPhone: "(239) 555-0142" });
+    expect(screen.getByRole("link", { name: "(239) 555-0142" })).toHaveAttribute("href", "tel:2395550142");
+    expect(screen.getByRole("link", { name: "sam@example.com" })).toHaveAttribute("href", "mailto:sam@example.com");
+  });
+
+  it("moving the open dates says first which lines move and to when, and after offers to move them back", async () => {
+    await open();
+    click("Move open dates");
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("1 open date will move: “Order survey” (Jan 5, 2027).")).toBeInTheDocument();
+    expect(dialog.getByText(/Ticked lines, lines with no date and the closing date stay as they are\./)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Days"), { target: { value: "7" } });
+    expect(dialog.getByText("1 open date will move 7 days later: “Order survey” (Jan 5, 2027 to Jan 12, 2027).")).toBeInTheDocument();
+    await act(async () => click("Move the dates", dialog));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const moved = screen.getByText("Moved 1 open date 7 days later. Check each one.");
+    expect(moved.closest("[role=status]")).not.toBeNull();
+    await act(async () => click("Undo: move it 7 days earlier"));
+    await waitFor(() => expect(last("transactions:shiftDeadlines")).toEqual({ transactionId: "t1", shiftDays: -7 }));
+    expect(await screen.findByText("Moved 1 open date back 7 days.")).toBeInTheDocument();
+    click("Close");
+    expect(screen.queryByText(/Moved 1 open date/)).toBeNull();
+  });
+
+  /** Moves the open dates 7 days, as a person would; `change` is the page's own, from open(). */
+  async function moveSeven() {
+    click("Move open dates");
+    fireEvent.change(screen.getByLabelText("Days"), { target: { value: "7" } });
+    await act(async () => click("Move the dates", within(screen.getByRole("dialog"))));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("Moved 1 open date 7 days later. Check each one.")).toBeInTheDocument();
+  }
+  const withLines = (lines: Record<string, unknown>[]) => ({ ...base(), checklist: lines });
+
+  it("the note about moved dates, and its Undo, stay while what was moved is as it was moved", async () => {
+    const change = await open();
+    await moveSeven();
+    // The move itself arriving: Order survey a week later.
+    await change(withLines(base().checklist.map((item) => (item.id === "b" ? { ...item, dueDate: day("2027-01-12") } : item))));
+    expect(screen.getByRole("button", { name: "Undo: move it 7 days earlier" })).toBeInTheDocument();
+  });
+
+  it("the note goes, with its Undo, once a date is changed by hand, a line ticked, added or removed, or the deal is no longer open", async () => {
+    const lines = base().checklist;
+    const changes = [
+      withLines(lines.map((item) => (item.id === "b" ? { ...item, dueDate: day("2027-03-01") } : item))),
+      withLines(lines.map((item) => (item.id === "a" ? { ...item, completed: true } : item))),
+      withLines([...lines, { id: "n", title: "New line", order: 3, completed: false }]),
+      withLines(lines.filter((item) => item.id !== "a")),
+      { ...base(), status: "closed" },
+    ];
+    for (const next of changes) {
+      const change = await open();
+      await moveSeven();
+      await change(next);
+      expect(screen.queryByText(/Moved 1 open date/)).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("a second move replaces the first note", async () => {
+    await open();
+    await moveSeven();
+    click("Move open dates");
+    fireEvent.change(screen.getByLabelText("Days"), { target: { value: "-2" } });
+    await act(async () => click("Move the dates", within(screen.getByRole("dialog"))));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText(/7 days later/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Undo: move it 2 days later" })).toBeInTheDocument();
+  });
+
+  it("with no open dates left to move, the dialog says so plainly and offers no Move", async () => {
+    const change = await open();
+    click("Move open dates");
+    await change(withLines(base().checklist.map((item) => (item.id === "b" ? { ...item, completed: true } : item))));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("No open dates are left to move: every line is ticked or has no date.")).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "Move the dates" })).toBeNull();
+    expect(screen.queryByLabelText("Days")).toBeNull();
+    click("OK", dialog);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("names five of many lines to move, and counts the rest", async () => {
+    const later = (n: number) => ({ id: `l${n}`, title: `Later ${n}`, order: 3 + n, completed: false, dueDate: day(`2027-02-0${n}`) });
+    await open({ checklist: [...base().checklist, ...[1, 2, 3, 4, 5, 6].map(later)] });
+    click("Move open dates");
+    fireEvent.change(screen.getByLabelText("Days"), { target: { value: "-2" } });
+    expect(
+      within(screen.getByRole("dialog")).getByText(
+        "7 open dates will move 2 days earlier: “Order survey” (Jan 5, 2027 to Jan 3, 2027), “Later 1” (Feb 1, 2027 to Jan 30, 2027), “Later 2” (Feb 2, 2027 to Jan 31, 2027), “Later 3” (Feb 3, 2027 to Feb 1, 2027), “Later 4” (Feb 4, 2027 to Feb 2, 2027), and 2 more.",
+      ),
+    ).toBeInTheDocument();
+  });
+});
