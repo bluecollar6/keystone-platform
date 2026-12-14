@@ -59,32 +59,49 @@ export function clearCampaignDraft(owner: string): void {
   }
 }
 
-type BeingMade = { sent: CampaignDraft; answer: Promise<string> };
+/** `waiting`: how many forms opened again since are on the screen waiting for its answer. */
+type BeingMade = { sent: CampaignDraft; answer: Promise<string>; waiting: number };
 /** Campaigns on their way to the server from this tab, by whose they are. In memory only: a reload forgets them. */
 const beingMade = new Map<string, BeingMade>();
 
 /** The campaign of theirs on its way now, so a form opened again waits for that one and never makes a second. */
 export const campaignBeingMade = (owner: string): BeingMade | null => beingMade.get(owner) ?? null;
 
+/** A form opened again shows the answer itself, until the returned call. */
+export function waitForCampaignBeingMade(making: BeingMade): () => void {
+  making.waiting += 1;
+  return () => {
+    making.waiting -= 1;
+  };
+}
+
 /**
  * Follows a campaign being made, also when its form is left before the answer comes: the draft is marked meanwhile,
- * cleared once it is made, and plain again when it could not be. After a sign-out nothing is written back.
+ * cleared once it is made, and plain again when it could not be. `refused` is then called, unless a form opened again
+ * shows that itself. After a sign-out nothing is written back, and nothing is said.
  */
-export function followCampaignBeingMade(owner: string, sent: CampaignDraft, answer: Promise<string>): void {
-  const mine = { sent, answer };
+export function followCampaignBeingMade(
+  owner: string,
+  sent: CampaignDraft,
+  answer: Promise<string>,
+  refused: (cause: unknown, draftKept: boolean) => void,
+): void {
+  const mine: BeingMade = { sent, answer, waiting: 0 };
   beingMade.set(owner, mine);
   const draft = readCampaignDraft(owner);
   if (draft) writeCampaignDraft(owner, { ...draft, making: true });
-  const over = (made: boolean) => {
-    if (beingMade.get(owner) !== mine) return;
-    beingMade.delete(owner);
-    const now = readCampaignDraft(owner);
-    if (made) clearCampaignDraft(owner);
-    else if (now) writeCampaignDraft(owner, { name: now.name, rows: now.rows });
-  };
+  /** Whether it was still followed: not after a sign-out. */
+  const over = (): boolean => beingMade.get(owner) === mine && beingMade.delete(owner);
   answer.then(
-    () => over(true),
-    () => over(false),
+    () => {
+      if (over()) clearCampaignDraft(owner);
+    },
+    (cause: unknown) => {
+      if (!over()) return;
+      const now = readCampaignDraft(owner);
+      if (now) writeCampaignDraft(owner, { name: now.name, rows: now.rows });
+      if (mine.waiting === 0) refused(cause, readCampaignDraft(owner) !== null);
+    },
   );
 }
 

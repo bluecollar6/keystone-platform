@@ -1,9 +1,18 @@
+import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { REMOVE_RECORDS_MAX, STEP_TEMPLATE_NOT_HERE } from "../campaigns";
 import { DUE_PAGE_SIZE, sendMark } from "../dripProcessor";
-import { CAMPAIGN_CHANGED_WHILE_SAVING, CAMPAIGNS_MAX, TEXT_STEP_ALERT, campaignVersion, unconfirmedAlert } from "../lib/campaignText";
+import {
+  CAMPAIGN_CHANGED_WHILE_SAVING,
+  CAMPAIGNS_MAX,
+  PEOPLE_COUNT_MAX,
+  TEXT_STEP_ALERT,
+  campaignVersion,
+  unconfirmedAlert,
+  type PeopleInItRefusal,
+} from "../lib/campaignText";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
 // The product's own web address, set up (a test may put the stand-in back): without it no campaign email goes.
@@ -111,6 +120,118 @@ describe("H10a: a campaign's name and emails", () => {
     expect(now.name).toBe("Drip 2");
     expect(now).not.toHaveProperty("basedOn");
     await a.mutation(api.campaigns.update, { id, name: "Mine", basedOn: campaignVersion(now) });
+  });
+
+  describe("a save that moves emails while people are in it", () => {
+    /** A campaign of two emails, with ways to put people in it, save over it, and see what it is now. */
+    async function withPeople() {
+      const s = await setup();
+      const other = await s.a.mutation(api.templates.create, { name: "Second", subject: "Hi", body: "<p>2</p>" });
+      const steps = [email(s.tpl), email(other, 3)];
+      const id = await s.a.mutation(api.campaigns.create, { name: "Drip", steps });
+      let n = 0;
+      const add = async (status: "active" | "paused" | "completed" | "unsubscribed", currentStep = 0, contactId?: Id<"contacts">) => {
+        n += 1;
+        const who = contactId ?? (await createTestContact(s.t, s.orgA, { primaryName: `P${n}`, primaryEmail: `p${n}@example.test` }));
+        const record = await s.t.run((ctx) =>
+          ctx.db.insert("dripEnrollments", { organizationId: s.orgA, campaignId: id, contactId: who, status, currentStep, enrolledAt: n }),
+        );
+        return { who, record };
+      };
+      const save = (args: { name?: string; steps?: typeof steps; basedOn?: string; peopleKnown?: boolean }) => s.a.mutation(api.campaigns.update, { id, ...args });
+      const now = async () => (await s.t.run((ctx) => ctx.db.get(id)))!;
+      /** What the form gets: the refusal's own data, never only its words. */
+      const refused = async (args: Parameters<typeof save>[0]) => {
+        const error = await save(args).then(() => null, (cause: unknown) => cause);
+        expect(error).toBeInstanceOf(ConvexError);
+        return (error as ConvexError<PeopleInItRefusal>).data;
+      };
+      return { ...s, other, steps, id, add, save, now, refused };
+    }
+
+    it("is refused, saying how many, until the agent was told; nothing is saved by the refused one", async () => {
+      const { steps, add, save, now, refused } = await withPeople();
+      const { who } = await add("active");
+      // Two records of one person are one person.
+      await add("active", 1, who);
+      expect(await refused({ name: "New name", steps: [steps[1]] })).toEqual({
+        code: "people_in_it",
+        message: "1 person is part-way through. Removing or moving emails changes which email they get next. Nothing was saved.",
+        people: 1,
+        more: false,
+      });
+      await add("paused", 1);
+      const removed = [steps[0]];
+      const moved = [email(steps[1].templateId), email(steps[0].templateId, 3)];
+      const swapped = [steps[0], email(steps[0].templateId, 3)];
+      for (const next of [removed, moved, swapped]) expect(await refused({ steps: next, peopleKnown: false })).toMatchObject({ code: "people_in_it", people: 2 });
+      expect(await now()).toMatchObject({ name: "Drip", steps });
+      await save({ name: "New name", steps: removed, peopleKnown: true });
+      expect(await now()).toMatchObject({ name: "New name", steps: removed });
+      expect(await now()).not.toHaveProperty("peopleKnown");
+    });
+
+    it("what moves nobody is saved as it is: a name, a wait, an email added at the end, the same emails again", async () => {
+      const { steps, add, save, now } = await withPeople();
+      await add("active");
+      await save({ name: "Renamed" });
+      await save({ steps });
+      await save({ steps: [steps[0], { ...steps[1], delayDays: 9 }] });
+      const longer = [steps[0], steps[1], email(steps[0].templateId, 5)];
+      await save({ steps: longer });
+      expect(await now()).toMatchObject({ name: "Renamed", steps: longer });
+    });
+
+    it("with nobody in it any more, it is saved: finished, taken out, unsubscribed, and past the last email", async () => {
+      const { steps, add, save, now } = await withPeople();
+      await add("completed", 2);
+      await add("completed");
+      await add("unsubscribed");
+      await add("active", 2);
+      await save({ steps: [steps[1]].map((step) => ({ ...step, delayDays: 0 })) });
+      expect((await now()).steps).toHaveLength(1);
+    });
+
+    it("people in another campaign do not count, and another workspace cannot get past it with the flag", async () => {
+      const { t, orgA, a, b, tpl, id, steps, add, now } = await withPeople();
+      const free = await a.mutation(api.campaigns.create, { name: "Free", steps });
+      await add("active");
+      await a.mutation(api.campaigns.update, { id: free, steps: [email(tpl)] });
+      expect((await t.run((ctx) => ctx.db.get(free)))?.organizationId).toBe(orgA);
+      await expect(b.mutation(api.campaigns.update, { id, steps: [email(tpl)], peopleKnown: true })).rejects.toThrow("Campaign not found");
+      expect((await now()).steps).toEqual(steps);
+    });
+
+    it("someone added after the form last looked is caught", async () => {
+      const { a, t, orgA, id, steps, now, refused } = await withPeople();
+      const basedOn = campaignVersion(await now());
+      const contactId = await createTestContact(t, orgA, { primaryName: "Late", primaryEmail: "late@example.test" });
+      await a.mutation(api.enrollments.enroll, { campaignId: id, contactId });
+      expect(await refused({ steps: [steps[0]], basedOn })).toMatchObject({ code: "people_in_it", people: 1 });
+    });
+
+    it(`with more than ${PEOPLE_COUNT_MAX} records it cannot see them all, so it is refused even when none it saw is in it`, async () => {
+      const { t, orgA, id, steps, add, save, now, refused } = await withPeople();
+      const { who } = await add("completed", 2);
+      await t.run(async (ctx) => {
+        for (let at = 1; at < PEOPLE_COUNT_MAX; at++) {
+          await ctx.db.insert("dripEnrollments", { organizationId: orgA, campaignId: id, contactId: who, status: "completed", currentStep: 2, enrolledAt: at });
+        }
+      });
+      // Exactly as many as it reads: all seen, and nobody in it.
+      await save({ steps: [steps[0]] });
+      await save({ steps });
+      await add("completed", 2, who);
+      expect(await refused({ steps: [steps[0]] })).toEqual({
+        code: "people_in_it",
+        message:
+          "People may be part-way through: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next. Nothing was saved.",
+        people: 0,
+        more: true,
+      });
+      await save({ steps: [steps[0]], peopleKnown: true });
+      expect((await now()).steps).toEqual([steps[0]]);
+    });
   });
 
   it("turning on checks it as a save would, catching old data; on: true twice stays on", async () => {

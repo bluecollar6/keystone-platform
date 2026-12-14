@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import CampaignsPage from "@/app/(dashboard)/dashboard/campaigns/page";
 import NewCampaignPage from "@/app/(dashboard)/dashboard/campaigns/new/page";
 import CampaignPage from "@/app/(dashboard)/dashboard/campaigns/[id]/page";
@@ -129,7 +130,10 @@ const closingAsks = () => {
   return unload.defaultPrevented;
 };
 const GONE =
-  "This campaign was deleted somewhere else, and nobody is in it any more. What you changed is still here: save it as a new campaign to keep it. The new one is off and has nobody in it. Anyone you add starts from its first email, even if they had some of these before.";
+  "This campaign is not here any more. It may have been deleted somewhere else, or you may have opened another workspace in another tab. What you changed is still here: if the campaign was deleted, save this as a new one to keep it. The new one is off and has nobody in it. Anyone you add starts from its first email, even if they had some of these before.";
+/** The server's refusal of a save that moves emails while people are in the campaign, as a live one arrives. */
+const peopleInIt = (people: number, more = false) =>
+  Object.assign(new ConvexError({ code: "people_in_it", message: "The server's own words.", people, more }), { message: "Server Error" });
 const callNames = () => state.calls.map((call) => call.name);
 const click = (name: string) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
 const params = Promise.resolve({ id: "c1" });
@@ -402,11 +406,39 @@ describe("a new campaign", () => {
     state.failure = WRAPPED("This workspace is read only.");
     await answer();
     expect(screen.getByRole("alert")).toHaveTextContent("This workspace is read only.");
+    // Said once: in the form, not in a toast too.
+    expect(state.toast.error).not.toHaveBeenCalled();
     expect(readCampaignDraft(campaignDraftOwner("member", "o1"))).toEqual({ name: "Welcome", rows: [{ templateId: "t1", delay: "0" }] });
     state.failure = null;
     await click("Make campaign");
     expect(callNames()).toEqual(["campaigns:create", "campaigns:create"]);
     expect(state.push).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["", false], [", also after coming back to it and leaving again", true]])(
+    "left, and refused after that%s: a toast says it was not made and where what was typed is",
+    async (_how, again) => {
+      const { view } = filledIn();
+      const answer = heldBack();
+      await click("Make campaign");
+      view.unmount();
+      if (again) render(<NewCampaignPage />).unmount();
+      state.failure = WRAPPED("This workspace is read only.");
+      await answer();
+      expect(state.toast.error).toHaveBeenCalledTimes(1);
+      expect(state.toast.error).toHaveBeenCalledWith(
+        '"Welcome" was not made. This workspace is read only. What you typed is kept in New campaign, in this tab.',
+      );
+      expect(readCampaignDraft(campaignDraftOwner("member", "o1"))).toEqual({ name: "Welcome", rows: [{ templateId: "t1", delay: "0" }] });
+    },
+  );
+
+  it("refused with its form on the screen: said there, not in a toast", async () => {
+    filledIn();
+    state.failure = WRAPPED("This workspace is read only.");
+    await click("Make campaign");
+    expect(screen.getByRole("alert")).toHaveTextContent("This workspace is read only.");
+    expect(state.toast.error).not.toHaveBeenCalled();
   });
 
   it.each([["made", null], ["refused", WRAPPED("No.")]])("signed out while it is being made: an answer after that (%s) puts nothing back in the tab", async (_how, failure) => {
@@ -418,6 +450,7 @@ describe("a new campaign", () => {
     state.failure = failure;
     await answer();
     expect(window.sessionStorage).toHaveLength(0);
+    expect(state.toast.error).not.toHaveBeenCalled();
     state.failure = null;
     render(<NewCampaignPage />);
     expect(screen.getByLabelText("Name")).toHaveValue("");
@@ -859,6 +892,19 @@ describe("a campaign deleted somewhere else while it is open", () => {
     expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
   });
 
+  it("saved as a new one, left, and refused after that: a toast says so, and never that it is kept", async () => {
+    const view = await openIt();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    state.campaign = null;
+    await show(view);
+    const answer = heldBack();
+    await click("Save as a new campaign");
+    view.unmount();
+    state.failure = WRAPPED("This workspace is read only.");
+    await answer();
+    expect(state.toast.error.mock.calls).toEqual([['"Mine" was not made. This workspace is read only.']]);
+  });
+
   it("with nothing changed: the page says it is not here, as always", async () => {
     const view = await openIt();
     state.campaign = null;
@@ -1071,6 +1117,81 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     expect(state.calls).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(state.calls).toHaveLength(2));
+    // Only the answered question tells the server so.
+    expect(state.calls[0].args).not.toHaveProperty("peopleKnown");
+    expect(state.calls[1].args).toMatchObject({ peopleKnown: true, steps: [{ templateId: "t2" }] });
+  });
+
+  /** A campaign nobody is in as far as this page knows, with its first email removed, and the server finding people. */
+  const refusedWith = async (refusal: Error) => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    const view = await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Remove email 1" }));
+    fireEvent.change(screen.getByLabelText("Days to wait before email 1"), { target: { value: "0" } });
+    state.failure = refusal;
+    await click("Save campaign");
+    state.failure = null;
+    return view;
+  };
+  const QUESTION = "Save these changes to the emails?";
+
+  it("the server finds people this page did not know of: the same question with its number, and Save anyway goes through", async () => {
+    await refusedWith(peopleInIt(1));
+    const args = { id: "c1", name: campaign.name, steps: [{ delayDays: 0, templateId: "t2", channel: "email" }], basedOn: campaignVersion(campaign as never) };
+    expect(state.calls).toEqual([{ name: "campaigns:update", args }]);
+    const dialog = screen.getByRole("alertdialog", { name: QUESTION });
+    expect(dialog).toHaveTextContent("1 person is part-way through. Removing or moving emails changes which email they get next.");
+    expect(screen.queryByText(/The server's own words/)).toBeNull();
+    expect(state.toast.success).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Campaign saved"));
+    expect(state.calls[1]).toEqual({ name: "campaigns:update", args: { ...args, peopleKnown: true } });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("Keep editing saves nothing and keeps the changes; the next save is checked again", async () => {
+    await refusedWith(peopleInIt(2));
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: QUESTION })).getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Template for email 1")).toHaveValue("t2");
+    await click("Save campaign");
+    expect(state.calls).toHaveLength(2);
+    expect(state.calls[1].args).not.toHaveProperty("peopleKnown");
+  });
+
+  it("more records than can be counted and nobody found: it says people may be part-way through, from the server or from this page", async () => {
+    const line = "People may be part-way through: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next.";
+    const view = await refusedWith(peopleInIt(0, true));
+    expect(screen.getByRole("alertdialog", { name: QUESTION })).toHaveTextContent(line);
+    view.unmount();
+    state.calls = [];
+    state.people = { ...nobody, complete: false };
+    await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Remove email 2" }));
+    await click("Save campaign");
+    expect(screen.getByRole("alertdialog", { name: QUESTION })).toHaveTextContent(line);
+    expect(state.calls).toEqual([]);
+  });
+
+  it("saved somewhere else while the question is open: Save anyway is based on the version it was asked about, so the server refuses it", async () => {
+    const view = await refusedWith(peopleInIt(1));
+    state.campaign = { ...campaign, name: "Theirs" };
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    state.failure = WRAPPED(CAMPAIGN_CHANGED_WHILE_SAVING);
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: QUESTION })).getByRole("button", { name: "Save anyway" }));
+    expect(await screen.findByText(CAMPAIGN_CHANGED_WHILE_SAVING)).toHaveAttribute("role", "alert");
+    expect(state.calls[1].args).toMatchObject({ basedOn: campaignVersion(campaign as never), peopleKnown: true });
+    expect(screen.getByRole("button", { name: "Save mine over it" })).toBeInTheDocument();
+  });
+
+  it("any other refusal is said, and asks nothing", async () => {
+    await refusedWith(new ConvexError({ code: "something_else", message: "No room." }));
+    expect(screen.getByRole("alert")).toHaveTextContent("No room.");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("a changed wait says, before and after the save, what happens to people already waiting; not when nobody is", async () => {

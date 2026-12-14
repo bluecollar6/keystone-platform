@@ -1,5 +1,5 @@
 import { internalMutation, query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
@@ -7,10 +7,14 @@ import { backInDueList, isGone, outOfDueList, stillIn } from "./lib/campaignElig
 import {
   CAMPAIGN_CHANGED_WHILE_SAVING,
   CAMPAIGNS_MAX,
+  PEOPLE_COUNT_MAX,
   REMOVE_RECORDS_MAX,
   campaignNameProblem,
   campaignVersion,
+  movesEmails,
+  movingEmailsWarning,
   stepsProblem,
+  type PeopleInItRefusal,
 } from "./lib/campaignText";
 import { TAG_STARTS, campaignStartingFrom, startingTag } from "./lib/campaignStart";
 import { marketingProblem, marketingProblems } from "./lib/marketingReady";
@@ -158,8 +162,31 @@ export const create = mutation({
 });
 
 /**
+ * Refuses a save that changes which email people part-way through get next, unless the agent was told about them. With
+ * more records than one check reads, someone is taken to be in it.
+ */
+async function refuseMovingUnasked(ctx: MutationCtx, campaign: Doc<"dripCampaigns">) {
+  const records = await ctx.db
+    .query("dripEnrollments")
+    .withIndex("by_campaignId", (q) => q.eq("campaignId", campaign._id))
+    .order("desc")
+    .take(PEOPLE_COUNT_MAX + 1);
+  const more = records.length > PEOPLE_COUNT_MAX;
+  const people = new Set(records.filter((record) => stillIn(campaign, record)).map((record) => record.contactId)).size;
+  if (people === 0 && !more) return;
+  const refusal: PeopleInItRefusal = {
+    code: "people_in_it",
+    message: `${movingEmailsWarning(people, more)} Nothing was saved.`,
+    people,
+    more,
+  };
+  throw new ConvexError(refusal);
+}
+
+/**
  * Update a drip campaign's name or emails. People already in it keep their place by number: a step they have not
- * reached yet is sent as it is now; if the campaign now ends before their place, they are finished.
+ * reached yet is sent as it is now; if the campaign now ends before their place, they are finished. So a save that
+ * moves emails while anyone is in it is refused until the agent was told (`peopleKnown`).
  */
 export const update = mutation({
   args: {
@@ -169,6 +196,8 @@ export const update = mutation({
     steps: v.optional(v.array(stepValidator)),
     /** campaignVersion of the saved campaign the change was made on: refused if it has been saved since. */
     basedOn: v.optional(v.string()),
+    /** The agent was told that people are in it, and chose to change which emails they get next all the same. */
+    peopleKnown: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
@@ -178,6 +207,7 @@ export const update = mutation({
     }
     refuseProblems({ name: args.name, steps: args.steps });
     if (args.steps) await refuseTemplatesNotHere(ctx, org._id, args.steps);
+    if (args.steps && !args.peopleKnown && movesEmails(campaign.steps, args.steps)) await refuseMovingUnasked(ctx, campaign);
 
     const patch: Partial<Doc<"dripCampaigns">> = {};
     if (args.name !== undefined) patch.name = args.name.trim();

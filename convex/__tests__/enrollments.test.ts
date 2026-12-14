@@ -529,7 +529,7 @@ describe("H10b: a campaign's people", () => {
     await s.a.mutation(api.campaigns.update, { id: s.campaignA, steps: [...steps, { ...steps[1] }] });
     expect(await states()).toEqual({ "Ana Ruiz": "finished", "Bea Out": "taken_out", "Cal Wait": "in" });
     // Made shorter than Cal's place: what will really happen is that they are finished, and nobody is left in it.
-    await s.a.mutation(api.campaigns.update, { id: s.campaignA, steps: steps.slice(0, 1) });
+    await s.a.mutation(api.campaigns.update, { id: s.campaignA, steps: steps.slice(0, 1), peopleKnown: true });
     expect(await states()).toEqual({ "Ana Ruiz": "finished", "Bea Out": "taken_out", "Cal Wait": "finished" });
     expect(await s.a.mutation(api.campaigns.remove, { id: s.campaignA })).toEqual({ done: true });
   });
@@ -541,7 +541,7 @@ describe("H10b: a campaign's people", () => {
     // Still an email left: in it already.
     await expect(s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana })).rejects.toThrow("already in this campaign");
     const steps = (await s.t.run((ctx) => ctx.db.get(s.campaignA)))!.steps;
-    await s.a.mutation(api.campaigns.update, { id: s.campaignA, steps: steps.slice(0, 1) });
+    await s.a.mutation(api.campaigns.update, { id: s.campaignA, steps: steps.slice(0, 1), peopleKnown: true });
     const fresh = await s.a.mutation(api.enrollments.enroll, { campaignId: s.campaignA, contactId: s.ana });
     expect(await s.get(old)).toMatchObject({ status: "completed", endedAs: "finished" });
     expect(await s.get(fresh)).toMatchObject({ status: "active", currentStep: 0 });

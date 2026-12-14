@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
@@ -13,10 +14,12 @@ import {
   campaignNameProblem,
   campaignVersion,
   delayProblem,
-  partWayWarning,
+  movesEmails,
+  movingEmailsWarning,
   stepsProblem,
   WAS_TEXT_STEP,
   waitWords,
+  type PeopleInItRefusal,
   type PersonRow,
 } from "../../../convex/lib/campaignText";
 import { Button } from "@/components/ui/button";
@@ -41,6 +44,7 @@ import {
   clearCampaignDraft,
   followCampaignBeingMade,
   readCampaignDraft,
+  waitForCampaignBeingMade,
   writeCampaignDraft,
   type CampaignDraft,
 } from "@/lib/campaign-drafts";
@@ -62,8 +66,11 @@ const LIST = "/dashboard/campaigns";
 const toRows = (steps: Step[], firstKey = 0): Row[] =>
   steps.map((step, at) => ({ key: firstKey + at, templateId: step.templateId, delay: String(step.delayDays), wasText: step.channel !== "email" }));
 
-/** Whether a save changes which email sits at a place people may already be past or on (removed, moved or swapped). */
-const reshapes = (saved: Step[], rows: Row[]) => saved.some((step, at) => rows[at]?.templateId !== step.templateId);
+/** The server's refusal of a save that moves emails while people are in the campaign, or null for any other answer. */
+function peopleInIt(cause: unknown): PeopleInItRefusal | null {
+  const data: unknown = cause instanceof ConvexError ? cause.data : null;
+  return typeof data === "object" && data !== null && "code" in data && data.code === "people_in_it" ? (data as PeopleInItRefusal) : null;
+}
 /** Whether a save changes how long an email that stays in its place waits. */
 const rewaits = (saved: Step[], rows: Row[]) => saved.some((step, at) => rows[at] !== undefined && parsedDelay(rows[at].delay) !== step.delayDays);
 const copyOf = (campaign: SavedCampaign | undefined): Copy =>
@@ -79,6 +86,8 @@ export const sameRecord = (one: unknown, other: unknown) => one === other || JSO
 /** Whether each email of a campaign would go, not wait: its template is here and every field in it can be filled in. */
 export const goesWith = (templates: TemplateChoice[] | undefined) => (step: { templateId: string }) =>
   templates?.some((template) => template._id === step.templateId && template.cannotFill.length === 0) ?? false;
+/** Said of a new one refused after its form was left. */
+const notMade = (name: string, cause: unknown) => `"${name.trim()}" was not made. ${serverMessage(cause, "The server did not accept it.")}`;
 const asText = (copy: Copy) => JSON.stringify([copy.name, copy.rows.map((row) => [row.templateId, row.delay])]);
 const parsedDelay = (delay: string) => (delay.trim() === "" ? Number.NaN : Number(delay));
 const toSteps = (rows: Row[]): Step[] =>
@@ -272,6 +281,7 @@ export function CampaignForm({
   useEffect(() => {
     if (!kept.making) return;
     let here = true;
+    const notWaiting = waitForCampaignBeingMade(kept.making);
     const { sent, answer } = kept.making;
     answer
       .then(
@@ -289,8 +299,17 @@ export function CampaignForm({
       });
     return () => {
       here = false;
+      notWaiting();
     };
   }, [kept, settle]);
+  /** This form is on the screen: what is refused after it was left is said in a toast. */
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
 
   // Saved somewhere else since it was opened: shown at once with nothing changed here; said, with changes here.
   const server = copyOf(campaign);
@@ -328,8 +347,15 @@ export function CampaignForm({
   const steps = toSteps(form.rows);
   const countProblem = form.rows.length === 0 || form.rows.length > CAMPAIGN_LIMITS.steps ? stepsProblem(steps) : null;
   const anyProblem = Boolean(nameProblem || countProblem || form.rows.some((row, at) => rowProblem(row, at)));
-  // Asked first when a save would change which email people part-way through get next.
+  // Asked first when a save would change which email people part-way through get next: from the people known here, or
+  // from the server when it found some this page did not know of. `basedOn`: the saved version it was asked about, so
+  // the answer never replaces one saved somewhere else since.
   const [confirmingReshape, setConfirmingReshape] = useState(false);
+  const [asked, setAsked] = useState<{ people: number; more: boolean; basedOn: string } | null>(null);
+  const ask = (people: number, more: boolean, basedOn: string) => {
+    setAsked({ people, more, basedOn });
+    setConfirmingReshape(true);
+  };
   // Once it is gone, or back again, whatever was asked or refused here is over.
   const [wasGone, setWasGone] = useState(gone);
   if (wasGone !== gone) {
@@ -343,7 +369,7 @@ export function CampaignForm({
   }, [gone]);
 
   // Not known yet who is in it: a save that changes what they get waits, so that it can ask.
-  const holding = Boolean(given) && campaign !== undefined && partWay === undefined && (reshapes(campaign.steps, form.rows) || rewaits(campaign.steps, form.rows));
+  const holding = Boolean(given) && campaign !== undefined && partWay === undefined && (movesEmails(campaign.steps, form.rows) || rewaits(campaign.steps, form.rows));
   const waiting = Boolean(partWay && partWay.people > 0);
   const rewaiting = changed && waiting && campaign !== undefined && rewaits(campaign.steps, form.rows);
   // With one person waiting for emails, the date each email reaches them; none for a campaign changed and not saved.
@@ -386,18 +412,21 @@ export function CampaignForm({
     setTried(true);
     setError("");
     if (busy || anyProblem || holding) return;
-    if (campaign && partWay && partWay.people > 0 && reshapes(campaign.steps, form.rows)) {
-      setConfirmingReshape(true);
+    if (campaign && partWay && (partWay.people > 0 || partWay.more) && movesEmails(campaign.steps, form.rows)) {
+      ask(partWay.people, partWay.more, campaignVersion(campaign));
       return;
     }
-    void save();
+    void save(null);
   }
 
-  async function save() {
+  /** `told`: the agent was asked about the people in it, and saves anyway. */
+  async function save(told: { basedOn: string } | null) {
     setConfirmingReshape(false);
     if (working.current) return;
     working.current = true;
     const sent = form;
+    // Based on the saved version on screen now: if another save lands first, the server refuses this one.
+    const basedOn = told?.basedOn ?? (campaign ? campaignVersion(campaign) : "");
     const rewaited = rewaiting;
     const since = "What you changed since is not saved yet.";
     setSaving(campaign ? "saving" : "making");
@@ -408,8 +437,8 @@ export function CampaignForm({
           id: campaign._id,
           name: sent.name,
           steps: toSteps(sent.rows),
-          // Based on the saved version on screen now: if another save lands first, the server refuses this one.
-          basedOn: campaignVersion(campaign),
+          basedOn,
+          ...(told ? { peopleKnown: true } : {}),
         });
         more = settle(sent);
         setSaved({ rewaited });
@@ -417,7 +446,12 @@ export function CampaignForm({
       } else {
         const answer = create({ name: sent.name, steps: toSteps(sent.rows) });
         // Followed there too, for when this page is left before the answer comes.
-        if (draftFor) followCampaignBeingMade(draftFor, toDraft(sent), answer);
+        if (draftFor) {
+          followCampaignBeingMade(draftFor, toDraft(sent), answer, (cause, draftKept) => {
+            if (onScreen.current) return;
+            toast.error(`${notMade(sent.name, cause)}${draftKept ? " What you typed is kept in New campaign, in this tab." : ""}`);
+          });
+        }
         const id = await answer;
         more = settle(sent);
         setUnsure(false);
@@ -426,8 +460,12 @@ export function CampaignForm({
       }
       if (!given && !more) setOpening(true);
     } catch (cause) {
+      const found = campaign ? peopleInIt(cause) : null;
+      if (!campaign && !draftFor && !onScreen.current) toast.error(notMade(sent.name, cause));
       // One deleted while it was being saved: the form says that itself, and what to do with the changes.
-      if (!campaign || !goneNow.current) setError(serverMessage(cause, "The campaign could not be saved. Try again."));
+      if (campaign && goneNow.current) return;
+      if (found) ask(found.people, found.more, basedOn);
+      else setError(serverMessage(cause, "The campaign could not be saved. Try again."));
     } finally {
       working.current = false;
       setSaving(null);
@@ -485,9 +523,9 @@ export function CampaignForm({
       ) : null}
       {gone && changed ? (
         <p role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
-          This campaign was deleted somewhere else, and nobody is in it any more. What you changed is still here: save it as a new
-          campaign to keep it. The new one is off and has nobody in it. Anyone you add starts from its first email, even if they had
-          some of these before.
+          This campaign is not here any more. It may have been deleted somewhere else, or you may have opened another workspace in
+          another tab. What you changed is still here: if the campaign was deleted, save this as a new one to keep it. The new one is
+          off and has nobody in it. Anyone you add starts from its first email, even if they had some of these before.
         </p>
       ) : null}
       {savedElsewhere && changed ? (
@@ -714,7 +752,7 @@ export function CampaignForm({
           <AlertDialogHeader>
             <AlertDialogTitle>Save these changes to the emails?</AlertDialogTitle>
             <AlertDialogDescription>
-              {partWay ? partWayWarning(partWay.people, partWay.more) : ""} Each person keeps their place by number: someone
+              {asked ? movingEmailsWarning(asked.people, asked.more) : ""} Each person keeps their place by number: someone
               waiting for email 2 gets whatever is email 2 after this save.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -724,7 +762,7 @@ export function CampaignForm({
               variant="outline"
               onClick={(event) => {
                 event.preventDefault();
-                void save();
+                if (asked) void save(asked);
               }}
             >
               Save anyway

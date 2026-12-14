@@ -284,6 +284,29 @@ export const MORNING_HELD_ALERT =
 export const partWayWarning = (people: number, more: boolean) =>
   `${more ? "More than " : ""}${people === 1 && !more ? "1 person is" : `${people.toLocaleString("en-US")} people are`} part-way through. Removing or moving emails changes which email they get next.`;
 
+/** The same where there may be more people than could be counted: `more` with nobody found is not "nobody is in it". */
+export const movingEmailsWarning = (people: number, more: boolean) =>
+  people > 0
+    ? partWayWarning(people, more)
+    : "People may be part-way through: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next.";
+
+/** Whether a save changes which email sits at a place people may be on or past (removed, moved or swapped). */
+export const movesEmails = (saved: ReadonlyArray<{ templateId: string }>, next: ReadonlyArray<{ templateId: string }>): boolean =>
+  saved.some((step, at) => next[at]?.templateId !== step.templateId);
+
+/**
+ * What the server refuses a save with that moves emails while people are in the campaign, when the agent was not told
+ * about them (campaigns.update, `peopleKnown`): the form asks, and may then save it all the same.
+ */
+export type PeopleInItRefusal = {
+  code: "people_in_it";
+  message: string;
+  /** Those found still in it (running or paused, with an email left to get), each once. */
+  people: number;
+  /** There are more records than were read, so there may be more people. */
+  more: boolean;
+};
+
 /** Under a step that was a text message (old data) until it is saved. */
 export const WAS_TEXT_STEP = "This was a text-message step. Texts are not sent from campaigns; saving makes it an email.";
 
