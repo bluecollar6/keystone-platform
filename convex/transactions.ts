@@ -379,7 +379,7 @@ async function removeStep(ctx: MutationCtx, deal: Doc<"transactions">): Promise<
   // Its documents' history (documents.ts): the one place lines of it are deleted, and only with the whole deal.
   const documentLines = await ctx.db
     .query("transactionDocumentEvents")
-    .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+    .withIndex("by_transactionId_and_action", (q) => q.eq("transactionId", deal._id))
     .take(REMOVE_ROWS);
   for (const line of documentLines) await ctx.db.delete(line._id);
 

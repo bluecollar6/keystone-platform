@@ -26,6 +26,8 @@ function sourceFiles(dir: string): string[] {
 }
 const read = (file: string) => readFileSync(join(convex, file), "utf8");
 const count = (text: string, part: string) => text.split(part).length - 1;
+/** A file cut at each top-level function or constant: what each one does, apart. */
+const pieces = (text: string) => text.split(/\n(?=(?:export )?(?:async )?(?:function|const) )/).map((piece) => piece.trimStart());
 
 describe("a deal document's history", () => {
   it("is named only where it is defined, written, read, and deleted with its deal", () => {
@@ -47,6 +49,33 @@ describe("a deal document's history", () => {
     // The one id validator is in what a screen is shown of a row, not in any function's arguments.
     expect(count(documents, `v.id("${TABLE}")`)).toBe(1);
     expect(documents).toMatch(new RegExp(`const shownEvent = v\\.object\\(\\{\\s*_id: v\\.id\\("${TABLE}"\\)`));
+  });
+
+  it("lines found by a query are never patched, replaced or deleted, but in removeStep", () => {
+    // Every top-level function or constant of each file that reads lines of the history.
+    for (const file of ["documents.ts", "transactions.ts"]) {
+      const reading = pieces(read(file)).filter((piece) => piece.includes(`.query("${TABLE}")`));
+      expect(reading.length).toBeGreaterThan(0);
+      for (const piece of reading) {
+        const changes = piece.match(/\.(patch|replace|delete)\(/g) ?? [];
+        if (piece.startsWith("async function removeStep")) {
+          // Its deletes are of the deal's own rows, these lines among them, and the deal last.
+          expect(piece).toContain("for (const line of documentLines) await ctx.db.delete(line._id);");
+        } else {
+          expect({ file, piece: piece.slice(0, 60), changes }).toEqual({ file, piece: piece.slice(0, 60), changes: [] });
+        }
+      }
+    }
+    // Nor is a line's id made from words anywhere.
+    expect(sourceFiles(convex).some((path) => readFileSync(path, "utf8").includes(`normalizeId("${TABLE}"`))).toBe(false);
+  });
+
+  it("an uploaded file's line is written once the file is kept, outside what deletes the file when keeping it fails", () => {
+    const documents = read("documents.ts");
+    const addFile = documents.slice(documents.indexOf("export const addFile"), documents.indexOf("export const noteUpload"));
+    const caught = addFile.indexOf("} catch (error)");
+    expect(caught).toBeGreaterThan(0);
+    expect(addFile.indexOf('"added_file"')).toBeGreaterThan(caught);
   });
 
   it("is deleted only in removeStep, with the rest of the deal", () => {

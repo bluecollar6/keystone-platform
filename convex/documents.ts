@@ -271,21 +271,26 @@ export const addFile = mutation({
     const type = file.contentType ?? "";
     if (type.startsWith("video/")) return refused(DEAL_MESSAGES.video);
     let problem: string | null = documentFileProblem(type, file.size);
+    let kept: Id<"transactionDocuments"> | null = null;
     if (!problem) {
       try {
         // `url` is empty: it opens through the app (fileToOpen).
-        const id = await ctx.db.insert("transactionDocuments", { ...(await checked(ctx, org._id, args)), url: "", storageId });
-        const doc = await ctx.db.get(id);
-        if (doc) await recordDocumentEvent(ctx, await whoIs(ctx, org._id, identity), doc, "added_file");
-        return { ok: true as const };
+        kept = await ctx.db.insert("transactionDocuments", { ...(await checked(ctx, org._id, args)), url: "", storageId });
       } catch (error) {
         // Only a refusal of our own (`checked`) is passed on. Anything else is ours to look into, and the file still goes.
         if (!(error instanceof ConvexError)) logger.error("A deal document could not be kept", { organizationId: org._id, error: String(error) });
         problem = error instanceof ConvexError ? String(error.data) : DEAL_MESSAGES.fileNotKept;
       }
     }
+    // Kept: its line is written here, outside the catch above, so that a line that failed could never leave the row
+    // kept and its file deleted. Failing here, the whole change is undone, the row with it.
+    if (kept) {
+      const doc = await ctx.db.get(kept);
+      if (doc) await recordDocumentEvent(ctx, await whoIs(ctx, org._id, identity), doc, "added_file");
+      return { ok: true as const };
+    }
     await ctx.storage.delete(storageId);
-    return refused(problem);
+    return refused(problem ?? DEAL_MESSAGES.fileNotKept);
   },
 });
 
@@ -424,8 +429,15 @@ export const history = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     if (args.paginationOpts.numItems > HISTORY_PAGE_MAX) throw new ConvexError(`Ask for ${HISTORY_PAGE_MAX} history lines at most.`);
+    const nothing = { page: [], isDone: true, continueCursor: "" };
     const deal = await findDeal(ctx, org._id, args.transactionId);
-    if (!deal) return { page: [], isDone: true, continueCursor: "" };
+    if (!deal) return nothing;
+    // Every line of a document is of one deal: the first says whose it is, before any page could say how many there are.
+    const first = await ctx.db
+      .query("transactionDocumentEvents")
+      .withIndex("by_documentId_and_at", (q) => q.eq("documentId", args.documentId))
+      .first();
+    if (!first || first.organizationId !== org._id || first.transactionId !== deal._id) return nothing;
     const result = await ctx.db
       .query("transactionDocumentEvents")
       .withIndex("by_documentId_and_at", (q) => q.eq("documentId", args.documentId))

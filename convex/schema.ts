@@ -899,8 +899,9 @@ export default defineSchema({
     at: v.number(),
   })
     .index("by_documentId_and_at", ["documentId", "at"])
-    .index("by_transactionId", ["transactionId"])
+    // Also every line of a deal, by its first field alone (transactions.ts removeStep).
     .index("by_transactionId_and_action", ["transactionId", "action"])
+    // seedTestData clears a workspace's rows of each table it lists by an index of this name.
     .index("by_organizationId", ["organizationId"]),
 
   // ─── Other People on a Deal ───────────────────────────────────────

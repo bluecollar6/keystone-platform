@@ -193,3 +193,85 @@ describe("a deal document's record", () => {
     expect(left.map((row) => row.documentId)).toEqual([docB]);
   });
 });
+
+describe("a deal document's record, as the review asked", () => {
+  const every = (s: Setup) => s.t.run((ctx) => ctx.db.query("transactionDocumentEvents").take(1000));
+
+  it("asked for under another deal, says no more than that there is nothing: one plain, finished, empty page", async () => {
+    const s = await setup();
+    for (const status of ["draft", "signed", "final"] as const) await s.a.mutation(api.documents.setStatus, { id: s.doc, status });
+    const dana = await createTestContact(s.t, s.orgA, { primaryName: "Other" });
+    const otherDeal = await s.a.mutation(api.transactions.create, { contactId: dana, propertyAddress: "2 A St", type: "buyer" });
+    const asks = [
+      { as: s.b, transactionId: s.dealB },
+      { as: s.a, transactionId: otherDeal },
+    ];
+    for (const { as, transactionId } of asks) {
+      for (const numItems of [1, 100]) {
+        const page = await as.query(api.documents.history, { transactionId, documentId: s.doc, paginationOpts: { numItems, cursor: null } });
+        expect(page).toEqual({ page: [], isDone: true, continueCursor: "" });
+      }
+    }
+    // Its own workspace still reads it a page at a time.
+    const first = await s.a.query(api.documents.history, { transactionId: s.deal, documentId: s.doc, paginationOpts: { numItems: 1, cursor: null } });
+    expect(first.page).toHaveLength(1);
+    expect(first.isDone).toBe(false);
+  });
+
+  it("lists the 50 newest removed, newest first, and says there are more; refuses a history page of over 100 lines", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      for (let n = 0; n < 51; n++) {
+        await ctx.db.insert("transactionDocumentEvents", {
+          organizationId: s.orgA,
+          transactionId: s.deal,
+          documentId: s.doc,
+          documentName: `D${n}`,
+          documentCategory: "other",
+          action: "removed",
+          byUserId: "u",
+          byName: "T",
+          at: n,
+        });
+      }
+    });
+    const removed = await s.a.query(api.documents.removedDocuments, { transactionId: s.deal });
+    expect(removed.rows).toHaveLength(50);
+    expect(removed.more).toBe(true);
+    expect(removed.rows.map((row) => row.documentName).slice(0, 2)).toEqual(["D50", "D49"]);
+    await expect(
+      s.a.query(api.documents.history, { transactionId: s.deal, documentId: s.doc, paginationOpts: { numItems: 101, cursor: null } }),
+    ).rejects.toThrow("Ask for 100 history lines at most.");
+  });
+
+  it("names someone the workspace has no name for as someone in it, and never by their sign-in", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      for (const user of await ctx.db.query("users").take(50)) if (user.organizationId === s.orgA) await ctx.db.delete(user._id);
+    });
+    const { name: _name, ...bare } = makeIdentity("org_a");
+    const owner = s.t.withIdentity(bare);
+    const id = await owner.mutation(api.documents.create, { transactionId: s.deal, name: "Two", category: "other", url: "https://x.example.com/2.pdf" });
+    await owner.mutation(api.documents.update, { id, name: "Two b" });
+    await owner.mutation(api.documents.remove, { id });
+    const rows = await history(s, id);
+    expect(rows.map((row) => row.action)).toEqual(["removed", "renamed", "added_link"]);
+    expect(new Set(rows.map((row) => row.byName))).toEqual(new Set(["Someone in your workspace"]));
+    expect(JSON.stringify(rows)).not.toMatch(/byUserId|user_|example\.com/);
+  });
+
+  it("writes no line for an upload refused, nor for a change or removal refused to another workspace or to someone who can only look", async () => {
+    const s = await setup();
+    const storageId = await s.t.run((ctx) => ctx.storage.store(new Blob(["a film"], { type: "video/mp4" })));
+    await s.t.run((ctx) => (ctx.db as unknown as { patch: (id: string, value: { contentType: string }) => Promise<void> }).patch(storageId, { contentType: "video/mp4" }));
+    expect(await s.a.mutation(api.documents.addFile, { transactionId: s.deal, name: "Film", category: "other", storageId })).toMatchObject({ ok: false });
+    await s.t.run((ctx) => ctx.db.insert("users", { organizationId: s.orgA, clerkUserId: "looker", role: "assistant", email: "l@example.test", name: "L", createdAt: 1 }));
+    const look = s.t.withIdentity(makeIdentity("org_a", "looker"));
+    for (const who of [look, s.b]) {
+      await expect(who.mutation(api.documents.update, { id: s.doc, name: "x" })).rejects.toThrow();
+      await expect(who.mutation(api.documents.setStatus, { id: s.doc, status: "final" })).rejects.toThrow();
+      await expect(who.mutation(api.documents.remove, { id: s.doc })).rejects.toThrow();
+    }
+    expect((await every(s)).map((row) => row.action)).toEqual(["added_link"]);
+  });
+});
