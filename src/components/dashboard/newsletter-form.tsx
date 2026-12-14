@@ -53,13 +53,25 @@ const NOBODY: Record<"all" | "tags" | "manual", string> = {
  * so it is not said.
  */
 function getsLine(counted: Count, people: RecipientPeople): string {
-  const named = people.gets.map((names) => (names.length === 1 ? names[0] : `${names.join(" or ")} (one shared address, one copy)`));
+  const named = people.gets.map((names, at) => {
+    const others = people.getsOthers?.[at] ?? 0;
+    const all = others > 0 ? [...names, others === 1 ? "1 other" : `${others.toLocaleString("en-US")} others`] : names;
+    if (all.length === 1) return all[0];
+    const who = all.length === 2 ? all.join(" or ") : `${all.slice(0, -1).join(", ")} or ${all[all.length - 1]}`;
+    return `${who} (one shared address, one copy)`;
+  });
   const rest = counted.more
     ? " and more"
     : counted.count > people.gets.length
       ? ` and ${(counted.count - people.gets.length).toLocaleString("en-US")} more`
       : "";
   return `Gets it: ${named.join(", ")}${rest}.`;
+}
+
+/** Those who share an address with someone counted and are not in the names above: said in one line, or "". */
+function sharingNotNamed(counted: Count, people: RecipientPeople): string {
+  const shown = people.gets.reduce((sum, names, at) => sum + names.length + (people.getsOthers?.[at] ?? 0) - 1, 0);
+  return sharingLine(Math.max(0, (counted.sharing ?? 0) - shown));
 }
 
 /** Why someone chosen is left out, after their name. */
@@ -348,7 +360,8 @@ export function NewsletterForm({
   // Who they are, from the same count (an older server gives only the number).
   const whoNamed = problems.who || elsewhere ? undefined : counted?.people;
   // Nobody at all in the choice, as against everyone in it being left out (which the names say, person by person).
-  const nobodyWhy = whoNamed && counted?.count === 0 && whoNamed.inChoice === 0 && form.who.filter ? NOBODY[form.who.filter] : "";
+  // Not past the most the count reads: those not read could be in the choice.
+  const nobodyWhy = whoNamed && counted?.count === 0 && !counted.more && whoNamed.inChoice === 0 && form.who.filter ? NOBODY[form.who.filter] : "";
   // Shown as the first real person it goes to, instead of the example: only ever one from this count.
   const [asPerson, setAsPerson] = useState(false);
   const firstPerson = whoNamed?.first;
@@ -689,6 +702,7 @@ export function NewsletterForm({
           {counted && whoNamed ? (
             <section aria-label="Who gets it, by name" className="space-y-1 text-sm text-muted-foreground">
               {whoNamed.gets.length > 0 ? <p className="break-words">{getsLine(counted, whoNamed)}</p> : null}
+              {sharingNotNamed(counted, whoNamed) ? <p>{sharingNotNamed(counted, whoNamed)}</p> : null}
               {whoNamed.leftCount > 0 ? (
                 <div>
                   <p>{`Left out (${whoNamed.leftCount.toLocaleString("en-US")}${counted.more ? " or more" : ""}):`}</p>

@@ -439,6 +439,8 @@ export type LeftOutWhy = "no_email" | "asked_to_stop" | "bounced" | "address_sto
 export type RecipientPeople = {
   /** The first addresses it goes to, each by the names of the people at it: more than one share it, and get one copy. */
   gets: string[][];
+  /** Beside `gets`, address by address: how many more share it than are named (only there when any do). */
+  getsOthers?: number[];
   /** The first people left out, each with why. */
   left: Array<{ name: string; why: LeftOutWhy }>;
   /** Everyone left out, of those read. */
@@ -456,6 +458,7 @@ const recipientCount = v.object({
   people: v.optional(
     v.object({
       gets: v.array(v.array(v.string())),
+      getsOthers: v.optional(v.array(v.number())),
       left: v.array(
         v.object({
           name: v.string(),
@@ -550,10 +553,13 @@ async function countRecipients(
   const addresses = [...byAddress.values()];
   // Which of a shared address's people gets the copy is the send's choice, so only someone alone at theirs is shown.
   const alone = addresses.find((sharers) => sharers.length === 1)?.[0];
+  const shown = addresses.slice(0, PEOPLE_NAMED);
+  const others = shown.map((sharers) => Math.max(0, sharers.length - NAMES_PER_ADDRESS));
   return {
     ...counted,
     people: {
-      gets: addresses.slice(0, PEOPLE_NAMED).map((sharers) => sharers.slice(0, NAMES_PER_ADDRESS).map((contact) => contact.primaryName)),
+      gets: shown.map((sharers) => sharers.slice(0, NAMES_PER_ADDRESS).map((contact) => contact.primaryName)),
+      ...(others.some((extra) => extra > 0) ? { getsOthers: others } : {}),
       left,
       leftCount,
       inChoice: chosen.length,

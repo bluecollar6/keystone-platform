@@ -1611,6 +1611,41 @@ describe("what a new person missed in Newsletters", () => {
     expect(within(names()).getByText("Left out (4 or more):")).toBeInTheDocument();
   });
 
+  it("a shared address with more people than are named says how many others; shared addresses not named still get a line", async () => {
+    state.count = {
+      count: 20,
+      more: false,
+      sharing: 9,
+      people: {
+        gets: [["Ana Ruiz"], ["Cy Park", "Dee Park"], ["Al One", "Bo Two", "Cy Three", "Di Four", "Ed Five"], ["Fay Six", "Gus Seven"]],
+        getsOthers: [0, 0, 2, 1],
+        left: [],
+        leftCount: 0,
+        inChoice: 28,
+      },
+    };
+    await openOne(base);
+    expect(
+      within(names()).getByText(
+        "Gets it: Ana Ruiz, Cy Park or Dee Park (one shared address, one copy), Al One, Bo Two, Cy Three, Di Four, Ed Five or 2 others (one shared address, one copy), Fay Six, Gus Seven or 1 other (one shared address, one copy) and 16 more.",
+      ),
+    ).toBeInTheDocument();
+    // Every one who shares an address (1 + 6 + 2 more than one per address) is in the names already: no line.
+    expect(within(names()).queryByText(/share an address/)).not.toBeInTheDocument();
+    cleanup();
+    state.count = { count: 20, more: false, sharing: 3, people: { gets: [["Ana Ruiz"], ["Cy Park", "Dee Park"]], left: [], leftCount: 0, inChoice: 23 } };
+    await openOne(base);
+    // One of the three who share is in the names; the other two are not.
+    expect(within(names()).getByText("2 more share an address with someone already counted, so each address gets one copy.")).toBeInTheDocument();
+  });
+
+  it("past the most the count reads, a count of nobody does not say nobody has the tags", async () => {
+    state.count = { count: 0, more: true, people: { gets: [], left: [], leftCount: 0, inChoice: 0 } };
+    await openOne({ ...base, recipientFilter: "tags", recipientTags: ["Buyer"] });
+    expect(screen.getByText("0+ people can get it now.")).toHaveAttribute("role", "status");
+    expect(screen.queryByText(/Nobody has/)).not.toBeInTheDocument();
+  });
+
   it("an older server that names nobody: the count and the general line, as before", async () => {
     state.count = { count: 11, more: false, sharing: 1 };
     await openOne(base);

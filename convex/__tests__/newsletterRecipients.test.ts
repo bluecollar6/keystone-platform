@@ -260,6 +260,14 @@ describe("newsletters: the count names who gets it and who is left out, and why"
     });
   });
 
+  it("a shared address names at most five of its people, and counts the others", async () => {
+    const { asC } = await workspace(["A1", "A2", "A3", "A4", "A5", "A6", "A7"].map((name) => ({ name, email: "home@example.com" })));
+    const answer = await asC.query(api.newsletters.getRecipientCount, { recipientFilter: "all" });
+    expect(answer).toMatchObject({ count: 1, sharing: 6 });
+    expect(answer.people?.gets).toEqual([["A1", "A2", "A3", "A4", "A5"]]);
+    expect(answer.people?.getsOthers).toEqual([2]);
+  });
+
   it("names at most ten of each, and counts all of them", async () => {
     const two = (n: number) => String(n).padStart(2, "0");
     const { asC } = await workspace([
