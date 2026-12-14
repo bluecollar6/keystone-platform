@@ -50,13 +50,33 @@ const KINDS: Record<Kind, string> = {
 };
 
 /** `way`: a file to upload, or a link to one kept somewhere else. */
-const EMPTY = { way: "link" as "file" | "link", file: null as File | null, name: "", url: "", kind: "contract" as Kind, sign: "" };
+/** `kindChosen`: the agent chose the kind, so a file's name no longer guesses it. */
+const EMPTY = { way: "link" as "file" | "link", file: null as File | null, name: "", url: "", kind: "contract" as Kind, kindChosen: false, sign: "" };
 type Box = "name" | "url" | "sign";
 const BOXES = ["file", "name", "url", "sign"] as const;
 const LINK = "font-medium text-primary underline underline-offset-2";
 
-/** "Signed contract.pdf" as a name to start from. */
-const nameOf = (file: File) => file.name.replace(/\.[^.]+$/, "").trim().slice(0, DEAL_LIMITS.documentName);
+/** "signed-contract_14.pdf" as a name to start from: "Signed contract 14". */
+const nameOf = (file: File) => {
+  const words = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  return (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, DEAL_LIMITS.documentName);
+};
+/** The plain words in a file's name that say its kind. */
+const KIND_WORDS: [Kind, RegExp][] = [
+  ["inspection", /\binspections?\b/],
+  ["contract", /\bcontracts?\b/],
+  ["disclosure", /\bdisclosures?\b/],
+  ["hoa", /\bhoa\b/],
+  ["title", /\btitle\b/],
+  ["insurance", /\binsurance\b/],
+  ["financing", /\b(loan|mortgage|financing)\b/],
+];
+/** The kind a file's name plainly says, or null when it says none, or more than one. */
+export function kindOf(fileName: string): Kind | null {
+  const words = fileName.toLowerCase().replace(/\.[^.]+$/, "").replace(/[^a-z]+/g, " ");
+  const found = KIND_WORDS.filter(([, word]) => word.test(words)).map(([kind]) => kind);
+  return found.length === 1 ? found[0] : null;
+}
 
 /** The box a refusal of the server is about. */
 function boxOf(refusal: string): "file" | "name" | "sign" {
@@ -138,9 +158,16 @@ export function DealDocuments({
   function choose(file: File | null) {
     const problem = file && fileProblem(file);
     setProblems((current) => ({ ...current, file: problem || undefined, ...(file ? { name: undefined } : {}) }));
-    // The file's own name, unless they have typed another.
+    // The file's own name, unless they have typed another; its kind when its name says it, unless they chose one.
     setForm((current) =>
-      current ? { ...current, file, name: file && (!current.name.trim() || (current.file && current.name === nameOf(current.file))) ? nameOf(file) : current.name } : current,
+      current
+        ? {
+            ...current,
+            file,
+            name: file && (!current.name.trim() || (current.file && current.name === nameOf(current.file))) ? nameOf(file) : current.name,
+            kind: current.kindChosen ? current.kind : ((file && kindOf(file.name)) ?? EMPTY.kind),
+          }
+        : current,
     );
   }
 
@@ -211,6 +238,8 @@ export function DealDocuments({
     }, notDone("The file was not kept."));
   }
 
+  const typedName = form?.name.trim().toLowerCase() ?? "";
+  const same = typedName !== "" && (documents ?? []).some((doc) => doc.name.trim().toLowerCase() === typedName);
   const box = (name: Box, label: string, hint: string) => (
     <div>
       <Label htmlFor={`document-${name}`}>{label}</Label>
@@ -233,6 +262,12 @@ export function DealDocuments({
       <p id={`document-${name}-hint`} className="mt-1.5 text-xs text-muted-foreground">
         {hint}
       </p>
+      {/* Only said: the same name twice may be meant, like two inspections. Kept in the page (sr-only while empty), so it is read out. */}
+      {name === "name" ? (
+        <p role="status" className={same ? "mt-1.5 text-sm text-muted-foreground" : "sr-only"}>
+          {same ? `You already have a ${form?.way === "file" ? "file" : "document"} with this name here.` : null}
+        </p>
+      ) : null}
     </div>
   );
 
@@ -326,7 +361,7 @@ export function DealDocuments({
               className="mt-1.5"
               disabled={locked}
               value={form.kind}
-              onChange={(event) => setForm({ ...form, kind: event.target.value as Kind })}
+              onChange={(event) => setForm({ ...form, kind: event.target.value as Kind, kindChosen: true })}
             >
               {(Object.keys(KINDS) as Kind[]).map((kind) => (
                 <option key={kind} value={kind}>

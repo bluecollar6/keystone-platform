@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
@@ -59,6 +59,18 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
       "What you changed on this deal is still being saved. If you leave now, you may not see whether it worked.",
     ),
   );
+  // Opened from a date elsewhere (#deal-item-…, #deal-closing): once the deal is here, that line is scrolled to and has the keys.
+  const reached = useRef(false);
+  const loaded = deal !== undefined && deal !== null && access !== undefined;
+  useEffect(() => {
+    if (!loaded || reached.current) return;
+    reached.current = true;
+    const to = window.location.hash.slice(1);
+    const line = to.startsWith("deal-") ? document.getElementById(to) : null;
+    if (!line) return;
+    line.scrollIntoView({ block: "center" });
+    line.focus({ preventScroll: true });
+  }, [loaded]);
   const closeDetails = () => {
     setEditing(false);
     report("details", "Details", "");
@@ -133,7 +145,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
               <p className="font-display text-3xl tabular-nums text-primary">
                 {deal.price === undefined ? <span className="text-xl text-muted-foreground">No price yet</span> : dealPrice(deal.price)}
               </p>
-              <p className={`text-sm ${closing.passed ? "font-medium text-error" : ""}`}>
+              <p id="deal-closing" tabIndex={-1} className={`rounded-sm text-sm outline-none focus:ring-3 focus:ring-ring/50 ${closing.passed ? "font-medium text-error" : ""}`}>
                 {closing.text}
                 {closing.passed && access ? ". Change it, or close or cancel the deal." : ""}
               </p>
@@ -152,8 +164,9 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
           <Progress done={progress.done} total={progress.total} late={progress.late} />
 
           <Tabs defaultValue="checklist">
-            <div className="overflow-x-auto">
-              <TabsList>
+            <div>
+              {/* On a phone the tabs go onto a second row rather than off the edge of the screen. */}
+              <TabsList className="flex-wrap justify-start group-data-horizontal/tabs:h-auto">
                 <TabsTrigger value="checklist">Checklist ({progress.total})</TabsTrigger>
                 <TabsTrigger value="documents">Documents{documents ? ` (${documents.length})` : ""}</TabsTrigger>
                 <TabsTrigger value="notes">Notes</TabsTrigger>

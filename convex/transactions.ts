@@ -650,7 +650,7 @@ const openDate = {
  */
 export const openItemDates = query({
   args: { paginationOpts: paginationOptsValidator, ...stretch },
-  returns: paginationResultValidator(v.object({ _id: v.id("transactionChecklistItems"), title: v.string(), ...openDate })),
+  returns: paginationResultValidator(v.object({ _id: v.id("transactionChecklistItems"), itemId: v.string(), title: v.string(), ...openDate })),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     requirePageSize(args.paginationOpts.numItems, "dates");
@@ -676,7 +676,7 @@ export const openItemDates = query({
     const page = result.page.flatMap((item) => {
       const deal = open.get(item.transactionId);
       if (!deal || item.dueDate === undefined) return [];
-      return [{ _id: item._id, title: item.title, transactionId: item.transactionId, day: utcDay(item.dueDate), ...deal }];
+      return [{ _id: item._id, itemId: item.itemId, title: item.title, transactionId: item.transactionId, day: utcDay(item.dueDate), ...deal }];
     });
     return { ...result, page };
   },

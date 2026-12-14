@@ -30,6 +30,10 @@ import { CHECKLIST_MAX, DEAL_LIMITS, DEAL_MESSAGES, isLate, shiftProblem } from 
 export type ChecklistItem = { id: string; title: string; dueDate?: number; completed: boolean };
 
 const NOT_SAVED = notDone("That was not saved.");
+/** Said under a date box left with a date that is not whole: the one before is put back. */
+export const NOT_WHOLE = "That is not a whole date, so nothing was changed. Type the month, day and year, for example 03/15/2027.";
+/** How long "Saved" stays under a date that was saved. */
+const SAVED_SHOWN_MS = 4000;
 /** Enter pressed twice is one item: this long after one is sent, an empty box is not a mistake to point out. */
 const TWICE_MS = 1_000;
 /** Whether two names are the same item to a person. */
@@ -343,8 +347,15 @@ function Item({
   }
 
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card px-4 py-3">
+    // Reached from a date elsewhere (#deal-item-…): the line itself takes the keys, with a ring to show where it is.
+    <li
+      id={`deal-item-${item.id}`}
+      tabIndex={-1}
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card px-4 py-3 outline-none focus:ring-3 focus:ring-ring/50"
+    >
       <Checkbox
+        // The same small box, with a tap area of 40 by 40 around it.
+        className="after:-inset-3"
         aria-label={shown}
         checked={item.completed}
         disabled={!canEdit}
@@ -454,11 +465,20 @@ function ItemDate({
 
   // A date only partly typed: the box says nothing of it but "".
   const [partly, setPartly] = useState(false);
+  // What the line under the box says once the box is left: a date not whole was put back, or the date was saved.
+  const [after, setAfter] = useState<"notWhole" | "saved" | null>(null);
   function change(next: string | null, part = false) {
     setRefused(false);
+    setAfter(null);
     setTyped(next);
     setPartly(part);
   }
+  // "Saved" is quiet and goes by itself.
+  useEffect(() => {
+    if (after !== "saved") return;
+    const gone = window.setTimeout(() => setAfter(null), SAVED_SHOWN_MS);
+    return () => window.clearTimeout(gone);
+  }, [after]);
   const inWords = (date: string) => (date ? dealDate(Date.parse(date)) : "(emptied)");
   // Something else than is shown is in the box. Otherwise what is told is the date on its way, if one is.
   const editing = typed !== null && (partly || typed !== shown);
@@ -472,10 +492,12 @@ function ItemDate({
   }, [words, editing, sent]);
 
   async function leave(box: HTMLInputElement) {
-    // "badInput" is a date only partly typed: put the last one back.
-    if (typed === null || typed === shown || box.validity.badInput || (typed !== "" && !box.validity.valid)) {
+    // "badInput" is a date only partly typed, or one that is no day ("02/30/2027"): the last one is put back, and said.
+    const notWhole = box.validity.badInput || (typed !== null && typed !== "" && !box.validity.valid);
+    if (typed === null || typed === shown || notWhole) {
       box.value = shown;
       change(null);
+      if (notWhole) setAfter("notWhole");
       return;
     }
     const nth = ++sends.current;
@@ -485,9 +507,12 @@ function ItemDate({
     // Another was sent since, and that one is what they want.
     if (nth !== sends.current) return;
     setSent(null);
+    if (done && !typing.current) setAfter("saved");
     if (!done && !typing.current) {
       setTyped(typed);
       setRefused(true);
+      // The refusal is what the box is about now: not a date left half typed since, which was put back.
+      setAfter(null);
     }
   }
 
@@ -497,13 +522,19 @@ function ItemDate({
       <Input
         type="date"
         aria-label={`Date for ${title}`}
-        aria-invalid={refused || undefined}
-        aria-describedby={refused ? `deal-item-${id}-date-refused` : undefined}
+        aria-invalid={refused || after === "notWhole" || undefined}
+        aria-describedby={refused ? `deal-item-${id}-date-refused` : after === "notWhole" ? `deal-item-${id}-date-after` : undefined}
         className="w-40"
         min="2000-01-01"
         max="2100-12-31"
         value={typed ?? shown}
         onChange={(event) => change(event.target.value, event.target.validity.badInput)}
+        // Emptied a part at a time, or half typed into an empty box, it sends no change: what it holds is looked at here.
+        onKeyUp={(event) => {
+          if (event.key === "Escape") return;
+          const box = event.currentTarget;
+          if (box.validity.badInput !== partly && (typed !== null || box.validity.badInput)) change(box.value, box.validity.badInput);
+        }}
         onBlur={(event) => void leave(event.currentTarget)}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
@@ -515,6 +546,14 @@ function ItemDate({
           This date is not saved. Press Enter in the box to try again, or Escape to leave it as it was.
         </p>
       ) : null}
+      {/* In the page from the start, so that what comes into it is read out (sr-only while empty, never display:none). */}
+      <p
+        id={`deal-item-${id}-date-after`}
+        role="status"
+        className={after === "notWhole" ? "mt-1.5 max-w-64 text-sm text-error" : after === "saved" ? "mt-1.5 text-sm text-muted-foreground" : "sr-only"}
+      >
+        {after === "notWhole" ? NOT_WHOLE : after === "saved" ? "Saved" : null}
+      </p>
     </div>
   );
 }

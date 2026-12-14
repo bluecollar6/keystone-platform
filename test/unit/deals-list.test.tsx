@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import DealsPage from "@/app/(dashboard)/dashboard/transactions/page";
+import { CLOSING_PARTLY } from "@/components/dashboard/deal-form";
 import NewDealPage from "@/app/(dashboard)/dashboard/transactions/new/page";
 import { ContactDeals } from "@/components/dashboard/contact-deals";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -22,12 +23,31 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   /** What follows the "?" of the new deal page's address, the person it names, and a person's own deals. */
   address: "",
+  listeners: new Set<() => void>(),
   person: undefined as unknown,
   theirs: undefined as unknown,
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: state.toast }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }), useSearchParams: () => new URLSearchParams(state.address) }));
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const listen = (heard: () => void) => {
+    state.listeners.add(heard);
+    return () => void state.listeners.delete(heard);
+  };
+  return {
+    useRouter: () => ({
+      push: state.push,
+      // The Deals page keeps what it shows in its address.
+      replace: (to: string) => {
+        state.address = to.split("?")[1] ?? "";
+        state.listeners.forEach((heard) => heard());
+      },
+    }),
+    usePathname: () => "/dashboard/transactions",
+    useSearchParams: () => new URLSearchParams(useSyncExternalStore(listen, () => state.address)),
+  };
+});
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
@@ -141,6 +161,8 @@ describe("the deals list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Closed" }));
     expect(screen.getByText(/^Searching your closed deals only\./)).toBeInTheDocument();
     cleanup();
+    // The list chosen is kept in the address: a fresh page starts at Open.
+    state.address = "";
     state.serve = () => ({ status: "Exhausted", results: [] });
     render(<DealsPage />);
     fireEvent.change(screen.getByLabelText("Search by address or client"), { target: { value: "palm" } });
@@ -223,6 +245,30 @@ describe("starting a deal", () => {
     expect(screen.queryByLabelText("Checklist")).not.toBeInTheDocument();
     expect(within(screen.getByLabelText("Who you represent")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Buyer", "Seller", "Both sides"]);
     expect(state.calls).toEqual([]);
+  });
+
+  it("a red line goes as soon as its box would do, and a closing date only partly typed is refused at its box", () => {
+    state.pick = { contacts: [{ _id: "c1", primaryName: "Dana" }], more: false };
+    render(<NewDealPage />);
+    start();
+    fill("Property address", "14 Heron Lane");
+    expect(screen.queryByText("Enter the property address.")).toBeNull();
+    expect(screen.getByLabelText("Property address")).not.toHaveAttribute("aria-invalid");
+    // Another box's line stays until that box would do.
+    expect(screen.getByText("Choose the client this deal is for.")).toBeInTheDocument();
+    fill("Client", "c1");
+    expect(screen.queryByText("Choose the client this deal is for.")).toBeNull();
+    const closingBox = screen.getByLabelText("Closing date (optional)");
+    fill("Closing date (optional)", "2027-03-01");
+    Object.defineProperty(closingBox, "validity", { configurable: true, value: { badInput: true, valid: false } });
+    fill("Closing date (optional)", "");
+    start();
+    expect(screen.getByText(CLOSING_PARTLY)).toBeInTheDocument();
+    expect(closingBox).toHaveFocus();
+    expect(state.calls).toEqual([]);
+    Object.defineProperty(closingBox, "validity", { configurable: true, value: { badInput: false, valid: true } });
+    fill("Closing date (optional)", "2027-03-02");
+    expect(screen.queryByText(CLOSING_PARTLY)).toBeNull();
   });
 
   it("starts it and opens it", async () => {

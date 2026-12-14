@@ -41,6 +41,8 @@ describe("the open dates of every deal", () => {
     // One kept with a time of its day, as an earlier version could, is still on its day.
     const old = await deal("active", { "Late evening": at("2026-12-31T23:59:59Z") }, { closingDate: at("2026-12-01") });
     expect(said((await items(a)).page)).toEqual(["2026-12-01 First", "2026-12-31 Last", "2026-12-31 Late evening"]);
+    // Each says which checklist item it is, so a date can be followed to its own line on the deal.
+    expect((await items(a)).page[0]).toMatchObject({ itemId: "First", title: "First" });
     expect(said((await items(a, { to: "2026-11-30" })).page)).toEqual(["2026-11-30 Before", "2025-03-02 Long ago"]);
     expect(said((await items(a, { from: "2027-01-01", to: "2027-01-31" })).page)).toEqual(["2027-01-01 After"]);
     const found = await closings(a);

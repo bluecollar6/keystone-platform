@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
 import type { FunctionArgs } from "convex/server";
@@ -32,7 +32,7 @@ export type DealDetails = {
   type: DealType;
 };
 
-type Box = "client" | "address" | "price";
+type Box = "client" | "address" | "price" | "closing";
 type Form = { client: string; address: string; price: string; closing: string; type: DealType; notes: string };
 type Field = keyof Form;
 /** The boxes a deal's details are changed in, by what the server calls them. */
@@ -42,6 +42,8 @@ const CHANGING = Object.keys(FIELDS) as Changing[];
 /** A box's value as the server keeps it; null when empty. */
 type Stored = string | number | null;
 const HINT = "mt-1.5 text-xs text-muted-foreground";
+/** Saved, a closing date only partly typed would empty the one there: it is said instead. */
+export const CLOSING_PARTLY = "This date is not whole, so it cannot be saved. Finish it (month, day and year), or empty the box.";
 
 /** Under a notes box that takes no more, so a long paste is never cut without a word. */
 export function NotesFull({ length }: { length: number }) {
@@ -112,20 +114,36 @@ export function DealForm({
   /** Typed here, and changed somewhere else since it was. */
   const clash = (field: Changing) => mine(field) && from[field] !== undefined && from[field] !== stored[field];
   const clashes = deal ? CHANGING.filter(clash) : [];
-  const set = (change: Partial<Form>) => {
+  const [problems, setProblems] = useState<Partial<Record<Box, string>>>({});
+  // The closing date box holds a date only partly typed ("02/30/2027", "03/__/2027"): the box itself then says "".
+  const [partly, setPartly] = useState(false);
+  /** `partlyNow`: the closing date box holds a date only partly typed, which reads as "". */
+  const set = (change: Partial<Form>, partlyNow = partly) => {
     const fresh = (Object.keys(change) as Field[]).filter((field): field is Changing => field in FIELDS && !mine(field));
     if (fresh.length) setFrom((was) => ({ ...was, ...Object.fromEntries(fresh.map((field) => [field, stored[field]])) }));
     setEdits((was) => ({ ...was, ...change }));
+    // A box's red line goes as soon as what is in it would do; one still wrong keeps it until the next save.
+    setProblems((was) => {
+      const fixed = (Object.keys(was) as Box[]).filter((box) => box in change || (box === "closing" && !partlyNow)).filter((box) => {
+        if (box === "client") return Boolean(change.client);
+        if (box === "address") return Boolean(change.address?.trim());
+        if (box === "price") return !change.price?.trim() || !("problem" in parseDealPrice(change.price));
+        return !partlyNow;
+      });
+      return fixed.length ? Object.fromEntries(Object.entries(was).filter(([box]) => !fixed.includes(box as Box))) : was;
+    });
+    // Told now and not after the next render, so that the page can ask before Back from this very change.
+    onUnsaved("details", "Details", wordsOf({ ...edits, ...change }, partlyNow), saving);
   };
   const takeTheirs = (field: Changing) => {
     setEdits(({ [field]: _gone, ...rest }) => rest);
     setFrom(({ [field]: _gone, ...rest }) => rest);
+    if (field === "closing") setPartly(false);
     // The last mark gone, so is the refusal: a box changed somewhere else later shows its own line, not this again.
     if (clashes.every((one) => one === field)) setCrossed(false);
     // The line and its button go: the keys go to the box.
     document.getElementById(`deal-${field}`)?.focus();
   };
-  const [problems, setProblems] = useState<Partial<Record<Box, string>>>({});
   const [refusal, setRefusal] = useState("");
   // Refused as changed somewhere else: said while a box is still marked.
   const [crossed, setCrossed] = useState(false);
@@ -138,42 +156,57 @@ export function DealForm({
     ...(person && !deal ? [person] : []),
     ...(found && found._id !== (deal?.contactId ?? person?._id) ? [found] : []),
   ].filter((contact) => !listed.some((one) => one._id === contact._id));
-  const changed = (field: Field) => {
-    const now = edits[field];
-    return now !== undefined && mine(field) ? changedWords(now, live[field]) : "";
-  };
-  const client = [...extra, ...listed].find((contact) => contact._id === form.client)?.primaryName;
-  useReportUnsaved(
-    onUnsaved,
-    "details",
-    "Details",
-    unsavedLines([
-      ["Client", changed("client") && (form.client ? (client ?? "someone no longer in your contacts") : changed("client"))],
+  /** What these edits change, in words: one line for each box. */
+  const wordsOf = (all: Partial<Form>, partlyNow: boolean) => {
+    const changed = (field: Field) => {
+      const now = all[field];
+      return now !== undefined && !sameBox(field, now, live[field]) ? changedWords(now, live[field]) : "";
+    };
+    const chosen = all.client ?? live.client;
+    const client = [...extra, ...listed].find((contact) => contact._id === chosen)?.primaryName;
+    return unsavedLines([
+      ["Client", changed("client") && (chosen ? (client ?? "someone no longer in your contacts") : changed("client"))],
       ["Property address", changed("address")],
       ["Price", changed("price")],
-      ["Closing date", changed("closing")],
-      ["Who you represent", changed("type") && DEAL_TYPE_WORDS[form.type]],
+      ["Closing date", partlyNow ? "(partly typed)" : changed("closing")],
+      ["Who you represent", changed("type") && DEAL_TYPE_WORDS[all.type ?? live.type]],
       ["Notes", changed("notes")],
-    ]),
-    saving,
-  );
+    ]);
+  };
+  useReportUnsaved(onUnsaved, "details", "Details", wordsOf(edits, partly), saving);
   const nobody = pickList !== undefined && listed.length === 0 && extra.length === 0;
+
+  /**
+   * What the closing date box holds, from the box itself: a date half typed into an empty box, or emptied a part at a
+   * time, leaves its value "" and sends no change, so it is looked at again on keys, on leaving it, and on saving.
+   */
+  const closingBox = useRef<HTMLInputElement>(null);
+  const closingNow = () => closingBox.current?.validity.badInput ?? partly;
+  function lookAtClosing(box: HTMLInputElement) {
+    const bad = box.validity.badInput;
+    if (bad === partly && box.value === form.closing) return;
+    setPartly(bad);
+    set({ closing: box.value }, bad);
+  }
 
   /** `anyway`: what the person was shown as there now, for the boxes changed somewhere else, which they overwrite. */
   async function save(event: FormEvent | null, anyway: Partial<Record<Changing, Stored>> = {}) {
     event?.preventDefault();
     if (saving) return;
+    const partlyNow = closingNow();
+    if (partlyNow !== partly) setPartly(partlyNow);
     const address = form.address.trim();
     const money = form.price.trim() ? parseDealPrice(form.price) : null;
     const wrong: typeof problems = {
       ...(form.client ? {} : { client: "Choose the client this deal is for." }),
       ...(address ? {} : { address: DEAL_MESSAGES.addressMissing }),
       ...(money && "problem" in money ? { price: money.problem } : {}),
+      ...(partlyNow ? { closing: CLOSING_PARTLY } : {}),
     };
     setProblems(wrong);
     setRefusal("");
     setCrossed(false);
-    const first = (["client", "address", "price"] as const).find((box) => wrong[box]);
+    const first = (["client", "address", "price", "closing"] as const).find((box) => wrong[box]);
     if (first) {
       document.getElementById(`deal-${first}`)?.focus();
       return;
@@ -355,15 +388,23 @@ export function DealForm({
           <Label htmlFor="deal-closing">Closing date (optional)</Label>
           <Input
             id="deal-closing"
+            ref={closingBox}
             type="date"
             className="mt-1.5"
             min="2000-01-01"
             max="2100-12-31"
             readOnly={saving}
             value={form.closing}
-            onChange={(event) => set({ closing: event.target.value })}
-            aria-describedby={[seeElsewhere("closing"), "deal-closing-hint"].filter(Boolean).join(" ")}
+            onChange={(event) => {
+              const bad = event.target.validity.badInput;
+              setPartly(bad);
+              set({ closing: event.target.value }, bad);
+            }}
+            onKeyUp={(event) => lookAtClosing(event.currentTarget)}
+            onBlur={(event) => lookAtClosing(event.currentTarget)}
+            {...said("closing", "deal-closing-hint")}
           />
+          {problem("closing")}
           {elsewhere("closing")}
           <p id="deal-closing-hint" className={HINT}>
             Copy it from the contract. You can change it later.

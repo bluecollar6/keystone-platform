@@ -13,7 +13,30 @@ const state = vi.hoisted(() => ({
   loads: [] as string[],
   asked: [] as Stretch[],
   role: "owner",
+  /** What follows the "?" of the Deals page's address, and what it was replaced with. */
+  address: "",
+  replaced: [] as string[],
+  listeners: new Set<() => void>(),
 }));
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const listen = (heard: () => void) => {
+    state.listeners.add(heard);
+    return () => void state.listeners.delete(heard);
+  };
+  return {
+    useRouter: () => ({
+      push: vi.fn(),
+      replace: (to: string) => {
+        state.replaced.push(to);
+        state.address = to.split("?")[1] ?? "";
+        state.listeners.forEach((heard) => heard());
+      },
+    }),
+    usePathname: () => "/dashboard/transactions",
+    useSearchParams: () => new URLSearchParams(useSyncExternalStore(listen, () => state.address)),
+  };
+});
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) }));
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
@@ -41,53 +64,54 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  Object.assign(state, { items: () => ({ results: [], status: "Exhausted" }), closings: () => ({ closings: [], more: false }), loads: [], asked: [], role: "owner" });
+  Object.assign(state, { items: () => ({ results: [], status: "Exhausted" }), closings: () => ({ closings: [], more: false }), loads: [], asked: [], role: "owner", address: "", replaced: [] });
 });
 
-const item = (title: string, day: string) => ({ _id: title, title, day, transactionId: "t1", propertyAddress: "1 Palm St", contactName: "Dana" });
+const item = (title: string, day: string) => ({ _id: title, itemId: title.toLowerCase().replace(/ /g, "-"), title, day, transactionId: "t1", propertyAddress: "1 Palm St", contactName: "Dana" });
 const closing = (day: string, transactionId = "t2") => ({ transactionId, day, propertyAddress: "2 Bay Rd", contactName: "Lee" });
 const late = (stretch: Stretch) => stretch.from === undefined;
 const show = () => render(<DealDates today="2026-12-10" />);
-const days = () => screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+const days = () => screen.getAllByRole("heading", { level: 4 }).map((heading) => heading.textContent);
+const months = () => screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
 
 describe("the dates of every open deal", () => {
-  it("lists a month day by day, closings with items, each with its deal, and says which are late", () => {
-    state.items = (stretch) => ({ status: "Exhausted", results: late(stretch) ? [] : [item("Order inspection", "2026-12-04"), item("Open escrow", "2026-12-10"), item("Walkthrough", "2026-12-20")] });
-    state.closings = (stretch) => ({ more: false, closings: late(stretch) ? [] : [closing("2026-12-20"), closing("2026-12-09", "t3")] });
+  it("lists what is coming up under each month and day, late ones first, each linking to its own line on the deal", () => {
+    state.items = (stretch) => ({
+      status: "Exhausted",
+      results: late(stretch) ? [item("Order inspection", "2026-12-04")] : [item("Open escrow", "2026-12-10"), item("Walkthrough", "2026-12-20"), item("Order appraisal", "2027-01-04")],
+    });
+    state.closings = (stretch) => ({ more: false, closings: late(stretch) ? [closing("2026-12-09", "t3")] : [closing("2026-12-20")] });
     show();
-    expect(days()).toEqual(["Fri, Dec 4", "Wed, Dec 9", "Thu, Dec 10 (today)", "Sun, Dec 20"]);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Coming up");
+    // Nothing is behind a month to step to.
+    expect(screen.queryByRole("button", { name: /Month/ })).toBeNull();
+    expect(months()).toEqual(["Late", "December 2026", "January 2027"]);
+    expect(days()).toEqual(["Thu, Dec 10 (today)", "Sun, Dec 20", "Mon, Jan 4, 2027"]);
+    const lateRows = within(screen.getByRole("region", { name: "Late" })).getAllByRole("listitem");
+    expect(lateRows.map((row) => row.querySelector("p")!.textContent)).toEqual(["Closing", "Order inspection"]);
+    expect(lateRows[0]).toHaveTextContent("The closing date, Dec 9, 2026, has passed");
+    expect(lateRows[1]).toHaveTextContent("Late: was due Dec 4, 2026 (6 days ago)");
     const on = (label: string) => within(screen.getByRole("region", { name: label }));
-    expect(on("Fri, Dec 4").getByText("Late: was due Dec 4, 2026 (6 days ago)")).toBeInTheDocument();
-    expect(on("Wed, Dec 9").getByText("The closing date, Dec 9, 2026, has passed")).toBeInTheDocument();
     // Today is not late, in the evening either.
     expect(on("Thu, Dec 10 (today)").getByRole("listitem")).toHaveTextContent(/^Open escrow1 Palm St · Dana$/);
     const last = on("Sun, Dec 20").getAllByRole("listitem");
     expect(last.map((row) => row.textContent)).toEqual(["Closing2 Bay Rd · Lee", "Walkthrough1 Palm St · Dana"]);
-    expect(within(last[0]).getByRole("link", { name: "2 Bay Rd" })).toHaveAttribute("href", "/dashboard/transactions/t2");
+    expect(within(last[0]).getByRole("link", { name: "2 Bay Rd" })).toHaveAttribute("href", "/dashboard/transactions/t2#deal-closing");
+    expect(within(last[1]).getByRole("link", { name: "1 Palm St" })).toHaveAttribute("href", "/dashboard/transactions/t1#deal-item-walkthrough");
+    expect(screen.getByRole("region", { name: "January 2027" })).toHaveTextContent("Order appraisal");
     expect(screen.getByText(/Only dates entered on a deal are here: an item with no date is not\./)).toBeInTheDocument();
-    expect(screen.queryByText("Late from earlier months")).toBeNull();
     expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
   });
 
-  it("asks for a month by its first and last day, and for the late ones up to the day before this month", () => {
+  it("asks for the late ones up to yesterday, and for everything from today on", () => {
     show();
-    expect(state.asked).toEqual(expect.arrayContaining([{ to: "2026-11-30" }, { from: "2026-12-01", to: "2026-12-31" }]));
-    state.asked = [];
-    fireEvent.click(screen.getByRole("button", { name: "Month after" }));
-    fireEvent.click(screen.getByRole("button", { name: "Month after" }));
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("February 2027");
-    expect(state.asked).toEqual(expect.arrayContaining([{ from: "2027-02-01", to: "2027-02-28" }]));
-    // The late ones belong above this month only.
-    expect(state.asked.some(late)).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "This month" }));
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("December 2026");
-    fireEvent.click(screen.getByRole("button", { name: "Month before" }));
-    expect(state.asked).toEqual(expect.arrayContaining([{ from: "2026-11-01", to: "2026-11-30" }]));
+    expect(state.asked).toEqual(expect.arrayContaining([{ to: "2026-12-09" }, { from: "2026-12-10", to: "2100-12-31" }]));
+    expect(state.asked.every((stretch) => stretch.to === "2026-12-09" || stretch.from === "2026-12-10")).toBe(true);
   });
 
   it("says there are none only once everything was read, and keeps late ones of earlier months above", () => {
     show();
-    expect(screen.getByRole("status")).toHaveTextContent("No open dates in December 2026.");
+    expect(screen.getByRole("status")).toHaveTextContent("No dates coming up.");
     expect(screen.getByRole("status")).toHaveTextContent("Add dates on a deal’s page: its closing date, and a date on any checklist item.");
     cleanup();
     for (const [items, closings] of [
@@ -99,18 +123,18 @@ describe("the dates of every open deal", () => {
       state.items = () => ({ status: items, results: [] });
       state.closings = () => closings as Closings;
       show();
-      expect(screen.queryByText(/No open dates/)).toBeNull();
+      expect(screen.queryByText(/No dates coming up/)).toBeNull();
       // Nor a heading for late ones that may turn out not to be there.
-      expect(screen.queryByText("Late from earlier months")).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Late" })).toBeNull();
       cleanup();
     }
     state.items = (stretch) => ({ status: "Exhausted", results: late(stretch) ? [item("Newer", "2026-11-30"), item("Older", "2026-10-01")] : [] });
     state.closings = (stretch) => ({ more: false, closings: late(stretch) ? [closing("2026-11-02")] : [] });
     show();
-    const rows = within(screen.getByRole("region", { name: "Late from earlier months" })).getAllByRole("listitem");
+    const rows = within(screen.getByRole("region", { name: "Late" })).getAllByRole("listitem");
     expect(rows.map((row) => row.querySelector("p")!.textContent)).toEqual(["Newer", "Closing", "Older"]);
     expect(rows[0]).toHaveTextContent("Late: was due Nov 30, 2026 (10 days ago)");
-    expect(screen.getByText("No open dates in December 2026.")).toBeInTheDocument();
+    expect(screen.getByText("No dates coming up.")).toBeInTheDocument();
   });
 
   it("shows no closing past the last day the items have come to, and says where more may be", async () => {
@@ -123,16 +147,16 @@ describe("the dates of every open deal", () => {
     expect(screen.getAllByText("There are more closing dates than fit here. Every open deal is under Open, above.").length).toBeGreaterThan(0);
     expect(state.loads).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Show more dates" }));
-    await waitFor(() => expect(state.loads).toContain("2026-12-31"));
+    await waitFor(() => expect(state.loads).toContain("2100-12-31"));
   });
 
   it("goes on by itself past pages with nothing to show, though not without end", async () => {
     state.items = (stretch) => ({ status: late(stretch) ? "CanLoadMore" : "Exhausted", results: [] });
     show();
     const more = await screen.findByRole("button", { name: "Show more late dates" });
-    expect(state.loads).toEqual(Array(8).fill("2026-11-30"));
-    expect(screen.getByText("No late dates found yet in earlier months. Not every checklist date has been looked through.")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Late from earlier months" })).toBeNull();
+    expect(state.loads).toEqual(Array(8).fill("2026-12-09"));
+    expect(screen.getByText("No late dates found yet. Not every checklist date has been looked through.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Late" })).toBeNull();
     fireEvent.click(more);
     await waitFor(() => expect(state.loads).toHaveLength(16));
     cleanup();
@@ -163,7 +187,7 @@ describe("the dates of every open deal", () => {
       await screen.findByText(known);
       press("Show more late dates");
       const looking = () => {
-        expect(screen.getByRole("heading", { name: "Late from earlier months" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Late" })).toBeInTheDocument();
         expect(screen.getByText(known)).toBeInTheDocument();
         expect(screen.getByText("Looking for more dates…")).toBeInTheDocument();
         expect(button("Show more late dates")).toHaveFocus();
@@ -197,13 +221,13 @@ describe("the dates of every open deal", () => {
       press("Show more late dates");
       expect(screen.getByText("Looking for late dates…")).toBeInTheDocument();
       expect(button("Show more late dates")).toHaveFocus();
-      expect(screen.queryByRole("heading", { name: "Late from earlier months" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Late" })).toBeNull();
       state.items = () => ({ status: "Exhausted", results: [] });
       rerender(<DealDates today="2026-12-10" />);
-      expect(screen.getByText("Every date of earlier months has been looked through. None is late.")).toHaveFocus();
+      expect(screen.getByText("Every earlier date has been looked through. None is late.")).toHaveFocus();
     });
 
-    it("in a month: its closings stay, and it is called empty only at the end", async () => {
+    it("coming up: its closings stay, and it is called empty only at the end", async () => {
       state.items = (stretch) => ({ status: late(stretch) ? "Exhausted" : "CanLoadMore", results: [] });
       state.closings = (stretch) => ({ more: false, closings: late(stretch) ? [] : [closing("2026-12-20")] });
       show();
@@ -217,10 +241,10 @@ describe("the dates of every open deal", () => {
       const { rerender } = show();
       await screen.findByText("No dates found yet. Not every checklist date has been looked through.");
       press("Show more dates");
-      expect(screen.queryByText(/No open dates/)).toBeNull();
+      expect(screen.queryByText(/No dates coming up/)).toBeNull();
       state.items = () => ({ status: "Exhausted", results: [] });
       rerender(<DealDates today="2026-12-10" />);
-      expect(screen.getByText("No open dates in December 2026.")).toBeInTheDocument();
+      expect(screen.getByText("No dates coming up.")).toBeInTheDocument();
     });
   });
 
@@ -232,5 +256,14 @@ describe("the dates of every open deal", () => {
     expect(screen.getByText("Open escrow")).toBeInTheDocument();
     expect(screen.getByLabelText("Search by address or client").closest(".hidden")).not.toBeNull();
     expect(screen.queryByRole("heading", { name: "No open deals" })).toBeNull();
+    // Kept in the address, so Back from a deal comes back to the dates.
+    expect(state.replaced).toEqual(["/dashboard/transactions?view=dates"]);
+    cleanup();
+    state.address = "view=dates";
+    render(<DealsPage />);
+    expect(within(screen.getByRole("group", { name: "What to show" })).getByRole("button", { name: "Dates" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Open escrow")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("group", { name: "What to show" })).getByRole("button", { name: "Open" }));
+    expect(state.replaced.at(-1)).toBe("/dashboard/transactions");
   });
 });

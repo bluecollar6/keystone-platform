@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import DealPage from "@/app/(dashboard)/dashboard/transactions/[id]/page";
+import { NOT_WHOLE } from "@/components/dashboard/deal-checklist";
+import { CLOSING_PARTLY } from "@/components/dashboard/deal-form";
 
 const day = (iso: string) => Date.parse(iso);
 const base = () => ({
@@ -716,11 +718,11 @@ describe("typing while something is being saved", () => {
     await setDate("2027-01-09");
     expect(dateBox()).toHaveValue("2027-01-09");
     const row = () => within(dateBox().closest("li")!);
-    expect(row().getByRole("status")).toHaveTextContent("Saving…");
+    expect(row().getByText("Saving…")).toHaveAttribute("role", "status");
     await answer();
-    expect(row().getByRole("status")).toHaveTextContent("Saving…");
+    expect(row().getByText("Saving…")).toHaveAttribute("role", "status");
     await answer();
-    expect(row().queryByRole("status")).toBeNull();
+    expect(row().queryByText("Saving…")).toBeNull();
     expect(all("transactions:updateChecklistItem")).toEqual([
       { transactionId: "t1", itemId: "b", title: "Order boundary survey" },
       { transactionId: "t1", itemId: "b", dueDate: day("2027-01-09") },
@@ -851,7 +853,8 @@ describe("typing while something is being saved", () => {
     expect(screen.queryByText("Enter a name for the document.")).toBeNull();
     await act(async () => arrive());
     await answer();
-    expect(last("documents:addFile")).toMatchObject({ name: "scan0001" });
+    // Made from the file's name, with a capital: "scan0001.pdf".
+    expect(last("documents:addFile")).toMatchObject({ name: "Scan0001" });
   });
 
   it("a signing page changed to something that is no link is said before the file is kept, and the file is not sent twice", async () => {
@@ -1396,6 +1399,34 @@ describe("documents, notes and timeline", () => {
     expect(last("documents:create")).toBeUndefined();
   });
 
+  it("a file's name and kind come from its name, a kind chosen stays, and a name already there is said, not refused", async () => {
+    state.documents = [{ _id: "d1", name: "Inspection report 14 heron lane", url: "https://a.com", category: "inspection", uploadedAt: 1 }];
+    await open();
+    tab(/Documents/);
+    click("Upload a file");
+    chooseFile(pdf("inspection-report-14-heron-lane.pdf"));
+    expect(screen.getByLabelText("Name")).toHaveValue("Inspection report 14 heron lane");
+    expect(screen.getByLabelText("Kind")).toHaveValue("inspection");
+    expect(screen.getByText("You already have a file with this name here.")).toHaveAttribute("role", "status");
+    // Only said: it can still be uploaded.
+    expect(screen.getByRole("button", { name: "Upload file" })).toBeEnabled();
+    chooseFile(pdf("signed_purchase_contract.pdf"));
+    expect(screen.getByLabelText("Name")).toHaveValue("Signed purchase contract");
+    expect(screen.getByLabelText("Kind")).toHaveValue("contract");
+    expect(screen.queryByText(/already have/)).toBeNull();
+    // A name that says two kinds, or none, guesses nothing.
+    chooseFile(pdf("inspection-report.pdf"));
+    chooseFile(pdf("title-insurance.pdf"));
+    expect(screen.getByLabelText("Kind")).toHaveValue("contract");
+    // A kind they chose stays.
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "hoa" } });
+    chooseFile(pdf("inspection.pdf"));
+    expect(screen.getByLabelText("Kind")).toHaveValue("hoa");
+    // The same name typed by hand is said too, whatever its capitals.
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "INSPECTION REPORT 14 heron lane " } });
+    expect(screen.getByText("You already have a file with this name here.")).toBeInTheDocument();
+  });
+
   it("keeps a file without waiting for its note", async () => {
     sent(stored);
     await open();
@@ -1602,6 +1633,178 @@ describe("documents, notes and timeline", () => {
     expect(lines[0]).toContain("Ticked: Final walkthrough");
     expect(lines[1]).toContain("Deal started");
     expect(screen.getByText("Only the newest 2 lines are shown.")).toBeInTheDocument();
+  });
+});
+
+describe("what a new person met on the deal's page", () => {
+  it("a closing date only partly typed in the details is refused at its box, never saved as emptied, and asked about as partly typed", async () => {
+    const change = await open();
+    click("Change the details");
+    const box = () => screen.getByLabelText("Closing date (optional)") as HTMLInputElement;
+    const whole = (yes: boolean) => Object.defineProperty(box(), "validity", { configurable: true, value: { badInput: !yes, valid: yes } });
+    whole(false);
+    fireEvent.change(box(), { target: { value: "" } });
+    click("Save changes");
+    expect(screen.getByText(CLOSING_PARTLY)).toBeInTheDocument();
+    expect(box()).toHaveAttribute("aria-invalid", "true");
+    expect(box()).toHaveAccessibleDescription(expect.stringContaining(CLOSING_PARTLY));
+    expect(box()).toHaveFocus();
+    await act(async () => undefined);
+    expect(last("transactions:update")).toBeUndefined();
+    // Not "(emptied)": what is in the box is a date not finished.
+    state.role = "assistant";
+    await change(base());
+    expect(screen.getByRole("textbox", { name: "Details" })).toHaveValue("Closing date: (partly typed)");
+    state.role = "owner";
+    await change(base());
+    // Finished, the line goes at once, and it is saved.
+    whole(true);
+    fireEvent.change(box(), { target: { value: "2027-02-01" } });
+    expect(screen.queryByText(CLOSING_PARTLY)).toBeNull();
+    expect(box()).not.toHaveAttribute("aria-invalid");
+    click("Save changes");
+    await waitFor(() => expect(last("transactions:update")).toMatchObject({ closingDate: day("2027-02-01") }));
+  });
+
+  it("a closing date emptied a part at a time by keyboard is emptied, not partly typed: the box is asked at saving", async () => {
+    await open();
+    click("Change the details");
+    const box = () => screen.getByLabelText("Closing date (optional)") as HTMLInputElement;
+    const whole = (yes: boolean) => Object.defineProperty(box(), "validity", { configurable: true, value: { badInput: !yes, valid: yes } });
+    // The month goes: the box reads "" and is not whole.
+    whole(false);
+    fireEvent.change(box(), { target: { value: "" } });
+    // The day and the year go: still "", so no change is sent, but now the box is empty and whole.
+    whole(true);
+    fireEvent.change(box(), { target: { value: "" } });
+    click("Save changes");
+    expect(screen.queryByText(CLOSING_PARTLY)).toBeNull();
+    await waitFor(() => expect(last("transactions:update")).toEqual({ id: "t1", clearFields: ["closingDate"], expected: { closingDate: day("2027-01-15") } }));
+  });
+
+  it("a closing date half typed into an empty box sends no change, and is still refused, and told as unsaved once a key is let go", async () => {
+    await open({ closingDate: undefined });
+    click("Change the details");
+    const box = () => screen.getByLabelText("Closing date (optional)") as HTMLInputElement;
+    Object.defineProperty(box(), "validity", { configurable: true, value: { badInput: true, valid: false } });
+    fireEvent.change(box(), { target: { value: "" } });
+    fireEvent.keyUp(box(), { key: "3" });
+    expect(!window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+    fireEvent.change(screen.getByLabelText("Price (optional)"), { target: { value: "1" } });
+    click("Save changes");
+    expect(screen.getByText(CLOSING_PARTLY)).toBeInTheDocument();
+    expect(box()).toHaveFocus();
+    await act(async () => undefined);
+    expect(last("transactions:update")).toBeUndefined();
+  });
+
+  it("a checklist date emptied a part at a time is told as emptied, not partly typed, once a key is let go", async () => {
+    const change = await open();
+    const box = () => screen.getByLabelText("Date for Order survey") as HTMLInputElement;
+    Object.defineProperty(box(), "validity", { configurable: true, value: { badInput: true, valid: false } });
+    fireEvent.change(box(), { target: { value: "" } });
+    Object.defineProperty(box(), "validity", { configurable: true, value: { badInput: false, valid: true } });
+    fireEvent.keyUp(box(), { key: "Backspace" });
+    state.role = "assistant";
+    await change(base());
+    expect(screen.getByRole("textbox", { name: "Checklist" })).toHaveValue("New date for “Order survey”: (emptied)");
+  });
+
+  it("a checklist date refused while a half date was put back says only that it was not saved", async () => {
+    await open();
+    const box = () => screen.getByLabelText("Date for Order survey") as HTMLInputElement;
+    const line = () => document.getElementById("deal-item-b-date-after")!;
+    state.held = [];
+    fireEvent.change(box(), { target: { value: "2027-01-09" } });
+    await act(async () => void fireEvent.blur(box()));
+    Object.defineProperty(box(), "validity", { configurable: true, value: { badInput: true, valid: false } });
+    fireEvent.change(box(), { target: { value: "" } });
+    await act(async () => void fireEvent.blur(box()));
+    Object.defineProperty(box(), "validity", { configurable: true, value: { badInput: false, valid: true } });
+    expect(line()).toHaveTextContent(NOT_WHOLE);
+    await act(async () => state.held!.shift()!(refusedLive("No.")));
+    expect(screen.getByText(/This date is not saved/)).toBeInTheDocument();
+    expect(line()).toBeEmptyDOMElement();
+    expect(box()).toHaveAccessibleDescription(expect.stringContaining("This date is not saved"));
+  });
+
+  it("a red line in the details goes as soon as its box would do, and one still wrong stays", async () => {
+    await open();
+    click("Change the details");
+    fireEvent.change(screen.getByLabelText("Property address"), { target: { value: " " } });
+    fireEvent.change(screen.getByLabelText("Price (optional)"), { target: { value: "lots" } });
+    click("Save changes");
+    expect(screen.getByText("Enter the property address.")).toBeInTheDocument();
+    expect(document.getElementById("deal-price-problem")).toHaveClass("text-error");
+    fireEvent.change(screen.getByLabelText("Property address"), { target: { value: "14 Heron Lane" } });
+    expect(screen.queryByText("Enter the property address.")).toBeNull();
+    expect(screen.getByLabelText("Property address")).not.toHaveAttribute("aria-invalid");
+    fireEvent.change(screen.getByLabelText("Price (optional)"), { target: { value: "still lots" } });
+    expect(screen.getByLabelText("Price (optional)")).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(screen.getByLabelText("Price (optional)"), { target: { value: "412,500" } });
+    expect(screen.getByLabelText("Price (optional)")).not.toHaveAttribute("aria-invalid");
+    expect(document.getElementById("deal-price-problem")).toBeNull();
+  });
+
+  it("a checklist date that is not whole is put back and says why at its box; one saved says Saved, quietly, for a moment", async () => {
+    await open();
+    const box = () => screen.getByLabelText("Date for Order survey") as HTMLInputElement;
+    const whole = (yes: boolean) => Object.defineProperty(box(), "validity", { configurable: true, value: { badInput: !yes, valid: yes } });
+    const line = () => document.getElementById("deal-item-b-date-after")!;
+    // In the page from the start, so that what comes into it is read out.
+    expect(line()).toHaveAttribute("role", "status");
+    expect(line()).toHaveClass("sr-only");
+    fireEvent.change(box(), { target: { value: "2027-01-07" } });
+    whole(false);
+    fireEvent.change(box(), { target: { value: "" } });
+    await act(async () => void fireEvent.blur(box()));
+    expect(box()).toHaveValue("2027-01-05");
+    expect(line()).toHaveTextContent(NOT_WHOLE);
+    expect(box()).toHaveAttribute("aria-invalid", "true");
+    expect(box()).toHaveAccessibleDescription(NOT_WHOLE);
+    expect(last("transactions:updateChecklistItem")).toBeUndefined();
+    // Typing again takes it away.
+    whole(true);
+    fireEvent.change(box(), { target: { value: "2027-01-08" } });
+    expect(line()).toBeEmptyDOMElement();
+    expect(box()).not.toHaveAttribute("aria-invalid");
+    await act(async () => void fireEvent.blur(box()));
+    await waitFor(() => expect(last("transactions:updateChecklistItem")).toEqual({ transactionId: "t1", itemId: "b", dueDate: day("2027-01-08") }));
+    await waitFor(() => expect(line()).toHaveTextContent(/^Saved$/));
+    expect(line()).not.toHaveClass("text-error");
+    // A refused one says nothing of the kind.
+    expect(screen.queryByText(/This date is not saved/)).toBeNull();
+    await waitFor(() => expect(line()).toBeEmptyDOMElement(), { timeout: 6000 });
+  }, 12000);
+
+  it("opened from a date elsewhere, the deal is scrolled to that line, which has the keys; once only", async () => {
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      window.location.hash = "#deal-item-b";
+      const change = await open();
+      expect(document.getElementById("deal-item-b")).toHaveFocus();
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      await change({ ...base(), price: 420000 });
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      cleanup();
+      window.location.hash = "#deal-closing";
+      await open();
+      expect(document.getElementById("deal-closing")).toHaveFocus();
+      // Where the keys are can be seen, as on a checklist line.
+      expect(document.getElementById("deal-closing")).toHaveClass("focus:ring-3");
+      expect(document.getElementById("deal-closing")).toHaveTextContent("Closing Jan 15, 2027");
+    } finally {
+      window.location.hash = "";
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("on a phone no tab is off the edge, and each tick box has a 40 by 40 place to tap", async () => {
+    await open();
+    expect(screen.getByRole("tablist")).toHaveClass("flex-wrap");
+    expect(screen.getByRole("checkbox", { name: "Order survey" })).toHaveClass("after:-inset-3");
   });
 });
 

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Building2, Plus } from "lucide-react";
 import { DealDates } from "@/components/dashboard/deal-dates";
 import { DealCard } from "@/components/dashboard/deal-card";
@@ -22,10 +23,24 @@ const VIEWS = [
 ] as const;
 type View = (typeof VIEWS)[number]["key"];
 
+// The page reads its address (?view), which Next asks to sit inside a Suspense boundary.
 export default function DealsPage() {
+  return (
+    <Suspense fallback={null}>
+      <Deals />
+    </Suspense>
+  );
+}
+
+/** What is shown is kept in the address (?view=dates), so Back from a deal comes back to it. */
+function Deals() {
   const access = useEditAccess();
   const today = useLocalToday();
-  const [view, setView] = useState<View>("open");
+  const router = useRouter();
+  const path = usePathname();
+  const asked = useSearchParams().get("view");
+  const view: View = VIEWS.find(({ key }) => key === asked)?.key ?? "open";
+  const setView = (key: View) => router.replace(key === "open" ? path : `${path}?view=${key}`, { scroll: false });
   const [typed, setTyped] = useState("");
   const [sent, setSent] = useState("");
   useEffect(() => {
