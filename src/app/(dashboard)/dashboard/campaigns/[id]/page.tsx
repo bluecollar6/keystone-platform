@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
+import { useAnotherWorkspaceOpen, useKeptWhile } from "@/hooks/use-another-workspace";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { api } from "../../../../../../convex/_generated/api";
@@ -36,6 +37,10 @@ function nextStep(campaign: Doc<"dripCampaigns">, inIt: number | undefined): str
 }
 
 /** Down to the people, in the box that finds them. Not a "#" link: that would leave an entry of this page behind Back. */
+/** At the top of the page while another workspace is open; every control it switches off points here. */
+const HELD =
+  "Another workspace is open now, so nothing on this page can be saved or changed. Anything you changed is still here. In the tab where you changed workspace, go back to the one this campaign is in: it all comes on again by itself.";
+
 function goToAddPeople() {
   document.getElementById("campaign-people")?.scrollIntoView({ block: "start" });
   document.getElementById("campaign-people-find")?.focus({ preventScroll: true });
@@ -46,15 +51,18 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const router = useRouter();
   const campaignNow = useAuthedQuery(api.campaigns.get, { id: id as Id<"dripCampaigns"> }) as Doc<"dripCampaigns"> | null | undefined;
   const accessNow = useEditAccess();
-  const problems = useSendingProblems();
+  // While another workspace is open in another tab, what the server says is about that one: the page holds still as
+  // its own workspace last had it, and nothing on it can be changed.
+  const { elsewhere, openedIn } = useAnotherWorkspaceOpen(id);
+  const problems = useKeptWhile(useSendingProblems(), elsewhere);
   const peopleNow = useAuthedQuery(api.enrollments.people, { campaignId: id as Id<"dripCampaigns"> }) as People | null | undefined;
   // Once open, the page stays while the sign-in is being checked again: what is changed in its form is not saved yet.
   // The people stay with it, so a save still asks before it changes what they get.
   const [known, setKnown] = useState({ id, campaign: campaignNow, access: accessNow, people: peopleNow, editing: false });
   const before = known.id === id ? known : undefined;
-  const campaign = campaignNow === undefined ? before?.campaign : campaignNow;
-  const access = accessNow ?? before?.access;
-  const people = peopleNow === undefined ? before?.people : peopleNow;
+  const campaign = campaignNow === undefined || (elsewhere && before) ? before?.campaign : campaignNow;
+  const access = elsewhere && before ? before.access : (accessNow ?? before?.access);
+  const people = peopleNow === undefined || (elsewhere && before) ? before?.people : peopleNow;
   // Its form was open to change it: if it is deleted somewhere else, only the form knows of changes not saved yet. With
   // none, the form shows what this page says of it.
   const editing = access === true && (Boolean(campaign) || before?.editing === true);
@@ -73,8 +81,8 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const [busy, setBusy] = useState(false);
   /** Being deleted from here: once gone, the page is on its way back to the list, not "not here". */
   const [deleting, setDeleting] = useState(false);
-  // Gone: what was asked about it is over, also if it comes back.
-  if (campaign === null && asking !== null && !deleting) setAsking(null);
+  // Gone, or another workspace open: what was asked about it is over, also if it comes back.
+  if ((campaign === null || elsewhere) && asking !== null && !deleting && !busy) setAsking(null);
 
   if (campaign === undefined || access === undefined || (campaign === null && deleting)) {
     return (
@@ -95,7 +103,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     // In the same place and with the same key as below, so it is the same form, with what was changed in it.
     return editing ? (
       <div className="mx-auto max-w-3xl space-y-8">
-        <CampaignForm key={id} campaign={null} otherwise={notHere} canEdit />
+        <CampaignForm key={id} campaign={null} otherwise={notHere} canEdit elsewhere={elsewhere} workspace={openedIn} />
       </div>
     ) : (
       notHere
@@ -166,7 +174,13 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         Back to campaigns
       </Link>
       <h1 className="break-words text-2xl text-primary">{campaign.name}</h1>
-      <CampaignSendingNotice />
+      {elsewhere ? (
+        <p id="campaign-elsewhere" role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
+          {HELD}
+        </p>
+      ) : (
+        <CampaignSendingNotice />
+      )}
 
       <section aria-labelledby="campaign-state" className="space-y-3 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
         <h2 id="campaign-state" className="font-display text-xl font-normal">
@@ -188,12 +202,19 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         ) : null}
         {access ? (
           <div className="flex flex-wrap items-center gap-4">
-            <Button variant={on ? "outline" : "default"} disabled={busy} onClick={() => (on ? void turn(false) : setAsking("on"))}>
+            <Button
+              variant={on ? "outline" : "default"}
+              disabled={busy || elsewhere}
+              aria-describedby={elsewhere ? "campaign-elsewhere" : undefined}
+              onClick={() => (on ? void turn(false) : setAsking("on"))}
+            >
               {on ? "Turn off" : "Turn on"}
             </Button>
             <button
               type="button"
-              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-2"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-2 disabled:opacity-50"
+              disabled={elsewhere}
+              aria-describedby={elsewhere ? "campaign-elsewhere" : undefined}
               onClick={goToAddPeople}
             >
               Find people to add
@@ -211,16 +232,24 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         on={on}
         sending={on && canSend === true}
         next={next}
+        elsewhere={elsewhere}
+        workspace={openedIn}
       />
 
-      <CampaignPeople campaign={campaign} canSend={canSend} people={people} canEdit={access} />
+      {/* Read only while another workspace is open: its search would find that workspace's contacts. */}
+      <CampaignPeople campaign={campaign} canSend={canSend} people={people} canEdit={access && !elsewhere} />
 
       {access ? (
         <section aria-labelledby="campaign-delete" className="space-y-2 border-t border-border pt-6">
           <h2 id="campaign-delete" className="text-sm font-medium">
             Delete this campaign
           </h2>
-          <Button variant="outline" onClick={() => setAsking("delete")}>
+          <Button
+            variant="outline"
+            disabled={elsewhere}
+            aria-describedby={elsewhere ? "campaign-elsewhere" : undefined}
+            onClick={() => setAsking("delete")}
+          >
             Delete campaign
           </Button>
         </section>

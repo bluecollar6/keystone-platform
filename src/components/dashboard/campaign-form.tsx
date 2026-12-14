@@ -9,6 +9,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { OTHER_WORKSPACE, isOtherWorkspace } from "../../../convex/lib/otherWorkspace";
 import {
   CAMPAIGN_LIMITS,
   campaignNameProblem,
@@ -36,6 +37,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { useKeptWhile } from "@/hooks/use-another-workspace";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useLeaveWarning } from "@/hooks/use-leave-warning";
 import { TemplateReader } from "@/components/dashboard/template-preview";
@@ -44,6 +46,7 @@ import {
   clearCampaignDraft,
   followCampaignBeingMade,
   readCampaignDraft,
+  signedOutSince,
   waitForCampaignBeingMade,
   writeCampaignDraft,
   type CampaignDraft,
@@ -179,6 +182,10 @@ function TemplateLinks({
  *
  * `campaign`: undefined for a new one, null when it is not there. One deleted while it was open here keeps the form as
  * long as there are changes in it that were not saved, to save as a new campaign; with none, `otherwise` is shown.
+ *
+ * `elsewhere`: another workspace is open than the one this was opened in. Nothing is saved then, since it would land
+ * there, and nothing the server says then is taken for this one's: the form goes on as this workspace last had it.
+ * `workspace`: the one it was opened in, sent with a new one, which the server refuses if another is open by then.
  */
 export function CampaignForm({
   campaign: given,
@@ -190,6 +197,8 @@ export function CampaignForm({
   sending = false,
   next = null,
   draftFor,
+  elsewhere = false,
+  workspace,
 }: {
   campaign?: SavedCampaign | null;
   otherwise?: ReactNode;
@@ -209,6 +218,9 @@ export function CampaignForm({
   next?: string | null;
   /** A new campaign: whose it is, to keep it in the tab. */
   draftFor?: string;
+  /** Another workspace is open now: the page says so, with the id `campaign-elsewhere`. */
+  elsewhere?: boolean;
+  workspace?: Id<"organizations">;
 }) {
   const router = useRouter();
   const [madeId, setMadeId] = useState<Id<"dripCampaigns"> | null>(null);
@@ -218,12 +230,17 @@ export function CampaignForm({
   const madeBefore = madeSeen !== null && madeSeen.id === madeId ? madeSeen.campaign : undefined;
   const madeHere = madeNow === undefined ? madeBefore : madeNow;
   if (madeId !== null && madeHere !== undefined && !sameRecord(madeBefore, madeHere)) setMadeSeen({ id: madeId, campaign: madeHere });
-  const record = madeId ? madeHere : given;
+  // Not in the workspace open now says nothing of whether it was deleted or changed in its own.
+  const record = useKeptWhile(madeId ? madeHere : given, elsewhere);
   const campaign = record ?? undefined;
   const gone = record === null;
   const create = useMutation(api.campaigns.create);
   const update = useMutation(api.campaigns.update);
-  const listed = useAuthedQuery(api.templates.list, {}) as { templates: TemplateChoice[] } | undefined;
+  // Not asked for while another workspace is open: its templates are not this one's to choose from.
+  const listed = useKeptWhile(
+    useAuthedQuery(api.templates.list, elsewhere ? "skip" : {}) as { templates: TemplateChoice[] } | undefined,
+    elsewhere,
+  );
   const templates = listed?.templates;
   const editing = campaign !== undefined;
 
@@ -351,11 +368,22 @@ export function CampaignForm({
   // from the server when it found some this page did not know of. `basedOn`: the saved version it was asked about, so
   // the answer never replaces one saved somewhere else since.
   const [confirmingReshape, setConfirmingReshape] = useState(false);
-  const [asked, setAsked] = useState<{ people: number; more: boolean; basedOn: string } | null>(null);
-  const ask = (people: number, more: boolean, basedOn: string) => {
-    setAsked({ people, more, basedOn });
+  // `returning`: past the last email, who would get one again; `moved`: emails move, so people part-way count.
+  type Asked = { people: number; more: boolean; returning: number; moved: boolean; basedOn: string };
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const ask = (found: Omit<Asked, "basedOn">, basedOn: string) => {
+    setAsked({ ...found, basedOn });
     setConfirmingReshape(true);
   };
+  // What the question says: the number asked about, or more where this page has since seen more come in. Save anyway
+  // answers for what it says.
+  const question = asked && {
+    ...asked,
+    people: asked.moved ? Math.max(asked.people, partWay?.people ?? 0) : asked.people,
+    more: asked.more || (asked.moved && Boolean(partWay?.more)),
+  };
+  // Nor can a question be answered while another workspace is open.
+  if (elsewhere && confirmingReshape) setConfirmingReshape(false);
   // Once it is gone, or back again, whatever was asked or refused here is over.
   const [wasGone, setWasGone] = useState(gone);
   if (wasGone !== gone) {
@@ -411,9 +439,9 @@ export function CampaignForm({
     event.preventDefault();
     setTried(true);
     setError("");
-    if (busy || anyProblem || holding) return;
+    if (busy || anyProblem || holding || elsewhere) return;
     if (campaign && partWay && (partWay.people > 0 || partWay.more) && movesEmails(campaign.steps, form.rows)) {
-      ask(partWay.people, partWay.more, campaignVersion(campaign));
+      ask({ people: partWay.people, more: partWay.more, returning: 0, moved: true }, campaignVersion(campaign));
       return;
     }
     void save(null);
@@ -422,9 +450,10 @@ export function CampaignForm({
   /** `told`: the agent was asked about the people in it, and saves anyway. */
   async function save(told: { basedOn: string } | null) {
     setConfirmingReshape(false);
-    if (working.current) return;
+    if (working.current || elsewhere) return;
     working.current = true;
     const sent = form;
+    const signedOut = signedOutSince();
     // Based on the saved version on screen now: if another save lands first, the server refuses this one.
     const basedOn = told?.basedOn ?? (campaign ? campaignVersion(campaign) : "");
     const rewaited = rewaiting;
@@ -444,7 +473,7 @@ export function CampaignForm({
         setSaved({ rewaited });
         toast.success(more ? `Campaign saved. ${since}` : "Campaign saved");
       } else {
-        const answer = create({ name: sent.name, steps: toSteps(sent.rows) });
+        const answer = create({ name: sent.name, steps: toSteps(sent.rows), ...(workspace ? { workspace } : {}) });
         // Followed there too, for when this page is left before the answer comes.
         if (draftFor) {
           followCampaignBeingMade(draftFor, toDraft(sent), answer, (cause, draftKept) => {
@@ -461,11 +490,12 @@ export function CampaignForm({
       if (!given && !more) setOpening(true);
     } catch (cause) {
       const found = campaign ? peopleInIt(cause) : null;
-      if (!campaign && !draftFor && !onScreen.current) toast.error(notMade(sent.name, cause));
+      // Left before the answer: said in a toast, unless the tab was signed out meanwhile.
+      if (!campaign && !draftFor && !onScreen.current && !signedOut()) toast.error(notMade(sent.name, cause));
       // One deleted while it was being saved: the form says that itself, and what to do with the changes.
       if (campaign && goneNow.current) return;
-      if (found) ask(found.people, found.more, basedOn);
-      else setError(serverMessage(cause, "The campaign could not be saved. Try again."));
+      if (found) ask({ people: found.people, more: found.more, returning: found.returning ?? 0, moved: found.moved ?? true }, basedOn);
+      else setError(isOtherWorkspace(cause) ? OTHER_WORKSPACE : serverMessage(cause, "The campaign could not be saved. Try again."));
     } finally {
       working.current = false;
       setSaving(null);
@@ -523,9 +553,9 @@ export function CampaignForm({
       ) : null}
       {gone && changed ? (
         <p role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
-          This campaign is not here any more. It may have been deleted somewhere else, or you may have opened another workspace in
-          another tab. What you changed is still here: if the campaign was deleted, save this as a new one to keep it. The new one is
-          off and has nobody in it. Anyone you add starts from its first email, even if they had some of these before.
+          This campaign is not here any more. It may have been deleted somewhere else. What you changed is still here: save this as
+          a new one to keep it. The new one is off and has nobody in it. Anyone you add starts from its first email, even if they had
+          some of these before.
         </p>
       ) : null}
       {savedElsewhere && changed ? (
@@ -714,7 +744,11 @@ export function CampaignForm({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={busy || holding} aria-describedby={holding && !busy ? "campaign-hold" : undefined}>
+        <Button
+          type="submit"
+          disabled={busy || holding || elsewhere}
+          aria-describedby={elsewhere ? "campaign-elsewhere" : holding && !busy ? "campaign-hold" : undefined}
+        >
           {busy
             ? making
               ? "Making…"
@@ -752,7 +786,7 @@ export function CampaignForm({
           <AlertDialogHeader>
             <AlertDialogTitle>Save these changes to the emails?</AlertDialogTitle>
             <AlertDialogDescription>
-              {asked ? movingEmailsWarning(asked.people, asked.more) : ""} Each person keeps their place by number: someone
+              {question ? movingEmailsWarning(question.people, question.more, question.returning, question.moved) : ""} Each person keeps their place by number: someone
               waiting for email 2 gets whatever is email 2 after this save.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -762,7 +796,7 @@ export function CampaignForm({
               variant="outline"
               onClick={(event) => {
                 event.preventDefault();
-                if (asked) void save(asked);
+                if (question) void save(question);
               }}
             >
               Save anyway

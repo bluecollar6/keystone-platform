@@ -284,15 +284,56 @@ export const MORNING_HELD_ALERT =
 export const partWayWarning = (people: number, more: boolean) =>
   `${more ? "More than " : ""}${people === 1 && !more ? "1 person is" : `${people.toLocaleString("en-US")} people are`} part-way through. Removing or moving emails changes which email they get next.`;
 
-/** The same where there may be more people than could be counted: `more` with nobody found is not "nobody is in it". */
-export const movingEmailsWarning = (people: number, more: boolean) =>
-  people > 0
-    ? partWayWarning(people, more)
-    : "People may be part-way through: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next.";
+/**
+ * What the question before such a save says, as it is for the people it found: part-way through when emails are
+ * moved (`moved`), and `returning`, those past the last email who would get one again. Where there may be more people
+ * than could be counted, `more` with nobody found is not "nobody is in it".
+ */
+export function movingEmailsWarning(people: number, more: boolean, returning = 0, moved = true): string {
+  const partWay = !moved
+    ? ""
+    : people > 0
+      ? partWayWarning(people, more)
+      : more
+        ? "People may be part-way through: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next."
+        : "";
+  const back =
+    returning > 0
+      ? `${returning === 1 ? "1 person" : `${returning.toLocaleString("en-US")} people`} who had finished would start getting emails again.`
+      : more && !moved
+        ? "People who had finished may start getting emails again: this campaign has more records than can be checked at once."
+        : "";
+  return [partWay, back].filter(Boolean).join(" ");
+}
 
-/** Whether a save changes which email sits at a place people may be on or past (removed, moved or swapped). */
-export const movesEmails = (saved: ReadonlyArray<{ templateId: string }>, next: ReadonlyArray<{ templateId: string }>): boolean =>
-  saved.some((step, at) => next[at]?.templateId !== step.templateId);
+/** A step's own kind: a step saved before there were kinds is an email. A text step saved again becomes an email. */
+const kind = (step: { channel?: string }) => step.channel ?? "email";
+
+/** Whether a save changes what sits at a place people may be on or past (removed, moved, swapped, or a text made an email). */
+export const movesEmails = (
+  saved: ReadonlyArray<{ templateId: string; channel?: string }>,
+  next: ReadonlyArray<{ templateId: string; channel?: string }>,
+): boolean => saved.some((step, at) => next[at] === undefined || next[at].templateId !== step.templateId || kind(next[at]) !== kind(step));
+
+/**
+ * The one rule, for the server and the form, of what a save does to someone running or paused at `place` (from 0):
+ * "moved" when they are part-way and emails are moved; "returning" when they are past the last email (so they read as
+ * finished) and the save puts one at their place; null when it changes nothing for them.
+ */
+export function saveChangesFor(
+  saved: ReadonlyArray<{ templateId: string; channel?: string }>,
+  next: ReadonlyArray<{ templateId: string; channel?: string }>,
+  place: number,
+): "moved" | "returning" | null {
+  if (place < saved.length) return movesEmails(saved, next) ? "moved" : null;
+  return place < next.length ? "returning" : null;
+}
+
+/** Whether a save can change anything for anyone in the campaign, so who is in it has to be looked at first. */
+export const mayChangeAnyone = (
+  saved: ReadonlyArray<{ templateId: string; channel?: string }>,
+  next: ReadonlyArray<{ templateId: string; channel?: string }>,
+): boolean => movesEmails(saved, next) || next.length > saved.length;
 
 /**
  * What the server refuses a save with that moves emails while people are in the campaign, when the agent was not told
@@ -301,8 +342,12 @@ export const movesEmails = (saved: ReadonlyArray<{ templateId: string }>, next: 
 export type PeopleInItRefusal = {
   code: "people_in_it";
   message: string;
-  /** Those found still in it (running or paused, with an email left to get), each once. */
+  /** Those found part-way through (running or paused, with an email left to get) when emails are moved, each once. */
   people: number;
+  /** Those found past the last email, who would get one again, each once. Left out before December 14, 2026. */
+  returning?: number;
+  /** The save moves emails, so people part-way through count. Left out before December 14, 2026, when it always did. */
+  moved?: boolean;
   /** There are more records than were read, so there may be more people. */
   more: boolean;
 };

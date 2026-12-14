@@ -11,11 +11,14 @@ import {
   REMOVE_RECORDS_MAX,
   campaignNameProblem,
   campaignVersion,
+  mayChangeAnyone,
   movesEmails,
   movingEmailsWarning,
+  saveChangesFor,
   stepsProblem,
   type PeopleInItRefusal,
 } from "./lib/campaignText";
+import { refuseOtherWorkspace } from "./lib/otherWorkspace";
 import { TAG_STARTS, campaignStartingFrom, startingTag } from "./lib/campaignStart";
 import { marketingProblem, marketingProblems } from "./lib/marketingReady";
 import { settleAfterClosing } from "./dripProcessor";
@@ -140,8 +143,11 @@ export const create = mutation({
     name: v.string(),
     triggerTag: v.optional(v.string()),
     steps: v.array(stepValidator),
+    /** The workspace the form was opened in: refused when another one is signed in to now. */
+    workspace: v.optional(v.id("organizations")),
   },
   handler: async (ctx, args) => {
+    if (args.workspace !== undefined) refuseOtherWorkspace((await getAuthenticatedOrg(ctx)).org._id, args.workspace);
     const { org } = await getWritableOrg(ctx);
     refuseProblems({ name: args.name, steps: args.steps });
     await refuseTemplatesNotHere(ctx, org._id, args.steps);
@@ -165,19 +171,32 @@ export const create = mutation({
  * Refuses a save that changes which email people part-way through get next, unless the agent was told about them. With
  * more records than one check reads, someone is taken to be in it.
  */
-async function refuseMovingUnasked(ctx: MutationCtx, campaign: Doc<"dripCampaigns">) {
+async function refuseMovingUnasked(ctx: MutationCtx, campaign: Doc<"dripCampaigns">, next: Doc<"dripCampaigns">["steps"]) {
   const records = await ctx.db
     .query("dripEnrollments")
     .withIndex("by_campaignId", (q) => q.eq("campaignId", campaign._id))
     .order("desc")
     .take(PEOPLE_COUNT_MAX + 1);
   const more = records.length > PEOPLE_COUNT_MAX;
-  const people = new Set(records.filter((record) => stillIn(campaign, record)).map((record) => record.contactId)).size;
-  if (people === 0 && !more) return;
+  const partWay = new Set<Id<"contacts">>();
+  const back = new Set<Id<"contacts">>();
+  // Only those it reads are counted, so "more than" is never more than it read.
+  for (const record of records.slice(0, PEOPLE_COUNT_MAX)) {
+    if (record.status !== "active" && record.status !== "paused") continue;
+    const change = saveChangesFor(campaign.steps, next, record.currentStep);
+    if (change === "moved") partWay.add(record.contactId);
+    if (change === "returning") back.add(record.contactId);
+  }
+  // Someone with two records is said once, as part-way.
+  for (const contactId of partWay) back.delete(contactId);
+  const moved = movesEmails(campaign.steps, next);
+  if (partWay.size === 0 && back.size === 0 && !more) return;
   const refusal: PeopleInItRefusal = {
     code: "people_in_it",
-    message: `${movingEmailsWarning(people, more)} Nothing was saved.`,
-    people,
+    message: `${movingEmailsWarning(partWay.size, more, back.size, moved)} Nothing was saved.`,
+    people: partWay.size,
+    returning: back.size,
+    moved,
     more,
   };
   throw new ConvexError(refusal);
@@ -207,7 +226,8 @@ export const update = mutation({
     }
     refuseProblems({ name: args.name, steps: args.steps });
     if (args.steps) await refuseTemplatesNotHere(ctx, org._id, args.steps);
-    if (args.steps && !args.peopleKnown && movesEmails(campaign.steps, args.steps)) await refuseMovingUnasked(ctx, campaign);
+    // After the version check: one saved somewhere else since is said as that, whoever is in it.
+    if (args.steps && !args.peopleKnown && mayChangeAnyone(campaign.steps, args.steps)) await refuseMovingUnasked(ctx, campaign, args.steps);
 
     const patch: Partial<Doc<"dripCampaigns">> = {};
     if (args.name !== undefined) patch.name = args.name.trim();

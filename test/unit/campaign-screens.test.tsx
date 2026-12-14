@@ -69,8 +69,11 @@ vi.mock("@/hooks/use-authed-query", () => ({
       const { id } = args as { id: string };
       return copy(id in state.others ? state.others[id] : state.campaign);
     }
-    if (name === "campaigns:sendingProblems") return state.problems;
-    if (name === "templates:list") return { templates: state.templates, full: false, usedInComplete: true };
+    // Another workspace has its own templates, and its own reasons nothing can be sent.
+    if (name === "campaigns:sendingProblems") return state.org === "o1" ? state.problems : ["no_mailing_address"];
+    if (name === "templates:list") {
+      return { templates: state.org === "o1" ? state.templates : [{ _id: "tb", name: "Their template", cannotFill: [] }], full: false, usedInComplete: true };
+    }
     if (name === "enrollments:people") return copy(state.people);
     if (name === "enrollments:toAdd") {
       state.asked = args;
@@ -129,11 +132,17 @@ const closingAsks = () => {
   window.dispatchEvent(unload);
   return unload.defaultPrevented;
 };
+// Another workspace opened meanwhile is not this: the page holds still for that.
 const GONE =
-  "This campaign is not here any more. It may have been deleted somewhere else, or you may have opened another workspace in another tab. What you changed is still here: if the campaign was deleted, save this as a new one to keep it. The new one is off and has nobody in it. Anyone you add starts from its first email, even if they had some of these before.";
+  "This campaign is not here any more. It may have been deleted somewhere else. What you changed is still here: save this as a new one to keep it. The new one is off and has nobody in it. Anyone you add starts from its first email, even if they had some of these before.";
 /** The server's refusal of a save that moves emails while people are in the campaign, as a live one arrives. */
-const peopleInIt = (people: number, more = false) =>
-  Object.assign(new ConvexError({ code: "people_in_it", message: "The server's own words.", people, more }), { message: "Server Error" });
+const peopleInIt = (people: number, more = false, extra: { returning?: number; moved?: boolean } = {}) =>
+  Object.assign(new ConvexError({ code: "people_in_it", message: "The server's own words.", people, more, ...extra }), { message: "Server Error" });
+/** Another workspace opened in another tab, refused as a live server passes it on. */
+const OTHER_WORKSPACE_REFUSAL = () =>
+  Object.assign(new ConvexError({ code: "other_workspace", message: "Another workspace is open now, so this was not saved. What you wrote is still here." }), {
+    message: "Server Error",
+  });
 const callNames = () => state.calls.map((call) => call.name);
 const click = (name: string) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
 const params = Promise.resolve({ id: "c1" });
@@ -252,6 +261,8 @@ describe("a new campaign", () => {
               { delayDays: 0, templateId: "t1", channel: "email" },
               { delayDays: 1, templateId: "t2", channel: "email" },
             ],
+            // The workspace it was written in, which the server checks is still the one open.
+            workspace: "o1",
           },
         },
       ]),
@@ -525,7 +536,7 @@ describe("a new campaign", () => {
     expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
     await click("Save as a new campaign");
     expect(callNames()).toEqual(["campaigns:create", "campaigns:create"]);
-    expect(state.calls[1].args).toEqual({ name: "Welcome", steps: [{ delayDays: 4, templateId: "t1", channel: "email" }] });
+    expect(state.calls[1].args).toEqual({ name: "Welcome", steps: [{ delayDays: 4, templateId: "t1", channel: "email" }], workspace: "o1" });
   });
 
   it("a sign-in recheck does not take the form away", () => {
@@ -886,7 +897,7 @@ describe("a campaign deleted somewhere else while it is open", () => {
     expect(closingAsks()).toBe(true);
     await click("Save as a new campaign");
     expect(state.calls).toEqual([
-      { name: "campaigns:create", args: { name: "New buyer welcome", steps: [{ delayDays: 0, templateId: "t1", channel: "email" }] } },
+      { name: "campaigns:create", args: { name: "New buyer welcome", steps: [{ delayDays: 0, templateId: "t1", channel: "email" }], workspace: "o1" } },
     ]);
     expect(state.push).toHaveBeenCalledTimes(1);
     expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
@@ -903,6 +914,20 @@ describe("a campaign deleted somewhere else while it is open", () => {
     state.failure = WRAPPED("This workspace is read only.");
     await answer();
     expect(state.toast.error.mock.calls).toEqual([['"Mine" was not made. This workspace is read only.']]);
+  });
+
+  it("saved as a new one, and signed out before the answer: nothing is said to whoever signs in next", async () => {
+    const view = await openIt();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    state.campaign = null;
+    await show(view);
+    const answer = heldBack();
+    await click("Save as a new campaign");
+    view.unmount();
+    forgetCampaignDrafts();
+    state.failure = WRAPPED("This workspace is read only.");
+    await answer();
+    expect(state.toast.error).not.toHaveBeenCalled();
   });
 
   it("with nothing changed: the page says it is not here, as always", async () => {
@@ -1193,6 +1218,103 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("No room.");
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
+
+  it("someone the list counts as finished, who an email at their place would bring back: the question says so, and nothing about part-way", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    fireEvent.change(screen.getByLabelText("Template for email 3"), { target: { value: "t1" } });
+    state.failure = peopleInIt(0, false, { returning: 1, moved: false });
+    await click("Save campaign");
+    state.failure = null;
+    const dialog = screen.getByRole("alertdialog", { name: QUESTION });
+    expect(dialog).toHaveTextContent("1 person who had finished would start getting emails again.");
+    expect(dialog).not.toHaveTextContent("part-way");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
+    await waitFor(() => expect(state.calls).toHaveLength(2));
+    expect(state.calls[1].args).toMatchObject({ peopleKnown: true });
+  });
+
+  it("more people come into it while the question is open: it says the larger number, which is what Save anyway answers for", async () => {
+    const view = await refusedWith(peopleInIt(1));
+    const dialog = () => screen.getByRole("alertdialog", { name: QUESTION });
+    expect(dialog()).toHaveTextContent("1 person is part-way through.");
+    state.people = three;
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(dialog()).toHaveTextContent("3 people are part-way through.");
+    // Fewer since: the number asked about stays.
+    state.people = { ...nobody, counts: { ...nobody.counts, in: 1 } };
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(dialog()).toHaveTextContent("1 person is part-way through.");
+  });
+
+  it("a text-message step (old data) with people in it: saving makes it an email, so even a new name asks first", async () => {
+    state.campaign = { ...campaign, steps: [{ ...campaign.steps[0], channel: "sms" }, campaign.steps[1]] };
+    state.templates = templates;
+    state.people = three;
+    await renderCampaign();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+    await click("Save campaign");
+    expect(screen.getByRole("alertdialog", { name: QUESTION })).toHaveTextContent("3 people are part-way through.");
+    expect(state.calls).toEqual([]);
+  });
+
+describe("a campaign while another workspace is open in another tab", () => {
+  const HELD =
+    "Another workspace is open now, so nothing on this page can be saved or changed. Anything you changed is still here. In the tab where you changed workspace, go back to the one this campaign is in: it all comes on again by itself.";
+  const show = (view: ReturnType<typeof render>) => act(async () => view.rerender(<CampaignPage params={params} />));
+
+  it("the page holds still as its own workspace had it: nothing of the other one shows, nothing can be saved, turned or deleted, and each says why", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = three;
+    const view = await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Remove email 1" }));
+    await click("Save campaign");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    Object.assign(state, { org: "o2", campaign: null, people: null });
+    await show(view);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText(HELD)).toHaveAttribute("role", "status");
+    expect(screen.queryByText(GONE)).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "New buyer welcome" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Template for email 1")).toHaveValue("t2");
+    expect(screen.queryByText(/Their template/)).toBeNull();
+    expect(screen.queryByText(/mailing address/i)).toBeNull();
+    for (const name of ["Save campaign", "Turn on", "Find people to add", "Delete campaign"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+      expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(HELD);
+    }
+    // The people stay as they were, and cannot be added to or changed.
+    expect(screen.queryByLabelText("Add people: find them by name or email")).toBeNull();
+    await act(async () => void fireEvent.submit(screen.getByLabelText("Name").closest("form")!));
+    expect(state.calls).toEqual([]);
+    Object.assign(state, { org: "o1", campaign, people: three });
+    await show(view);
+    expect(screen.queryByText(HELD)).toBeNull();
+    expect(screen.getByLabelText("Template for email 1")).toHaveValue("t2");
+    expect(screen.getByRole("button", { name: "Turn on" })).toBeEnabled();
+    expect(screen.getByLabelText("Add people: find them by name or email")).toBeInTheDocument();
+    await click("Save campaign");
+    expect(screen.getByRole("alertdialog", { name: "Save these changes to the emails?" })).toBeInTheDocument();
+  });
+
+  it("a new one refused because another workspace is open now: its words are said, and what was typed stays", async () => {
+    state.templates = templates;
+    render(<NewCampaignPage />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Welcome" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    fireEvent.change(screen.getByLabelText("Template for email 1"), { target: { value: "t1" } });
+    state.failure = OTHER_WORKSPACE_REFUSAL();
+    await click("Make campaign");
+    expect(screen.getByRole("alert")).toHaveTextContent("Another workspace is open now, so this was not saved. What you wrote is still here.");
+    expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
+    expect(state.calls[0].args).toMatchObject({ workspace: "o1" });
+    expect(state.push).not.toHaveBeenCalled();
+  });
+});
 
   it("a changed wait says, before and after the save, what happens to people already waiting; not when nobody is", async () => {
     const line =

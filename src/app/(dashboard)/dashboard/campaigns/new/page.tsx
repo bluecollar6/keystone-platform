@@ -41,7 +41,8 @@ export default function NewCampaignPage() {
           Loading…
         </p>
       ) : access && orgId ? (
-        <CampaignForm key={orgId} canEdit draftFor={campaignDraftOwner(user.id, orgId)} />
+        // Made afresh for each workspace; the one it is for is sent with it, and the server refuses it if another is open by then.
+        <CampaignForm key={orgId} canEdit draftFor={campaignDraftOwner(user.id, orgId)} workspace={orgId} />
       ) : (
         <p className="text-sm text-muted-foreground">Only people who can edit can change campaigns.</p>
       )}

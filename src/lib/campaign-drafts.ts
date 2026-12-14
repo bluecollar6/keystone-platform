@@ -105,8 +105,17 @@ export function followCampaignBeingMade(
   );
 }
 
+/** How many sign-outs this tab has had: an answer that comes after one is nobody's to be told. */
+let signOuts = 0;
+/** Whether this tab has been signed out since `signedOutSince` was called. */
+export function signedOutSince(): () => boolean {
+  const then = signOuts;
+  return () => signOuts !== then;
+}
+
 /** On sign-out: every campaign draft in this tab, for anyone. */
 export function forgetCampaignDrafts(): void {
+  signOuts += 1;
   beingMade.clear();
   try {
     const store = window.sessionStorage;

@@ -13,6 +13,7 @@ import {
   unconfirmedAlert,
   type PeopleInItRefusal,
 } from "../lib/campaignText";
+import { OTHER_WORKSPACE, isOtherWorkspace } from "../lib/otherWorkspace";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv } from "./helpers.test";
 
 // The product's own web address, set up (a test may put the stand-in back): without it no campaign email goes.
@@ -158,6 +159,8 @@ describe("H10a: a campaign's name and emails", () => {
         code: "people_in_it",
         message: "1 person is part-way through. Removing or moving emails changes which email they get next. Nothing was saved.",
         people: 1,
+        returning: 0,
+        moved: true,
         more: false,
       });
       await add("paused", 1);
@@ -227,10 +230,113 @@ describe("H10a: a campaign's name and emails", () => {
         message:
           "People may be part-way through: this campaign has more records than can be checked at once. Removing or moving emails changes which email they get next. Nothing was saved.",
         people: 0,
+        returning: 0,
+        moved: true,
         more: true,
       });
       await save({ steps: [steps[0]], peopleKnown: true });
       expect((await now()).steps).toEqual([steps[0]]);
+      // Nor can it see whether anyone past the last email would get one added at the end.
+      expect(await refused({ steps })).toEqual({
+        code: "people_in_it",
+        message:
+          "People who had finished may start getting emails again: this campaign has more records than can be checked at once. Nothing was saved.",
+        people: 0,
+        returning: 0,
+        moved: false,
+        more: true,
+      });
+    });
+
+    it("someone still running past the last email reads as finished: an email put at their place asks first, said as it is for them", async () => {
+      const { tpl, other, steps, add, save, now, refused } = await withPeople();
+      // Left there when the campaign was made shorter while it was off, or before the next morning's send.
+      await add("active", 2);
+      // Past even the longer one, and one who really finished: nothing changes for them.
+      await add("paused", 4);
+      await add("completed", 2);
+      const atTheEnd = [...steps, email(tpl, 2)];
+      const reordered = [email(other), email(tpl, 3), email(tpl, 2)];
+      const back = "1 person who had finished would start getting emails again. Nothing was saved.";
+      expect(await refused({ steps: atTheEnd })).toEqual({ code: "people_in_it", message: back, people: 0, returning: 1, moved: false, more: false });
+      expect(await refused({ steps: reordered })).toEqual({ code: "people_in_it", message: back, people: 0, returning: 1, moved: true, more: false });
+      expect(await now()).toMatchObject({ steps });
+      // With someone part-way too, and two coming back: both are said.
+      await add("active", 0);
+      await add("paused", 3);
+      expect((await refused({ steps: [...reordered, email(tpl, 2)] })).message).toBe(
+        "1 person is part-way through. Removing or moving emails changes which email they get next. 2 people who had finished would start getting emails again. Nothing was saved.",
+      );
+      await save({ steps: atTheEnd, peopleKnown: true });
+      expect((await now()).steps).toEqual(atTheEnd);
+    });
+
+    it("a text-message step (old data) saved as an email, with someone waiting at it, asks first", async () => {
+      const { t, id, steps, add, now, refused } = await withPeople();
+      const old = [{ ...steps[0], channel: "sms" as const }, steps[1]];
+      await t.run((ctx) => ctx.db.patch(id, { steps: old }));
+      await add("active", 0);
+      expect(await refused({ steps })).toMatchObject({ code: "people_in_it", people: 1, moved: true });
+      expect((await now()).steps).toEqual(old);
+    });
+
+    it(`counts at most the ${PEOPLE_COUNT_MAX.toLocaleString("en-US")} records it reads, and says "more than" that`, async () => {
+      const { t, orgA, id, steps, refused } = await withPeople();
+      await t.run(async (ctx) => {
+        for (let at = 0; at <= PEOPLE_COUNT_MAX; at++) {
+          const contactId = await ctx.db.insert("contacts", { organizationId: orgA, primaryName: `P${at}`, primaryEmail: `p${at}@example.test`, createdAt: at });
+          await ctx.db.insert("dripEnrollments", { organizationId: orgA, campaignId: id, contactId, status: "active", currentStep: 0, enrolledAt: at });
+        }
+      });
+      expect(await refused({ steps: [steps[0]] })).toMatchObject({
+        message: "More than 1,000 people are part-way through. Removing or moving emails changes which email they get next. Nothing was saved.",
+        people: PEOPLE_COUNT_MAX,
+        more: true,
+      });
+    });
+
+    it("one saved somewhere else since is refused as that, before anyone in it is counted, even when told about them", async () => {
+      const { steps, add, save, now } = await withPeople();
+      await add("active");
+      const stale = campaignVersion(await now());
+      await save({ name: "Theirs" });
+      for (const peopleKnown of [undefined, true]) {
+        const error = await save({ steps: [steps[1]], basedOn: stale, peopleKnown }).then(() => null, (cause: unknown) => cause);
+        expect(error).not.toBeInstanceOf(ConvexError);
+        expect((error as Error).message).toContain(CAMPAIGN_CHANGED_WHILE_SAVING);
+      }
+      expect(await now()).toMatchObject({ name: "Theirs", steps });
+    });
+  });
+
+  describe("a new campaign made from a page opened in another workspace", () => {
+    const made = (t: T) => t.run((ctx) => ctx.db.query("dripCampaigns").collect());
+
+    it("is refused with its own code, before what they may do there is looked at, and neither workspace gets one", async () => {
+      const { t, orgA, orgB, b, helper, tpl } = await setup();
+      for (const [who, openedIn] of [[b, orgA], [helper, orgB]] as const) {
+        const error = await who.mutation(api.campaigns.create, { name: "Drip", steps: [email(tpl)], workspace: openedIn }).then(() => null, (cause: unknown) => cause);
+        expect(error).toBeInstanceOf(ConvexError);
+        expect(isOtherWorkspace(error)).toBe(true);
+        expect((error as ConvexError<{ message: string }>).data.message).toBe(OTHER_WORKSPACE);
+      }
+      expect(await made(t)).toEqual([]);
+    });
+
+    it("in its own workspace it is made as before, and so is one that does not say; the workspace given is not kept", async () => {
+      const { t, orgA, a, helper, tpl } = await setup();
+      await a.mutation(api.campaigns.create, { name: "Drip", steps: [email(tpl)], workspace: orgA });
+      await a.mutation(api.campaigns.create, { name: "Drip 2", steps: [email(tpl)] });
+      // Someone who may only look is still told that.
+      const role = await helper.mutation(api.campaigns.create, { name: "Drip 3", steps: [email(tpl)], workspace: orgA }).then(() => null, (cause: unknown) => cause);
+      expect(isOtherWorkspace(role)).toBe(false);
+      expect(role).toBeInstanceOf(Error);
+      const rows = await made(t);
+      expect(rows.map((row) => row.name)).toEqual(["Drip", "Drip 2"]);
+      for (const row of rows) {
+        expect(row.organizationId).toBe(orgA);
+        expect(row).not.toHaveProperty("workspace");
+      }
     });
   });
 
