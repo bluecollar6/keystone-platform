@@ -19,6 +19,8 @@ const modules = import.meta.glob("../**/*.*s");
 export function createTestConvex() {
   const t = convexTest(schema, modules);
   rateLimiterTest.register(t);
+  // The per-visitor limits' own copy (convex.config.ts), cleared daily.
+  rateLimiterTest.register(t, "visitorLimits");
   return t;
 }
 

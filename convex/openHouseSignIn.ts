@@ -26,7 +26,7 @@ import {
   timelineNote,
 } from "./lib/openHouseSignIn";
 import { OPEN_HOUSE_VISITS_MAX, isRealDate, sameName, utcDay, visitDateLabel } from "./lib/openHouseVisits";
-import { OPEN_HOUSE_UNAVAILABLE_MESSAGE, submissionLimits, verifyPublicChallenge } from "./lib/publicForms";
+import { OPEN_HOUSE_UNAVAILABLE_MESSAGE, submissionLimits, verifyPublicChallenge, visitorKey, visitorLimits } from "./lib/publicForms";
 import { recordSmsConsent } from "./lib/smsConsent";
 import { addVisitorContact, differentEmail, differentPhone, holderNamed, holdersOf, likelierFirst, propertyIn, tickFirstHeld, visitsOf } from "./openHouseVisits";
 import { generateShortCode } from "./qrcodes";
@@ -147,11 +147,13 @@ export const store = internalMutation({
     // anything is counted: one refused here uses up none of what the open house's other visitors have.
     const people = [clean.email, clean.phone && `phone:${contactPhoneKey(clean.phone) ?? clean.phone}`].filter((one) => !!one);
     let limited: string | null = null;
-    for (const person of people) {
-      if (!(await submissionLimits.check(ctx, "openHousePerson", { key: `${args.code}:${person}` })).ok) limited = SIGN_IN_OFTEN;
+    // Looked at and counted under one key each, worked out once (the same UTC day both times).
+    const personKeys = people.map((person) => visitorKey(`${args.code}:${person}`, now));
+    for (const key of personKeys) {
+      if (!(await visitorLimits.check(ctx, "openHousePerson", { key })).ok) limited = SIGN_IN_OFTEN;
     }
     if (!limited && !(await submissionLimits.limit(ctx, "openHouseCode", { key: args.code })).ok) limited = SIGN_IN_BUSY;
-    if (!limited) for (const person of people) await submissionLimits.limit(ctx, "openHousePerson", { key: `${args.code}:${person}` });
+    if (!limited) for (const key of personKeys) await visitorLimits.limit(ctx, "openHousePerson", { key });
 
     const visits = await visitsOf(ctx, property._id);
     const today = visits.filter((visit) => visit.visitedOn === openHouseOn);

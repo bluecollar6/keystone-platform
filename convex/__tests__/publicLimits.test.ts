@@ -15,6 +15,7 @@ import {
   SEARCH_NOT_RUN_MESSAGE,
   SITE_NOT_SET_UP_MESSAGE,
   submissionLimits,
+  visitorLimits,
 } from "../lib/publicForms";
 // What the public sign-in page imports for its own count (the page cannot load the rate limiter itself).
 import { OPEN_HOUSE_LIMIT_MESSAGE as PAGE_LIMIT_MESSAGE, OPEN_HOUSE_SIGN_INS_PER_MINUTE as PAGE_SIGN_INS_PER_MINUTE } from "../lib/openHouseLimits";
@@ -140,8 +141,9 @@ it("contact form: 3 a minute per address on one site; the fourth is refused; ano
 it("an unknown workspace (contact) or none (search, similar) is refused without counting anything at all", async () => {
   const t = createTestConvex();
   const org = await createTestOrg(t);
-  // Every count, under any limit and any key, goes through the limiter's limit(): none may happen.
-  const counted = vi.spyOn(submissionLimits, "limit");
+  // Every count, under any limit and any key, goes through one of the two limiters' limit(): none may happen.
+  const counted = vi.spyOn(visitorLimits, "limit");
+  const countedShared = vi.spyOn(submissionLimits, "limit");
   for (let i = 0; i < 10; i++) {
     const response = await post(t, "/public/contact", message(i, i % 2 ? "not-an-id" : `${org}x`));
     expect(response.status).toBe(404);
@@ -150,12 +152,14 @@ it("an unknown workspace (contact) or none (search, similar) is refused without 
     expect((await post(t, "/public/similar", { id: "anything" })).status).toBe(200);
   }
   expect(counted).not.toHaveBeenCalled();
-  // The check can see a count: a real workspace's message is counted.
+  expect(countedShared).not.toHaveBeenCalled();
+  // The check can see a count: a real workspace's message is counted, under today's UTC day.
   expect((await post(t, "/public/contact", message(20, org))).status).toBe(200);
-  expect(counted).toHaveBeenCalledWith(expect.anything(), "contactIp", { key: `${org}:203.0.113.7` });
+  expect(counted).toHaveBeenCalledWith(expect.anything(), "contactIp", { key: `2026-12-08:${org}:203.0.113.7` });
   for (let i = 1; i < 3; i++) expect((await post(t, "/public/contact", message(20 + i, org))).status).toBe(200);
   expect(await contacts(t)).toHaveLength(3);
   counted.mockRestore();
+  countedShared.mockRestore();
 });
 
 it("a filled hidden field is answered as a success, writes nothing, and still counts toward the limit", async () => {

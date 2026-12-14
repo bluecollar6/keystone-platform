@@ -1,4 +1,6 @@
-import { submissionLimits } from "./lib/publicForms";
+import { MINUTE } from "@convex-dev/rate-limiter";
+import { visitorKey, visitorLimits } from "./lib/publicForms";
+import { components } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 
@@ -8,7 +10,7 @@ import { v } from "convex/values";
  */
 export const checkQrScan = internalMutation({
   args: { key: v.string() },
-  handler: async (ctx, { key }) => (await submissionLimits.limit(ctx, "qrScan", { key })).ok,
+  handler: async (ctx, { key }) => (await visitorLimits.limit(ctx, "qrScan", { key: visitorKey(key) })).ok,
 });
 
 /**
@@ -21,7 +23,23 @@ export const checkPublicLimit = internalMutation({
     key: v.string(),
   },
   returns: v.boolean(),
-  handler: async (ctx, { name, key }) => (await submissionLimits.limit(ctx, name, { key })).ok,
+  handler: async (ctx, { name, key }) => (await visitorLimits.limit(ctx, name, { key: visitorKey(key) })).ok,
+});
+
+/**
+ * Daily: deletes the visitor limits' counts of earlier days, so visitors' addresses, emails and phones are kept about
+ * a day. Only rows of that copy's own table made before the last minute of yesterday (UTC) go; each has an earlier
+ * day in its key, never used again, so no count in force is touched. The copy deletes 100 at a time and schedules
+ * itself again until done. Nothing else is cleared: not the shared limiter, not any table of the app.
+ */
+export const clearOldVisitorCounts = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const today = Date.parse(`${new Date(Date.now()).toISOString().slice(0, 10)}T00:00:00Z`);
+    await ctx.runMutation(components.visitorLimits.lib.clearAll, { before: today - MINUTE });
+    return null;
+  },
 });
 
 /**

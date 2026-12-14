@@ -107,4 +107,12 @@ crons.interval(
   {}
 );
 
+// Daily at 00:30 UTC: delete the visitor limits' counts of earlier days, and nothing else (rateLimit.clearOldVisitorCounts)
+crons.daily(
+  "clear-old-visitor-counts",
+  { hourUTC: 0, minuteUTC: 30 },
+  internal.rateLimit.clearOldVisitorCounts,
+  {}
+);
+
 export default crons;

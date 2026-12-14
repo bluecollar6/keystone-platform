@@ -50,23 +50,41 @@ export function publicRefusal(error: unknown): string {
 }
 
 
-export const submissionLimits = new RateLimiter(components.rateLimiter, {
+/**
+ * The UTC day a visitor's count belongs to. Every key of visitorLimits starts with it (visitorKey), so a key of an
+ * earlier day is never used again and the daily clear of earlier days' rows deletes nothing still in force.
+ */
+export const visitorDay = (now: number): string => new Date(now).toISOString().slice(0, 10);
+export const visitorKey = (key: string, now: number = Date.now()): string => `${visitorDay(now)}:${key}`;
+
+/**
+ * Limits on one visitor (an address, an email or a phone in the key), at most ten minutes long: in their own copy of
+ * the rate limiter, cleared once a day of earlier days' counts (rateLimit.clearOldVisitorCounts), so what visitors
+ * are counted by is not kept for good. Always keyed through visitorKey. At midnight UTC a count starts again: one
+ * extra allowance a day, at most.
+ */
+export const visitorLimits = new RateLimiter(components.visitorLimits, {
   qrScan: { kind: "fixed window", rate: 30, period: MINUTE },
   // Per IP, always with the workspace in the key, so traffic on one agent's site never uses up another's.
   // Open house: key `${organizationId}:${code}:${ip}`; and across all of one workspace's open houses,
   // `${organizationId}:${ip}`, so one address cannot flood every open house.
   openHouseIp: { kind: "fixed window", rate: OPEN_HOUSE_SIGN_INS_PER_MINUTE, period: MINUTE },
   openHouseIpAllCodes: { kind: "fixed window", rate: OPEN_HOUSE_SIGN_INS_ACROSS_PER_MINUTE, period: MINUTE },
-  // One open house, from any address: key the code; and each email and phone there, `${code}:${person}`. Apart from the
-  // contact form's, so a flood at one open house closes neither that form nor another open house.
-  openHouseCode: { kind: "fixed window", rate: 60, period: 10 * MINUTE },
+  // Each email and phone at one open house, `${code}:${person}`.
   openHousePerson: { kind: "fixed window", rate: 3, period: 10 * MINUTE },
   // Contact form and portal search: key `${organizationId}:${ip}`.
   contactIp: { kind: "fixed window", rate: 3, period: MINUTE },
   searchIp: { kind: "fixed window", rate: 60, period: MINUTE },
-  // The contact form, from any address: all of one workspace's, and one email's.
-  publicOrganization: { kind: "fixed window", rate: 100, period: 10 * MINUTE },
+  // The contact form: one email, `${organizationId}:${email}`.
   publicEmail: { kind: "fixed window", rate: 3, period: 10 * MINUTE },
+});
+
+export const submissionLimits = new RateLimiter(components.rateLimiter, {
+  // One open house, from any address: key the code. Apart from the contact form's, so a flood at one open house closes
+  // neither that form nor another open house.
+  openHouseCode: { kind: "fixed window", rate: 60, period: 10 * MINUTE },
+  // The contact form, from any address: all of one workspace's.
+  publicOrganization: { kind: "fixed window", rate: 100, period: 10 * MINUTE },
   // The unsubscribe link. A valid link is never refused: past this many uses of one link a minute, the stop it
   // already made stands and nothing more is written. Only links that fail verification count per IP.
   unsubscribeToken: { kind: "fixed window", rate: 10, period: MINUTE },
@@ -79,7 +97,7 @@ export const submissionLimits = new RateLimiter(components.rateLimiter, {
 export async function limitPublicSubmission(ctx: MutationCtx, organizationId: string, email: string) {
   const organization = await submissionLimits.limit(ctx, "publicOrganization", { key: organizationId });
   if (!organization.ok) throw new Error("Too many submissions. Please try again later.");
-  const address = await submissionLimits.limit(ctx, "publicEmail", { key: `${organizationId}:${email.trim().toLowerCase()}` });
+  const address = await visitorLimits.limit(ctx, "publicEmail", { key: visitorKey(`${organizationId}:${email.trim().toLowerCase()}`) });
   if (!address.ok) throw new Error("Too many submissions. Please try again later.");
 }
 
