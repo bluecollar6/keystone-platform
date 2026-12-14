@@ -81,6 +81,7 @@ import type * as lib_onboarding from "../lib/onboarding.js";
 import type * as lib_openHouseLimits from "../lib/openHouseLimits.js";
 import type * as lib_openHouseSignIn from "../lib/openHouseSignIn.js";
 import type * as lib_openHouseVisits from "../lib/openHouseVisits.js";
+import type * as lib_otherWorkspace from "../lib/otherWorkspace.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_personalizeSave from "../lib/personalizeSave.js";
 import type * as lib_photoOrder from "../lib/photoOrder.js";
@@ -255,6 +256,7 @@ declare const fullApi: ApiFromModules<{
   "lib/openHouseLimits": typeof lib_openHouseLimits;
   "lib/openHouseSignIn": typeof lib_openHouseSignIn;
   "lib/openHouseVisits": typeof lib_openHouseVisits;
+  "lib/otherWorkspace": typeof lib_otherWorkspace;
   "lib/permissions": typeof lib_permissions;
   "lib/personalizeSave": typeof lib_personalizeSave;
   "lib/photoOrder": typeof lib_photoOrder;

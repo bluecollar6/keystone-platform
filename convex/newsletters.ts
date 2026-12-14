@@ -1,7 +1,7 @@
 import { query, mutation, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { bounceFor } from "./lib/emailBounce";
 import { addressStopped, cleanAddress } from "./lib/emailOptOut";
@@ -10,6 +10,7 @@ import { logger } from "./lib/logger";
 import { refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
 import { composeProblem, marketingProblem, marketingProblemMessage, marketingProblems, senderAddress } from "./lib/marketingReady";
 import { NEWSLETTER_CHANGED_WHILE_SAVING, newsletterNameProblem, newsletterVersion, sendEndedAlert, sentAny, type EndReason } from "./lib/newsletterText";
+import { refuseOtherWorkspace } from "./lib/otherWorkspace";
 import { tagsAimedNow } from "./lib/tagChanges";
 import { TEMPLATE_LIMITS, byteSize, characterCount } from "./lib/templateText";
 import { mergeFields, nameStands, substituteVariables } from "./templates";
@@ -70,9 +71,10 @@ async function checkedNames(ctx: QueryCtx, organizationId: Id<"organizations">, 
   }
   for (const id of ids) {
     const contact = await ownContact(ctx, organizationId, id);
-    if (!contact) throw new Error("Some of those people are not in your contacts. Reload and choose again.");
+    // With a code, so the form can say what to do about it. The same words whether gone or never theirs.
+    if (!contact) throw new ConvexError({ code: "person_gone", message: "Some of those people are not in your contacts. Reload and choose again." });
     if (contact.unsubscribed) {
-      throw new Error(`${contact.primaryName} asked not to get emails, so they cannot be added.`);
+      throw new ConvexError({ code: "person_stopped", message: `${contact.primaryName} asked not to get emails, so they cannot be added.` });
     }
   }
   return ids;
@@ -213,8 +215,11 @@ export const create = mutation({
     recipientFilter: recipientFilterValidator,
     recipientTags: v.optional(v.array(v.string())),
     recipientContactIds: v.optional(v.array(v.id("contacts"))),
+    /** The workspace the form was opened in: refused when another one is signed in to now. */
+    workspace: v.optional(v.id("organizations")),
   },
   handler: async (ctx, args) => {
+    if (args.workspace !== undefined) refuseOtherWorkspace((await getAuthenticatedOrg(ctx)).org._id, args.workspace);
     const { org } = await getWritableOrg(ctx);
     const nameProblem = newsletterNameProblem(args.name);
     if (nameProblem) throw new Error(nameProblem);
