@@ -57,6 +57,8 @@ const ON_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(naviga
 const COPY_KEYS = ON_MAC ? "⌘A then ⌘C" : "Ctrl+A then Ctrl+C";
 const PASTE_KEYS = ON_MAC ? "⌘V" : "Ctrl+V";
 const SAVE_KEYS = ON_MAC ? "⌘S" : "Ctrl+S";
+/** Why Add waits on a house brought in from a listing (A4). */
+const LISTED_FIRST = "Choose whether this house is already listed first.";
 
 /** Where copied photos came from, for the property's record: the page's own link when known, else the kind of page. */
 const sourceOf = (link: string | undefined, kind: string) => (link ? cleanPhotoSource(link) : null) ?? kind;
@@ -245,6 +247,8 @@ export function PropertyAddForm({
         setForm((f) => ({ ...f, ...facts }));
         setMissing(EXPECTED.filter(([key]) => !facts[key as keyof typeof facts] && !form[key]).map(([, label]) => label));
         setFilled(true);
+        // Their own listing, on a listing site: it is on the market, unless they have already said otherwise.
+        setAnswer((now) => (now?.byPerson ? now : { listed: "yes", byPerson: false }));
       }
       const from = sourceOf(linkHelp.url, PHOTO_SOURCE_PASTED);
       setPhotoUrls(result.photoUrls);
@@ -315,6 +319,12 @@ export function PropertyAddForm({
   const [missing, setMissing] = useState<string[]>([]);
   const [filling, setFilling] = useState(false);
   const [filled, setFilled] = useState(false);
+  // A house brought in from a listing: is it on the market already? Yes starts it at Live. Unanswered, Add waits.
+  // `byPerson`: the agent chose it. One the form chose itself (their own listing link) goes when another house comes in.
+  const [answer, setAnswer] = useState<{ listed: "yes" | "no"; byPerson: boolean } | null>(null);
+  const listed = answer?.listed ?? null;
+  /** Another listing filled the form: an answer the form chose itself was about the house before, so it goes. */
+  const forgetFormsAnswer = () => setAnswer((now) => (now?.byPerson ? now : null));
   const [saving, setSaving] = useState(false);
   // How many photos are uploading to the new house right now, or null.
   const [uploading, setUploading] = useState<number | null>(null);
@@ -336,6 +346,14 @@ export function PropertyAddForm({
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [frozen, setFrozen] = useState<{ match: ReturnType<typeof sameHouse> } | null>(null);
   const already = frozen ? frozen.match : sameHouse(form, existing?.filter((p) => p._id !== createdId));
+  // Brought in from a listing and not yet answered: Add waits.
+  const unanswered = filled && listed === null;
+  // On the market already, without what Live never asks for: said under the question until it is there.
+  const notYet = [
+    // In the words of its box, "Asking price ($)".
+    ...(form.listPrice.trim() ? [] : ["asking price"]),
+    ...(ownPhotos.length + copiedToAdd.length > 0 ? [] : ["photos"]),
+  ];
 
   // The usual values fill the boxes that are still empty, once, as soon as they are known, unless a listing
   // has already been brought in. They count as typed first: anything brought in later works on them as on
@@ -381,6 +399,7 @@ export function PropertyAddForm({
       setForm((f) => ({ ...f, ...facts }));
       setMissing(EXPECTED.filter(([key]) => !facts[key as keyof typeof facts]).map(([, label]) => label));
       setFilled(true);
+      forgetFormsAnswer();
       toast.success(
         urls.length > 0
           ? `Filled in from the saved page for free, and found ${photos}. Tick the box to bring them in.`
@@ -449,6 +468,7 @@ export function PropertyAddForm({
       });
       setMissing(EXPECTED.filter(([key]) => f[key as keyof typeof f] === undefined).map(([, label]) => label));
       setFilled(true);
+      forgetFormsAnswer();
       toast.success(`Filled in for $${result.costUsd.toFixed(2)}. Check each field before you add it.`);
     } catch {
       toast.error("The assistant stopped. Try again, or type the details in.");
@@ -472,6 +492,10 @@ export function PropertyAddForm({
     }
     if (copiedToAdd.length > 0 && !rights) {
       toast.error("Tick the box to confirm you may use the photos from the listing, or remove them.");
+      return;
+    }
+    if (unanswered) {
+      toast.error(LISTED_FIRST);
       return;
     }
     const args: { address: string } & Partial<Record<"city" | "state" | "zip" | "propertyType", string>> &
@@ -502,6 +526,8 @@ export function PropertyAddForm({
         ...args,
         ...(extraFacts.length ? { extraFacts } : {}),
         ...(photoRights ? { photoRights } : {}),
+        // On the market already: it starts at Live. Otherwise at Win the listing, as always.
+        ...(filled && listed === "yes" ? { stage: "live" as const } : {}),
       });
       made = id;
       setCreatedId(id);
@@ -941,6 +967,47 @@ export function PropertyAddForm({
             </Button>
           </div>
         ) : null}
+        {filled ? (
+          // Fixed while the house is being added, or once it is: the answer has gone with it.
+          <fieldset aria-describedby="listed-stage" disabled={saving || stranded !== null} className="mt-9 rounded-lg border p-4 sm:p-5">
+            <legend className="px-1 text-sm font-medium">Is this house already listed?</legend>
+            <div className="mt-1 flex flex-col gap-1 text-sm sm:flex-row sm:gap-6">
+              <label className="flex min-h-10 items-center gap-2.5 sm:min-h-0">
+                <input
+                  type="radio"
+                  name="listed"
+                  className="size-4 shrink-0"
+                  checked={listed === "yes"}
+                  onChange={() => setAnswer({ listed: "yes", byPerson: true })}
+                />
+                Yes, it is on the market
+              </label>
+              <label className="flex min-h-10 items-center gap-2.5 sm:min-h-0">
+                <input
+                  type="radio"
+                  name="listed"
+                  className="size-4 shrink-0"
+                  checked={listed === "no"}
+                  onChange={() => setAnswer({ listed: "no", byPerson: true })}
+                />
+                No, not yet
+              </label>
+            </div>
+            <div id="listed-stage" className="mt-3 space-y-1.5 text-sm leading-6 text-muted-foreground">
+              {listed === "yes" ? (
+                <p>It starts at Live, where you log showings and offers. To write the Just listed post, move it to Marketing on its page.</p>
+              ) : listed === "no" ? (
+                <p>It starts at Win the listing.</p>
+              ) : null}
+              {listed === "yes" && notYet.length > 0 ? (
+                <p className="font-medium text-foreground">
+                  This house has no {notYet.join(" or ")} yet. Add {notYet.length === 1 && notYet[0] === "asking price" ? "it" : "them"} here
+                  before you save, or on its page.
+                </p>
+              ) : null}
+            </div>
+          </fieldset>
+        ) : null}
         {/* The same note by the Add button; read out once, from the top when that is on screen. */}
         {already ? <AlreadyHere house={already} announce={!status?.configured} className="mt-9" /> : null}
         {stranded ? (
@@ -958,9 +1025,14 @@ export function PropertyAddForm({
         <div className={`${already || stranded ? "mt-5" : "mt-9"} flex flex-wrap items-center gap-3 border-t pt-7`}>
           {/* Once the house exists, a second press would only make a second copy. */}
           {!stranded ? (
-            <Button type="submit" disabled={saving || filling}>
+            <Button type="submit" disabled={saving || filling || unanswered} aria-describedby={unanswered ? "listed-first" : undefined}>
               {saving ? (progress ?? "Adding…") : "Add property"}
             </Button>
+          ) : null}
+          {unanswered && !stranded ? (
+            <span id="listed-first" className="text-sm text-muted-foreground">
+              {LISTED_FIRST}
+            </span>
           ) : null}
           <Button type="button" variant="outline" disabled={saving && !stranded} onClick={onCancel}>
             Cancel

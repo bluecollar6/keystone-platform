@@ -240,6 +240,8 @@ describe("Properties list", () => {
 
     // The agent corrects a field before saving.
     fireEvent.change(screen.getByLabelText("Beds"), { target: { value: "4" } });
+    // Brought in from a listing, Add waits for this answer (add-property-already-listed.test.tsx); No keeps today's start.
+    fireEvent.click(screen.getByLabelText("No, not yet"));
     fireEvent.submit(screen.getByRole("form", { name: "Add a property" }));
     await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/properties/new-id"));
     expect(state.calls.slice(1)).toEqual([
