@@ -2,14 +2,12 @@
 
 import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { useMutation, useQuery, useConvexAuth, useConvex } from "convex/react";
+import { useMutation, useConvex } from "convex/react";
 import { api as _api } from "../../../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import {
-  Cake,
   Upload,
   AlertCircle,
-  TrendingUp,
   PartyPopper,
 } from "lucide-react";
 import {
@@ -25,7 +23,6 @@ import { Input } from "@/components/ui/input";
 import { CONTACT_FIELDS, autoMapHeaders, contactForSaving, mapContactRow, prepareImportRows, unmatchedHeaders, unrecognisedSources } from "@/lib/contact-import";
 import { contactSourceFromText } from "../../../../../../convex/lib/contactSource";
 import { TAG_SEPARATE_HINT, tagLimitProblem, tagsFromText } from "../../../../../../convex/lib/tagText";
-import { featureOn } from "@/lib/feature-readiness";
 import { Label } from "@/components/ui/label"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -73,12 +70,6 @@ export default function ImportContactsPage() {
 
   const importBatch = useMutation(api.contactImport.importBatch);
   const updateOnboarding = useMutation(api.organizations.updateOnboardingProgress);
-  // Load insights after import is complete
-  const { isAuthenticated } = useConvexAuth();
-  const insights = useQuery(
-    api.contacts.getImportInsights,
-    isAuthenticated && step === "summary" ? {} : "skip"
-  );
 
   const handleFileUpload = useCallback(async (file: File) => {
     setFileError("");
@@ -457,55 +448,6 @@ export default function ImportContactsPage() {
             <p className="text-sm text-muted-foreground">
               {summary.unrecognisedSources === 1 ? "1 source was" : `${summary.unrecognisedSources} sources were`} not recognised and left empty. You can set how you met on each contact.
             </p>
-          )}
-
-          {/* Insights Card */}
-          {/* Its numbers cover at most 4,000 contacts; past that the card is left out rather than undercount. */}
-          {insights && insights.complete && (insights.birthdaysThisWeek > 0 || featureOn("importInsights")) && (
-            <div className="space-y-4 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07]">
-              <h3 className="text-lg">
-                Quick Insights
-              </h3>
-              <div className="space-y-3">
-                {insights.birthdaysThisWeek > 0 && (
-                  <div className="flex items-center gap-3 text-sm">
-                    <Cake className="h-5 w-5 text-gold-deep" strokeWidth={1.5} />
-                    <span>
-                      <strong>{insights.birthdaysThisWeek}</strong> contact
-                      {insights.birthdaysThisWeek !== 1 ? "s have" : " has"} a
-                      birthday this week
-                    </span>
-                  </div>
-                )}
-                {featureOn("importInsights") && insights.notContactedIn90Days > 0 && (
-                  <div className="flex items-center gap-3 text-sm">
-                    <AlertCircle className="h-5 w-5 text-warning" strokeWidth={1.5} />
-                    <span>
-                      <strong>{insights.notContactedIn90Days}</strong> contact
-                      {insights.notContactedIn90Days !== 1 ? "s haven't" : " hasn't"}{" "}
-                      been reached in 90+ days
-                    </span>
-                  </div>
-                )}
-                {featureOn("behaviouralScore") && insights.topScoredContact && (
-                  <div className="flex items-center gap-3 text-sm">
-                    <TrendingUp className="h-5 w-5 text-primary" strokeWidth={1.5} />
-                    <span>
-                      <strong>{insights.topScoredContact.name}</strong> has the
-                      highest behavioral score ({insights.topScoredContact.score})
-                    </span>
-                  </div>
-                )}
-                {!insights.birthdaysThisWeek &&
-                  !insights.notContactedIn90Days &&
-                  !insights.topScoredContact && (
-                    <p className="text-sm text-muted-foreground">
-                      Insights will appear here as your contacts engage with your
-                      portal and communications.
-                    </p>
-                  )}
-              </div>
-            </div>
           )}
 
           {/* Errors */}

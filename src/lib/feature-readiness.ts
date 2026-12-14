@@ -45,10 +45,8 @@ export const SWITCHES = {
   contactTexting: false,
   /** Contact page: the email and phone check badges. */
   verifyBadges: false,
-  /** The behavioural score: on the contact page, as a Contacts sort, and in the import insights. */
+  /** The behavioural score: on the contact page and as a Contacts sort. */
   behaviouralScore: false,
-  /** Import insights: the card with no birthdays this week, and the not-reached-in-90-days line. */
-  importInsights: false,
   /** New and edit task: Link Transaction. */
   taskLinkTransaction: true,
 } satisfies Record<string, boolean>;
