@@ -336,8 +336,26 @@ export const mayChangeAnyone = (
 ): boolean => movesEmails(saved, next) || next.length > saved.length;
 
 /**
- * What the server refuses a save with that moves emails while people are in the campaign, when the agent was not told
- * about them (campaigns.update, `peopleKnown`): the form asks, and may then save it all the same.
+ * What the agent was shown before saving all the same (campaigns.update, `peopleShown`): how many part-way through
+ * (0 when emails do not move), how many who had finished would get emails again, and whether it said there may be more
+ * than could be counted.
+ */
+export type PeopleShown = { moved: number; returning: number; more: boolean };
+
+/**
+ * Whether a save may go ahead for the people the server finds now: nobody is affected, or what the agent was shown
+ * covers them all, so a yes never covers anyone it did not say. A yes without numbers (`shown` undefined) is shown
+ * nobody.
+ */
+export function shownCovers(found: { people: number; returning: number; more: boolean }, shown: PeopleShown | undefined): boolean {
+  if (found.people === 0 && found.returning === 0 && !found.more) return true;
+  if (!shown) return false;
+  return found.people <= shown.moved && found.returning <= shown.returning && (!found.more || shown.more);
+}
+
+/**
+ * What the server refuses a save with that moves emails while people are in the campaign, when what the agent was
+ * shown does not cover them (campaigns.update, `peopleShown`): the form asks, and may then save it all the same.
  */
 export type PeopleInItRefusal = {
   code: "people_in_it";

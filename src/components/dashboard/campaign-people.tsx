@@ -35,6 +35,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useKeptWhile } from "@/hooks/use-another-workspace";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { serverMessage } from "@/lib/server-message";
 
@@ -120,29 +121,38 @@ export function countLine(people: People, sending: boolean): string {
  * A campaign's people: counts by where they stand, each person's row with what happens next for them and the date of
  * each email still to come, and, for someone who can edit, adding people (found by name, email or tag), pausing,
  * letting go on and taking out. `canSend` is whether emails can go out at all (undefined while that is found out).
+ * `elsewhere`: another workspace is open now, so its templates are not asked for (the dates stay as this workspace's
+ * say), and a question open then closes: nothing can be changed meanwhile.
  */
 export function CampaignPeople({
   campaign,
   canSend,
   people,
   canEdit,
+  elsewhere = false,
 }: {
   campaign: SavedCampaign & { isActive: boolean };
   canSend: boolean | undefined;
   people: People | null | undefined;
   canEdit: boolean;
+  elsewhere?: boolean;
 }) {
   const campaignOn = campaign.isActive;
   const sending = campaignOn && canSend === true;
-  const listed = useAuthedQuery(api.templates.list, {}) as { templates: TemplateChoice[] } | undefined;
+  const listed = useKeptWhile(
+    useAuthedQuery(api.templates.list, elsewhere ? "skip" : {}) as { templates: TemplateChoice[] } | undefined,
+    elsewhere,
+  );
   const goes = goesWith(listed?.templates);
   const pause = useMutation(api.enrollments.pause);
   const resume = useMutation(api.enrollments.resume);
   const takeOut = useMutation(api.enrollments.cancel);
   const [asking, setAsking] = useState<PersonRow | null>(null);
   const [busy, setBusy] = useState(false);
+  if (elsewhere && asking !== null) setAsking(null);
 
   async function act(label: string, run: () => Promise<unknown>) {
+    if (elsewhere) return;
     setBusy(true);
     try {
       await run();

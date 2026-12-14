@@ -1142,9 +1142,10 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     expect(state.calls).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(state.calls).toHaveLength(2));
-    // Only the answered question tells the server so.
-    expect(state.calls[0].args).not.toHaveProperty("peopleKnown");
-    expect(state.calls[1].args).toMatchObject({ peopleKnown: true, steps: [{ templateId: "t2" }] });
+    // Only the answered question tells the server so, with what it said.
+    expect(state.calls[0].args).not.toHaveProperty("peopleShown");
+    expect(state.calls[1].args).toMatchObject({ peopleShown: { moved: 3, returning: 0, more: false }, steps: [{ templateId: "t2" }] });
+    expect(state.calls[1].args).not.toHaveProperty("peopleKnown");
   });
 
   /** A campaign nobody is in as far as this page knows, with its first email removed, and the server finding people. */
@@ -1168,11 +1169,12 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     expect(state.calls).toEqual([{ name: "campaigns:update", args }]);
     const dialog = screen.getByRole("alertdialog", { name: QUESTION });
     expect(dialog).toHaveTextContent("1 person is part-way through. Removing or moving emails changes which email they get next.");
+    expect(dialog).not.toHaveTextContent("That count is from");
     expect(screen.queryByText(/The server's own words/)).toBeNull();
     expect(state.toast.success).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Campaign saved"));
-    expect(state.calls[1]).toEqual({ name: "campaigns:update", args: { ...args, peopleKnown: true } });
+    expect(state.calls[1]).toEqual({ name: "campaigns:update", args: { ...args, peopleShown: { moved: 1, returning: 0, more: false } } });
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -1185,7 +1187,7 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     expect(screen.getByLabelText("Template for email 1")).toHaveValue("t2");
     await click("Save campaign");
     expect(state.calls).toHaveLength(2);
-    expect(state.calls[1].args).not.toHaveProperty("peopleKnown");
+    expect(state.calls[1].args).not.toHaveProperty("peopleShown");
   });
 
   it("more records than can be counted and nobody found: it says people may be part-way through, from the server or from this page", async () => {
@@ -1209,7 +1211,7 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     state.failure = WRAPPED(CAMPAIGN_CHANGED_WHILE_SAVING);
     fireEvent.click(within(screen.getByRole("alertdialog", { name: QUESTION })).getByRole("button", { name: "Save anyway" }));
     expect(await screen.findByText(CAMPAIGN_CHANGED_WHILE_SAVING)).toHaveAttribute("role", "alert");
-    expect(state.calls[1].args).toMatchObject({ basedOn: campaignVersion(campaign as never), peopleKnown: true });
+    expect(state.calls[1].args).toMatchObject({ basedOn: campaignVersion(campaign as never), peopleShown: { moved: 1, returning: 0, more: false } });
     expect(screen.getByRole("button", { name: "Save mine over it" })).toBeInTheDocument();
   });
 
@@ -1230,11 +1232,41 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     await click("Save campaign");
     state.failure = null;
     const dialog = screen.getByRole("alertdialog", { name: QUESTION });
-    expect(dialog).toHaveTextContent("1 person who had finished would start getting emails again.");
+    expect(dialog).toHaveTextContent(
+      "1 person who had finished would start getting emails again. That count is from when you pressed Save. If more have finished since, you are asked again.",
+    );
     expect(dialog).not.toHaveTextContent("part-way");
     fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(state.calls).toHaveLength(2));
-    expect(state.calls[1].args).toMatchObject({ peopleKnown: true });
+    expect(state.calls[1].args).toMatchObject({ peopleShown: { moved: 0, returning: 1, more: false } });
+  });
+
+  it("emails reordered and one added at the end: nothing is asked here first, the server's numbers are, and Save anyway sends just what was shown", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = { ...nobody, counts: { ...nobody.counts, in: 1 } };
+    await renderCampaign();
+    fireEvent.click(screen.getByRole("button", { name: "Move email 2 up" }));
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    fireEvent.change(screen.getByLabelText("Template for email 3"), { target: { value: "t1" } });
+    // Someone at the first email, and someone past the last one who reads as finished: only the server knows of them.
+    state.failure = peopleInIt(1, false, { returning: 1, moved: true });
+    await click("Save campaign");
+    state.failure = null;
+    expect(state.calls).toHaveLength(1);
+    expect(state.calls[0].args).not.toHaveProperty("peopleShown");
+    const dialog = screen.getByRole("alertdialog", { name: QUESTION });
+    expect(dialog).toHaveTextContent(
+      "1 person is part-way through. Removing or moving emails changes which email they get next. 1 person who had finished would start getting emails again. That count is from when you pressed Save. If more have finished since, you are asked again.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
+    await waitFor(() => expect(state.calls).toHaveLength(2));
+    expect(state.calls[1].args).toMatchObject({
+      steps: [{ templateId: "t2" }, { templateId: "t1" }, { templateId: "t1" }],
+      peopleShown: { moved: 1, returning: 1, more: false },
+    });
+    expect(state.calls[1].args).not.toHaveProperty("peopleKnown");
   });
 
   it("more people come into it while the question is open: it says the larger number, which is what Save anyway answers for", async () => {
@@ -1248,6 +1280,11 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     state.people = { ...nobody, counts: { ...nobody.counts, in: 1 } };
     await act(async () => view.rerender(<CampaignPage params={params} />));
     expect(dialog()).toHaveTextContent("1 person is part-way through.");
+    state.people = three;
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Save anyway" }));
+    await waitFor(() => expect(state.calls).toHaveLength(2));
+    expect(state.calls[1].args).toMatchObject({ peopleShown: { moved: 3, returning: 0, more: false } });
   });
 
   it("a text-message step (old data) with people in it: saving makes it an email, so even a new name asks first", async () => {
@@ -1313,6 +1350,42 @@ describe("a campaign while another workspace is open in another tab", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
     expect(state.calls[0].args).toMatchObject({ workspace: "o1" });
     expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("one saved here as a new campaign, then another workspace opened and back before it has answered: not taken as deleted, and no second one is made", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    const view = await renderCampaign();
+    const name = () => screen.getByLabelText("Name");
+    fireEvent.change(name(), { target: { value: "Mine" } });
+    // Deleted somewhere else, and saved here as a new one, with more typed while that was on its way.
+    state.campaign = null;
+    await show(view);
+    const answer = heldBack();
+    await click("Save as a new campaign");
+    fireEvent.change(name(), { target: { value: "Mine 2" } });
+    state.others = { c9: { ...campaign, _id: "c9", name: "Mine" } };
+    await answer();
+    await show(view);
+    expect(callNames()).toEqual(["campaigns:create"]);
+    // Not in the other workspace.
+    Object.assign(state, { org: "o2", others: { c9: null } });
+    await show(view);
+    // Back, with its own answer still on the way.
+    Object.assign(state, { org: "o1", others: { c9: undefined } });
+    await show(view);
+    expect(screen.queryByText(GONE)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save as a new campaign" })).toBeNull();
+    // Saved in that moment it goes onto the one it made, based on the copy kept, so the server refuses it if changed.
+    await act(async () => void fireEvent.submit(name().closest("form")!));
+    state.others = { c9: { ...campaign, _id: "c9", name: "Mine" } };
+    await show(view);
+    expect(screen.queryByText(GONE)).toBeNull();
+    expect(callNames().filter((one) => one === "campaigns:create")).toHaveLength(1);
+    expect(state.calls.slice(1)).toEqual([
+      { name: "campaigns:update", args: expect.objectContaining({ id: "c9", name: "Mine 2", basedOn: campaignVersion({ ...campaign, _id: "c9", name: "Mine" } as never) }) },
+    ]);
   });
 });
 
@@ -1384,6 +1457,35 @@ describe("a campaign's people", () => {
     expect(within(items[0]).getByRole("link", { name: "Ana Ruiz" })).toHaveAttribute("href", "/dashboard/contacts/k1");
     expect(screen.getByText("1 getting the emails · 1 waiting · 1 paused · 1 had every email · 1 taken out")).toBeInTheDocument();
     expect(screen.getByText("Waiting: no email address (1). Their emails are not sent until that changes.")).toBeInTheDocument();
+  });
+
+  it("while another workspace is open the list holds still: its dates are worked out from this workspace's templates, and a take-out question open then closes", async () => {
+    // Both emails from a template that can be filled in, so each has its date.
+    const both = { ...campaign, isActive: true, steps: [campaign.steps[0], { ...campaign.steps[1], templateId: "t1" }] };
+    state.campaign = both;
+    state.templates = templates;
+    state.people = { ...people, rows: [row({ emailNumber: 1 })], counts: { in: 1, paused: 0, finished: 0, taken_out: 0, unsubscribed: 0 }, waiting: {} };
+    const view = await renderCampaign();
+    // What each row says, not its buttons, which go while nothing can be changed.
+    const list = () =>
+      Array.from(screen.getByRole("list", { name: "People in this campaign" }).querySelectorAll("li p"))
+        .map((line) => line.textContent)
+        .join(" | ");
+    const before = list();
+    // Email 2's date is there only because this workspace has its template.
+    expect(before).toContain("Then email 2:");
+    fireEvent.click(screen.getByRole("button", { name: "Take out Ana Ruiz" }));
+    expect(screen.getByRole("alertdialog", { name: "Take Ana Ruiz out of this campaign?" })).toBeInTheDocument();
+    Object.assign(state, { org: "o2", campaign: null, people: null });
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(list()).toBe(before);
+    expect(screen.queryByRole("button", { name: "Take out Ana Ruiz" })).toBeNull();
+    expect(callNames()).toEqual([]);
+    Object.assign(state, { org: "o1", campaign: both, people: { ...people, rows: [row({ emailNumber: 1 })], waiting: {} } });
+    await act(async () => view.rerender(<CampaignPage params={params} />));
+    fireEvent.click(screen.getByRole("button", { name: "Take out Ana Ruiz" }));
+    expect(screen.getByRole("alertdialog", { name: "Take Ana Ruiz out of this campaign?" })).toBeInTheDocument();
   });
 
   it("someone who unsubscribed is counted as that, never as getting the emails; past the rows there are, nobody is said to be getting them", () => {

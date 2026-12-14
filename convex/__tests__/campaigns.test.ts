@@ -139,7 +139,13 @@ describe("H10a: a campaign's name and emails", () => {
         );
         return { who, record };
       };
-      const save = (args: { name?: string; steps?: typeof steps; basedOn?: string; peopleKnown?: boolean }) => s.a.mutation(api.campaigns.update, { id, ...args });
+      const save = (args: {
+        name?: string;
+        steps?: typeof steps;
+        basedOn?: string;
+        peopleKnown?: boolean;
+        peopleShown?: { moved: number; returning: number; more: boolean };
+      }) => s.a.mutation(api.campaigns.update, { id, ...args });
       const now = async () => (await s.t.run((ctx) => ctx.db.get(id)))!;
       /** What the form gets: the refusal's own data, never only its words. */
       const refused = async (args: Parameters<typeof save>[0]) => {
@@ -169,9 +175,47 @@ describe("H10a: a campaign's name and emails", () => {
       const swapped = [steps[0], email(steps[0].templateId, 3)];
       for (const next of [removed, moved, swapped]) expect(await refused({ steps: next, peopleKnown: false })).toMatchObject({ code: "people_in_it", people: 2 });
       expect(await now()).toMatchObject({ name: "Drip", steps });
-      await save({ name: "New name", steps: removed, peopleKnown: true });
+      await save({ name: "New name", steps: removed, peopleShown: { moved: 2, returning: 0, more: false } });
       expect(await now()).toMatchObject({ name: "New name", steps: removed });
       expect(await now()).not.toHaveProperty("peopleKnown");
+      expect(await now()).not.toHaveProperty("peopleShown");
+    });
+
+    it("a yes covers only what was shown: more of either kind found than that is refused again, with what is found now", async () => {
+      const { tpl, other, steps, add, save, now, refused } = await withPeople();
+      // One at the first email, and one still running past the last one, who reads as finished.
+      await add("active", 0);
+      await add("active", 2);
+      const next = [email(other), email(tpl, 3), email(tpl, 2)];
+      const both = {
+        code: "people_in_it",
+        message:
+          "1 person is part-way through. Removing or moving emails changes which email they get next. 1 person who had finished would start getting emails again. Nothing was saved.",
+        people: 1,
+        returning: 1,
+        moved: true,
+        more: false,
+      };
+      // Asked about the part-way one only: the one coming back was never shown, so it is not covered.
+      expect(await refused({ steps: next, peopleShown: { moved: 1, returning: 0, more: false } })).toEqual(both);
+      // Asked about the one coming back only.
+      expect(await refused({ steps: next, peopleShown: { moved: 0, returning: 1, more: false } })).toEqual(both);
+      // Someone added since they were asked.
+      await add("paused", 1);
+      expect(await refused({ steps: next, peopleShown: { moved: 1, returning: 1, more: false } })).toMatchObject({ people: 2, returning: 1 });
+      expect(await now()).toMatchObject({ steps });
+      // Shown it all, or more than there is now: saved.
+      await save({ steps: next, peopleShown: { moved: 3, returning: 1, more: false } });
+      expect((await now()).steps).toEqual(next);
+    });
+
+    it("a bare yes from an older page counts as shown nobody: refused while anyone is affected, saved when nobody is", async () => {
+      const { steps, add, save, now, refused } = await withPeople();
+      await save({ steps: [steps[1]], peopleKnown: true });
+      expect((await now()).steps).toEqual([steps[1]]);
+      await add("active", 0);
+      expect(await refused({ steps, peopleKnown: true })).toMatchObject({ code: "people_in_it", people: 1, returning: 0, moved: true });
+      expect((await now()).steps).toEqual([steps[1]]);
     });
 
     it("what moves nobody is saved as it is: a name, a wait, an email added at the end, the same emails again", async () => {
@@ -201,7 +245,9 @@ describe("H10a: a campaign's name and emails", () => {
       await add("active");
       await a.mutation(api.campaigns.update, { id: free, steps: [email(tpl)] });
       expect((await t.run((ctx) => ctx.db.get(free)))?.organizationId).toBe(orgA);
-      await expect(b.mutation(api.campaigns.update, { id, steps: [email(tpl)], peopleKnown: true })).rejects.toThrow("Campaign not found");
+      await expect(
+        b.mutation(api.campaigns.update, { id, steps: [email(tpl)], peopleShown: { moved: 9, returning: 9, more: true } }),
+      ).rejects.toThrow("Campaign not found");
       expect((await now()).steps).toEqual(steps);
     });
 
@@ -234,7 +280,9 @@ describe("H10a: a campaign's name and emails", () => {
         moved: true,
         more: true,
       });
-      await save({ steps: [steps[0]], peopleKnown: true });
+      // Told there may be people it could not count: that is not covered by a yes to nobody.
+      expect(await refused({ steps: [steps[0]], peopleShown: { moved: 0, returning: 0, more: false } })).toMatchObject({ more: true });
+      await save({ steps: [steps[0]], peopleShown: { moved: 0, returning: 0, more: true } });
       expect((await now()).steps).toEqual([steps[0]]);
       // Nor can it see whether anyone past the last email would get one added at the end.
       expect(await refused({ steps })).toEqual({
@@ -267,7 +315,7 @@ describe("H10a: a campaign's name and emails", () => {
       expect((await refused({ steps: [...reordered, email(tpl, 2)] })).message).toBe(
         "1 person is part-way through. Removing or moving emails changes which email they get next. 2 people who had finished would start getting emails again. Nothing was saved.",
       );
-      await save({ steps: atTheEnd, peopleKnown: true });
+      await save({ steps: atTheEnd, peopleShown: { moved: 0, returning: 1, more: false } });
       expect((await now()).steps).toEqual(atTheEnd);
     });
 
@@ -300,8 +348,8 @@ describe("H10a: a campaign's name and emails", () => {
       await add("active");
       const stale = campaignVersion(await now());
       await save({ name: "Theirs" });
-      for (const peopleKnown of [undefined, true]) {
-        const error = await save({ steps: [steps[1]], basedOn: stale, peopleKnown }).then(() => null, (cause: unknown) => cause);
+      for (const peopleShown of [undefined, { moved: 1, returning: 0, more: false }]) {
+        const error = await save({ steps: [steps[1]], basedOn: stale, peopleShown }).then(() => null, (cause: unknown) => cause);
         expect(error).not.toBeInstanceOf(ConvexError);
         expect((error as Error).message).toContain(CAMPAIGN_CHANGED_WHILE_SAVING);
       }

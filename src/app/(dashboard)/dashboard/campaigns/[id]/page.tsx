@@ -237,7 +237,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
       />
 
       {/* Read only while another workspace is open: its search would find that workspace's contacts. */}
-      <CampaignPeople campaign={campaign} canSend={canSend} people={people} canEdit={access && !elsewhere} />
+      <CampaignPeople campaign={campaign} canSend={canSend} people={people} canEdit={access && !elsewhere} elsewhere={elsewhere} />
 
       {access ? (
         <section aria-labelledby="campaign-delete" className="space-y-2 border-t border-border pt-6">

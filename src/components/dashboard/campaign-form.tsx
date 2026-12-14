@@ -9,7 +9,6 @@ import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { OTHER_WORKSPACE, isOtherWorkspace } from "../../../convex/lib/otherWorkspace";
 import {
   CAMPAIGN_LIMITS,
   campaignNameProblem,
@@ -66,6 +65,8 @@ type Row = { key: number; templateId: string; delay: string; wasText: boolean };
 type Copy = { name: string; rows: Row[] };
 
 const LIST = "/dashboard/campaigns";
+/** After the number of people who had finished: it is the server's, as of the save it refused. */
+const RETURNING_AS_OF = "That count is from when you pressed Save. If more have finished since, you are asked again.";
 const toRows = (steps: Step[], firstKey = 0): Row[] =>
   steps.map((step, at) => ({ key: firstKey + at, templateId: step.templateId, delay: String(step.delayDays), wasText: step.channel !== "email" }));
 
@@ -224,7 +225,9 @@ export function CampaignForm({
 }) {
   const router = useRouter();
   const [madeId, setMadeId] = useState<Id<"dripCampaigns"> | null>(null);
-  const madeNow = useAuthedQuery(api.campaigns.get, madeId ? { id: madeId } : "skip") as SavedCampaign | null | undefined;
+  // Not asked for while another workspace is open: it is not there, which says nothing of it, and kept, that answer
+  // would read as deleted on coming back until its own came.
+  const madeNow = useAuthedQuery(api.campaigns.get, madeId && !elsewhere ? { id: madeId } : "skip") as SavedCampaign | null | undefined;
   // Once it has come back it stays known while the sign-in is being checked again.
   const [madeSeen, setMadeSeen] = useState<{ id: string; campaign: SavedCampaign | null } | null>(null);
   const madeBefore = madeSeen !== null && madeSeen.id === madeId ? madeSeen.campaign : undefined;
@@ -364,7 +367,7 @@ export function CampaignForm({
   const steps = toSteps(form.rows);
   const countProblem = form.rows.length === 0 || form.rows.length > CAMPAIGN_LIMITS.steps ? stepsProblem(steps) : null;
   const anyProblem = Boolean(nameProblem || countProblem || form.rows.some((row, at) => rowProblem(row, at)));
-  // Asked first when a save would change which email people part-way through get next: from the people known here, or
+  // Asked first when a save would change which email people get next: from the people known here, or
   // from the server when it found some this page did not know of. `basedOn`: the saved version it was asked about, so
   // the answer never replaces one saved somewhere else since.
   const [confirmingReshape, setConfirmingReshape] = useState(false);
@@ -440,15 +443,18 @@ export function CampaignForm({
     setTried(true);
     setError("");
     if (busy || anyProblem || holding || elsewhere) return;
-    if (campaign && partWay && (partWay.people > 0 || partWay.more) && movesEmails(campaign.steps, form.rows)) {
+    // Asked here only about people part-way through. A longer list may also bring back someone who reads as finished,
+    // whom only the server can find: that save goes as it is, and its refusal says everyone.
+    const longer = campaign !== undefined && form.rows.length > campaign.steps.length;
+    if (campaign && !longer && partWay && (partWay.people > 0 || partWay.more) && movesEmails(campaign.steps, form.rows)) {
       ask({ people: partWay.people, more: partWay.more, returning: 0, moved: true }, campaignVersion(campaign));
       return;
     }
     void save(null);
   }
 
-  /** `told`: the agent was asked about the people in it, and saves anyway. */
-  async function save(told: { basedOn: string } | null) {
+  /** `told`: what the agent was asked about the people in it, saving anyway: the server takes it to cover no one more. */
+  async function save(told: Asked | null) {
     setConfirmingReshape(false);
     if (working.current || elsewhere) return;
     working.current = true;
@@ -467,7 +473,7 @@ export function CampaignForm({
           name: sent.name,
           steps: toSteps(sent.rows),
           basedOn,
-          ...(told ? { peopleKnown: true } : {}),
+          ...(told ? { peopleShown: { moved: told.moved ? told.people : 0, returning: told.returning, more: told.more } } : {}),
         });
         more = settle(sent);
         setSaved({ rewaited });
@@ -495,7 +501,8 @@ export function CampaignForm({
       // One deleted while it was being saved: the form says that itself, and what to do with the changes.
       if (campaign && goneNow.current) return;
       if (found) ask({ people: found.people, more: found.more, returning: found.returning ?? 0, moved: found.moved ?? true }, basedOn);
-      else setError(isOtherWorkspace(cause) ? OTHER_WORKSPACE : serverMessage(cause, "The campaign could not be saved. Try again."));
+      // Another workspace open now is said in the server's own words, which survive on a live server.
+      else setError(serverMessage(cause, "The campaign could not be saved. Try again."));
     } finally {
       working.current = false;
       setSaving(null);
@@ -786,7 +793,9 @@ export function CampaignForm({
           <AlertDialogHeader>
             <AlertDialogTitle>Save these changes to the emails?</AlertDialogTitle>
             <AlertDialogDescription>
-              {question ? movingEmailsWarning(question.people, question.more, question.returning, question.moved) : ""} Each person keeps their place by number: someone
+              {question ? movingEmailsWarning(question.people, question.more, question.returning, question.moved) : ""}
+              {/* This page cannot tell who of those it lists has finished and who reads as finished; the server can. */}
+              {question && question.returning > 0 ? ` ${RETURNING_AS_OF}` : ""} Each person keeps their place by number: someone
               waiting for email 2 gets whatever is email 2 after this save.
             </AlertDialogDescription>
           </AlertDialogHeader>

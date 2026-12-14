@@ -17,6 +17,8 @@ import {
   saveChangesFor,
   stepsProblem,
   type PeopleInItRefusal,
+  type PeopleShown,
+  shownCovers,
 } from "./lib/campaignText";
 import { refuseOtherWorkspace } from "./lib/otherWorkspace";
 import { TAG_STARTS, campaignStartingFrom, startingTag } from "./lib/campaignStart";
@@ -168,10 +170,16 @@ export const create = mutation({
 });
 
 /**
- * Refuses a save that changes which email people part-way through get next, unless the agent was told about them. With
- * more records than one check reads, someone is taken to be in it.
+ * Refuses a save that changes which email people get next, unless what the agent was shown covers everyone it finds
+ * now (shownCovers): someone found since, or of a kind not shown, is asked about again. With more records than one
+ * check reads, someone is taken to be in it.
  */
-async function refuseMovingUnasked(ctx: MutationCtx, campaign: Doc<"dripCampaigns">, next: Doc<"dripCampaigns">["steps"]) {
+async function refuseMovingUnasked(
+  ctx: MutationCtx,
+  campaign: Doc<"dripCampaigns">,
+  next: Doc<"dripCampaigns">["steps"],
+  shown: PeopleShown | undefined,
+) {
   const records = await ctx.db
     .query("dripEnrollments")
     .withIndex("by_campaignId", (q) => q.eq("campaignId", campaign._id))
@@ -190,7 +198,7 @@ async function refuseMovingUnasked(ctx: MutationCtx, campaign: Doc<"dripCampaign
   // Someone with two records is said once, as part-way.
   for (const contactId of partWay) back.delete(contactId);
   const moved = movesEmails(campaign.steps, next);
-  if (partWay.size === 0 && back.size === 0 && !more) return;
+  if (shownCovers({ people: partWay.size, returning: back.size, more }, shown)) return;
   const refusal: PeopleInItRefusal = {
     code: "people_in_it",
     message: `${movingEmailsWarning(partWay.size, more, back.size, moved)} Nothing was saved.`,
@@ -205,7 +213,7 @@ async function refuseMovingUnasked(ctx: MutationCtx, campaign: Doc<"dripCampaign
 /**
  * Update a drip campaign's name or emails. People already in it keep their place by number: a step they have not
  * reached yet is sent as it is now; if the campaign now ends before their place, they are finished. So a save that
- * moves emails while anyone is in it is refused until the agent was told (`peopleKnown`).
+ * moves emails while anyone is in it is refused until the agent was shown them all (`peopleShown`).
  */
 export const update = mutation({
   args: {
@@ -215,8 +223,13 @@ export const update = mutation({
     steps: v.optional(v.array(stepValidator)),
     /** campaignVersion of the saved campaign the change was made on: refused if it has been saved since. */
     basedOn: v.optional(v.string()),
-    /** The agent was told that people are in it, and chose to change which emails they get next all the same. */
+    /**
+     * Sent by pages from before December 14, 2026, after asking: a yes without numbers, so it counts as shown nobody.
+     * Kept so such a page is asked again rather than refused for an argument it does not know is gone.
+     */
     peopleKnown: v.optional(v.boolean()),
+    /** What the agent was shown about the people in it before choosing to save all the same: covers no one more. */
+    peopleShown: v.optional(v.object({ moved: v.number(), returning: v.number(), more: v.boolean() })),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
@@ -227,7 +240,7 @@ export const update = mutation({
     refuseProblems({ name: args.name, steps: args.steps });
     if (args.steps) await refuseTemplatesNotHere(ctx, org._id, args.steps);
     // After the version check: one saved somewhere else since is said as that, whoever is in it.
-    if (args.steps && !args.peopleKnown && mayChangeAnyone(campaign.steps, args.steps)) await refuseMovingUnasked(ctx, campaign, args.steps);
+    if (args.steps && mayChangeAnyone(campaign.steps, args.steps)) await refuseMovingUnasked(ctx, campaign, args.steps, args.peopleShown);
 
     const patch: Partial<Doc<"dripCampaigns">> = {};
     if (args.name !== undefined) patch.name = args.name.trim();
