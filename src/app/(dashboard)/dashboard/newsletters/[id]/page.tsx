@@ -20,7 +20,7 @@ export default function NewsletterPage({ params }: { params: Promise<{ id: strin
   const before = known.id === id ? known : undefined;
   const newsletter = newsletterNow === undefined ? before?.newsletter : newsletterNow;
   // What they may do in another workspace opened meanwhile says nothing about this one, nor takes the form away.
-  const elsewhere = useAnotherWorkspaceOpen(id);
+  const { elsewhere, openedIn } = useAnotherWorkspaceOpen(id);
   const access = elsewhere ? before?.access : (accessNow ?? before?.access);
   // Opened as a draft, it stays the form's: if it is sent or deleted somewhere else, only the form knows of words not
   // saved yet. With none, the form shows what this page says of it.
@@ -36,10 +36,16 @@ export default function NewsletterPage({ params }: { params: Promise<{ id: strin
     );
   }
   // Keyed by the address, so opening another one starts afresh, and one deleted while open keeps its form.
+  // While another workspace is open, the server answers for that one: this newsletter is not in it, which says nothing
+  // of whether it was deleted.
   const standing =
-    newsletter === null ? (
+    newsletter === null || elsewhere ? (
       <div className="mx-auto max-w-3xl py-20 text-center">
-        <p className="text-muted-foreground">This newsletter is not here. It may have been deleted.</p>
+        <p className="text-muted-foreground">
+          {elsewhere
+            ? "Another workspace is open now, so this newsletter cannot be shown here. In the tab where you changed workspace, go back to the one it is in."
+            : "This newsletter is not here. It may have been deleted."}
+        </p>
         <Link href={NEWSLETTERS} className="mt-4 inline-flex min-h-10 items-center gap-2 text-sm text-primary hover:underline">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Back to newsletters
         </Link>
@@ -47,5 +53,5 @@ export default function NewsletterPage({ params }: { params: Promise<{ id: strin
     ) : (
       <NewsletterStanding key={id} newsletter={newsletter} canEdit={access} />
     );
-  return writing ? <NewsletterForm key={id} newsletter={newsletter} otherwise={standing} elsewhere={elsewhere} /> : standing;
+  return writing ? <NewsletterForm key={id} newsletter={newsletter} otherwise={standing} elsewhere={elsewhere} workspace={openedIn} /> : standing;
 }

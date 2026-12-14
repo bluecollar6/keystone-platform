@@ -5,12 +5,14 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useConvex, useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { composeProblem } from "../../../convex/lib/marketingReady";
 import { newsletterNameProblem, newsletterVersion } from "../../../convex/lib/newsletterText";
+import { OTHER_WORKSPACE, isOtherWorkspace } from "../../../convex/lib/otherWorkspace";
 import { bodyIsEmpty, templateProblem } from "../../../convex/lib/templateText";
 import { MergeFieldHints, mergeFieldHintIds } from "@/components/dashboard/merge-field-hints";
 import { NewsletterNotice, NewsletterPreview, type Sender } from "@/components/dashboard/newsletter-preview";
@@ -80,16 +82,28 @@ const ELSEWHERE: Record<"deleted" | Exclude<Newsletter["status"], "draft">, stri
     "Someone tried to send this newsletter from somewhere else, and it was not sent. Your changes are still here: save them as a new newsletter to keep them.",
 };
 
-const OTHER_WORKSPACE =
-  "Another workspace is open now, so this newsletter cannot be saved here. What you wrote is still here. In the tab where you changed workspace, go back to the one you wrote this in: saving then comes on again by itself.";
+/** While another workspace is open: with words typed here, and with none. */
+const HELD = {
+  typed:
+    "Another workspace is open now, so this newsletter cannot be saved here. What you wrote is still here. In the tab where you changed workspace, go back to the one you wrote this in: saving then comes on again by itself.",
+  untyped:
+    "Another workspace is open now, so nothing can be saved or sent here. In the tab where you changed workspace, go back to the one you opened this in: it all comes on again by itself.",
+};
 
-/** Why a save that names people one by one was refused, in words that say what to do; null when that is not why. */
+/** Why a save that names people one by one was refused, by the code the server gives, in words that say what to do; null when that is not why. */
 function namedProblem(cause: unknown): string | null {
-  const said = serverMessage(cause, "");
-  if (said.startsWith("Some of those people are not in your contacts")) {
-    return "Someone chosen for this newsletter is no longer in your contacts. Choose who gets it again, then save.";
-  }
-  return said.endsWith("asked not to get emails, so they cannot be added.") ? `${said} Choose who gets it again, then save.` : null;
+  const data: unknown = cause instanceof ConvexError ? cause.data : null;
+  const code = typeof data === "object" && data !== null && "code" in data ? data.code : null;
+  if (code === "person_gone") return "Someone chosen for this newsletter is no longer in your contacts. Choose who gets it again, then save.";
+  // The server names only this workspace's own contact.
+  return code === "person_stopped" ? `${serverMessage(cause, "Someone chosen asked not to get emails.")} Choose who gets it again, then save.` : null;
+}
+
+/** What the server said last, kept while `hold`: what it answers while another workspace is open is about that one. */
+function useKept<T>(now: T | undefined, hold: boolean): T | undefined {
+  const [kept, setKept] = useState(now);
+  if (!hold && now !== undefined && JSON.stringify(now) !== JSON.stringify(kept)) setKept(now);
+  return hold ? kept : now;
 }
 /** The same where the server does not say why (a live one does not). */
 const MAYBE_NAMED =
@@ -113,17 +127,21 @@ const whoProblem = (who: Who): string | null =>
  * sends nothing); with none, `otherwise` is shown: what its page says of one that is not a draft. One only scheduled can
  * be taken back instead.
  *
- * `elsewhere`: another workspace is open than the one this was opened in. Nothing is saved then, since it would land
- * there.
+ * `elsewhere`: another workspace is open than the one this was opened in. Nothing is saved, sent or chosen then, since
+ * it would land there, and nothing the server says then is taken for this one's: the form goes on as this workspace
+ * last had it. `workspace`: the one it was opened in, sent with a new one, which the server refuses if another is
+ * open by then.
  */
 export function NewsletterForm({
   newsletter: given,
   otherwise,
   elsewhere = false,
+  workspace,
 }: {
   newsletter?: Newsletter | null;
   otherwise?: ReactNode;
   elsewhere?: boolean;
+  workspace?: Id<"organizations">;
 }) {
   const router = useRouter();
   const [madeId, setMadeId] = useState<Id<"newsletters"> | null>(null);
@@ -133,7 +151,8 @@ export function NewsletterForm({
   const madeBefore = madeSeen !== null && madeSeen.id === madeId ? madeSeen.newsletter : undefined;
   const madeHere = madeNow === undefined ? madeBefore : madeNow;
   if (madeId !== null && madeHere !== undefined && !sameNewsletter(madeBefore, madeHere)) setMadeSeen({ id: madeId, newsletter: madeHere });
-  const record = madeId ? madeHere : given;
+  // Not in the workspace open now says nothing of whether it was deleted, sent or changed in its own.
+  const record = useKept(madeId ? madeHere : given, elsewhere);
   const newsletter = record?.status === "draft" ? record : undefined;
   // What it is now instead of a draft, or null.
   const became = record === undefined || record?.status === "draft" ? null : (record?.status ?? "deleted");
@@ -145,8 +164,12 @@ export function NewsletterForm({
   const schedule = useMutation(api.newsletters.schedule);
   const unschedule = useMutation(api.newsletters.unschedule);
   const remove = useMutation(api.newsletters.remove);
-  const sender = useAuthedQuery(api.newsletters.sender, {}) as Sender | undefined;
-  const tagList = useAuthedQuery(api.tags.list, {}) as { tags: Array<{ name: string; count: number }>; complete: boolean } | undefined;
+  // Not asked for while another workspace is open: its tags and address for replies are not this one's.
+  const sender = useKept(useAuthedQuery(api.newsletters.sender, elsewhere ? "skip" : {}) as Sender | undefined, elsewhere);
+  const tagList = useKept(
+    useAuthedQuery(api.tags.list, elsewhere ? "skip" : {}) as { tags: Array<{ name: string; count: number }>; complete: boolean } | undefined,
+    elsewhere,
+  );
 
   const [loaded, setLoaded] = useState<Copy>(() => copyOf(given));
   const [form, setForm] = useState<Copy>(() => copyOf(given));
@@ -185,6 +208,8 @@ export function NewsletterForm({
     setDate("");
     setTime("");
   }
+  // A question open when another workspace opens could not be answered: its button would do nothing.
+  if (elsewhere && asking !== null && busy === null) setAsking(null);
   const notDraft = useRef(became !== null);
   useEffect(() => {
     notDraft.current = became !== null;
@@ -306,7 +331,7 @@ export function NewsletterForm({
     const words = { name: sent.name, subject: sent.subject, body: sent.body };
     const to = { ...choice, ...(naming ? named : {}) };
     if (newsletter) await update({ id: newsletter._id, ...words, ...to, basedOn: newsletterVersion(newsletter) });
-    else setMadeId(await create({ ...words, ...to }));
+    else setMadeId(await create({ ...words, ...to, ...(workspace ? { workspace } : {}) }));
     const kept = (now: Copy): Copy => ({
       ...now,
       name: now.name === form.name ? sent.name : now.name,
@@ -336,7 +361,11 @@ export function NewsletterForm({
     } catch (cause) {
       // A draft that was sent or deleted meanwhile: the form says that itself, and what to do with the words.
       if (!newsletter || !notDraft.current) {
-        setError((naming ? namedProblem(cause) : null) ?? serverMessage(cause, naming ? MAYBE_NAMED : "The newsletter could not be saved. Try again."));
+        setError(
+          isOtherWorkspace(cause)
+            ? OTHER_WORKSPACE
+            : (namedProblem(cause) ?? serverMessage(cause, naming ? MAYBE_NAMED : "The newsletter could not be saved. Try again.")),
+        );
       }
     }
     setBusy(null);
@@ -393,7 +422,7 @@ export function NewsletterForm({
       }
       setAsking({ count, basedOn, edits: before, ...(at === undefined ? {} : { at }) });
     } catch (cause) {
-      if (!notDraft.current) setError(`Nothing was sent. ${serverMessage(cause, "Try again.")}`);
+      if (!notDraft.current) setError(`Nothing was sent. ${namedProblem(cause) ?? serverMessage(cause, "Try again.")}`);
     } finally {
       setBusy(null);
     }
@@ -465,6 +494,7 @@ export function NewsletterForm({
         : busy === "taking"
           ? "Taking it back. One moment."
           : null;
+  const sendNote = elsewhere ? "newsletter-elsewhere" : "newsletter-send-note";
   const whyOff = elsewhere ? "newsletter-elsewhere" : !underWay ? undefined : own ? "newsletter-send-note" : busy === "taking" ? "newsletter-take-note" : undefined;
   // Scheduled somewhere else, with words here that are not in it: it can be taken back without leaving the form.
   const waiting = became === "scheduled" && changed && record ? record._id : null;
@@ -487,7 +517,7 @@ export function NewsletterForm({
       <NewsletterNotice sender={sender} canEdit />
       {elsewhere ? (
         <p id="newsletter-elsewhere" role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
-          {OTHER_WORKSPACE}
+          {changed ? HELD.typed : HELD.untyped}
         </p>
       ) : became && changed ? (
         <div className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
@@ -564,7 +594,7 @@ export function NewsletterForm({
           <MergeFieldHints id="newsletter-body" text={form.body} into="email" onInsert={(token) => insertInBody.current?.(token)} />
           {problemLine("body")}
         </div>
-        <fieldset className="space-y-3" aria-describedby={describedBy("who", "newsletter-who-count")}>
+        <fieldset className="space-y-3" aria-describedby={describedBy("who", elsewhere ? "newsletter-elsewhere newsletter-who-count" : "newsletter-who-count")}>
           <legend className="text-sm font-medium">Who gets it</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             {([["all", "All contacts"], ["tags", "People with a tag"], ...(form.who.filter === "manual" || loaded.who.filter === "manual" ?[["manual", "The people chosen one by one"]] : [])] as Array<["all" | "tags" | "manual", string]>).map(([value, label]) => (
@@ -574,6 +604,7 @@ export function NewsletterForm({
                   name="newsletter-who"
                   className="h-4 w-4 accent-primary"
                   checked={form.who.filter === value}
+                  disabled={elsewhere}
                   onChange={() => setWho({ filter: value })}
                 />
                 {label}
@@ -588,6 +619,7 @@ export function NewsletterForm({
                     type="checkbox"
                     className="h-4 w-4 accent-primary"
                     checked={form.who.tags.includes(name)}
+                    disabled={elsewhere}
                     onChange={(event) => setWho({ tags: event.target.checked ? [...form.who.tags, name] : form.who.tags.filter((tag) => tag !== name) })}
                   />
                   <span className="break-words">{tagList?.complete ? `${name} (${tagCount(name)})` : name}</span>
@@ -648,10 +680,10 @@ export function NewsletterForm({
             {underWay ?? blocked ?? "What is on this page is saved first. You are asked before anything is sent."}
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" variant={later && !blocked ? "outline" : "default"} disabled={Boolean(blocked) || busy !== null} aria-describedby="newsletter-send-note" onClick={() => void once(askToSend)}>
+            <Button type="button" variant={later && !blocked ? "outline" : "default"} disabled={Boolean(blocked) || busy !== null || elsewhere} aria-describedby={sendNote} onClick={() => void once(askToSend)}>
               {busy === "counting" ? "Counting who gets it…" : "Send now"}
             </Button>
-            <Button type="button" variant="outline" disabled={Boolean(blocked) || busy !== null} aria-describedby="newsletter-send-note" aria-expanded={later} onClick={() => setLater((now) => !now)}>
+            <Button type="button" variant="outline" disabled={Boolean(blocked) || busy !== null || elsewhere} aria-describedby={sendNote} aria-expanded={later} onClick={() => setLater((now) => !now)}>
               Send it later
             </Button>
           </div>
@@ -659,13 +691,13 @@ export function NewsletterForm({
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">
                 <Label htmlFor="newsletter-date">Day</Label>
-                <Input id="newsletter-date" type="date" value={date} disabled={busy !== null} onChange={setWhen(setDate)} />
+                <Input id="newsletter-date" type="date" value={date} disabled={busy !== null || elsewhere} onChange={setWhen(setDate)} />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="newsletter-time">Time</Label>
-                <Input id="newsletter-time" type="time" value={time} disabled={busy !== null} onChange={setWhen(setTime)} aria-describedby="newsletter-time-note" />
+                <Input id="newsletter-time" type="time" value={time} disabled={busy !== null || elsewhere} onChange={setWhen(setTime)} aria-describedby="newsletter-time-note" />
               </div>
-              <Button type="button" disabled={busy !== null} aria-describedby="newsletter-send-note" onClick={askToSchedule}>
+              <Button type="button" disabled={busy !== null || elsewhere} aria-describedby={sendNote} onClick={askToSchedule}>
                 Schedule it
               </Button>
               <p id="newsletter-time-note" className="w-full text-xs text-muted-foreground">
@@ -678,7 +710,13 @@ export function NewsletterForm({
 
       {own ? (
         <div className="border-t border-border pt-6">
-          <Button type="button" variant="outline" disabled={busy !== null} aria-describedby={underWay ? "newsletter-send-note" : undefined} onClick={() => setAsking("delete")}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy !== null || elsewhere}
+            aria-describedby={elsewhere ? "newsletter-elsewhere" : underWay ? "newsletter-send-note" : undefined}
+            onClick={() => setAsking("delete")}
+          >
             Delete this draft
           </Button>
         </div>
