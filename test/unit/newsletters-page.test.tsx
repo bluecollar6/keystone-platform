@@ -441,6 +441,21 @@ describe("writing one", () => {
     expect(screen.getByLabelText("Name")).toHaveAccessibleDescription(/For example: March market update/);
   });
 
+  it("the insert buttons are short to see and whole to a screen reader, the line about them is said once, and a held key never presses one again", () => {
+    render(<NewNewsletterPage />);
+    const line = "For words that change with each person. {{firstName}} here becomes their first name in the email.";
+    expect(screen.getAllByText(line)).toHaveLength(1);
+    expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(new RegExp(`^${line.replace(/[.{}]/g, "\\$&")}`));
+    for (const group of ["Insert into the subject", "Insert into the email"]) {
+      const buttons = within(screen.getByRole("group", { name: group })).getAllByRole("button");
+      expect(screen.getByRole("group", { name: group }).textContent).toMatch(/^Insert:/);
+      expect(buttons.map((button) => button.textContent)).toEqual(["First name", "Last name", "Spouse's name", "Your name", "Your phone", "Your email", "Your company"]);
+      expect(buttons[0]).toHaveAccessibleName("Insert first name");
+      expect(fireEvent.keyDown(buttons[0], { key: "Enter", repeat: true })).toBe(false);
+      expect(fireEvent.keyDown(buttons[0], { key: "Enter" })).toBe(true);
+    }
+  });
+
   it("the preview is signed by the sender, with the footer every newsletter carries and where replies go", async () => {
     await openOne({ ...base, body: "<p>Hi {{firstName}}, from {{agentName}} {{agentPhone}}</p>" });
     const preview = screen.getByLabelText("Email preview");

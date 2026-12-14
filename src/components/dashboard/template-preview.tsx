@@ -55,8 +55,11 @@ export function TemplatePreview({ subject, body, live = false, held = false }: {
         <MarketingFooterPreview workspace={agent?.companyName} mailingAddress={agent?.mailingAddress} />
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        The lines at the bottom are added to every campaign email.
-        {agent?.mailingAddress === null ? " The mailing address is typed in Settings; no campaign email goes out without one." : ""}
+        {agent?.mailingAddress === null
+          ? 'This is a sample of what a person receives. The two lines at the bottom are added to every campaign email. Your mailing address goes in the first line: add it in Settings, under "Mailing address for your emails". Campaign emails wait until it is there.'
+          : agent?.mailingAddress
+            ? "This is a sample of what a person receives. The two lines at the bottom, with your mailing address, are added to every campaign email."
+            : "This is a sample of what a person receives. The two lines at the bottom are added to every campaign email."}
       </p>
       {agent?.nameMissing && uses(words, "agentName") ? (
         <p role="status" className="mt-2 text-xs font-medium text-error">

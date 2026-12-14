@@ -25,9 +25,11 @@ export default function TemplateEditPage({
   // While another workspace is open in another tab, what the server says is about that one: the page holds still as
   // its own workspace last had it, and the template is not asked for meanwhile. Back again it is asked afresh, so its
   // first answer can only be this workspace's; until it comes the page holds on, so it never reads as deleted.
-  // Not covered: the other workspace's "not found" arriving just BEFORE the page learns the workspace changed. Then
-  // only the words are wrong while it lasts (deleted, where it is another workspace), as nothing can be saved during
-  // the hold and it is asked afresh on coming back. Convex brings both answers in one step, so it is not expected.
+  // Not covered: the other workspace's answers arriving just BEFORE the page learns the workspace changed. Then, while
+  // the hold lasts, the page says the template is not here or was deleted (where it is another workspace), and with
+  // words typed the preview signs with the other workspace's agent and its footer, kept from that moment. Nothing can
+  // be saved or made during the hold, and coming back everything is asked afresh and is this workspace's again.
+  // Convex brings both answers in one step, so it is not expected.
   const { elsewhere, openedIn } = useAnotherWorkspaceOpen(id);
   const templateNow = useAuthedQuery(api.templates.get, elsewhere ? "skip" : { id: id as Id<"emailTemplates"> }) as
     | SavedTemplate
@@ -46,6 +48,15 @@ export default function TemplateEditPage({
   if (known.id !== id || !sameTemplate(known.template, template) || known.access !== access) setKnown({ id, template, access });
 
   if (template === undefined || access === undefined) {
+    // Another workspace opened before it first came: it is not asked for meanwhile, so say why it does not come.
+    if (held) {
+      return (
+        <p role="status" className="mx-auto max-w-3xl rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
+          Another workspace is open now, so this template cannot be shown here. In the tab where you changed workspace, go
+          back to the one you opened this in: it shows again by itself.
+        </p>
+      );
+    }
     return (
       <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
         Loading the template…

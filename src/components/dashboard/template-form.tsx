@@ -43,6 +43,30 @@ const HELD = {
     "Another workspace is open now, so nothing can be saved here. In the tab where you changed workspace, go back to the one you opened this in: it all comes on again by itself.",
 };
 
+/** What a template is for, in words a new person knows: on the list page and over this form. */
+export const TEMPLATES_SAID =
+  "Emails you write once and use again. A campaign sends a few of them to a person one after another, days apart.";
+
+/** What a refused save still needs, each box's reason in a few words: "a name", "a shorter subject line"… */
+const NEEDS: Record<TemplateField, { missing: string; long: string }> = {
+  name: { missing: "a name", long: "a shorter name" },
+  subject: { missing: "a subject line", long: "a shorter subject line" },
+  body: { missing: "the email written", long: "a shorter email" },
+};
+/** Beside the button after a refused save, or null when nothing stops it. A box's problem is missing or too long. */
+function refusalWords(problems: Record<TemplateField, string | null>): string | null {
+  const fields: TemplateField[] = ["name", "subject", "body"];
+  const needs = fields.flatMap((field) => {
+    const problem = problems[field];
+    if (!problem) return [];
+    const missing = problem === templateProblem(field, "");
+    return [missing ? NEEDS[field].missing : NEEDS[field].long];
+  });
+  if (needs.length === 0) return null;
+  const list = needs.length === 1 ? needs[0] : `${needs.slice(0, -1).join(", ")} and ${needs[needs.length - 1]}`;
+  return `Not saved: the template needs ${list}.`;
+}
+
 /**
  * The campaign this screen was opened from (?campaign=new, or the campaign's id), to go back to: "Write a template"
  * and "Edit" in a campaign carry it. Anything else is ignored.
@@ -98,6 +122,7 @@ export function TemplateForm({
   const usedLine = usedIn.length
     ? `Used in the ${usedIn.length === 1 ? "campaign" : "campaigns"} ${usedInWords(usedIn.map((name) => `"${name}"`))}${listed?.usedInComplete === false ? ", and possibly more" : ""}. ${PART_WAY_LINE}`
     : null;
+  const nameBox = useRef<HTMLInputElement>(null);
   const subjectBox = useRef<HTMLInputElement>(null);
   const subjectTouched = useRef(false);
   const insertInBody = useRef<((text: string) => void) | null>(null);
@@ -157,6 +182,8 @@ export function TemplateForm({
     body: templateProblem("body", form.body),
   };
   const shown = (field: TemplateField) => (tried ? problems[field] : null);
+  // Said beside the button after a refused save: the boxes' own lines may be off screen above it.
+  const refusal = tried ? refusalWords(problems) : null;
 
   // Nothing is kept in the tab here, so leaving loses what was typed. Only with the form on the screen: someone who may
   // not edit any more has no form to ask in, and their links must work.
@@ -166,7 +193,20 @@ export function TemplateForm({
     event.preventDefault();
     setTried(true);
     setError("");
-    if (working.current || busy || elsewhere || problems.name || problems.subject || problems.body) return;
+    if (working.current || busy || elsewhere) return;
+    // Refused here: to the first box to fix, brought into view, its reason under it and beside the button.
+    const first = problems.name
+      ? nameBox.current
+      : problems.subject
+        ? subjectBox.current
+        : problems.body
+          ? document.getElementById(BODY_BOX)?.querySelector<HTMLElement>('[contenteditable="true"], textarea')
+          : null;
+    if (problems.name || problems.subject || problems.body) {
+      first?.focus({ preventScroll: true });
+      first?.scrollIntoView?.({ block: "center" });
+      return;
+    }
     const sent = form;
     /** The saved words are the ones to compare with now; what was typed while they saved is kept, as not saved yet. */
     const keep = () => {
@@ -287,7 +327,7 @@ export function TemplateForm({
       {back}
       <div>
         <h1 className="text-2xl text-primary">{heading}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">An email you write once and reuse as the steps of a campaign.</p>
+        <p className="mt-1 text-sm text-muted-foreground">{TEMPLATES_SAID}</p>
         {usedLine ? <p className="mt-1 text-sm">{usedLine}</p> : null}
         {made && !changed && !error ? (
           <p role="status" className="mt-3 rounded-lg bg-success-container px-4 py-3 text-sm text-success">
@@ -318,16 +358,17 @@ export function TemplateForm({
       ) : null}
       <div className="space-y-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8" inert={leaving}>
         <div className="space-y-1.5">
-          <Label htmlFor="template-name">Name</Label>
+          <Label htmlFor="template-name">Template name</Label>
           <Input
             id="template-name"
+            ref={nameBox}
             value={form.name}
             onChange={(event) => set("name")(event.target.value)}
             aria-invalid={shown("name") ? true : undefined}
             aria-describedby={describedBy("template-name", "name", "template-name-example")}
           />
           <p id="template-name-example" className="text-xs text-muted-foreground">
-            For example: Open house follow-up. Only you and your team see it.
+            Only you and your team see this name; the people you email never do. For example: Open house follow-up.
           </p>
           {problemLine("template-name", "name")}
         </div>
@@ -357,7 +398,7 @@ export function TemplateForm({
               autoFocus={focusEditor}
               onInsertReady={onInsertReady}
               ariaLabelledBy="template-body-label"
-              ariaDescribedBy={describedBy("template-body", "body", mergeFieldHintIds("template-body"))}
+              ariaDescribedBy={describedBy("template-body", "body", mergeFieldHintIds("template-body", "template-subject"))}
             />
           </div>
           <MergeFieldHints id="template-body" text={form.body} into="email" onInsert={(token) => insertInBody.current?.(token)} />
@@ -375,7 +416,7 @@ export function TemplateForm({
           {busy && !elsewhere ? (doing === "update" ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : gone ? "Save as a new template" : "Create template"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
-          {busy ? "" : changed ? "Not saved yet." : editing && !error ? "Saved." : ""}
+          {busy ? "" : refusal ? refusal : changed ? "Not saved yet." : editing && !error ? "Saved." : ""}
         </span>
       </div>
       {leaveWarning}

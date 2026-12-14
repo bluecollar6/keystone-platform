@@ -34,7 +34,13 @@ if (!("getClientRects" in Range.prototype)) {
 
 const v1 = { _id: "t1" as Id<"emailTemplates">, name: "Follow-up", subject: "Hi {{firstName}}", body: "<p>Old body</p>" };
 const v2 = { ...v1, body: "<p>New body from the other tab</p>" };
-type WithEditor = HTMLElement & { editor: { commands: { insertContent: (text: string) => void } } };
+type WithEditor = HTMLElement & {
+  editor: {
+    commands: { insertContent: (text: string) => void; setTextSelection: (at: number) => void };
+    state: { selection: { from: number } };
+    view: { posAtDOM: (node: Node, offset: number) => number };
+  };
+};
 const editorBox = () => document.querySelector(".ProseMirror") as WithEditor | null;
 const shown = async (text: string) => waitFor(() => expect(editorBox()?.textContent).toBe(text));
 
@@ -59,7 +65,7 @@ it("when the caret was in the email, the new editor takes it; when it was elsewh
   await shown("New body from the other tab");
   await waitFor(() => expect(editorBox()!.contains(document.activeElement) || editorBox() === document.activeElement).toBe(true));
 
-  const name = screen.getByLabelText("Name");
+  const name = screen.getByLabelText("Template name");
   act(() => name.focus());
   view.rerender(<TemplateForm template={{ ...v2, body: "<p>Third</p>" }} canEdit />);
   await shown("Third");
@@ -78,6 +84,59 @@ it("Insert first name goes into the email: at the end before they have been in i
   fireEvent.click(screen.getByRole("button", { name: "Save template" }));
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls[0]).toMatchObject({ body: "<p>Old body{{firstName}}, hello{{firstName}}</p>" });
+});
+
+it("after an insert the caret is in the email at once, so a key typed straight after lands there, never on the button", async () => {
+  render(<TemplateForm template={v1} canEdit />);
+  await shown("Old body");
+  const insert = within(screen.getByRole("group", { name: "Insert into the email" })).getByRole("button", { name: "Insert first name" });
+  act(() => insert.focus());
+  act(() => void fireEvent.click(insert));
+  // Not a frame later: a comma there would be lost, and a space would press the button a second time.
+  expect(editorBox()!.contains(document.activeElement)).toBe(true);
+  await shown("Old body{{firstName}}");
+  // Pressed again from the button: one more, and the caret back in the email at once.
+  act(() => insert.focus());
+  act(() => void fireEvent.click(insert));
+  expect(editorBox()!.contains(document.activeElement)).toBe(true);
+  await shown("Old body{{firstName}}{{firstName}}");
+});
+
+it("what is typed a moment after an insert lands right after the field: in an email not clicked into, and with the caret mid-text", async () => {
+  const later = (ms: number) => act(async () => void (await new Promise((done) => setTimeout(done, ms))));
+  const insertButton = () => within(screen.getByRole("group", { name: "Insert into the email" })).getByRole("button", { name: "Insert first name" });
+  // The browser's own caret, as the editor will read it back: focusing a box puts it at the start (jsdom does as
+  // browsers do), so at once after the press it must already be where the editor's caret is.
+  const browserCaretIsTheEditors = () => {
+    const selection = window.getSelection()!;
+    const { editor } = editorBox()!;
+    expect(editorBox()!.contains(selection.anchorNode)).toBe(true);
+    expect(editor.view.posAtDOM(selection.anchorNode!, selection.anchorOffset)).toBe(editor.state.selection.from);
+  };
+  // Not clicked into yet: the field goes at the end, and the caret stays after it, not at the start of the email.
+  render(<TemplateForm template={v1} canEdit />);
+  await shown("Old body");
+  act(() => insertButton().focus());
+  act(() => void fireEvent.click(insertButton()));
+  browserCaretIsTheEditors();
+  // Past the moment the editor would read a caret the browser left at the start.
+  await later(300);
+  await act(async () => editorBox()!.editor.commands.insertContent(", thank you"));
+  expect(editorBox()!.textContent).toBe("Old body{{firstName}}, thank you");
+  cleanup();
+
+  // Left mid-text: the field goes there, and typing goes on after it.
+  render(<TemplateForm template={v1} canEdit />);
+  await shown("Old body");
+  await act(async () => editorBox()!.focus());
+  act(() => editorBox()!.editor.commands.setTextSelection(4));
+  await later(30);
+  act(() => insertButton().focus());
+  act(() => void fireEvent.click(insertButton()));
+  browserCaretIsTheEditors();
+  await later(300);
+  await act(async () => editorBox()!.editor.commands.insertContent("!"));
+  expect(editorBox()!.textContent).toBe("Old{{firstName}}! body");
 });
 
 it("Show the saved version instead: the editor shows the saved email", async () => {

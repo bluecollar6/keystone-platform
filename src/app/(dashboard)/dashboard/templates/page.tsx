@@ -10,6 +10,7 @@ import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import { CAMPAIGNS_READ, TEMPLATES_MAX, usedInWords } from "../../../../../convex/lib/templateText";
 import { Button } from "@/components/ui/button";
+import { TEMPLATES_SAID } from "@/components/dashboard/template-form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,7 +32,7 @@ type Listed = { templates: Row[]; full: boolean; more?: boolean; usedInComplete:
 
 /** Where a template is used, saying so when not every campaign could be looked at. */
 function usedLine(usedIn: string[], complete: boolean) {
-  if (complete) return usedIn.length ? `Used in: ${usedInWords(usedIn)}` : "Not used in a campaign";
+  if (complete) return usedIn.length ? `Used in: ${usedInWords(usedIn)}` : "Not in any campaign yet";
   if (!usedIn.length) return `Not used in your first ${CAMPAIGNS_READ} campaigns; it may be used in a later one`;
   // Past three names usedInWords already ends "and N more": that becomes "at least N more".
   return usedIn.length > 3
@@ -65,7 +66,7 @@ export default function TemplatesPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl text-primary">Email templates</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">Emails you write once and reuse as the steps of a campaign.</p>
+          <p className="mt-1.5 text-sm text-muted-foreground">{TEMPLATES_SAID}</p>
         </div>
         {access && listed?.full ? (
           <div className="flex flex-col items-start gap-1 sm:items-end">

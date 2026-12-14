@@ -585,7 +585,7 @@ export function NewsletterForm({
               autoFocus={focusEditor}
               onInsertReady={onInsertReady}
               ariaLabelledBy="newsletter-body-label"
-              ariaDescribedBy={describedBy("body", mergeFieldHintIds("newsletter-body"))}
+              ariaDescribedBy={describedBy("body", mergeFieldHintIds("newsletter-body", "newsletter-subject"))}
             />
           </div>
           <MergeFieldHints id="newsletter-body" text={form.body} into="email" onInsert={(token) => insertInBody.current?.(token)} />

@@ -87,7 +87,15 @@ export function RichTextEditor({
       touched = true;
     };
     editor.on("focus", onFocus);
-    onInsertReady((text) => void editor.chain().focus(touched ? null : "end").insertContent(text).run());
+    onInsertReady((text) => {
+      editor.chain().focus(touched ? null : "end").insertContent(text).run();
+      // The caret into the text at once: focus() above gets there only a frame later, and until then the button that
+      // was pressed keeps it, so a comma typed straight after was lost and a space pressed the button a second time.
+      // The editor's own focus, not its box's: focusing the box puts the browser's caret at the start of the email,
+      // which the editor could then read back, so what was typed next went in before everything. This one puts the
+      // browser's caret where the editor's is, after the field, in the same moment, and does not scroll.
+      editor.view.focus();
+    });
     return () => {
       editor.off("focus", onFocus);
       onInsertReady(null);

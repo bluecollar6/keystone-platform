@@ -7,7 +7,7 @@ import { TemplatePreview } from "@/components/dashboard/template-preview";
 import TemplatesPage from "@/app/(dashboard)/dashboard/templates/page";
 import NewTemplatePage from "@/app/(dashboard)/dashboard/templates/new/page";
 import TemplateEditPage from "@/app/(dashboard)/dashboard/templates/[id]/page";
-import { TEMPLATE_CHANGED_WHILE_SAVING, templateVersion } from "../../convex/lib/templateText";
+import { TEMPLATE_CHANGED_WHILE_SAVING, TEMPLATE_LIMITS, templateVersion } from "../../convex/lib/templateText";
 
 const KNOWN = "{{firstName}}, {{lastName}}, {{spouseName}}, {{agentName}}, {{agentPhone}}, {{agentEmail}}, {{companyName}}";
 const WRAPPED = (message: string) =>
@@ -120,10 +120,16 @@ afterEach(() => {
 
 const body = () => screen.getByRole("textbox", { name: "Email" });
 const fill = (name: string, subject: string, html: string) => {
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
+  fireEvent.change(screen.getByLabelText("Template name"), { target: { value: name } });
   fireEvent.change(screen.getByLabelText("Subject"), { target: { value: subject } });
   fireEvent.change(body(), { target: { value: html } });
 };
+
+/**
+ * Leave by Back keeps watching for 600 ms whether there was a page to go back to, and goes to the list if not. A test
+ * that leaves that way waits it out, so the watch cannot fire inside the next test, on its page of the same address.
+ */
+const outlastBack = () => act(async () => void (await new Promise((done) => setTimeout(done, 650))));
 
 const fromNowhere = Promise.resolve({});
 const renderNew = async (searchParams: Promise<{ campaign?: string }> = fromNowhere) => {
@@ -133,17 +139,30 @@ const renderNew = async (searchParams: Promise<{ campaign?: string }> = fromNowh
   });
   return view!;
 };
-/** The line over the buttons that put a field in. */
+/** The line over the buttons that put a field in: said once, under the subject, and describing the email box too. */
 const FIELDS = "For words that change with each person. {{firstName}} here becomes their first name in the email.";
+/** What a template is for, in words a new person knows: on the list page and over the form. */
+const CAMPAIGN_SAID = "Emails you write once and use again. A campaign sends a few of them to a person one after another, days apart.";
+const NAME_SAID = "Only you and your team see this name; the people you email never do. For example: Open house follow-up.";
 
 describe("new template", () => {
   it("names every box, offers a button for each field, and has no placeholder text", async () => {
     const { container } = await renderNew();
-    expect(screen.getByLabelText("Name")).toHaveAccessibleDescription("For example: Open house follow-up. Only you and your team see it.");
+    expect(screen.getByText(CAMPAIGN_SAID)).toBeInTheDocument();
+    // Not taken for the buyer's name.
+    expect(screen.getByLabelText("Template name")).toHaveAccessibleDescription(NAME_SAID);
     expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(described(FIELDS));
     expect(body()).toHaveAccessibleDescription(described(FIELDS));
+    // Said once, not twice: on a phone the buttons and Save come sooner.
+    expect(screen.getAllByText(FIELDS)).toHaveLength(1);
     for (const group of ["Insert into the subject", "Insert into the email"]) {
-      expect(within(screen.getByRole("group", { name: group })).getAllByRole("button").map((button) => button.textContent)).toEqual([
+      const buttons = within(screen.getByRole("group", { name: group })).getAllByRole("button");
+      // Short words to see, after "Insert:"; the whole name to a screen reader, the words seen inside it.
+      expect(screen.getByRole("group", { name: group }).textContent).toMatch(/^Insert:/);
+      expect(buttons.map((button) => button.textContent)).toEqual([
+        "First name", "Last name", "Spouse's name", "Your name", "Your phone", "Your email", "Your company",
+      ]);
+      expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
         "Insert first name", "Insert last name", "Insert spouse's name", "Insert your name", "Insert your phone", "Insert your email", "Insert your company",
       ]);
     }
@@ -166,6 +185,71 @@ describe("new template", () => {
     fireEvent.click(insert);
     expect(subject).toHaveValue("Hi {{firstName}}, welcome");
     expect(subject.selectionStart).toBe("Hi {{firstName}}".length);
+  });
+
+  it("each press of an insert button puts one in, and a key held down on it never presses it again", async () => {
+    await renderNew();
+    const subject = screen.getByLabelText<HTMLInputElement>("Subject");
+    const insert = within(screen.getByRole("group", { name: "Insert into the subject" })).getByRole("button", { name: "Insert first name" });
+    fireEvent.change(subject, { target: { value: "Hi " } });
+    fireEvent.click(insert);
+    fireEvent.click(insert);
+    expect(subject).toHaveValue("Hi {{firstName}}{{firstName}}");
+    // The browser presses a button again for each repeat of a held Enter; a held key is stopped there, in both groups.
+    for (const group of ["Insert into the subject", "Insert into the email"]) {
+      const button = within(screen.getByRole("group", { name: group })).getByRole("button", { name: "Insert first name" });
+      for (const key of ["Enter", " "]) {
+        expect(fireEvent.keyDown(button, { key, repeat: true })).toBe(false);
+        // A first press is left to work as a button does.
+        expect(fireEvent.keyDown(button, { key })).toBe(true);
+      }
+    }
+  });
+
+  it("a refused Create says beside the button why nothing was saved, and goes to the first box to fix", async () => {
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      await renderNew();
+      const name = screen.getByLabelText("Template name");
+      const subject = screen.getByLabelText("Subject");
+      const create = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Create template" })));
+      const why = (text: string) => expect(screen.getByText(text)).toHaveAttribute("role", "status");
+      fill("  ", "", "<p> </p>");
+      await create();
+      why("Not saved: the template needs a name, a subject line and the email written.");
+      expect(name).toHaveFocus();
+      expect(scrolled.mock.contexts.at(-1)).toBe(name);
+      expect(name).toHaveAttribute("aria-invalid", "true");
+      expect(name).toHaveAccessibleDescription(`${NAME_SAID} Give the template a name.`);
+      fireEvent.change(name, { target: { value: "Welcome" } });
+      await create();
+      why("Not saved: the template needs a subject line and the email written.");
+      expect(subject).toHaveFocus();
+      expect(scrolled.mock.contexts.at(-1)).toBe(subject);
+      fireEvent.change(subject, { target: { value: "x".repeat(TEMPLATE_LIMITS.subject + 1) } });
+      await create();
+      why("Not saved: the template needs a shorter subject line and the email written.");
+      expect(subject).toHaveFocus();
+      fireEvent.change(subject, { target: { value: "Hi" } });
+      await create();
+      why("Not saved: the template needs the email written.");
+      expect(body()).toHaveFocus();
+      expect(scrolled.mock.contexts.at(-1)).toBe(body());
+      fireEvent.change(name, { target: { value: "x".repeat(TEMPLATE_LIMITS.name + 1) } });
+      await create();
+      why("Not saved: the template needs a shorter name and the email written.");
+      expect(name).toHaveFocus();
+      expect(state.calls).toEqual([]);
+      // Fixed, it says no more than that it is not saved yet.
+      fireEvent.change(name, { target: { value: "Welcome" } });
+      fireEvent.change(body(), { target: { value: "<p>Hello</p>" } });
+      expect(screen.queryByText(/^Not saved:/)).toBeNull();
+      expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
   });
 
   it("opened from a campaign, goes back to it once created; an address that is not one is ignored", async () => {
@@ -192,10 +276,11 @@ describe("new template", () => {
     expect(window.location.pathname).toBe("/dashboard/templates/new");
     fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
+    expect(screen.getByLabelText("Template name")).toHaveValue("Welcome");
     await act(async () => window.history.back());
     fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     await waitFor(() => expect(window.location.pathname).toBe("/dashboard/templates"));
+    await outlastBack();
     cleanup();
 
     window.history.pushState({}, "", "/dashboard/templates/new");
@@ -205,6 +290,7 @@ describe("new template", () => {
     await act(async () => window.history.back());
     await waitFor(() => expect(window.location.pathname).toBe("/dashboard/templates"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    await outlastBack();
     window.history.pushState(null, "", "/");
   });
 
@@ -229,6 +315,7 @@ describe("new template", () => {
     await act(async () => window.history.back());
     fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     await waitFor(() => expect(window.location.pathname).toBe("/dashboard/templates"));
+    await outlastBack();
     expect(state.push).not.toHaveBeenCalled();
     skip.remove();
     window.history.pushState(null, "", "/");
@@ -248,7 +335,7 @@ describe("new template", () => {
     await renderNew();
     fill("  ", "", "<p> </p>");
     fireEvent.click(screen.getByRole("button", { name: "Create template" }));
-    expect(screen.getByLabelText("Name")).toHaveAccessibleDescription(/Give the template a name\.$/);
+    expect(screen.getByLabelText("Template name")).toHaveAccessibleDescription(/Give the template a name\.$/);
     expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(/Write the subject line\.$/);
     expect(body()).toHaveAccessibleDescription(/Write the email\.$/);
     expect(state.calls).toEqual([]);
@@ -299,7 +386,7 @@ describe("new template", () => {
     state.template = made;
     await act(async () => view.rerender(<NewTemplatePage searchParams={fromNowhere} />));
     expect(body()).toHaveValue("<p>Hello again</p>");
-    expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
+    expect(screen.getByLabelText("Template name")).toHaveValue("Welcome");
     expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
     expect(screen.queryByText(/saved somewhere else/)).toBeNull();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
@@ -334,7 +421,7 @@ describe("new template", () => {
     fill("Welcome", "Hi", "<p>Hello</p>");
     state.rechecking = true;
     await act(async () => view.rerender(<NewTemplatePage searchParams={fromNowhere} />));
-    expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
+    expect(screen.getByLabelText("Template name")).toHaveValue("Welcome");
     state.rechecking = false;
     state.role = "assistant";
     await act(async () => view.rerender(<NewTemplatePage searchParams={fromNowhere} />));
@@ -369,7 +456,7 @@ describe("new template", () => {
     expect(screen.getByRole("alertdialog", { name: "Leave with changes not saved?" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(screen.getByLabelText("Name")).toHaveValue("Welcome");
+    expect(screen.getByLabelText("Template name")).toHaveValue("Welcome");
     fireEvent.click(screen.getByRole("link", { name: "Back to templates" }));
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     expect(state.push).toHaveBeenCalledWith("/dashboard/templates");
@@ -404,7 +491,7 @@ describe("edit template", () => {
     await renderEdit();
     const line = 'Used in the campaigns "Buyer drip" and "Sphere". People part-way through get the new words from their next email.';
     expect(screen.getByText(line)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Open house 2" } });
+    fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Open house 2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save template" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(`Template saved. ${line}`));
   });
@@ -426,12 +513,21 @@ describe("edit template", () => {
     const view = await renderEdit();
     const footer = "Sam & Co · 1 Main St, Naples, FLYou are getting this email because you are in Sam & Co's contacts. Unsubscribe from these emails.";
     expect(screen.getByLabelText("Email preview")).toHaveTextContent(footer);
-    expect(screen.getByText("The lines at the bottom are added to every campaign email.")).toBeInTheDocument();
+    // A sample, said plainly; with the address set, nothing about adding it.
+    expect(
+      screen.getByText("This is a sample of what a person receives. The two lines at the bottom, with your mailing address, are added to every campaign email."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/add it in Settings/)).toBeNull();
     view.unmount();
     state.agent = { mailingAddress: null };
     await renderEdit();
     expect(screen.getByLabelText("Email preview")).toHaveTextContent("Sam & Co · (your mailing address goes here)");
-    expect(screen.getByText(/The mailing address is typed in Settings; no campaign email goes out without one\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This is a sample of what a person receives. The two lines at the bottom are added to every campaign email. Your mailing address goes in the first line: add it in Settings, under "Mailing address for your emails". Campaign emails wait until it is there.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no campaign email goes out without one/)).toBeNull();
   });
 
   it("says when the company's name stands where the agent's goes, only for an email that uses it", async () => {
@@ -471,7 +567,7 @@ describe("edit template", () => {
     state.template = template;
     await act(async () => void render(<TemplateEditPage params={params} searchParams={Promise.resolve({ made: "1" })} />));
     expect(screen.getByText("Saved. It is in your templates, ready to choose in a campaign. You can still change it here.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Other" } });
+    fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Other" } });
     expect(screen.queryByText(/It is in your templates/)).toBeNull();
     expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
   });
@@ -536,7 +632,7 @@ describe("edit template", () => {
   it("a save says which saved version it was made on, so one landing first makes the server refuse it", async () => {
     state.template = template;
     await renderEdit();
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Open house 2" } });
+    fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Open house 2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save template" }));
     await waitFor(() => expect(state.calls).toHaveLength(1));
     expect(state.calls[0]).toEqual({
@@ -637,10 +733,10 @@ describe("edit template", () => {
     state.template = template;
     state.failure = WRAPPED(TEMPLATE_CHANGED_WHILE_SAVING);
     await renderEdit();
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Mine" } });
     fireEvent.click(screen.getByRole("button", { name: "Save template" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(TEMPLATE_CHANGED_WHILE_SAVING);
-    expect(screen.getByLabelText("Name")).toHaveValue("Mine");
+    expect(screen.getByLabelText("Template name")).toHaveValue("Mine");
   });
 
   it("shows a refused save plainly", async () => {
@@ -656,15 +752,15 @@ describe("edit template", () => {
     const view = await renderEdit();
     state.template = { ...template, name: "Open house (new)" };
     view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />);
-    expect(screen.getByLabelText("Name")).toHaveValue("Open house (new)");
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    expect(screen.getByLabelText("Template name")).toHaveValue("Open house (new)");
+    fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Mine" } });
     state.template = { ...template, name: "Theirs" };
     view.rerender(<TemplateEditPage params={params} searchParams={fromNowhere} />);
     expect(screen.getByText("This template was saved somewhere else since you opened it. Saving here replaces that version with yours.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Name")).toHaveValue("Mine");
+    expect(screen.getByLabelText("Template name")).toHaveValue("Mine");
     expect(screen.getByRole("button", { name: "Save mine over it" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show the saved version instead" }));
-    expect(screen.getByLabelText("Name")).toHaveValue("Theirs");
+    expect(screen.getByLabelText("Template name")).toHaveValue("Theirs");
     expect(screen.getByRole("button", { name: "Save template" })).toBeInTheDocument();
   });
 
@@ -760,7 +856,7 @@ describe("a template while another workspace is open in another tab", () => {
     Object.assign(state, { org: "o1", template: undefined });
     await again();
     expect(screen.queryByText(/deleted/)).toBeNull();
-    expect(screen.getByLabelText("Name")).toHaveValue("Open house");
+    expect(screen.getByLabelText("Template name")).toHaveValue("Open house");
     state.template = template;
     await again();
     expect(screen.getByRole("button", { name: "Save template" })).toBeEnabled();
@@ -812,22 +908,62 @@ describe("a template while another workspace is open in another tab", () => {
     expect(screen.getByText(/Used in the campaign "Buyer drip"/)).toBeInTheDocument();
   });
 
-  it("going away, the template answering before the workspace does: only the words may be wrong meanwhile; nothing can be made, and back again it is all there", async () => {
+  it("going away, the template answering before the workspace does, nothing typed: the words say not here meanwhile, there is no form to save, and back again it is all there", async () => {
     const { again } = await openIt();
     state.early = true;
     await again();
     Object.assign(state, { org: "o2", early: false });
     await again();
-    // With nothing typed, the other workspace's "not found" may show the "not here" words with no form at all.
-    const asNew = screen.queryByRole("button", { name: "Save as a new template" });
-    if (asNew) expect(asNew).toBeDisabled();
-    const form = document.querySelector("form");
-    if (form) await act(async () => void fireEvent.submit(form));
+    // The case accepted: the other workspace's "not found" came first, so the words are wrong while it lasts.
+    expect(screen.getByText("This template is not here. It may have been deleted.")).toBeInTheDocument();
+    expect(document.querySelector("form")).toBeNull();
     expect(state.calls).toEqual([]);
     state.org = "o1";
     await again();
     expect(screen.queryByText(/deleted/)).toBeNull();
-    expect(screen.getByLabelText("Name")).toHaveValue("Open house");
+    expect(screen.getByLabelText("Template name")).toHaveValue("Open house");
+    expect(screen.getByRole("button", { name: "Save template" })).toBeEnabled();
+    expect(document.body.textContent).toContain("Call Sam Agent at Sam & Co");
+  });
+
+  it("going away, the template answering before the workspace does, words typed: the preview signs with the other workspace's agent for the whole hold, nothing can be made, and back again it is all this one's", async () => {
+    const { again } = await openIt();
+    fireEvent.change(body(), { target: { value: MINE } });
+    state.early = true;
+    await again();
+    Object.assign(state, { org: "o2", early: false });
+    await again();
+    // The case accepted, and not words only: the preview had the other workspace's agent before the hold began.
+    expect(document.body.textContent).toContain("Mine. Call Tess Theirs at Their Co");
+    const asNew = screen.getByRole("button", { name: "Save as a new template" });
+    expect(asNew).toBeDisabled();
+    await act(async () => void fireEvent.submit(asNew.closest("form")!));
+    expect(state.calls).toEqual([]);
+    state.org = "o1";
+    await again();
+    expect(screen.queryByText(/deleted/)).toBeNull();
+    expect(body()).toHaveValue(MINE);
+    expect(document.body.textContent).toContain(MINE_SEEN);
+    expect(screen.queryByText(/Tess Theirs|Their Co/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Save template" })).toBeEnabled();
+  });
+
+  it("another workspace opened before the template first came: it says so, not that it is still loading", async () => {
+    // Opened in this workspace, the template still on its way.
+    let view!: ReturnType<typeof render>;
+    await act(async () => void (view = render(page())));
+    expect(screen.getByText("Loading the template…")).toBeInTheDocument();
+    state.org = "o2";
+    await act(async () => view.rerender(page()));
+    expect(screen.queryByText("Loading the template…")).toBeNull();
+    expect(
+      screen.getByText(
+        "Another workspace is open now, so this template cannot be shown here. In the tab where you changed workspace, go back to the one you opened this in: it shows again by itself.",
+      ),
+    ).toHaveAttribute("role", "status");
+    Object.assign(state, { org: "o1", template });
+    await act(async () => view.rerender(page()));
+    expect(screen.getByLabelText("Template name")).toHaveValue("Open house");
     expect(screen.getByRole("button", { name: "Save template" })).toBeEnabled();
   });
 
@@ -854,7 +990,7 @@ describe("a template's save, kept true", () => {
     await act(async () => void render(<TemplateEditPage params={params} searchParams={fromNowhere} />));
     let answer!: () => void;
     state.wait = new Promise<void>((resolve) => (answer = resolve));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Open house 2" } });
+    fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Open house 2" } });
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
     fireEvent.change(body(), { target: { value: "<p>Hello, more</p>" } });
     fireEvent.change(body(), { target: { value: "<p>Hello</p>" } });
@@ -887,9 +1023,10 @@ describe("the templates list", () => {
     rerender(<TemplatesPage />);
     const cards = within(screen.getByRole("list", { name: "Templates" })).getAllByRole("listitem");
     expect(cards.map((card) => within(card).getByRole("heading").textContent)).toEqual(["Spare", "Welcome"]);
-    expect(within(cards[0]).getByText("Not used in a campaign")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("Not in any campaign yet")).toBeInTheDocument();
     expect(within(cards[1]).getByText("Used in: Buyer drip, Seller drip and 2 more")).toBeInTheDocument();
-    expect(screen.getByText("Emails you write once and reuse as the steps of a campaign.")).toBeInTheDocument();
+    expect(screen.getByText(CAMPAIGN_SAID)).toBeInTheDocument();
+    expect(screen.queryByText(/steps of a campaign/)).toBeNull();
     expect(screen.queryByRole("button", { name: /^(All|Drip|Newsletter|Alert|General)$/ })).toBeNull();
   });
 
