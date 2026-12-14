@@ -519,6 +519,9 @@ export const updateChecklistItem = mutation({
     const dueDate = args.clearDueDate ? undefined : args.dueDate === undefined ? item.dueDate : cleanDay(args.dueDate);
     await ctx.db.patch(item._id, {
       ...(args.title === undefined ? {} : { title }),
+      // A line of an older deal (not marked) renamed is marked as what it was: the closing line stays it under any name,
+      // and a line renamed to its words does not become it.
+      ...(args.title !== undefined && item.closing === undefined ? { closing: closingLine(items) === item } : {}),
       ...(args.dueDate === undefined ? {} : { dueDate }),
       ...(args.clearDueDate ? { dueDate: undefined } : {}),
     });

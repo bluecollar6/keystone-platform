@@ -39,7 +39,8 @@ export function closingWords(
 }
 
 /** Said when the closing date was changed somewhere else while it was being changed on its checklist line. */
-export const CLOSING_CROSSED = "The closing date was changed somewhere else meanwhile, so yours was not saved. The line shows it as it is now.";
+export const CLOSING_CROSSED =
+  "The closing date was changed somewhere else meanwhile, so yours was not saved. The date it has now is at the top of the page; yours is still in the box, to save again or let go.";
 
 /** Why an open date is late, or null: late only once its whole day is over where the agent is. */
 export function lateWords({ day, closing }: { day: string; closing: boolean }, today: string): string | null {

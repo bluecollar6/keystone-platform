@@ -1827,13 +1827,17 @@ describe("one closing date, and what a deal says of its dates", () => {
 
   it("the closing line's change, refused as changed somewhere else, says so and is kept to send again", async () => {
     state.updated = { ok: false, changed: ["closingDate"] };
-    await open({ checklist: [...base().checklist, closingLine] });
+    const change = await open({ checklist: [...base().checklist, closingLine] });
     const box = () => screen.getByLabelText("Date for Attend closing") as HTMLInputElement;
     fireEvent.change(box(), { target: { value: "2027-01-20" } });
     await act(async () => void fireEvent.blur(box()));
     await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith(CLOSING_CROSSED));
     expect(box()).toHaveValue("2027-01-20");
     expect(screen.getByText(/This date is not saved/)).toBeInTheDocument();
+    // As the words say: the date it has now is at the top of the page, and theirs is still in the box.
+    await change({ ...base(), closingDate: day("2027-01-18"), checklist: [...base().checklist, closingLine] });
+    expect(document.getElementById("deal-closing")).toHaveTextContent("Jan 18, 2027");
+    expect(box()).toHaveValue("2027-01-20");
   });
 
   it("a date the closing line had of its own is said once, and can be made the closing date or let go", async () => {

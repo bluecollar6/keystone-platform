@@ -862,6 +862,20 @@ describe("one rule for the closing line, on the page, the list, the Dates view a
     expect((await detail(s, none)).timeline.map((e) => e.details)).toEqual(["Date for “Attend closing” removed (it was Dec 16, 2026)"]);
   });
 
+  it("an older deal's closing line renamed stays its closing line, and a line renamed to its words does not become one", async () => {
+    const s = await setup();
+    const id = await older(s, [["x", "Attend closing", "2026-12-01", 0], ["w", "Walkthrough", "2026-12-15", 1]], day("2026-12-20"));
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: "x", title: "Attend closing at 2pm" });
+    // Given "Attend closing" now, the walkthrough is still an ordinary line: the closing line is the renamed one.
+    await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: id, itemId: "w", title: "Attend closing" });
+    expect((await detail(s, id)).checklist.map((line) => [line.title, line.closing])).toEqual([
+      ["Attend closing at 2pm", true],
+      ["Attend closing", false],
+    ]);
+    expect(await dates(s)).toEqual(["2026-12-15 Attend closing"]);
+    expect(await row(s, id)).toMatchObject({ late: 0 });
+  });
+
   it("moving the open dates leaves alone a closing line's own date that is not shown", async () => {
     const s = await setup();
     const id = await older(s, [["x", "Attend closing", "2026-12-16", 0], ["w", "Walkthrough", "2026-12-12", 1]], day("2026-12-20"));
