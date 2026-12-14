@@ -270,3 +270,31 @@ describe("logging and taking back a call", () => {
     expect(await all()).toEqual([]);
   });
 });
+
+describe("taking back a call: only by whoever logged it, or the owner", () => {
+  it("another agent of the workspace cannot take back someone's call; they and the owner can", async () => {
+    const { t, orgA, contactId, asA, all } = await setup();
+    await t.run((ctx) => ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_kim", name: "Kim", email: "k@example.test", role: "agent", createdAt: 1 }));
+    await t.run((ctx) => ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_lou", name: "Lou", email: "l@example.test", role: "agent", createdAt: 1 }));
+    const kim = t.withIdentity(makeIdentity("org_a", "user_kim"));
+    const lou = t.withIdentity(makeIdentity("org_a", "user_lou"));
+    const first = await kim.mutation(api.communicationLog.logCall, { contactId, direction: "outbound" });
+    expect((await all()).find((row) => row._id === first)?.loggedBy).toBe("user_kim");
+    expect(await lou.mutation(api.communicationLog.undoCall, { id: first })).toBe(false);
+    expect((await all()).some((row) => row._id === first)).toBe(true);
+    expect(await kim.mutation(api.communicationLog.undoCall, { id: first })).toBe(true);
+    const second = await kim.mutation(api.communicationLog.logCall, { contactId, direction: "outbound" });
+    // The workspace's owner.
+    expect(await asA.mutation(api.communicationLog.undoCall, { id: second })).toBe(true);
+    expect(await all()).toEqual([]);
+  });
+
+  it("a call logged before who logged it was kept is taken back by the owner only", async () => {
+    const { t, orgA, contactId, asA, put } = await setup();
+    await t.run((ctx) => ctx.db.insert("users", { organizationId: orgA, clerkUserId: "user_kim", name: "Kim", email: "k@example.test", role: "agent", createdAt: 1 }));
+    const kim = t.withIdentity(makeIdentity("org_a", "user_kim"));
+    const id = await put({ channel: "call", createdAt: Date.now() });
+    expect(await kim.mutation(api.communicationLog.undoCall, { id })).toBe(false);
+    expect(await asA.mutation(api.communicationLog.undoCall, { id })).toBe(true);
+  });
+});

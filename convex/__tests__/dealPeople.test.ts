@@ -282,3 +282,55 @@ describe("the other people on a deal", () => {
     expect(await s.t.run((ctx) => ctx.db.query("transactionPeople").take(10))).toEqual([]);
   });
 });
+
+describe("the deals a contact is on as someone other than the client", () => {
+  const alsoOn = (s: Setup, contactId: Id<"contacts">, viewer: Setup["a"] = s.a) => viewer.query(api.dealPeople.forContact, { contactId });
+
+  it("lists each deal they were picked onto, newest first, with what they are there, once per deal", async () => {
+    const s = await setup();
+    const second = await s.a.mutation(api.transactions.create, { contactId: s.dana, propertyAddress: "2 A St", type: "seller" });
+    await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "lender", contactId: s.lee });
+    await s.a.mutation(api.dealPeople.add, { transactionId: second, role: "lender", contactId: s.lee });
+    await s.a.mutation(api.dealPeople.add, { transactionId: second, role: "other", roleWords: "Appraiser", contactId: s.lee });
+    // Typed by hand, not picked: not theirs.
+    await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "title", name: "Lee Lender" });
+    expect(await alsoOn(s, s.lee)).toEqual({
+      rows: [
+        { dealId: second, propertyAddress: "2 A St", status: "active", roles: ["Lender", "Appraiser"] },
+        { dealId: s.deal, propertyAddress: "1 A St", status: "active", roles: ["Lender"] },
+      ],
+      more: false,
+    });
+  });
+
+  it("leaves out a deal they are the client on, one being deleted, and anything of another workspace", async () => {
+    const s = await setup();
+    await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "co_buyer", contactId: s.dana });
+    expect((await alsoOn(s, s.dana)).rows).toEqual([]);
+    await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "lender", contactId: s.lee });
+    expect(await alsoOn(s, s.lee, s.b)).toEqual({ rows: [], more: false });
+    await s.t.run((ctx) => ctx.db.patch(s.deal, { deletingAt: 1 }));
+    expect((await alsoOn(s, s.lee)).rows).toEqual([]);
+  });
+
+  it("of a contact deleted, says nothing", async () => {
+    const s = await setup();
+    await s.a.mutation(api.dealPeople.add, { transactionId: s.deal, role: "lender", contactId: s.lee });
+    await s.t.run((ctx) => ctx.db.patch(s.lee, { deletedAt: 1 }));
+    expect(await alsoOn(s, s.lee)).toEqual({ rows: [], more: false });
+  });
+
+  it("lists 25 at most, and says there are more", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      for (let n = 0; n < 26; n++) {
+        const deal = await ctx.db.insert("transactions", { organizationId: s.orgA, contactId: s.dana, propertyAddress: `${n} Z St`, type: "buyer", status: "active", createdAt: n });
+        await ctx.db.insert("transactionPeople", { organizationId: s.orgA, transactionId: deal, role: "lender", name: "Lee Lender", contactId: s.lee, order: 0, createdAt: n });
+      }
+    });
+    const found = await alsoOn(s, s.lee);
+    expect(found.rows).toHaveLength(25);
+    expect(found.more).toBe(true);
+    expect(found.rows[0].propertyAddress).toBe("25 Z St");
+  });
+});

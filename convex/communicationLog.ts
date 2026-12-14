@@ -26,7 +26,7 @@ export const logCall = mutation({
   },
   returns: v.id("communications"),
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const contact = await ownContact(ctx, org._id, args.contactId);
     if (!contact) throw new Error("Contact not found");
     const body = args.body?.trim();
@@ -42,6 +42,7 @@ export const logCall = mutation({
       direction: args.direction,
       ...(body ? { body } : {}),
       status: "delivered",
+      loggedBy: identity.subject,
       createdAt,
     });
     await markContacted(ctx, org._id, contact._id, createdAt);
@@ -71,16 +72,18 @@ async function newestContact(ctx: MutationCtx, orgId: Id<"organizations">, conta
 
 /**
  * Take back a call logged by mistake: the call goes, and "Last contacted" goes back to the date the call replaced, or
- * to anything later that counts, unless something since has moved it on. Only a logged call, and only in the first ten
- * minutes; false when it cannot be.
+ * to anything later that counts, unless something since has moved it on. Only a logged call, only in the first ten
+ * minutes, and only by whoever logged it or the owner; false when it cannot be.
  */
 export const undoCall = mutation({
   args: { id: v.id("communications") },
   returns: v.boolean(),
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity, role } = await getWritableOrg(ctx);
     const call = await ctx.db.get(args.id);
     if (!call || call.organizationId !== org._id || call.channel !== "call") return false;
+    // Only whoever logged it, or the owner: one from before who logged it was kept, the owner only.
+    if (role !== "owner" && (call.loggedBy === undefined || call.loggedBy !== identity.subject)) return false;
     if (Date.now() - call._creationTime > UNDO_FOR_MS) return false;
     const contact = await ownContact(ctx, org._id, call.contactId);
     if (!contact) return false;

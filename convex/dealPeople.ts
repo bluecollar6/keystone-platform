@@ -232,3 +232,69 @@ export const remove = mutation({
     return null;
   },
 });
+
+/** The most deals a contact's page lists them on as someone other than the client, and the most lines read for them. */
+const ALSO_ON_SHOWN = 25;
+const ALSO_ON_READ = 200;
+
+/**
+ * The deals a contact was picked onto as someone other than the client (lender, co-buyer…), the newest pick first,
+ * each once with what they are there. Not deals they are the client on (those are transactions.forContact), not one
+ * being deleted, and nothing of another workspace or for a contact deleted. `more`: there may be others not listed.
+ */
+export const forContact = query({
+  args: { contactId: v.id("contacts") },
+  returns: v.object({
+    rows: v.array(
+      v.object({
+        dealId: v.id("transactions"),
+        propertyAddress: v.string(),
+        status: v.union(v.literal("active"), v.literal("pending"), v.literal("closed"), v.literal("canceled")),
+        roles: v.array(v.string()),
+      }),
+    ),
+    more: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const contact = await ctx.db.get(args.contactId);
+    if (!contact || contact.organizationId !== org._id || contact.deletedAt !== undefined) return { rows: [], more: false };
+    const found = new Map<Id<"transactions">, { deal: Doc<"transactions">; people: Doc<"transactionPeople">[] }>();
+    const skipped = new Set<Id<"transactions">>();
+    let read = 0;
+    let more = false;
+    for await (const person of ctx.db
+      .query("transactionPeople")
+      .withIndex("by_organizationId_and_contactId", (q) => q.eq("organizationId", org._id).eq("contactId", contact._id))
+      .order("desc")) {
+      if (++read > ALSO_ON_READ) {
+        more = true;
+        break;
+      }
+      const known = found.get(person.transactionId);
+      if (known) {
+        known.people.push(person);
+        continue;
+      }
+      if (skipped.has(person.transactionId)) continue;
+      const deal = await findDeal(ctx, org._id, person.transactionId);
+      if (!deal || deal.contactId === contact._id) {
+        skipped.add(person.transactionId);
+        continue;
+      }
+      if (found.size === ALSO_ON_SHOWN) {
+        more = true;
+        break;
+      }
+      found.set(deal._id, { deal, people: [person] });
+    }
+    const rows = [...found.values()].map(({ deal, people }) => ({
+      dealId: deal._id,
+      propertyAddress: deal.propertyAddress,
+      status: deal.status,
+      // In the order they were added; each once.
+      roles: [...new Set(people.sort((a, b) => a._creationTime - b._creationTime).map((person) => personRoleText(person)))],
+    }));
+    return { rows, more };
+  },
+});

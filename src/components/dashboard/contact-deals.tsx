@@ -13,14 +13,18 @@ import { DEAL_STATUS_WORDS, DEAL_TYPE_WORDS } from "../../../convex/lib/deals";
 
 const LINK = "font-medium text-primary underline-offset-4 hover:underline";
 
-/** The contact page's Deals: this person's deals, newest first, each with its document links, and a way to start one. */
+/**
+ * The contact page's Deals: this person's deals, newest first, each with its document links, and a way to start one;
+ * then the deals they were picked onto as someone other than the client, with what they are there.
+ */
 export function ContactDeals({ contactId }: { contactId: Id<"contacts"> }) {
   const access = useEditAccess();
   const today = useLocalToday();
   const found = useAuthedQuery(api.transactions.forContact, { contactId, today }) as
     | FunctionReturnType<typeof api.transactions.forContact>
     | undefined;
-  if (!found) {
+  const alsoOn = useAuthedQuery(api.dealPeople.forContact, { contactId }) as FunctionReturnType<typeof api.dealPeople.forContact> | undefined;
+  if (!found || !alsoOn) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
         Loading their deals…
@@ -29,7 +33,9 @@ export function ContactDeals({ contactId }: { contactId: Id<"contacts"> }) {
   }
   return (
     <div className="space-y-5">
-      {found.deals.length === 0 ? <p className="text-sm text-muted-foreground">No deals with this person yet.</p> : null}
+      {found.deals.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{alsoOn.rows.length === 0 ? "No deals with this person yet." : "Not the client on any deal yet."}</p>
+      ) : null}
       {access ? (
         <Link
           href={`/dashboard/transactions/new?contact=${contactId}`}
@@ -83,6 +89,27 @@ export function ContactDeals({ contactId }: { contactId: Id<"contacts"> }) {
           </Link>{" "}
           to see the rest.
         </p>
+      ) : null}
+      {alsoOn.rows.length > 0 ? (
+        <section className="border-t border-border pt-5">
+          <h4 id="contact-also-on" className="text-sm font-medium">
+            Also on these deals
+          </h4>
+          <ul aria-labelledby="contact-also-on" className="mt-2 space-y-2 text-sm">
+            {alsoOn.rows.map((row) => (
+              <li key={row.dealId} className="break-words">
+                <Link href={`/dashboard/transactions/${row.dealId}`} className={LINK}>
+                  {row.propertyAddress}
+                </Link>
+                <span className="text-muted-foreground">
+                  {" "}
+                  · {row.roles.join(", ")} · {DEAL_STATUS_WORDS[row.status]}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {alsoOn.more ? <p className="mt-2 text-sm text-muted-foreground">These are the newest {alsoOn.rows.length} they are on.</p> : null}
+        </section>
       ) : null}
     </div>
   );

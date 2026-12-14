@@ -8,6 +8,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { LOG_LIMITS } from "../../../convex/lib/lastContacted";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
+import { featureOn } from "@/lib/feature-readiness";
 import { safeHtml } from "@/lib/safe-html";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,12 +38,19 @@ const SEARCH_WAIT_MS = 300;
 const UNDO_SHOWN_MS = 10_000;
 
 const FILTERS: Record<Filter, { name: string; none: string }> = {
-  all: { name: "Everything", none: "Nothing here yet. Calls you log, notes, and the emails and texts sent from here show here." },
+  // Said with only what can be sent from here now (see nothingYet).
+  all: { name: "Everything", none: "" },
   email: { name: "Emails", none: "No emails yet." },
   sms: { name: "Texts", none: "No texts yet." },
   call: { name: "Calls", none: "No calls yet." },
   note: { name: "Notes", none: "No notes yet." },
 };
+
+/** "Nothing here yet", naming only what can show here: emails once Compose email is on, texts once texting is. */
+function nothingYet(): string {
+  const sent = [featureOn("contactCompose") ? "emails" : null, featureOn("contactTexting") ? "texts" : null].filter(Boolean).join(" and ");
+  return sent ? `Nothing here yet. Calls you log, notes, and the ${sent} sent from here show here.` : "Nothing here yet. Calls you log and notes show here.";
+}
 
 /** What became of an email or text, in words. */
 const STATUSES: Record<string, { words: string; look: string }> = {
@@ -301,11 +309,14 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
                 setLimit(STEP);
               }}
             >
-              {Object.entries(FILTERS).map(([value, { name }]) => (
-                <option key={value} value={value}>
-                  {name}
-                </option>
-              ))}
+              {/* No Texts while no text can be sent or come in. */}
+              {Object.entries(FILTERS)
+                .filter(([value]) => value !== "sms" || featureOn("contactTexting"))
+                .map(([value, { name }]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
             </NativeSelect>
           </div>
         </label>
@@ -336,7 +347,7 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
         <div>
           {shown.rows.length === 0 ? (
             <p role="status" className="max-w-xl text-sm leading-6 text-muted-foreground">
-              {term ? `Nothing here matches “${term}”.` : FILTERS[filter].none}
+              {term ? `Nothing here matches “${term}”.` : filter === "all" ? nothingYet() : FILTERS[filter].none}
             </p>
           ) : (
             <ol ref={list} aria-label="Timeline, newest first" className="divide-y divide-border">

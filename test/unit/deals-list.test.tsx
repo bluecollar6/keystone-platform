@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   person: undefined as unknown,
   theirs: undefined as unknown,
+  /** The deals a person is on as someone other than the client. */
+  alsoOn: { rows: [], more: false } as unknown,
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: state.toast }));
@@ -69,6 +71,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     const name = getFunctionName(ref);
     if (name === "transactions:clientFromAddress") return state.person;
     if (name === "transactions:forContact") return state.theirs;
+    if (name === "dealPeople:forContact") return state.alsoOn;
     if (name === "organizations:getCurrent") return { ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
     if (name === "contacts:pickList") return state.pick;
@@ -83,7 +86,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
-  Object.assign(state, { serve: () => ({ results: [], status: "Exhausted" }), loads: [], asked: [], role: "owner", pick: undefined, failure: null, held: null, calls: [], address: "", person: undefined, theirs: undefined });
+  Object.assign(state, { serve: () => ({ results: [], status: "Exhausted" }), loads: [], asked: [], role: "owner", pick: undefined, failure: null, held: null, calls: [], address: "", person: undefined, theirs: undefined, alsoOn: { rows: [], more: false } });
 });
 
 const deal = (id: string, more: object = {}) => ({
@@ -244,6 +247,35 @@ describe("a person's deals, on their page", () => {
     expect(screen.getByText(/^These are the newest 1\./)).toHaveTextContent("Search for this person in Deals to see the rest.");
     expect(screen.queryByRole("link", { name: "Start a deal" })).toBeNull();
     expect(screen.getByText("Only people who can edit can start a deal.")).toBeInTheDocument();
+  });
+
+  it("lists the deals they are on as someone other than the client, with what they are there", () => {
+    state.theirs = { more: false, deals: [] };
+    state.alsoOn = {
+      more: true,
+      rows: [
+        { dealId: "t2", propertyAddress: "2 A St", status: "pending", roles: ["Lender", "Appraiser"] },
+        { dealId: "t1", propertyAddress: "1 A St", status: "closed", roles: ["Lender"] },
+      ],
+    };
+    render(person());
+    expect(screen.queryByText("No deals with this person yet.")).toBeNull();
+    expect(screen.getByText("Not the client on any deal yet.")).toBeInTheDocument();
+    const list = within(screen.getByRole("list", { name: "Also on these deals" }));
+    const [first, second] = list.getAllByRole("listitem");
+    expect(within(first).getByRole("link", { name: "2 A St" })).toHaveAttribute("href", "/dashboard/transactions/t2");
+    expect(first).toHaveTextContent("Lender, Appraiser · Under contract");
+    expect(second).toHaveTextContent("Lender · Closed");
+    // As many as were listed: the newest, with more not listed.
+    expect(screen.getByText("These are the newest 2 they are on.")).toBeInTheDocument();
+  });
+
+  it("waits for both lists before saying there are none", () => {
+    state.theirs = { more: false, deals: [] };
+    state.alsoOn = undefined;
+    render(person());
+    expect(screen.getByRole("status")).toHaveTextContent("Loading their deals…");
+    expect(screen.queryByText("No deals with this person yet.")).toBeNull();
   });
 });
 

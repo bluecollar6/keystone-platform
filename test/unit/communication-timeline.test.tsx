@@ -14,7 +14,10 @@ const state = vi.hoisted(() => ({
   undoCall: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  /** The switches that are on: as for beta users, neither Compose email nor texting. */
+  on: {} as Record<string, boolean>,
 }));
+vi.mock("@/lib/feature-readiness", () => ({ featureOn: (key: string) => Boolean(state.on[key]) }));
 const keyOf = ({ channel, search, limit }: Partial<Args>) => `${channel ?? "all"}/${search ?? ""}/${limit ?? 20}`;
 vi.mock("@/hooks/use-edit-access", () => ({ useEditAccess: () => state.edit }));
 vi.mock("@/hooks/use-authed-query", () => ({
@@ -50,7 +53,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.resetAllMocks();
-  Object.assign(state, { edit: true, lists: {}, messages: {}, asked: [] });
+  Object.assign(state, { edit: true, lists: {}, messages: {}, asked: [], on: {} });
 });
 
 it("says what each one is, to or from whom, and what became of what was sent", () => {
@@ -239,4 +242,22 @@ it("no date, a nonsense one or one still to come is refused with the reason; a f
   expect(screen.getByLabelText(/^What you talked about/)).toHaveValue("January");
   await press("Save call");
   expect(state.logCall).toHaveBeenCalledTimes(2);
+});
+
+it("names, when there is nothing yet, only what can show here; and offers Texts only while texting is on", () => {
+  give([]);
+  const view = render(ui());
+  const options = () => [...(screen.getByLabelText("Show") as HTMLSelectElement).options].map((option) => option.text);
+  expect(screen.getByText("Nothing here yet. Calls you log and notes show here.")).toBeInTheDocument();
+  expect(options()).toEqual(["Everything", "Emails", "Calls", "Notes"]);
+  state.on = { contactCompose: true };
+  view.rerender(ui());
+  expect(screen.getByText("Nothing here yet. Calls you log, notes, and the emails sent from here show here.")).toBeInTheDocument();
+  state.on = { contactTexting: true };
+  view.rerender(ui());
+  expect(screen.getByText("Nothing here yet. Calls you log, notes, and the texts sent from here show here.")).toBeInTheDocument();
+  expect(options()).toEqual(["Everything", "Emails", "Texts", "Calls", "Notes"]);
+  state.on = { contactCompose: true, contactTexting: true };
+  view.rerender(ui());
+  expect(screen.getByText("Nothing here yet. Calls you log, notes, and the emails and texts sent from here show here.")).toBeInTheDocument();
 });

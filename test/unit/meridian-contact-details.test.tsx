@@ -45,6 +45,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     const name = getFunctionName(ref);
     state.asked.push(name);
     if (name === "transactions:forContact") return { deals: [], more: false };
+    if (name === "dealPeople:forContact") return { rows: [], more: false };
     if (name === "scoring:recentFor") return state.did;
     if (name === "tags:list") return state.tags;
     if (name === "communicationLog:recentNotes") return state.notes;
