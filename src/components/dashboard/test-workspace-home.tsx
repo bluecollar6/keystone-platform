@@ -5,10 +5,13 @@ import { TodayFollowUps } from "@/components/dashboard/today-follow-ups";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, CalendarDays, Check } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
+import { useDealDates } from "@/hooks/use-deal-dates";
+import { localToday, useLocalToday } from "@/hooks/use-local-today";
+import { dayOf } from "@/lib/deal-words";
 import { featureOn } from "@/lib/feature-readiness";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
@@ -33,6 +36,52 @@ export function describeDue(dueDate: number, now: number): { label: string; over
     label: `Due ${new Date(dueDate).toLocaleDateString(undefined, { weekday: "long" })}`,
     overdue: false,
   };
+}
+
+type DealDateRow = ReturnType<typeof useDealDates>["rows"][number];
+/** The deal dates "Due this week" shows; `looking` while they are still being looked through. */
+type DueDealDates = { rows: DealDateRow[]; looking: boolean; more: boolean };
+const NO_DEAL_DATES: DueDealDates = { rows: [], looking: false, more: false };
+/** The most deal dates shown of each stretch (late, and coming): the rest are on the Dates list. */
+const DEAL_DATES_SHOWN = 10;
+/** How hard each stretch looks on its own: a few pages at most, as Today is opened often. */
+const DEAL_DATES_ASK = { wanted: DEAL_DATES_SHOWN, turns: 2 };
+
+/** The deals' dates for "Due this week", from the agent's own today: kept by the day, so a new day looks afresh. */
+function WithDealDates({ children }: { children: (deals: DueDealDates) => React.ReactNode }) {
+  const today = useLocalToday();
+  return (
+    <DealDatesFrom key={today} today={today}>
+      {children}
+    </DealDatesFrom>
+  );
+}
+
+/** Late (before today, latest first) and coming (today through a week on, soonest first): a few of each. */
+function DealDatesFrom({ today, children }: { today: string; children: (deals: DueDealDates) => React.ReactNode }) {
+  const late = useDealDates({ to: dayOf(Date.parse(today) - DAY) }, DEAL_DATES_ASK);
+  const coming = useDealDates({ from: today, to: dayOf(Date.parse(today) + 7 * DAY) }, DEAL_DATES_ASK);
+  const shown = [...late.rows.slice(0, DEAL_DATES_SHOWN), ...coming.rows.slice(0, DEAL_DATES_SHOWN)];
+  const more = [late, coming].some((dates) => dates.more || dates.moreClosings || dates.rows.length > DEAL_DATES_SHOWN);
+  return <>{children({ rows: shown, looking: late.looking || coming.looking, more })}</>;
+}
+
+/** A deal's date in "Due this week": no tick box (it is ticked on the deal), and it leads to its own line there. */
+function DealDateRow({ row, now }: { row: DealDateRow; now: number }) {
+  const [year, month, day] = row.day.split("-").map(Number);
+  const due = describeDue(new Date(year, month - 1, day).getTime(), now);
+  const line = "itemId" in row && row.itemId ? `deal-item-${row.itemId}` : "deal-closing";
+  return (
+    <li className="border-b">
+      <Link href={`/dashboard/transactions/${row.transactionId}#${line}`} className="group flex items-center gap-4 py-5">
+        <CalendarDays className="mx-1 h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+        <span className="block min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium group-hover:text-primary group-hover:underline">{`${row.title} · ${row.propertyAddress}`}</span>
+          <span className={`mt-1 block text-xs ${due.overdue ? "font-medium text-destructive" : "text-muted-foreground"}`}>{due.label}</span>
+        </span>
+      </Link>
+    </li>
+  );
 }
 
 const SHORTCUTS = [
@@ -138,6 +187,81 @@ export function TestWorkspaceHome() {
   const doneCount = steps.filter((step) => step.done).length;
   const nextStep = steps.find((step) => !step.done);
 
+  /** What is due this week: the tasks, and once Deals is on, the deals' late and coming dates among them by day. */
+  const dueList = (deals: DueDealDates) => {
+    const taskRows = (tasks ?? []).map((task) => ({ day: localToday(new Date(task.dueDate as number)), task }));
+    const dealRows = deals.rows.map((row) => ({ day: row.day, row }));
+    // Tasks keep their own order; deal dates go among them by day, after the tasks of the same day.
+    const entries =
+      dealRows.length === 0
+        ? taskRows
+        : [...taskRows, ...dealRows].sort((a, b) => (a.day === b.day ? ("task" in a ? 0 : 1) - ("task" in b ? 0 : 1) : a.day < b.day ? -1 : 1));
+    if (tasks === undefined || (entries.length === 0 && deals.looking)) {
+      return (
+        <p className="border-b py-8 text-sm text-muted-foreground">
+          Loading your tasks…
+        </p>
+      );
+    }
+    if (entries.length === 0) {
+      return (
+        <p className="border-b py-8 text-sm leading-6 text-muted-foreground">
+          Nothing is due in the next seven days.{" "}
+          <Link
+            href="/dashboard/tasks?new=true"
+            className="font-medium text-primary underline-offset-4 hover:underline"
+          >
+            Add a follow-up
+          </Link>{" "}
+          so it shows up here when it matters.
+        </p>
+      );
+    }
+    return (
+      <>
+        <ul>
+          {entries.map((entry) => {
+            if (!("task" in entry)) return <DealDateRow key={entry.row.key} row={entry.row} now={now} />;
+            const { task } = entry;
+            const due = describeDue(task.dueDate as number, now);
+            return (
+              <li
+                key={task._id}
+                className="flex items-center gap-4 border-b py-5"
+              >
+                <Checkbox
+                  aria-label={`Mark done: ${task.title}`}
+                  checked={false}
+                  disabled={!canEdit || finishing === task._id}
+                  onCheckedChange={() => void complete(task)}
+                  className="mx-1"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{task.title}</p>
+                  <p
+                    className={`mt-1 text-xs ${due.overdue ? "font-medium text-destructive" : "text-muted-foreground"}`}
+                  >
+                    {due.label}
+                    {task.priority === "high" ? " · High priority" : ""}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {deals.more ? (
+          <p className="border-b py-4 text-sm text-muted-foreground">
+            More deal dates are on the{" "}
+            <Link href="/dashboard/transactions?view=dates" className="font-medium text-primary underline-offset-4 hover:underline">
+              Dates list
+            </Link>
+            .
+          </p>
+        ) : null}
+      </>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-4xl">
       <header className="border-b pb-8 sm:pb-10">
@@ -242,51 +366,7 @@ export function TestWorkspaceHome() {
             All tasks
           </Link>
         </div>
-        {tasks === undefined ? (
-          <p className="border-b py-8 text-sm text-muted-foreground">
-            Loading your tasks…
-          </p>
-        ) : tasks.length === 0 ? (
-          <p className="border-b py-8 text-sm leading-6 text-muted-foreground">
-            Nothing is due in the next seven days.{" "}
-            <Link
-              href="/dashboard/tasks?new=true"
-              className="font-medium text-primary underline-offset-4 hover:underline"
-            >
-              Add a follow-up
-            </Link>{" "}
-            so it shows up here when it matters.
-          </p>
-        ) : (
-          <ul>
-            {tasks.map((task) => {
-              const due = describeDue(task.dueDate as number, now);
-              return (
-                <li
-                  key={task._id}
-                  className="flex items-center gap-4 border-b py-5"
-                >
-                  <Checkbox
-                    aria-label={`Mark done: ${task.title}`}
-                    checked={false}
-                    disabled={!canEdit || finishing === task._id}
-                    onCheckedChange={() => void complete(task)}
-                    className="mx-1"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{task.title}</p>
-                    <p
-                      className={`mt-1 text-xs ${due.overdue ? "font-medium text-destructive" : "text-muted-foreground"}`}
-                    >
-                      {due.label}
-                      {task.priority === "high" ? " · High priority" : ""}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        {featureOn("transactions") ? <WithDealDates>{dueList}</WithDealDates> : dueList(NO_DEAL_DATES)}
       </section>
 
       <section aria-labelledby="properties-heading" className="mt-10 sm:mt-14">

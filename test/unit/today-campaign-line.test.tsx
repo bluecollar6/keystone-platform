@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: state.role === "owner" ? "owner" : "someone" } }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
+// Today asks for the deals' dates once Deals is switched on: none here, so switching it on changes nothing in these tests.
+vi.mock("@/hooks/use-deal-dates", () => ({ useDealDates: () => ({ rows: [], looking: false, more: false, moreClosings: false }) }));
 vi.mock("@/lib/feature-readiness", async (importOriginal) => {
   const real = await importOriginal<typeof Readiness>();
   return {
