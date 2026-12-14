@@ -22,16 +22,27 @@ export default function TemplateEditPage({
 }) {
   const { id } = use(params);
   const { campaign, made } = use(searchParams);
-  const templateNow = useAuthedQuery(api.templates.get, { id: id as Id<"emailTemplates"> }) as SavedTemplate | null | undefined;
-  const accessNow = useTemplateAccess();
   // While another workspace is open in another tab, what the server says is about that one: the page holds still as
-  // its own workspace last had it, and nothing of that one is kept, so coming back never reads it as deleted.
+  // its own workspace last had it, and the template is not asked for meanwhile. Back again it is asked afresh, so its
+  // first answer can only be this workspace's; until it comes the page holds on, so it never reads as deleted.
+  // Not covered: the other workspace's "not found" arriving just BEFORE the page learns the workspace changed. Then
+  // only the words are wrong while it lasts (deleted, where it is another workspace), as nothing can be saved during
+  // the hold and it is asked afresh on coming back. Convex brings both answers in one step, so it is not expected.
   const { elsewhere, openedIn } = useAnotherWorkspaceOpen(id);
+  const templateNow = useAuthedQuery(api.templates.get, elsewhere ? "skip" : { id: id as Id<"emailTemplates"> }) as
+    | SavedTemplate
+    | null
+    | undefined;
+  const accessNow = useTemplateAccess();
+  const [wasAway, setWasAway] = useState(false);
+  if (elsewhere && !wasAway) setWasAway(true);
+  if (!elsewhere && wasAway && templateNow !== undefined) setWasAway(false);
+  const held = elsewhere || (wasAway && templateNow === undefined);
   // Once open, the form stays while the sign-in is being checked again: what is typed in it is not saved yet.
   const [known, setKnown] = useState({ id, template: templateNow, access: accessNow });
   const before = known.id === id ? known : undefined;
-  const template = templateNow === undefined || (elsewhere && before) ? before?.template : templateNow;
-  const access = elsewhere && before ? before.access : (accessNow ?? before?.access);
+  const template = templateNow === undefined || (held && before) ? before?.template : templateNow;
+  const access = held && before ? before.access : (accessNow ?? before?.access);
   if (known.id !== id || !sameTemplate(known.template, template) || known.access !== access) setKnown({ id, template, access });
 
   if (template === undefined || access === undefined) {
@@ -50,7 +61,7 @@ export default function TemplateEditPage({
       canEdit={access}
       from={campaignFrom(campaign)}
       made={made === "1"}
-      elsewhere={elsewhere}
+      elsewhere={held}
       workspace={openedIn}
     />
   );

@@ -9,7 +9,6 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { OTHER_WORKSPACE, isOtherWorkspace } from "../../../convex/lib/otherWorkspace";
 import { templateProblem, templateVersion, usedInWords, type TemplateField } from "../../../convex/lib/templateText";
 import { RichTextEditor } from "@/components/shared/rich-text-editor";
 import { Button } from "@/components/ui/button";
@@ -214,7 +213,8 @@ export function TemplateForm({
         setNext(from ?? ownPage(id));
       }
     } catch (cause) {
-      setError(isOtherWorkspace(cause) ? OTHER_WORKSPACE : serverMessage(cause, "The template could not be saved. Try again."));
+      // Another workspace open now is said in the server's own words, which survive on a live server.
+      setError(serverMessage(cause, "The template could not be saved. Try again."));
     } finally {
       working.current = false;
       setSaving(false);
@@ -372,7 +372,7 @@ export function TemplateForm({
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={busy || elsewhere} aria-describedby={elsewhere ? "template-elsewhere" : undefined}>
-          {busy ? (doing === "update" ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : gone ? "Save as a new template" : "Create template"}
+          {busy && !elsewhere ? (doing === "update" ? "Saving…" : "Creating…") : editing ? (savedElsewhere && changed ? "Save mine over it" : "Save template") : gone ? "Save as a new template" : "Create template"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
           {busy ? "" : changed ? "Not saved yet." : editing && !error ? "Saved." : ""}

@@ -34,6 +34,12 @@ const state = vi.hoisted(() => ({
   asked: [] as Array<{ name: string; args: unknown }>,
   /** The workspace the server answers for now. */
   org: "o1",
+  /** Every query asked while another workspace was open, and whether it was skipped. */
+  during: [] as Array<{ name: string; skipped: boolean }>,
+  /** Going away: the other workspace's answers come in before the workspace is said to have changed. */
+  early: false,
+  /** Coming back: the workspace is said to be this one again before the other answers have come. */
+  backPending: false,
   push: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -58,11 +64,17 @@ vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args?: unknown) => {
     const name = getFunctionName(ref);
     state.asked.push({ name, args });
+    if (state.org !== "o1") state.during.push({ name, skipped: args === "skip" });
     if (state.rechecking || args === "skip") return undefined;
     if (name === "organizations:getCurrent") return { _id: state.org, ownerId: "someone else" };
     if (name === "users:getCurrent") return { role: state.role };
-    // Another workspace: this template is not in it, and it has its own templates and its own agent.
-    if (state.org !== "o1") {
+    // Back, with the server's answers not all in yet: one asked again afresh (skipped all the while it was away) is
+    // still loading; one that went on being asked still holds the other workspace's answer.
+    const afresh = state.during.some((one) => one.name === name) && state.during.every((one) => one.name !== name || one.skipped);
+    if (state.backPending && afresh) return undefined;
+    // Another workspace: this template is not in it, and it has its own templates and its own agent. `early`: its
+    // answers come in before the workspace's own does.
+    if (state.org !== "o1" || state.early || state.backPending) {
       if (name === "templates:list") return { templates: [{ _id: "tb", usedIn: ["Their drip"] }], full: false, more: false, usedInComplete: true };
       if (name === "templates:previewAgent") return { agentName: "Tess Theirs", agentPhone: "555-0199", agentEmail: "tess@their.test", companyName: "Their Co" };
       return null;
@@ -101,6 +113,9 @@ afterEach(() => {
   state.agent = {};
   state.asked = [];
   state.org = "o1";
+  state.during = [];
+  state.early = false;
+  state.backPending = false;
 });
 
 const body = () => screen.getByRole("textbox", { name: "Email" });
@@ -695,6 +710,9 @@ describe("a template while another workspace is open in another tab", () => {
   const UNTYPED =
     "Another workspace is open now, so nothing can be saved here. In the tab where you changed workspace, go back to the one you opened this in: it all comes on again by itself.";
   const template = { _id: "t1", name: "Open house", subject: "Hi {{firstName}}", body: "<p>Call {{agentName}} at {{companyName}}</p>" };
+  /** Typed in while it is open: the preview signs it with whichever agent it holds. */
+  const MINE = "<p>Mine. Call {{agentName}} at {{companyName}}</p>";
+  const MINE_SEEN = "Mine. Call Sam Agent at Sam & Co";
   const params = Promise.resolve({ id: "t1" });
   const page = () => <TemplateEditPage params={params} searchParams={fromNowhere} />;
   const openIt = async () => {
@@ -707,15 +725,16 @@ describe("a template while another workspace is open in another tab", () => {
 
   it("the page holds still as its own workspace had it: nothing of the other one shows, nothing can be saved, and back again it can", async () => {
     const { again } = await openIt();
-    fireEvent.change(body(), { target: { value: "<p>Mine</p>" } });
+    fireEvent.change(body(), { target: { value: MINE } });
     state.org = "o2";
     await again();
     expect(screen.getByText(TYPED)).toHaveAttribute("role", "status");
     expect(screen.queryByText(/deleted/)).toBeNull();
-    expect(body()).toHaveValue("<p>Mine</p>");
+    expect(body()).toHaveValue(MINE);
     // This workspace's campaigns and agent, not the other one's; neither is asked for meanwhile.
     expect(screen.getByText(/Used in the campaign "Buyer drip"/)).toBeInTheDocument();
     expect(screen.queryByText(/Their drip|Tess Theirs|Their Co/)).toBeNull();
+    expect(document.body.textContent).toContain(MINE_SEEN);
     const last = (name: string) => state.asked.filter((one) => one.name === name).at(-1)?.args;
     expect([last("templates:list"), last("templates:previewAgent")]).toEqual(["skip", "skip"]);
     const save = screen.getByRole("button", { name: "Save template" });
@@ -727,7 +746,7 @@ describe("a template while another workspace is open in another tab", () => {
     await again();
     expect(screen.queryByText(TYPED)).toBeNull();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save template" })));
-    expect(state.calls).toEqual([{ name: "templates:update", args: expect.objectContaining({ id: "t1", body: "<p>Mine</p>" }) }]);
+    expect(state.calls).toEqual([{ name: "templates:update", args: expect.objectContaining({ id: "t1", body: MINE }) }]);
   });
 
   it("with nothing typed it says another workspace is open, not that it may have been deleted; coming back, it never reads as deleted while it loads", async () => {
@@ -761,16 +780,68 @@ describe("a template while another workspace is open in another tab", () => {
     expect(state.push).not.toHaveBeenCalled();
   });
 
-  it("the preview without the hold reads exactly as it always has", () => {
-    const shown = (held?: boolean) => {
-      const { container, unmount } = render(<TemplatePreview subject="Hi {{firstName}}" body="<p>Call {{agentName}}</p>" live {...(held === undefined ? {} : { held })} />);
-      const html = container.innerHTML;
+  it("the preview without the hold asks for the agent and signs with them, as it always has", () => {
+    for (const held of [undefined, false]) {
+      state.asked = [];
+      const { container, unmount } = render(
+        <TemplatePreview subject="Hi {{firstName}}" body="<p>Call {{agentName}} at {{companyName}}</p>" live {...(held === undefined ? {} : { held })} />,
+      );
+      expect(state.asked.filter((one) => one.name === "templates:previewAgent").map((one) => one.args)).toEqual([{}]);
+      expect(container.textContent).toContain("Call Sam Agent at Sam & Co");
       unmount();
-      return html;
-    };
-    const before = shown();
-    expect(before).toContain("Sam Agent");
-    expect(shown(false)).toBe(before);
+    }
+  });
+
+  it("coming back, the workspace answering before the template does: it holds on until the template's own answer, so nothing of the other one shows and nothing is made", async () => {
+    const { again } = await openIt();
+    fireEvent.change(body(), { target: { value: MINE } });
+    state.org = "o2";
+    await again();
+    Object.assign(state, { org: "o1", backPending: true });
+    await again();
+    expect(screen.queryByText(/deleted/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save as a new template" })).toBeNull();
+    expect(screen.queryByText(/Their drip|Tess Theirs|Their Co/)).toBeNull();
+    expect(document.body.textContent).toContain(MINE_SEEN);
+    await act(async () => void fireEvent.submit(body().closest("form")!));
+    expect(state.calls).toEqual([]);
+    state.backPending = false;
+    await again();
+    expect(screen.getByRole("button", { name: "Save template" })).toBeEnabled();
+    expect(body()).toHaveValue(MINE);
+    expect(screen.getByText(/Used in the campaign "Buyer drip"/)).toBeInTheDocument();
+  });
+
+  it("going away, the template answering before the workspace does: only the words may be wrong meanwhile; nothing can be made, and back again it is all there", async () => {
+    const { again } = await openIt();
+    state.early = true;
+    await again();
+    Object.assign(state, { org: "o2", early: false });
+    await again();
+    // With nothing typed, the other workspace's "not found" may show the "not here" words with no form at all.
+    const asNew = screen.queryByRole("button", { name: "Save as a new template" });
+    if (asNew) expect(asNew).toBeDisabled();
+    const form = document.querySelector("form");
+    if (form) await act(async () => void fireEvent.submit(form));
+    expect(state.calls).toEqual([]);
+    state.org = "o1";
+    await again();
+    expect(screen.queryByText(/deleted/)).toBeNull();
+    expect(screen.getByLabelText("Name")).toHaveValue("Open house");
+    expect(screen.getByRole("button", { name: "Save template" })).toBeEnabled();
+  });
+
+  it("one just made, its page not come yet, when another workspace opens: the button does not say Creating all the while", async () => {
+    const view = await renderNew();
+    fill("Welcome", "Hi", "<p>Hello</p>");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Create template" })));
+    expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
+    state.org = "o2";
+    await act(async () => view.rerender(<NewTemplatePage searchParams={fromNowhere} />));
+    expect(screen.queryByRole("button", { name: "Creating…" })).toBeNull();
+    const button = screen.getByRole("button", { name: /template/ });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(/^Another workspace is open now/);
   });
 });
 
