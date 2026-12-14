@@ -92,8 +92,11 @@ export function DealPeople({ dealId, canEdit, onUnsaved }: { dealId: Id<"transac
   const [open, setOpen] = useState<"new" | Person | null>(null);
   const [asking, setAsking] = useState<Person | null>(null);
   const [removing, setRemoving] = useState(false);
-  /** Someone removed elsewhere while their form was open here, with what was typed into it. */
-  const [gone, setGone] = useState<{ person: Person; words: string } | null>(null);
+  /**
+   * A form that went while open here, with what was typed into it: its person removed elsewhere ("removed"), or the
+   * right to edit this deal gone ("rights"; `person` null for a new one).
+   */
+  const [gone, setGone] = useState<{ why: "removed" | "rights"; person: Person | null; words: string } | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
 
   // Each form's typed words, kept here too: a form whose person is removed elsewhere goes, and its words with it.
@@ -114,10 +117,22 @@ export function DealPeople({ dealId, canEdit, onUnsaved }: { dealId: Id<"transac
   useEffect(() => {
     if (!changing || people === undefined || people.some((person) => person._id === changing._id)) return;
     const part = `people-${changing._id}`;
-    setGone({ person: changing, words: typed.current[part] ?? "" });
+    setGone({ why: "removed", person: changing, words: typed.current[part] ?? "" });
     report(part, `Changes to ${changing.name}`, "", false);
     setOpen(null);
   }, [changing, people, report]);
+
+  // The right to edit this deal went: a question to remove someone goes, and an open form goes, for good, its words
+  // said in the note when there are any.
+  if (!canEdit && asking !== null) setAsking(null);
+  useEffect(() => {
+    if (canEdit || open === null) return;
+    const part = open === "new" ? "people-new" : `people-${open._id}`;
+    const words = typed.current[part] ?? "";
+    report(part, open === "new" ? "New person" : `Changes to ${open.name}`, "", false);
+    if (words) setGone({ why: "rights", person: open === "new" ? null : open, words });
+    setOpen(null);
+  }, [canEdit, open, report]);
 
   /** The next thing done here: the note about someone removed elsewhere has been read. */
   const next = (then: () => void) => {
@@ -227,10 +242,21 @@ export function DealPeople({ dealId, canEdit, onUnsaved }: { dealId: Id<"transac
       {gone ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-sm">
           <p className="min-w-0 break-words">
-            {gone.person.name} ({personRoleText(gone.person)}) was removed from this deal somewhere else while you were changing them.
-            {gone.words ? ` You typed: ${gone.words.split("\n").join("; ")}.` : ""} To keep them, add them again.
+            {gone.why === "removed" && gone.person
+              ? `${gone.person.name} (${personRoleText(gone.person)}) was removed from this deal somewhere else while you were changing them.`
+              : gone.person
+                ? `You can no longer change people on this deal, so your changes to ${gone.person.name} (${personRoleText(gone.person)}) were not saved.`
+                : "You can no longer change people on this deal, so the new person was not added."}
+            {gone.words ? ` You typed: ${gone.words.split("\n").join("; ")}.` : ""}
+            {gone.why === "removed" ? " To keep them, add them again." : ""}
           </p>
-          <Button type="button" variant="outline" size="sm" aria-label={`Close the note about ${gone.person.name}`} onClick={() => setGone(null)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={gone.person ? `Close the note about ${gone.person.name}` : "Close the note about the new person"}
+            onClick={() => setGone(null)}
+          >
             Close
           </Button>
         </div>

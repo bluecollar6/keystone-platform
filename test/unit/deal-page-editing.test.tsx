@@ -1957,7 +1957,9 @@ describe("who is looking", () => {
     expect(screen.getByText("You can look at this deal. Only people who can edit can change it.")).toBeInTheDocument();
     for (const name of [/Documents/, /Notes/, /Timeline/, /Checklist/]) {
       tab(name);
-      expect(screen.queryAllByRole("button")).toEqual([]);
+      // Only what opens a document's history and the removed documents, to read: nothing that changes anything.
+      const buttons = screen.queryAllByRole("button").map((button) => [button.getAttribute("aria-label") ?? button.textContent, button.hasAttribute("aria-expanded")]);
+      expect(buttons).toEqual(/Documents/.test(String(name)) ? [["History: Contract", true], ["Removed documents", true]] : []);
     }
     expect(screen.getByText("Order survey")).toBeInTheDocument();
     expect(screen.getByText("Jan 5, 2027")).toBeInTheDocument();
@@ -2110,5 +2112,26 @@ describe("what the 20th walk met", () => {
         "7 open dates will move 2 days earlier: “Order survey” (Jan 5, 2027 to Jan 3, 2027), “Later 1” (Feb 1, 2027 to Jan 30, 2027), “Later 2” (Feb 2, 2027 to Jan 31, 2027), “Later 3” (Feb 3, 2027 to Feb 1, 2027), “Later 4” (Feb 4, 2027 to Feb 2, 2027), and 2 more.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("the Move open dates question, when the deal or the right to edit it changes", () => {
+  it("goes when the deal is no longer open", async () => {
+    const change = await open();
+    click("Move open dates");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await change({ ...base(), status: "closed" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("goes when the right to edit goes, and does not come back with it", async () => {
+    const change = await open();
+    click("Move open dates");
+    state.role = "assistant";
+    await change(base());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    state.role = "owner";
+    await change(base());
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

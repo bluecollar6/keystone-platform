@@ -127,6 +127,8 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   // The note about moved dates is about the dates as moved: a date changed, a line ticked, added or removed since, or a
   // deal no longer open, and it goes, with its Undo, which would move something else than was moved.
   if (moved && (!open || !moved.lines.includes(linesOf(items, 0)))) setMoved(null);
+  // The question to move them goes, for good, with the right to change this deal, or once it is no longer open.
+  if (moving && (!open || !access)) setMoving(null);
   const before = deal.closingDate;
   /** Offers to move the other open dates when the closing date moved. */
   const offerMove = (from: number | undefined, to: number | undefined) => {

@@ -365,3 +365,51 @@ describe("people on a deal", () => {
     expect(report).toHaveBeenLastCalledWith("people-new", "New person", "", false);
   });
 });
+
+describe("people on a deal, when the right to edit it goes", () => {
+  const rights = (view: ReturnType<typeof show>, canEdit: boolean) =>
+    view.rerender(<DealPeople dealId={"t1" as never} canEdit={canEdit} onUnsaved={report} />);
+
+  it("a person's changes being typed: the form goes, the card says so with what was typed, nothing waits, and it does not come back", () => {
+    const view = show();
+    click("Change Jo Smith");
+    set("Name", "Jo Smith-Jones");
+    rights(view, false);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You can no longer change people on this deal, so your changes to Jo Smith (Lender) were not saved. You typed: Name: Jo Smith-Jones.",
+    );
+    expect(report).toHaveBeenLastCalledWith("people-p1", "Changes to Jo Smith", "", false);
+    expect(screen.getByText("Only someone who can edit this deal can add or change people.")).toBeInTheDocument();
+    rights(view, true);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.getByRole("button", { name: "Change Jo Smith" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a person" })).toBeInTheDocument();
+    expect(screen.queryByText(/Save or cancel the form above/)).toBeNull();
+  });
+
+  it("a new person being typed: the same, said as a person not added", () => {
+    const view = show();
+    click("Add a person");
+    set("Name", "Al Two");
+    rights(view, false);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(/^You can no longer change people on this deal, so the new person was not added\. You typed: Name: Al Two/);
+    expect(report).toHaveBeenLastCalledWith("people-new", "New person", "", false);
+    rights(view, true);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+  });
+
+  it("a form with nothing typed just goes, with no note; and an open question to remove someone goes too", () => {
+    const view = show();
+    click("Change Jo Smith");
+    rights(view, false);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    rights(view, true);
+    click("Remove Al Price");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    rights(view, false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
