@@ -110,6 +110,13 @@ const SHORTCUTS = [
   },
 ];
 
+/** Shown with the others only while Deals is switched on. */
+const DEALS_SHORTCUT = {
+  href: "/dashboard/transactions",
+  title: "Deals",
+  description: "Each sale under contract: its checklist, dates, documents and the people on it.",
+};
+
 /**
  * The home screen: what needs doing first, then the ways into the workspace.
  * Tasks shown are the unfinished ones that are overdue or due within a week.
@@ -134,6 +141,7 @@ export function TestWorkspaceHome() {
     | undefined;
   const [now] = useState(() => Date.now());
   const [finishing, setFinishing] = useState<Id<"tasks"> | null>(null);
+  const shortcuts = featureOn("transactions") ? [...SHORTCUTS, DEALS_SHORTCUT] : SHORTCUTS;
 
   async function complete(task: Doc<"tasks">) {
     setFinishing(task._id);
@@ -286,6 +294,25 @@ export function TestWorkspaceHome() {
         )}
       </header>
 
+      {/* A13: showings and open houses to get back to; shown only when there are some. Just above what is due. */}
+      <TodayFollowUps />
+
+      {/* What is due comes before the first-run steps. */}
+      <section aria-labelledby="due-heading" className="mt-10 sm:mt-14">
+        <div className="flex items-baseline justify-between gap-4 border-b pb-4">
+          <h2 id="due-heading" className="text-xl">
+            Due this week
+          </h2>
+          <Link
+            href="/dashboard/tasks"
+            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+          >
+            All tasks
+          </Link>
+        </div>
+        {featureOn("transactions") ? <WithDealDates>{dueList}</WithDealDates> : dueList(NO_DEAL_DATES)}
+      </section>
+
       {setupLoaded && nextStep && (
         <section className="mt-10 sm:mt-14" aria-labelledby="setup-heading">
           <div className="flex items-baseline justify-between gap-4">
@@ -356,24 +383,6 @@ export function TestWorkspaceHome() {
         </section>
       )}
 
-      {/* A13: showings and open houses to get back to; shown only when there are some. */}
-      <TodayFollowUps />
-
-      <section aria-labelledby="due-heading" className="mt-10 sm:mt-14">
-        <div className="flex items-baseline justify-between gap-4 border-b pb-4">
-          <h2 id="due-heading" className="text-xl">
-            Due this week
-          </h2>
-          <Link
-            href="/dashboard/tasks"
-            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-          >
-            All tasks
-          </Link>
-        </div>
-        {featureOn("transactions") ? <WithDealDates>{dueList}</WithDealDates> : dueList(NO_DEAL_DATES)}
-      </section>
-
       <section aria-labelledby="properties-heading" className="mt-10 sm:mt-14">
         <div className="flex items-baseline justify-between gap-4 border-b pb-4">
           <h2 id="properties-heading" className="text-xl">
@@ -436,8 +445,9 @@ export function TestWorkspaceHome() {
           Your workspace
         </h2>
         <div className="grid sm:grid-cols-2 sm:gap-x-12">
-          {SHORTCUTS.map((item) => (
-            <div key={item.href} className="border-b">
+          {shortcuts.map((item, index) => (
+            // An odd last card takes the whole row, so two columns never end with a gap beside it.
+            <div key={item.href} className={index === shortcuts.length - 1 && shortcuts.length % 2 === 1 ? "border-b sm:col-span-2" : "border-b"}>
             <Link
               href={item.href}
               className="group -mx-3 flex h-full items-start justify-between gap-5 rounded-lg px-3 py-6 transition-colors hover:bg-accent/60"
