@@ -582,6 +582,17 @@ describe("a new campaign", () => {
     }
   });
 
+  it("with no template yet, a refused Make goes to the line that says why Add an email is off", async () => {
+    state.templates = [];
+    render(<NewCampaignPage />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Buyers" } });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Make campaign" })));
+    expect(screen.getByText("Not made: the campaign needs at least one email.")).toHaveAttribute("role", "status");
+    // The button is off, so focus cannot go there: it goes to why, which says what to do.
+    expect(document.getElementById("campaign-add-reason")).toHaveFocus();
+    expect(state.calls).toEqual([]);
+  });
+
   it("a refused Make says beside the button why nothing was made, and goes to the first box to fix", async () => {
     const scrolled = vi.fn();
     const before = Element.prototype.scrollIntoView;
@@ -772,6 +783,38 @@ describe("a campaign's page", () => {
     expect(state.toast.success).toHaveBeenCalledWith("Turned off. Nobody is emailed until you turn it back on.");
   });
 
+  it("after a save, nothing says it was not saved until Save is pressed again", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    await renderCampaign();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+    await click("Save campaign");
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    await click("Add an email");
+    // A new email with nothing chosen yet is not a refused save.
+    expect(screen.queryByText(/^Not saved:/)).toBeNull();
+    expect(screen.getByLabelText("Template for email 3")).not.toHaveAttribute("aria-invalid");
+    await click("Save campaign");
+    expect(screen.getByText("Not saved: the campaign needs a template for email 3.")).toHaveAttribute("role", "status");
+    expect(state.calls).toHaveLength(1);
+  });
+
+  it("a campaign with more emails than it may have says how many it may have, and goes to why", async () => {
+    state.campaign = {
+      ...campaign,
+      steps: Array.from({ length: 21 }, (_, at) => ({ delayDays: at === 0 ? 0 : 1, templateId: "t1", channel: "email" })),
+    };
+    state.templates = templates;
+    state.people = nobody;
+    await renderCampaign();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+    await click("Save campaign");
+    expect(screen.getByText("Not saved: the campaign needs 20 emails or fewer.")).toHaveAttribute("role", "status");
+    expect(document.getElementById("campaign-add-reason")).toHaveFocus();
+    expect(state.calls).toEqual([]);
+  });
+
   it("a save says which saved version it was made on; the server's refusal of an older one is shown", async () => {
     state.campaign = campaign;
     state.templates = templates;
@@ -895,8 +938,12 @@ describe("a campaign's page", () => {
     expect(screen.getByText("Only people who can edit can change campaigns.")).toBeInTheDocument();
     expect(screen.getByText("Email 2: Market update")).toBeInTheDocument();
     expect(screen.getByText("3 days after the email before it, in the morning")).toBeInTheDocument();
-    // They can read each email, and nothing else.
-    expect(screen.queryAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Read it: email 1", "Read it: email 2"]);
+    // They can go down to the people and read each email, and nothing else.
+    expect(screen.queryAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([
+      "People in this campaign",
+      "Read it: email 1",
+      "Read it: email 2",
+    ]);
     expect(screen.queryByRole("link", { name: /^(Edit|Add people)/ })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
@@ -1327,7 +1374,9 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     expect(dialog).toHaveTextContent(
       "1 person who had finished would start getting emails again. That count is from when you pressed Save. If more have finished since, you are asked again.",
     );
-    expect(dialog).not.toHaveTextContent("part-way");
+    // Only the people coming back: nothing about anyone in it waiting for their next email, as no email moves.
+    expect(dialog).not.toHaveTextContent("waiting for their next email");
+    expect(dialog).not.toHaveTextContent(/people are in it|person is in it|may be in it/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(state.calls).toHaveLength(2));
     expect(state.calls[1].args).toMatchObject({ peopleShown: { moved: 0, returning: 1, more: false } });
@@ -1688,20 +1737,36 @@ describe("a campaign's people", () => {
     expect(says({ state: "finished", emailNumber: 5, unconfirmed: [1, 2, 4] })).toBe("Finished. Emails 1, 2 and 4 could not be confirmed as sent");
   });
 
-  it("near the top, a link goes down to the people, with how many are in it", async () => {
-    state.campaign = campaign;
-    state.templates = templates;
-    state.people = people;
-    const view = await renderCampaign();
-    // In it: running or paused, as the question before a save counts them.
-    const link = screen.getByRole("link", { name: "People in this campaign (3)" });
-    expect(link).toHaveAttribute("href", "#campaign-people");
-    expect(document.getElementById("campaign-people")).not.toBeNull();
-    // Before the emails, so a phone reaches it without scrolling past them.
-    expect(link.compareDocumentPosition(screen.getByLabelText("Template for email 1")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    state.people = { ...people, complete: false };
-    await act(async () => view.rerender(<CampaignPage params={params} />));
-    expect(screen.getByRole("link", { name: "People in this campaign (more than 3)" })).toBeInTheDocument();
+  it("near the top, a button goes down to the people, with as many as the list says are in it", async () => {
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      state.campaign = campaign;
+      state.templates = templates;
+      state.people = people;
+      const view = await renderCampaign();
+      // In it: running or paused.
+      const go = screen.getByRole("button", { name: "People in this campaign (3)" });
+      // Not a "#" link, which would leave an entry of this page behind Back.
+      expect(screen.queryByRole("link", { name: /^People in this campaign/ })).toBeNull();
+      // Before the emails, so a phone reaches it without scrolling past them.
+      expect(go.compareDocumentPosition(screen.getByLabelText("Template for email 1")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(go);
+      const heading = screen.getByRole("heading", { name: "People in this campaign" });
+      expect(scrolled.mock.contexts.at(-1)).toBe(heading);
+      expect(heading).toHaveFocus();
+      // Someone unsubscribed whose record still runs is counted as the list counts them: unsubscribed, not in it.
+      state.people = { ...people, rows: people.rows.map((one) => (one._id === "e2" ? { ...one, problem: "unsubscribed" } : one)), waiting: {} };
+      await act(async () => view.rerender(<CampaignPage params={params} />));
+      expect(screen.getByRole("button", { name: "People in this campaign (2)" })).toBeInTheDocument();
+      expect(screen.getByText(/^2 in it \(1 paused\) · .*1 unsubscribed/)).toBeInTheDocument();
+      state.people = { ...people, complete: false, more: true };
+      await act(async () => view.rerender(<CampaignPage params={params} />));
+      expect(screen.getByRole("button", { name: "People in this campaign (more than 3)" })).toBeInTheDocument();
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
   });
 
   it("in a campaign that is off, the counts say who is in it, not who is getting the emails", async () => {

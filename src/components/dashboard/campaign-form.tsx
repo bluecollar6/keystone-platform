@@ -67,6 +67,8 @@ type Copy = { name: string; rows: Row[] };
 const LIST = "/dashboard/campaigns";
 /** The Add an email button, the box to go to when a campaign has no emails. */
 const ADD_EMAIL = "campaign-add-email";
+/** The line saying why Add an email is off, the place to go instead while it is. */
+const ADD_REASON = "campaign-add-reason";
 /** Under the wait of an email after the first, when it is not a whole number of days from 1 to 365. */
 const LATER_WAIT = `Type a wait of 1 to ${CAMPAIGN_LIMITS.delayDays} days: every email after the first waits at least a day.`;
 /** "X", "X and Y", "X, Y and Z". */
@@ -381,7 +383,7 @@ export function CampaignForm({
   const needs: Array<{ box: string; words: string }> = [
     ...(nameProblem ? [{ box: "campaign-name", words: form.name.trim() ? "a shorter name" : "a name" }] : []),
     ...(countProblem && form.rows.length === 0 ? [{ box: ADD_EMAIL, words: "at least one email" }] : []),
-    ...(countProblem && form.rows.length > CAMPAIGN_LIMITS.steps ? [{ box: ADD_EMAIL, words: `at most ${CAMPAIGN_LIMITS.steps} emails` }] : []),
+    ...(countProblem && form.rows.length > CAMPAIGN_LIMITS.steps ? [{ box: ADD_EMAIL, words: `${CAMPAIGN_LIMITS.steps} emails or fewer` }] : []),
     ...form.rows.flatMap((row, at) => [
       ...(templateProblemOf(row) ? [{ box: `campaign-template-${row.key}`, words: `a template for email ${at + 1}` }] : []),
       ...(waitProblemOf(row, at) ? [{ box: `campaign-wait-${row.key}`, words: `a wait of ${at === 0 ? 0 : 1} to ${CAMPAIGN_LIMITS.delayDays} days for email ${at + 1}` }] : []),
@@ -468,7 +470,9 @@ export function CampaignForm({
     if (busy || holding || elsewhere) return;
     if (anyProblem) {
       // Refused here: to the first box to fix, brought into view; why is said beside the button and under the box.
-      const first = needs.length ? document.getElementById(needs[0].box) : null;
+      // Add an email switched off cannot take focus: its line saying why does, as that says what to do.
+      const box = needs[0]?.box === ADD_EMAIL && addReason ? ADD_REASON : needs[0]?.box;
+      const first = box ? document.getElementById(box) : null;
       first?.focus({ preventScroll: true });
       first?.scrollIntoView?.({ block: "center" });
       return;
@@ -506,6 +510,8 @@ export function CampaignForm({
           ...(told ? { peopleShown: { moved: told.moved ? told.people : 0, returning: told.returning, more: told.more } } : {}),
         });
         more = settle(sent);
+        // Saved: what is said about a refused save waits for the next press of Save.
+        setTried(false);
         setSaved({ rewaited });
         toast.success(more ? `Campaign saved. ${since}` : "Campaign saved");
       } else {
@@ -519,6 +525,7 @@ export function CampaignForm({
         }
         const id = await answer;
         more = settle(sent);
+        setTried(false);
         setUnsure(false);
         setMadeId(id);
         toast.success(more ? `Campaign made. ${since}` : "Campaign made. Next: add people, then turn it on.");
@@ -760,14 +767,14 @@ export function CampaignForm({
             type="button"
             variant="outline"
             disabled={templates === undefined || Boolean(addReason)}
-            aria-describedby={addReason ? "campaign-add-reason" : undefined}
+            aria-describedby={addReason ? ADD_REASON : undefined}
             onClick={addRow}
           >
             <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             Add an email
           </Button>
           {addReason ? (
-            <p id="campaign-add-reason" className="text-xs text-muted-foreground">
+            <p id={ADD_REASON} tabIndex={-1} className="text-xs text-muted-foreground focus:outline-none">
               {addReason}
             </p>
           ) : null}

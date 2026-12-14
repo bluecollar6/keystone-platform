@@ -103,12 +103,28 @@ function standsAt(row: PersonRow, campaignOn: boolean): string {
  * unsubscribed counts as that at once, someone with no address (say) as waiting, and while nothing can be sent nobody
  * is getting anything. That takes each person's row, so past the rows there are they are only said to be in it.
  */
-export function countLine(people: People, sending: boolean): string {
+/** Records still running or paused whose person has unsubscribed since: the list counts them as unsubscribed. */
+function leavers(people: People) {
   const exact = !people.more;
-  const open = exact ? people.rows.filter((row) => row.state === "in" && !row.unsettled) : [];
-  const leaving = open.filter((row) => row.problem === "unsubscribed").length;
-  // Paused and unsubscribed since: unsubscribed is what they are.
-  const leavingPaused = exact ? people.rows.filter((row) => row.state === "paused" && !row.unsettled && row.problem === "unsubscribed").length : 0;
+  const settled = (state: PersonState) => (exact ? people.rows.filter((row) => row.state === state && !row.unsettled) : []);
+  const open = settled("in");
+  return {
+    exact,
+    open,
+    leaving: open.filter((row) => row.problem === "unsubscribed").length,
+    // Paused and unsubscribed since: unsubscribed is what they are.
+    leavingPaused: settled("paused").filter((row) => row.problem === "unsubscribed").length,
+  };
+}
+
+/** How many the list says are in it (running or paused, less anyone unsubscribed since), and whether that is "more than". */
+export function inItCount(people: People): { people: number; more: boolean } {
+  const { leaving, leavingPaused } = leavers(people);
+  return { people: people.counts.in + people.counts.paused - leaving - leavingPaused, more: !people.complete };
+}
+
+export function countLine(people: People, sending: boolean): string {
+  const { exact, open, leaving, leavingPaused } = leavers(people);
   const stuck = sending ? open.filter((row) => row.problem && row.problem !== "unsubscribed" && !WORKSPACE_PROBLEMS.has(row.problem)).length : 0;
   const { counts } = people;
   const paused = counts.paused - leavingPaused;
@@ -180,7 +196,8 @@ export function CampaignPeople({
 
   return (
     <section aria-labelledby="campaign-people" className="space-y-4">
-      <h2 id="campaign-people" className="font-display text-xl font-normal">
+      {/* Focusable from code only, so the button at the top of the page can land here. */}
+      <h2 id="campaign-people" tabIndex={-1} className="font-display text-xl font-normal focus:outline-none">
         People in this campaign
       </h2>
       {canEdit ? <AddPeople campaignId={campaign._id} campaignOn={campaignOn} canSend={canSend} /> : null}

@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { CampaignForm, sameRecord } from "@/components/dashboard/campaign-form";
 import { CampaignSendingNotice, useSendingProblems } from "@/components/dashboard/campaign-sending-notice";
-import { CampaignPeople, type People } from "@/components/dashboard/campaign-people";
+import { CampaignPeople, inItCount, type People } from "@/components/dashboard/campaign-people";
 import { serverMessage } from "@/lib/server-message";
 
 /** What to do next with this campaign, from where it stands; null when there is nothing left to do. */
@@ -44,6 +44,13 @@ const HELD =
 function goToAddPeople() {
   document.getElementById("campaign-people")?.scrollIntoView({ block: "start" });
   document.getElementById("campaign-people-find")?.focus({ preventScroll: true });
+}
+
+/** Down to the people's heading, the same way and for the same reason. */
+function goToPeople() {
+  const heading = document.getElementById("campaign-people");
+  heading?.scrollIntoView({ block: "start" });
+  heading?.focus({ preventScroll: true });
 }
 
 export default function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
@@ -116,6 +123,9 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const canSend = problems === undefined ? undefined : !blocked;
   // People in it now (running or paused), each once; "more than" when not everyone could be counted.
   const inIt = people ? { people: people.counts.in + people.counts.paused, more: !people.complete } : undefined;
+  // For the button at the top: the number the list beside the people shows, so the two never disagree. The question
+  // before a save keeps the count above, as an unsubscribed person's record still running is still moved by a save.
+  const listed = people ? inItCount(people) : undefined;
   const next = nextStep(campaign, inIt?.people);
   const stillIn = !inIt
     ? "Checking who is in it…"
@@ -174,10 +184,14 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         Back to campaigns
       </Link>
       <h1 className="break-words text-2xl text-primary">{campaign.name}</h1>
-      {/* The people are below the whole editor: on a phone, screens down. Counted as the question before a save counts. */}
-      <a href="#campaign-people" className="-mt-6 inline-flex min-h-10 items-center text-sm font-medium text-primary underline underline-offset-2">
-        People in this campaign{inIt ? ` (${inIt.more ? "more than " : ""}${inIt.people.toLocaleString("en-US")})` : ""}
-      </a>
+      {/* The people are below the whole editor: on a phone, screens down. Counted as the list below counts them. */}
+      <button
+        type="button"
+        onClick={goToPeople}
+        className="-mt-6 inline-flex min-h-10 items-center text-sm font-medium text-primary underline underline-offset-2"
+      >
+        People in this campaign{listed ? ` (${listed.more ? "more than " : ""}${listed.people.toLocaleString("en-US")})` : ""}
+      </button>
       {elsewhere ? (
         <p id="campaign-elsewhere" role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
           {HELD}
