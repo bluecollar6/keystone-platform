@@ -259,8 +259,9 @@ describe("the other people on a deal", () => {
     expect(await timeline(s)).toEqual([
       "Added Dana Whitfield, Gulf Shore Lending (Lender)",
       "Added Ike (Inspector)",
-      "Changed Dana Whitfield, Gulf Shore Lending (Lender): company",
+      // A changed company is named as it is now; one taken away, not at all.
       "Changed Dana Whitfield, Gulf Shore Bank (Lender): company",
+      "Changed Dana Whitfield (Lender): company",
     ]);
   });
 

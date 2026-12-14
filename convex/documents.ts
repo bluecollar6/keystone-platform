@@ -2,10 +2,20 @@ import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { components, internal } from "./_generated/api";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
+import { paginationOptsValidator, paginationResultValidator, type UserIdentity } from "convex/server";
 import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
-import { getAuthenticatedOrg, getWritableOrg, tryGetAuthenticatedOrg } from "./auth";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg, tryGetAuthenticatedOrg } from "./auth";
 import { findDeal, ownedDeal } from "./lib/dealRecords";
-import { cleanDocumentName, cleanLink, dealLink, DEAL_MESSAGES, documentFileProblem, DOCUMENTS_MAX } from "./lib/deals";
+import {
+  cleanDocumentName,
+  cleanLink,
+  dealLink,
+  DEAL_MESSAGES,
+  documentFileProblem,
+  DOCUMENTS_MAX,
+  HISTORY_PAGE_MAX,
+  REMOVED_DOCUMENTS_SHOWN,
+} from "./lib/deals";
 import { logger } from "./lib/logger";
 import { alreadyAttached } from "./personalize";
 
@@ -55,6 +65,7 @@ const categoryValidator = v.union(
   v.literal("inspection"),
   v.literal("other")
 );
+const statusValidator = v.union(v.literal("draft"), v.literal("sent_for_signature"), v.literal("signed"), v.literal("final"));
 
 /** A document as a screen shows it. */
 export const shownDocument = v.object({
@@ -67,6 +78,8 @@ export const shownDocument = v.object({
   /** Where a link goes. Empty for an uploaded file, and for a link from before links were checked that is not safe to open. */
   url: v.string(),
   externalSignUrl: v.optional(v.string()),
+  /** Where it stands, set by the agent; none for one never given one (lib/deals NO_DOCUMENT_STATUS). */
+  status: v.optional(statusValidator),
 });
 
 /** What a screen is told of a document: never its storage id, nor its storage address, which opens for anyone. */
@@ -80,6 +93,82 @@ export function shown(doc: Doc<"transactionDocuments">): Infer<typeof shownDocum
     uploaded,
     url: uploaded ? "" : (dealLink(doc.url) ?? ""),
     externalSignUrl: (doc.externalSignUrl && dealLink(doc.externalSignUrl)) || undefined,
+    ...(doc.status === undefined ? {} : { status: doc.status }),
+  };
+}
+
+// ─── A document's history ──────────────────────────────────────────────
+// Only ever added to, here, beside the change it tells (recordDocumentEvent); read below; deleted only with the whole
+// deal (transactions.ts removeStep). No function takes one line's id, so none can change or delete one.
+
+type DocumentAction = Doc<"transactionDocumentEvents">["action"];
+/** Who did something, as the history keeps them: their sign-in id, and the name the workspace knows them by now. */
+type Who = { byUserId: string; byName: string };
+
+async function whoIs(ctx: MutationCtx, organizationId: Id<"organizations">, identity: UserIdentity): Promise<Who> {
+  const member = await getOrgUser(ctx, organizationId, identity.subject);
+  return { byUserId: identity.subject, byName: member?.name?.trim() || identity.name?.trim() || "Someone in your workspace" };
+}
+
+/** One line of a document's history: the document as it is after the change (`doc`), and a name, category or status before and after. */
+async function recordDocumentEvent(
+  ctx: MutationCtx,
+  who: Who,
+  doc: Doc<"transactionDocuments">,
+  action: DocumentAction,
+  change: { from?: string; to?: string } = {},
+) {
+  await ctx.db.insert("transactionDocumentEvents", {
+    organizationId: doc.organizationId,
+    transactionId: doc.transactionId,
+    documentId: doc._id,
+    documentName: doc.name,
+    documentCategory: doc.category,
+    documentStatus: doc.status,
+    action,
+    from: change.from,
+    to: change.to,
+    ...who,
+    at: Date.now(),
+  });
+}
+
+/** A line of a document's history as a screen is shown it: never the person's sign-in id. */
+const shownEvent = v.object({
+  _id: v.id("transactionDocumentEvents"),
+  documentId: v.id("transactionDocuments"),
+  documentName: v.string(),
+  documentCategory: v.string(),
+  documentStatus: v.optional(v.string()),
+  action: v.union(
+    v.literal("added_file"),
+    v.literal("added_link"),
+    v.literal("renamed"),
+    v.literal("category_changed"),
+    v.literal("sign_link_added"),
+    v.literal("sign_link_changed"),
+    v.literal("sign_link_removed"),
+    v.literal("status_changed"),
+    v.literal("removed"),
+  ),
+  from: v.optional(v.string()),
+  to: v.optional(v.string()),
+  byName: v.string(),
+  at: v.number(),
+});
+function shownLine(row: Doc<"transactionDocumentEvents">): Infer<typeof shownEvent> {
+  const { _id, documentId, documentName, documentCategory, documentStatus, action, from, to, byName, at } = row;
+  return {
+    _id,
+    documentId,
+    documentName,
+    documentCategory,
+    ...(documentStatus === undefined ? {} : { documentStatus }),
+    action,
+    ...(from === undefined ? {} : { from }),
+    ...(to === undefined ? {} : { to }),
+    byName,
+    at,
   };
 }
 
@@ -151,8 +240,11 @@ export const create = mutation({
   args: { ...typed, url: v.string() },
   returns: v.id("transactionDocuments"),
   handler: async (ctx, { url, ...args }) => {
-    const { org } = await getWritableOrg(ctx);
-    return await ctx.db.insert("transactionDocuments", { ...(await checked(ctx, org._id, args)), url: cleanLink(url) });
+    const { org, identity } = await getWritableOrg(ctx);
+    const id = await ctx.db.insert("transactionDocuments", { ...(await checked(ctx, org._id, args)), url: cleanLink(url) });
+    const doc = await ctx.db.get(id);
+    if (doc) await recordDocumentEvent(ctx, await whoIs(ctx, org._id, identity), doc, "added_link");
+    return id;
   },
 });
 
@@ -169,7 +261,7 @@ export const addFile = mutation({
   args: { ...typed, storageId: v.id("_storage") },
   returns: v.union(v.object({ ok: v.literal(true) }), v.object({ ok: v.literal(false), message: v.string() })),
   handler: async (ctx, { storageId, ...args }) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const refused = (message: string) => ({ ok: false as const, message });
     // Kept or refused (and deleted), it no longer waits to be cleared away.
     await unnote(ctx, storageId);
@@ -182,7 +274,9 @@ export const addFile = mutation({
     if (!problem) {
       try {
         // `url` is empty: it opens through the app (fileToOpen).
-        await ctx.db.insert("transactionDocuments", { ...(await checked(ctx, org._id, args)), url: "", storageId });
+        const id = await ctx.db.insert("transactionDocuments", { ...(await checked(ctx, org._id, args)), url: "", storageId });
+        const doc = await ctx.db.get(id);
+        if (doc) await recordDocumentEvent(ctx, await whoIs(ctx, org._id, identity), doc, "added_file");
         return { ok: true as const };
       } catch (error) {
         // Only a refusal of our own (`checked`) is passed on. Anything else is ours to look into, and the file still goes.
@@ -262,26 +356,101 @@ export const update = mutation({
     externalSignUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
+    const { org, identity } = await getWritableOrg(ctx);
     const doc = await ownedDocument(ctx, org._id, args.id);
+    const name = args.name === undefined ? doc.name : cleanDocumentName(args.name);
+    const category = args.category ?? doc.category;
+    const signLink =
+      args.externalSignUrl === undefined ? doc.externalSignUrl : args.externalSignUrl.trim() ? cleanLink(args.externalSignUrl) : undefined;
     await ctx.db.patch(doc._id, {
-      ...(args.name === undefined ? {} : { name: cleanDocumentName(args.name) }),
-      ...(args.category === undefined ? {} : { category: args.category }),
-      ...(args.externalSignUrl === undefined
-        ? {}
-        : { externalSignUrl: args.externalSignUrl.trim() ? cleanLink(args.externalSignUrl) : undefined }),
+      ...(args.name === undefined ? {} : { name }),
+      ...(args.category === undefined ? {} : { category }),
+      ...(args.externalSignUrl === undefined ? {} : { externalSignUrl: signLink }),
     });
+    // One history line for each thing that really changed; a sign link is told as added, changed or removed, never by
+    // its address.
+    const now = { ...doc, name, category, externalSignUrl: signLink };
+    const lines: { action: DocumentAction; from?: string; to?: string }[] = [];
+    if (name !== doc.name) lines.push({ action: "renamed", from: doc.name, to: name });
+    if (category !== doc.category) lines.push({ action: "category_changed", from: doc.category, to: category });
+    if (signLink !== doc.externalSignUrl) {
+      const action = doc.externalSignUrl === undefined ? "sign_link_added" : signLink === undefined ? "sign_link_removed" : "sign_link_changed";
+      lines.push({ action });
+    }
+    if (lines.length === 0) return;
+    const who = await whoIs(ctx, org._id, identity);
+    for (const { action, ...change } of lines) await recordDocumentEvent(ctx, who, now, action, change);
   },
 });
 
 /**
- * Delete a document, with its uploaded file.
+ * Set where a document stands (lib/deals DOCUMENT_STATUSES), or take it away (null). The same again tells nothing.
+ */
+export const setStatus = mutation({
+  args: { id: v.id("transactionDocuments"), status: v.union(statusValidator, v.null()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { org, identity } = await getWritableOrg(ctx);
+    const doc = await ownedDocument(ctx, org._id, args.id);
+    const status = args.status ?? undefined;
+    if (status === doc.status) return null;
+    await ctx.db.patch(doc._id, { status });
+    await recordDocumentEvent(ctx, await whoIs(ctx, org._id, identity), { ...doc, status }, "status_changed", { from: doc.status, to: status });
+    return null;
+  },
+});
+
+/**
+ * Delete a document, with its uploaded file. Its history stays with the deal, with a line saying who removed it and
+ * what it was then.
  */
 export const remove = mutation({
   args: { id: v.id("transactionDocuments") },
   handler: async (ctx, args) => {
-    const { org } = await getWritableOrg(ctx);
-    await deleteDocument(ctx, await ownedDocument(ctx, org._id, args.id));
+    const { org, identity } = await getWritableOrg(ctx);
+    const doc = await ownedDocument(ctx, org._id, args.id);
+    await recordDocumentEvent(ctx, await whoIs(ctx, org._id, identity), doc, "removed");
+    await deleteDocument(ctx, doc);
+  },
+});
+
+/**
+ * One page of a document's history, newest first, for a document of this deal: also one removed since. Nothing for a
+ * deal that is not this workspace's, or is being deleted.
+ */
+export const history = query({
+  args: { transactionId: v.id("transactions"), documentId: v.id("transactionDocuments"), paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(shownEvent),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    if (args.paginationOpts.numItems > HISTORY_PAGE_MAX) throw new ConvexError(`Ask for ${HISTORY_PAGE_MAX} history lines at most.`);
+    const deal = await findDeal(ctx, org._id, args.transactionId);
+    if (!deal) return { page: [], isDone: true, continueCursor: "" };
+    const result = await ctx.db
+      .query("transactionDocumentEvents")
+      .withIndex("by_documentId_and_at", (q) => q.eq("documentId", args.documentId))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const page = result.page.filter((row) => row.organizationId === org._id && row.transactionId === deal._id).map(shownLine);
+    return { ...result, page };
+  },
+});
+
+/** The deal's removed documents, newest first: each one's last line, what it was then. `more`: older ones are not listed. */
+export const removedDocuments = query({
+  args: { transactionId: v.id("transactions") },
+  returns: v.object({ rows: v.array(shownEvent), more: v.boolean() }),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const deal = await findDeal(ctx, org._id, args.transactionId);
+    if (!deal) return { rows: [], more: false };
+    const found = await ctx.db
+      .query("transactionDocumentEvents")
+      .withIndex("by_transactionId_and_action", (q) => q.eq("transactionId", deal._id).eq("action", "removed"))
+      .order("desc")
+      .take(REMOVED_DOCUMENTS_SHOWN + 1);
+    const rows = found.slice(0, REMOVED_DOCUMENTS_SHOWN).filter((row) => row.organizationId === org._id).map(shownLine);
+    return { rows, more: found.length > REMOVED_DOCUMENTS_SHOWN };
   },
 });
 

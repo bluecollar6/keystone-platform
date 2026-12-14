@@ -57,27 +57,30 @@ const dealStatus = v.union(v.literal("active"), v.literal("pending"), v.literal(
 
 // ─── Checklist Templates ─────────────────────────────────────────────────────
 
+// New deals only: a deal keeps the checklist it was made with. "Inspection", the day itself, where two testers looked for
+// it (the owner, 2026-12-14). A seller's list has "Buyer inspection period" in its place.
 const BUYER_CHECKLIST = [
   { title: "Execute purchase contract", order: 0 },
   { title: "Submit earnest money deposit", order: 1 },
   { title: "Open escrow", order: 2 },
   { title: "Order home inspection", order: 3 },
-  { title: "Review inspection report", order: 4 },
-  { title: "Negotiate inspection repairs", order: 5 },
-  { title: "Order appraisal", order: 6 },
-  { title: "Receive appraisal report", order: 7 },
-  { title: "Submit loan application", order: 8 },
-  { title: "Provide lender documentation", order: 9 },
-  { title: "Receive loan approval", order: 10 },
-  { title: "Order title search", order: 11 },
-  { title: "Review title commitment", order: 12 },
-  { title: "Obtain homeowners insurance", order: 13 },
-  { title: "Request HOA documents", order: 14 },
-  { title: "Review HOA documents", order: 15 },
-  { title: "Schedule final walkthrough", order: 16 },
-  { title: "Complete final walkthrough", order: 17 },
-  { title: "Review closing disclosure", order: 18 },
-  { title: "Attend closing", order: 19 },
+  { title: "Inspection", order: 4 },
+  { title: "Review inspection report", order: 5 },
+  { title: "Negotiate inspection repairs", order: 6 },
+  { title: "Order appraisal", order: 7 },
+  { title: "Receive appraisal report", order: 8 },
+  { title: "Submit loan application", order: 9 },
+  { title: "Provide lender documentation", order: 10 },
+  { title: "Receive loan approval", order: 11 },
+  { title: "Order title search", order: 12 },
+  { title: "Review title commitment", order: 13 },
+  { title: "Obtain homeowners insurance", order: 14 },
+  { title: "Request HOA documents", order: 15 },
+  { title: "Review HOA documents", order: 16 },
+  { title: "Schedule final walkthrough", order: 17 },
+  { title: "Complete final walkthrough", order: 18 },
+  { title: "Review closing disclosure", order: 19 },
+  { title: "Attend closing", order: 20 },
 ];
 
 const SELLER_CHECKLIST = [
@@ -373,8 +376,16 @@ async function removeStep(ctx: MutationCtx, deal: Doc<"transactions">): Promise<
     .take(REMOVE_ROWS);
   for (const person of people) await ctx.db.delete(person._id);
 
+  // Its documents' history (documents.ts): the one place lines of it are deleted, and only with the whole deal.
+  const documentLines = await ctx.db
+    .query("transactionDocumentEvents")
+    .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+    .take(REMOVE_ROWS);
+  for (const line of documentLines) await ctx.db.delete(line._id);
+
   const more =
-    documents.length === REMOVE_DOCUMENTS || [items, events, tasks, properties, people].some((rows) => rows.length === REMOVE_ROWS);
+    documents.length === REMOVE_DOCUMENTS ||
+    [items, events, tasks, properties, people, documentLines].some((rows) => rows.length === REMOVE_ROWS);
   if (!more) await ctx.db.delete(deal._id);
   return !more;
 }

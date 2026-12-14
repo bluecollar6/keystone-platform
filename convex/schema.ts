@@ -858,11 +858,50 @@ export default defineSchema({
     ),
     externalSignUrl: v.optional(v.string()),
     uploadedAt: v.number(),
+    // Where it stands, set by the agent (lib/deals DOCUMENT_STATUSES). None: never set, as every older document.
+    status: v.optional(v.union(v.literal("draft"), v.literal("sent_for_signature"), v.literal("signed"), v.literal("final"))),
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_transactionId", ["transactionId"])
     // So an uploaded file can be recognised as a deal document (personalize: never adopted or deleted as a logo).
     .index("by_storageId", ["storageId"]),
+
+  // ─── Deal Document History ────────────────────────────────────────
+  // What was done to each deal document, by whom and when: only ever added (documents.ts, with the change it tells),
+  // never changed or deleted by the app but with its whole deal (transactions.ts removeStep). A removed document's
+  // lines stay, so `documentId` may name a document that is gone. Names, categories and statuses only: never a link's
+  // address, never anything from a file.
+  transactionDocumentEvents: defineTable({
+    organizationId: v.id("organizations"),
+    transactionId: v.id("transactions"),
+    documentId: v.id("transactionDocuments"),
+    // The document as it was then.
+    documentName: v.string(),
+    documentCategory: v.string(),
+    documentStatus: v.optional(v.string()),
+    action: v.union(
+      v.literal("added_file"),
+      v.literal("added_link"),
+      v.literal("renamed"),
+      v.literal("category_changed"),
+      v.literal("sign_link_added"),
+      v.literal("sign_link_changed"),
+      v.literal("sign_link_removed"),
+      v.literal("status_changed"),
+      v.literal("removed")
+    ),
+    // A name, a category or a status, before and after: nothing else.
+    from: v.optional(v.string()),
+    to: v.optional(v.string()),
+    // Who: their sign-in id, and their name as the workspace knew it then.
+    byUserId: v.string(),
+    byName: v.string(),
+    at: v.number(),
+  })
+    .index("by_documentId_and_at", ["documentId", "at"])
+    .index("by_transactionId", ["transactionId"])
+    .index("by_transactionId_and_action", ["transactionId", "action"])
+    .index("by_organizationId", ["organizationId"]),
 
   // ─── Other People on a Deal ───────────────────────────────────────
   // Co-buyer, lender, title company, the other side's agent…: at most PEOPLE_MAX a deal (lib/deals). Nothing is ever

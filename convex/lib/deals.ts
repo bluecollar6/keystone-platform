@@ -42,6 +42,23 @@ const PHONE_DIGITS_MIN = 7;
 /** With the area code, at least this many: 8 or 9 digits is a number cut short. */
 const PHONE_DIGITS_WITH_AREA = 10;
 
+/**
+ * Where a deal document stands, set by the agent: nothing here reads the document to decide it, and "Sent for
+ * signature" sends nothing. A document never given one has none, and reads as NO_DOCUMENT_STATUS.
+ */
+export const DOCUMENT_STATUSES = ["draft", "sent_for_signature", "signed", "final"] as const;
+export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
+export const DOCUMENT_STATUS_WORDS: Record<DocumentStatus, string> = {
+  draft: "Draft",
+  sent_for_signature: "Sent for signature",
+  signed: "Signed",
+  final: "Final",
+};
+export const NO_DOCUMENT_STATUS = "No status";
+/** The newest removed documents a deal's documents tab lists; and the most history lines read in one page. */
+export const REMOVED_DOCUMENTS_SHOWN = 50;
+export const HISTORY_PAGE_MAX = 100;
+
 /** What another person on a deal is: a short fixed list, and Other in their own words. */
 export const PERSON_ROLES = ["co_buyer", "co_seller", "lender", "title", "other_agent", "attorney", "inspector", "other"] as const;
 export type PersonRole = (typeof PERSON_ROLES)[number];

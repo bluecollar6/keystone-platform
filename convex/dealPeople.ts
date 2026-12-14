@@ -215,7 +215,8 @@ export const change = mutation({
     ];
     if (changed.length === 0) return null;
     await ctx.db.patch(person._id, next);
-    await addToTimeline(ctx, deal, "person_changed", `Changed ${told(person)}: ${changed.join(", ")}`);
+    // Named as they were, but with the company they have now: the one a changed company line is about.
+    await addToTimeline(ctx, deal, "person_changed", `Changed ${told({ ...person, company: next.company })}: ${changed.join(", ")}`);
     return null;
   },
 });
