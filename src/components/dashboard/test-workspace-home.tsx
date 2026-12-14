@@ -9,6 +9,7 @@ import { ArrowRight, Check } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
+import { featureOn } from "@/lib/feature-readiness";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
@@ -78,6 +79,10 @@ export function TestWorkspaceHome() {
     | undefined;
   const updateTask = useMutation(api.tasksCrud.update);
   const canEdit = useCanEdit();
+  // No campaign yet: one line points to making the first, for someone who can (the list Campaigns itself reads, bounded).
+  const campaigns = useAuthedQuery(api.campaigns.list, featureOn("campaigns") && canEdit ? {} : "skip") as
+    | unknown[]
+    | undefined;
   const [now] = useState(() => Date.now());
   const [finishing, setFinishing] = useState<Id<"tasks"> | null>(null);
 
@@ -141,6 +146,15 @@ export function TestWorkspaceHome() {
         <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
           What needs you first, then the rest of your workspace.
         </p>
+        {campaigns?.length === 0 && (
+          <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+            Send follow-up emails automatically:{" "}
+            <Link href="/dashboard/campaigns/new" className="font-medium text-primary underline-offset-4 hover:underline">
+              set up a campaign
+            </Link>
+            .
+          </p>
+        )}
       </header>
 
       {setupLoaded && nextStep && (

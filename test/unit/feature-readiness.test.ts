@@ -161,10 +161,10 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
     "Personalize",
     "Settings",
   ]);
-  // Only the two screens switched on, under Marketing; More stays empty, so it is not shown.
+  // Only the two screens switched on, under Email; Marketing and More stay empty, so they are not shown.
   expect(beta.NAVIGATION_GROUPS).toEqual([
     {
-      label: "Marketing",
+      label: "Email",
       links: [
         { href: "/dashboard/campaigns", label: "Campaigns" },
         { href: "/dashboard/templates", label: "Email templates" },
@@ -177,7 +177,10 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
   expect(
     dev.CORE_NAVIGATION.some((item) => item.label === "Deals"),
   ).toBe(true);
-  expect(
-    dev.NAVIGATION_GROUPS.some((group) => group.label === "Marketing"),
-  ).toBe(true);
+  // Everything on: the email screens under Email, the rest of the marketing screens under Marketing.
+  expect(dev.NAVIGATION_GROUPS.map((group) => [group.label, group.links.map((link) => link.label)])).toEqual([
+    ["Email", ["Campaigns", "Email templates", "Newsletters"]],
+    ["Marketing", ["QR codes", "Planned posts", "Blog", "Audiences"]],
+    ["More", ["Showings", "Website", "Notifications", "Settings"]],
+  ]);
 });

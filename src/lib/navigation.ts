@@ -19,12 +19,19 @@ export const CORE_NAVIGATION = [
     : []),
 ].filter((item) => isFeatureRouteAvailable(item.href));
 export const NAVIGATION_GROUPS = [
+  // Named for what people look for: their emails. The other marketing screens have their own group, shown only once
+  // one of them is switched on.
   {
-    label: "Marketing",
+    label: "Email",
     links: [
       { href: "/dashboard/campaigns", label: "Campaigns" },
       { href: "/dashboard/templates", label: "Email templates" },
       { href: "/dashboard/newsletters", label: "Newsletters" },
+    ],
+  },
+  {
+    label: "Marketing",
+    links: [
       { href: "/dashboard/qrcodes", label: "QR codes" },
       { href: "/dashboard/social", label: "Planned posts" },
       { href: "/dashboard/blog", label: "Blog" },
