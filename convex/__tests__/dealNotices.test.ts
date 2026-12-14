@@ -3,6 +3,7 @@ import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import crons from "../crons";
 import { closingNotice, itemNotice, MORE_NOTICE, NOTICES_A_DAY } from "../dealNotices";
+import { CHECKLIST_MAX } from "../lib/deals";
 import { createTestContact, createTestConvex, createTestOrg, makeIdentity } from "./helpers.test";
 
 const at = (day: string) => Date.parse(day);
@@ -155,6 +156,17 @@ describe("the notices of deal dates", () => {
     const all = await run();
     expect(all).toHaveLength(3);
     expect(all).toEqual(expect.arrayContaining(["Due Dec 12 on A: “First” and “Second”.", "Due Dec 12 on B: “b0”, “b1”, “b2” and 96 more.", "Due Dec 11 on A: “Other day”."]));
+  });
+
+  it("name the items past the most a list is read to, once, where a list is longer than it may be", async () => {
+    const { deal, run } = await setup();
+    await deal([
+      ...Array.from({ length: CHECKLIST_MAX }, (_, n): [string, undefined] => [`Item ${n}`, undefined]),
+      ["Radon test", "2026-12-12"],
+      ["Termite report", "2026-12-12"],
+    ]);
+    expect(await run()).toEqual(["Due Dec 12 on 12 Palm St: “Radon test” and “Termite report”."]);
+    expect(await run()).toHaveLength(1);
   });
 
   it("are at most 20 a day, what is ahead before what is late, with one line for the rest, which are named another day", async () => {

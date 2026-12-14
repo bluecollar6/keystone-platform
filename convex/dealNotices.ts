@@ -189,7 +189,9 @@ async function tellItems(
     const deal = await findDeal(ctx, organizationId, transactionId);
     if (!deal || !isOpenDeal(deal.status)) continue;
     const list = await ctx.db.query("transactionChecklistItems").withIndex("by_transactionId", (q) => q.eq("transactionId", transactionId)).take(CHECKLIST_MAX);
-    const together = list
+    // One past the most a list is read to (only a list longer than it may be has any) is told of all the same.
+    const past = items.filter((item) => item.transactionId === transactionId && !list.some((one) => one._id === item._id));
+    const together = [...list, ...past]
       .filter((item) => item.organizationId === organizationId && !item.completed && isOwed(item.told, item.dueDate) && utcDay(item.dueDate) === utcDay(dueDate))
       .sort((a, b) => a.order - b.order);
     if (!(await raise(itemNotice(together.map((item) => item.title), dueDate, deal.propertyAddress, day)))) return false;
