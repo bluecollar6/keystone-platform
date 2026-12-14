@@ -30,6 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useKeptWhile } from "@/hooks/use-another-workspace";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useLeaveWarning } from "@/hooks/use-leave-warning";
 import { peopleLabel, sharingLine, whenLabel } from "@/lib/newsletter-recipients";
@@ -99,12 +100,6 @@ function namedProblem(cause: unknown): string | null {
   return code === "person_stopped" ? `${serverMessage(cause, "Someone chosen asked not to get emails.")} Choose who gets it again, then save.` : null;
 }
 
-/** What the server said last, kept while `hold`: what it answers while another workspace is open is about that one. */
-function useKept<T>(now: T | undefined, hold: boolean): T | undefined {
-  const [kept, setKept] = useState(now);
-  if (!hold && now !== undefined && JSON.stringify(now) !== JSON.stringify(kept)) setKept(now);
-  return hold ? kept : now;
-}
 /** The same where the server does not say why (a live one does not). */
 const MAYBE_NAMED =
   "The newsletter could not be saved. Someone chosen for it may no longer be in your contacts, or may have asked not to get emails. Choose who gets it again, then save.";
@@ -145,14 +140,16 @@ export function NewsletterForm({
 }) {
   const router = useRouter();
   const [madeId, setMadeId] = useState<Id<"newsletters"> | null>(null);
-  const madeNow = useAuthedQuery(api.newsletters.get, madeId ? { id: madeId } : "skip") as Newsletter | null | undefined;
+  // Not asked for while another workspace is open: it is not there, which says nothing of it, and kept, that answer
+  // would read as deleted on coming back until its own came.
+  const madeNow = useAuthedQuery(api.newsletters.get, madeId && !elsewhere ? { id: madeId } : "skip") as Newsletter | null | undefined;
   // Once it has come back it stays known while the sign-in is being checked again.
   const [madeSeen, setMadeSeen] = useState<{ id: string; newsletter: Newsletter | null } | null>(null);
   const madeBefore = madeSeen !== null && madeSeen.id === madeId ? madeSeen.newsletter : undefined;
   const madeHere = madeNow === undefined ? madeBefore : madeNow;
   if (madeId !== null && madeHere !== undefined && !sameNewsletter(madeBefore, madeHere)) setMadeSeen({ id: madeId, newsletter: madeHere });
   // Not in the workspace open now says nothing of whether it was deleted, sent or changed in its own.
-  const record = useKept(madeId ? madeHere : given, elsewhere);
+  const record = useKeptWhile(madeId ? madeHere : given, elsewhere);
   const newsletter = record?.status === "draft" ? record : undefined;
   // What it is now instead of a draft, or null.
   const became = record === undefined || record?.status === "draft" ? null : (record?.status ?? "deleted");
@@ -165,8 +162,8 @@ export function NewsletterForm({
   const unschedule = useMutation(api.newsletters.unschedule);
   const remove = useMutation(api.newsletters.remove);
   // Not asked for while another workspace is open: its tags and address for replies are not this one's.
-  const sender = useKept(useAuthedQuery(api.newsletters.sender, elsewhere ? "skip" : {}) as Sender | undefined, elsewhere);
-  const tagList = useKept(
+  const sender = useKeptWhile(useAuthedQuery(api.newsletters.sender, elsewhere ? "skip" : {}) as Sender | undefined, elsewhere);
+  const tagList = useKeptWhile(
     useAuthedQuery(api.tags.list, elsewhere ? "skip" : {}) as { tags: Array<{ name: string; count: number }>; complete: boolean } | undefined,
     elsewhere,
   );
@@ -691,11 +688,18 @@ export function NewsletterForm({
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">
                 <Label htmlFor="newsletter-date">Day</Label>
-                <Input id="newsletter-date" type="date" value={date} disabled={busy !== null || elsewhere} onChange={setWhen(setDate)} />
+                <Input
+                  id="newsletter-date"
+                  type="date"
+                  value={date}
+                  disabled={busy !== null || elsewhere}
+                  aria-describedby={elsewhere ? "newsletter-elsewhere" : undefined}
+                  onChange={setWhen(setDate)}
+                />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="newsletter-time">Time</Label>
-                <Input id="newsletter-time" type="time" value={time} disabled={busy !== null || elsewhere} onChange={setWhen(setTime)} aria-describedby="newsletter-time-note" />
+                <Input id="newsletter-time" type="time" value={time} disabled={busy !== null || elsewhere} onChange={setWhen(setTime)} aria-describedby={elsewhere ? "newsletter-elsewhere newsletter-time-note" : "newsletter-time-note"} />
               </div>
               <Button type="button" disabled={busy !== null || elsewhere} aria-describedby={sendNote} onClick={askToSchedule}>
                 Schedule it

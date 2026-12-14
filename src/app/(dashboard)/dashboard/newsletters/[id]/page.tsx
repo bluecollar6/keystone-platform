@@ -18,9 +18,10 @@ export default function NewsletterPage({ params }: { params: Promise<{ id: strin
   // Once open, the form stays while the sign-in is being checked again: what is typed in it is not saved yet.
   const [known, setKnown] = useState({ id, newsletter: newsletterNow, access: accessNow, writing: false });
   const before = known.id === id ? known : undefined;
-  const newsletter = newsletterNow === undefined ? before?.newsletter : newsletterNow;
-  // What they may do in another workspace opened meanwhile says nothing about this one, nor takes the form away.
+  // What they may do in another workspace opened meanwhile says nothing about this one, nor takes the form away. Nor is
+  // what the server says of the newsletter then kept: coming back, it would read as deleted until the answer came.
   const { elsewhere, openedIn } = useAnotherWorkspaceOpen(id);
+  const newsletter = newsletterNow === undefined || (elsewhere && before) ? before?.newsletter : newsletterNow;
   const access = elsewhere ? before?.access : (accessNow ?? before?.access);
   // Opened as a draft, it stays the form's: if it is sent or deleted somewhere else, only the form knows of words not
   // saved yet. With none, the form shows what this page says of it.

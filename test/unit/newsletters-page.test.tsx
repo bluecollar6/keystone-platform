@@ -1317,13 +1317,100 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
     expect(screen.queryByText(/deleted/)).not.toBeInTheDocument();
   });
 
-  it("a day and time picked to send it later stay through a switch away and back", async () => {
+  it("one that went out, in the moment the other workspace opens and before its own newsletter reads as gone: already says so", async () => {
+    const sent = { ...base, status: "sent", sentAt: 2, stats: stats(12) };
+    const { again } = await openOne(sent);
+    // The workspace is told first; the newsletter is still the one read before.
+    state.org = "o2";
+    await again();
+    expect(
+      screen.getByText("Another workspace is open now, so this newsletter cannot be shown here. In the tab where you changed workspace, go back to the one it is in."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "March" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["with words typed and a day picked", true],
+    ["with nothing typed", false],
+  ])("coming back, %s, before its own newsletter has answered: it never reads as deleted, nothing is made, and then it all comes on", async (_how, typed) => {
+    state.results["newsletters:create"] = "n9";
+    const { again } = await openOne(base);
+    if (typed) {
+      writeEmail("<p>Mine</p>");
+      await press("Send it later");
+      fireEvent.change(screen.getByLabelText("Day"), { target: { value: "2099-01-01" } });
+      fireEvent.change(screen.getByLabelText("Time"), { target: { value: "09:00" } });
+    }
+    Object.assign(state, { org: "o2", one: null });
+    await again();
+    // Back: the workspace is told first, the newsletter a moment later.
+    Object.assign(state, { org: "o1", others: { n1: undefined } });
+    await again();
+    expect(screen.queryByText(/deleted|not here/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save as a new newsletter" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("March");
+    Object.assign(state, { others: {}, one: base });
+    await again();
+    expect(state.calls).toEqual([]);
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Send now" })).toBeEnabled();
+    if (typed) {
+      expect(email()).toHaveValue("<p>Mine</p>");
+      expect(screen.getByLabelText("Day")).toHaveValue("2099-01-01");
+      expect(screen.getByLabelText("Time")).toHaveValue("09:00");
+    }
+  });
+
+  it("saved in the moment back, before its own answer has come: the save says which copy it was based on, the one kept, so the server can refuse it if it changed at home", async () => {
+    const { again } = await openOne(base);
+    writeEmail("<p>Mine</p>");
+    Object.assign(state, { org: "o2", one: null });
+    await again();
+    Object.assign(state, { org: "o1", others: { n1: undefined } });
+    await again();
+    await press("Save draft");
+    expect(called("newsletters:update")).toHaveLength(1);
+    expect(called("newsletters:update")[0].args).toMatchObject({ id: "n1", body: "<p>Mine</p>", basedOn: newsletterVersion(base as never) });
+    expect(called("newsletters:create")).toEqual([]);
+  });
+
+  it("a new one made while the other workspace was open, with more typed since: coming back before it has answered, it is not taken as deleted, and no second one is made", async () => {
+    state.results["newsletters:create"] = "n9";
+    const view = render(<NewNewsletterPage />);
+    const again = () => act(async () => view.rerender(<NewNewsletterPage />));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "March" } });
+    const answer = heldBack("saving");
+    await press("Save and go on");
+    writeEmail("<p>More</p>");
+    Object.assign(state, { org: "o2", one: null });
+    await again();
+    await answer();
+    await again();
+    Object.assign(state, { org: "o1", others: { n9: undefined } });
+    await again();
+    expect(screen.queryByText(/deleted|not here/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save as a new newsletter" })).not.toBeInTheDocument();
+    await act(async () => void fireEvent.submit(screen.getByLabelText("Name").closest("form")!));
+    Object.assign(state, { others: { n9: { ...base, _id: "n9", subject: "", body: "", recipientFilter: undefined } } });
+    await again();
+    expect(called("newsletters:create")).toHaveLength(1);
+    expect(email()).toHaveValue("<p>More</p>");
+    // What was typed since goes onto the one it made.
+    await press("Save and go on");
+    expect(called("newsletters:update")[0].args).toMatchObject({ id: "n9", body: "<p>More</p>" });
+  });
+
+  it("a day and time picked to send it later stay through a switch away and back, and while off say why", async () => {
     const { again } = await openOne(base);
     await press("Send it later");
     fireEvent.change(screen.getByLabelText("Day"), { target: { value: "2099-01-01" } });
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "09:00" } });
     Object.assign(state, { org: "o2", one: null });
     await again();
+    for (const box of ["Day", "Time"]) {
+      expect(screen.getByLabelText(box)).toBeDisabled();
+      expect(screen.getByLabelText(box)).toHaveAccessibleDescription(/^Another workspace is open now/);
+    }
     Object.assign(state, { org: "o1", one: base });
     await again();
     expect(screen.getByLabelText("Day")).toHaveValue("2099-01-01");
