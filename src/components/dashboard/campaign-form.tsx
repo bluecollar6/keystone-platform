@@ -16,6 +16,7 @@ import {
   delayProblem,
   movesEmails,
   movingEmailsWarning,
+  sendDelay,
   stepsProblem,
   WAS_TEXT_STEP,
   waitWords,
@@ -67,12 +68,27 @@ type Copy = { name: string; rows: Row[] };
 const LIST = "/dashboard/campaigns";
 /** The Add an email button, the box to go to when a campaign has no emails. */
 const ADD_EMAIL = "campaign-add-email";
+/** The one toast with Undo for a removed email: a newer one takes its place. */
+const UNDO_REMOVE = "campaign-undo-remove";
 /** The key of the email added on coming back from writing a template here. */
 const ADDED_KEY = -1;
 /** The line saying why Add an email is off, the place to go instead while it is. */
 const ADD_REASON = "campaign-add-reason";
 /** Under the wait of an email after the first, when it is not a whole number of days from 1 to 365. */
 const LATER_WAIT = `Type a wait of 1 to ${CAMPAIGN_LIMITS.delayDays} days: every email after the first waits at least a day.`;
+/**
+ * From email 3 on, how long after email 1 this one goes: the waits of emails 2 to this one, each as it is sent (a later
+ * 0 goes as 1). Each wait counts from the email before's send, and anything that holds one up only makes it later, so
+ * it is true of everyone, however far along, as "at the soonest". `typed`: waits being typed, where a total is said only
+ * while every one of them is a wait that can be saved.
+ */
+function sinceFirst(rows: Row[], at: number, typed: boolean): string {
+  if (at < 2) return "";
+  const waits = rows.slice(1, at + 1).map((row) => parsedDelay(row.delay));
+  if (waits.some((days) => (typed ? delayProblem(days, false) !== null : delayProblem(days, true) !== null))) return "";
+  const days = waits.reduce((sum, days, n) => sum + sendDelay(days, n + 1), 0);
+  return ` (${days} days after email 1 at the soonest)`;
+}
 /** "X", "X and Y", "X, Y and Z". */
 const listOf = (parts: string[]) => (parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 /** After the number of people who had finished: it is the server's, as of the save it refused. */
@@ -292,7 +308,7 @@ export function CampaignForm({
     setForm(change);
     // Still changing after a save: only the next save leads away.
     setOpening(false);
-    setAddedNote(null);
+    setNote(null);
   };
 
   // A template written from here comes back as ?added=<id> (template-form): it is added as the next email, once this
@@ -301,13 +317,24 @@ export function CampaignForm({
   // page has been drawn, so at the first drawing the address is still the template's.
   const [added, setAdded] = useState<string | null>(null);
   // Said beside the button until the next change.
-  const [addedNote, setAddedNote] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  // Opened as a saved campaign's page (not New campaign), as it was first drawn.
+  const onSavedPage = useRef(editing);
+  // A box to bring into view once it is drawn (set by a move), then forgotten.
+  const showBox = useRef<string | null>(null);
+  // The email the newest Remove took away, while its Undo can still put it back.
+  const undoable = useRef<number | null>(null);
+  useEffect(() => {
+    if (showBox.current === null) return;
+    document.getElementById(showBox.current)?.scrollIntoView?.({ block: "nearest" });
+    showBox.current = null;
+  });
   if (added !== null && canEdit && !elsewhere && templates !== undefined) {
     setAdded(null);
     const template = templates.find((one) => one._id === added);
     if (template && form.rows.at(-1)?.templateId !== added) {
       if (form.rows.length >= CAMPAIGN_LIMITS.steps) {
-        setAddedNote(`“${template.name}” was not added: a campaign can have at most ${CAMPAIGN_LIMITS.steps} emails.`);
+        setNote(`“${template.name}” was not added: a campaign can have at most ${CAMPAIGN_LIMITS.steps} emails.`);
       } else {
         // Its own key, apart from the saved emails' (from 0) and Add an email's (from 1001): only one is ever added here,
         // and the key in the form itself says so, so a render run twice (development) cannot add it twice.
@@ -316,25 +343,32 @@ export function CampaignForm({
             ? now
             : { ...now, rows: [...now.rows, { key: ADDED_KEY, templateId: template._id, delay: now.rows.length === 0 ? "0" : "3", wasText: false }] },
         );
-        setAddedNote(`Added “${template.name}” as email ${form.rows.length + 1}.`);
+        setNote(`Added “${template.name}” as email ${form.rows.length + 1}.`);
       }
     }
   }
   // Read once the page is in its address (after Next's own update of it), and taken out of it at once, so a reload or
   // Back to here adds nothing again.
+  // `made` (a campaign just made here, whose page this is) is read the same way, and only says so.
   useEffect(() => {
     const url = new URL(window.location.href);
     const id = url.searchParams.get("added");
-    if (id === null) return;
+    const made = url.searchParams.get("made") === "1";
+    if (id === null && !made) return;
     url.searchParams.delete("added");
+    url.searchParams.delete("made");
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is the browser's, known only after drawing
-    setAdded(id);
+    /* eslint-disable react-hooks/set-state-in-effect -- the address is the browser's, known only after drawing */
+    // Only on a saved campaign's own page: typed on New campaign, it would say what is not so.
+    if (made && onSavedPage.current) setNote("Campaign made.");
+    if (id !== null) setAdded(id);
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
   // One that was made here and is gone has only its own page to say so, once there is nothing left to save.
   const leaving = (opening || gone) && madeId !== null && !changed && saving === null;
   useEffect(() => {
-    if (leaving) router.push(`${LIST}/${madeId}`);
+    // `made` only has its page say so (it is read for nothing else).
+    if (leaving) router.push(`${LIST}/${madeId}?made=1`);
   }, [leaving, madeId, router]);
   // Until the campaign just made has come back, a save would make a second one.
   const busy = saving !== null || leaving || (madeId !== null && madeHere === undefined);
@@ -484,6 +518,35 @@ export function CampaignForm({
     const rows = [...form.rows];
     [rows[at], rows[at + by]] = [rows[at + by], rows[at]];
     setRows(rows);
+    // The waits travel with their emails: one moved after the first with a wait of 0 needs a day, said at once beside
+    // the button and shown on the screen (a phone may have it out of view), the keyboard staying on the button.
+    const now = [at, at + by].filter((n) => n > 0 && delayProblem(parsedDelay(rows[n].delay), false) !== null).sort((a, b) => a - b)[0];
+    if (now !== undefined) {
+      // The box's own red line, in a sentence about that email: true of 0, 400 or nothing typed alike.
+      setNote(`Email ${now + 1} needs a wait of 1 to ${CAMPAIGN_LIMITS.delayDays} days: every email after the first waits at least a day.`);
+      showBox.current = `campaign-wait-${rows[now].key}`;
+    }
+  };
+  const remove = (at: number) => {
+    const removed = form.rows[at];
+    setRows(form.rows.filter((other) => other.key !== removed.key));
+    // Only the newest Remove can be undone (its toast takes the place of the one before), so two never come back in
+    // another order. Put back where it was, with its template and wait; whatever else was changed meanwhile stays.
+    undoable.current = removed.key;
+    const undo = () => {
+      if (undoable.current !== removed.key) return;
+      undoable.current = null;
+      edit((now) =>
+        now.rows.some((row) => row.key === removed.key) ? now : { ...now, rows: [...now.rows.slice(0, at), removed, ...now.rows.slice(at)] },
+      );
+    };
+    const name = byId(removed.templateId)?.name;
+    toast.success(`Removed email ${at + 1}${name ? `, “${name}”` : ""}.`, { id: UNDO_REMOVE, action: { label: "Undo", onClick: undo } });
+  };
+  /** The form replaced as a whole (saved, or the saved version shown): a Remove before it is not undone into it. */
+  const forgetRemove = () => {
+    undoable.current = null;
+    toast.dismiss(UNDO_REMOVE);
   };
   const addRow = () => {
     nextKey.current += 1;
@@ -492,6 +555,7 @@ export function CampaignForm({
   const startOver = () => {
     const typed = form;
     const was = unsure;
+    forgetRemove();
     edit(() => copyOf(undefined));
     setTried(false);
     setError("");
@@ -552,7 +616,8 @@ export function CampaignForm({
         more = settle(sent);
         // Saved: what is said about a refused save waits for the next press of Save.
         setTried(false);
-        setAddedNote(null);
+        setNote(null);
+        forgetRemove();
         setSaved({ rewaited });
         toast.success(more ? `Campaign saved. ${since}` : "Campaign saved");
       } else {
@@ -567,6 +632,7 @@ export function CampaignForm({
         const id = await answer;
         more = settle(sent);
         setTried(false);
+        forgetRemove();
         setUnsure(false);
         setMadeId(id);
         toast.success(more ? `Campaign made. ${since}` : "Campaign made. Next: add people, then turn it on.");
@@ -603,7 +669,10 @@ export function CampaignForm({
               <p className="font-medium">
                 Email {at + 1}: {byId(row.templateId)?.name ?? "a template that is not here any more"}
               </p>
-              <p className="text-muted-foreground">{waitWords(parsedDelay(row.delay), at === 0)}</p>
+              <p className="text-muted-foreground">
+                {waitWords(parsedDelay(row.delay), at === 0)}
+                {sinceFirst(server.rows, at, false)}
+              </p>
               {dateOf(at + 1) ? <p className="text-muted-foreground">{only?.name} gets it {dateOf(at + 1)}</p> : null}
               <TemplateLinks template={byId(row.templateId)} number={at + 1} onRead={setReading} />
               <WaitingTemplateNote template={byId(row.templateId)} />
@@ -652,6 +721,7 @@ export function CampaignForm({
             size="sm"
             className="mt-3"
             onClick={() => {
+              forgetRemove();
               setLoaded(server);
               setForm(server);
             }}
@@ -767,7 +837,7 @@ export function CampaignForm({
                       size="sm"
                       className="min-h-10"
                       aria-label={`Remove email ${n}`}
-                      onClick={() => setRows(form.rows.filter((other) => other.key !== row.key))}
+                      onClick={() => remove(at)}
                     >
                       <Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                       Remove
@@ -777,7 +847,7 @@ export function CampaignForm({
                 {/* What the wait does; when its problem is said in red below, only that, so the two never disagree. */}
                 <p id={`campaign-wait-words-${row.key}`} className="text-xs text-muted-foreground empty:hidden">
                   {!delayProblem(delay, at === 0)
-                    ? waitWords(delay, at === 0)
+                    ? `${waitWords(delay, at === 0)}${sinceFirst(form.rows, at, true)}`
                     : about === "wait"
                       ? ""
                       : `A whole number of days, from ${at === 0 ? 0 : 1} to ${CAMPAIGN_LIMITS.delayDays}.`}
@@ -875,7 +945,7 @@ export function CampaignForm({
             : refusal
             ? refusal
             : [
-                addedNote,
+                note,
                 changed
                   ? toKeep
                     ? "Not made yet. It is kept in this tab while you look around or write a template."

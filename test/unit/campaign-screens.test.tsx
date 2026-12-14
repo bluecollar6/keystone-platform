@@ -33,7 +33,7 @@ const state = vi.hoisted(() => ({
   /** Campaigns by their id, where a test has more than the one above. */
   others: {} as Record<string, unknown>,
   push: vi.fn(),
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 // One router for good, as the real one is.
@@ -192,11 +192,13 @@ describe("the campaigns list", () => {
     expect(screen.queryByRole("link", { name: "Open Settings" })).toBeNull();
   });
 
-  it("with no campaigns and no templates, says to write a template first", () => {
+  it("with no campaigns and no templates, says to start with New campaign: its emails are written from inside it", () => {
     state.campaigns = [];
     render(<CampaignsPage />);
     expect(screen.getByText("No campaigns yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Write a template" })).toHaveAttribute("href", "/dashboard/templates/new");
+    expect(screen.getByText("Start with New campaign: you write its emails as you go.")).toBeInTheDocument();
+    expect(screen.queryByText(/Write a template first/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Write a template" })).toBeNull();
   });
 
   it("at the most there can be, New campaign is off and says why; someone who may not edit cannot add", () => {
@@ -269,7 +271,7 @@ describe("a new campaign", () => {
         },
       ]),
     );
-    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9"));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9?made=1"));
     expect(state.toast.success).toHaveBeenCalledWith("Campaign made. Next: add people, then turn it on.");
     // Made, and its page is still loading: that is said, and another press makes no second one.
     const button = screen.getByRole("button", { name: "Making…" });
@@ -317,7 +319,7 @@ describe("a new campaign", () => {
       id: "c9", name: "Welcome", steps: [{ delayDays: 4, templateId: "t1", channel: "email" }], basedOn: campaignVersion(made as never),
     });
     expect(state.push).toHaveBeenCalledTimes(1);
-    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9?made=1");
     expect(readCampaignDraft(mine)).toBeNull();
   });
 
@@ -387,7 +389,7 @@ describe("a new campaign", () => {
     await answer();
     expect(callNames()).toEqual(["campaigns:create"]);
     expect(state.push).toHaveBeenCalledTimes(1);
-    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9?made=1");
     expect(readCampaignDraft(campaignDraftOwner("member", "o1"))).toBeNull();
   });
 
@@ -407,7 +409,7 @@ describe("a new campaign", () => {
     await click("Save campaign");
     expect(callNames()).toEqual(["campaigns:create", "campaigns:update"]);
     expect(state.calls[1].args).toMatchObject({ id: "c9", steps: [{ delayDays: 4, templateId: "t1", channel: "email" }] });
-    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9?made=1");
   });
 
   it("left while it is being made, and it could not be made: the form that came back says why and can be tried again", async () => {
@@ -502,7 +504,7 @@ describe("a new campaign", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Welcome" } });
     await answer();
     expect(state.toast.success).toHaveBeenCalledWith("Campaign made. Next: add people, then turn it on.");
-    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9?made=1");
   });
 
   it("a wait typed as 03 is the 3 that was saved: nobody is told it was saved somewhere else", async () => {
@@ -571,6 +573,150 @@ describe("a new campaign", () => {
     expect(screen.queryByLabelText("Template for email 2")).toBeNull();
   });
 
+  it("Remove takes an email away at once, and Undo puts it back in its place with its template and wait", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    await renderCampaign();
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "5" } });
+    await click("Remove email 1");
+    expect(screen.getByLabelText("Template for email 1")).toHaveValue("t2");
+    expect(screen.queryByLabelText("Template for email 2")).toBeNull();
+    const [words, options] = state.toast.success.mock.calls.at(-1) as [string, { action: { label: string; onClick: () => void } }];
+    expect(words).toBe("Removed email 1, “Welcome”.");
+    expect(options.action.label).toBe("Undo");
+    act(() => options.action.onClick());
+    expect(screen.getByLabelText("Template for email 1")).toHaveValue("t1");
+    expect(screen.getByLabelText("Days to wait before email 1")).toHaveValue("0");
+    expect(screen.getByLabelText("Template for email 2")).toHaveValue("t2");
+    // What was typed in the others stays.
+    expect(screen.getByLabelText("Days to wait before email 2")).toHaveValue("5");
+    // Taken back with nothing else changed: nothing to save.
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "3" } });
+    expect(screen.queryByText("Not saved yet.")).toBeNull();
+    await click("Remove email 2");
+    const [, again] = state.toast.success.mock.calls.at(-1) as [string, { action: { onClick: () => void } }];
+    act(() => again.action.onClick());
+    expect(screen.queryByText("Not saved yet.")).toBeNull();
+    expect(screen.getByLabelText("Template for email 2")).toHaveValue("t2");
+  });
+
+  describe("only the newest Remove can be undone, so emails never come back in another order", () => {
+    const three = { ...campaign, steps: [...campaign.steps, { delayDays: 2, templateId: "t1", channel: "email" }] };
+    const undoOf = (call: number) => (state.toast.success.mock.calls[call] as [string, { id?: string; action: { onClick: () => void } }])[1];
+    const order = () => [1, 2, 3].map((n) => screen.queryByLabelText(`Days to wait before email ${n}`)?.getAttribute("value") ?? null);
+    const removeTwo = async () => {
+      state.campaign = three;
+      state.templates = templates;
+      state.people = nobody;
+      await renderCampaign();
+      await click("Remove email 1");
+      await click("Remove email 1");
+      expect(order()).toEqual(["2", null, null]);
+      // One Undo on the screen at a time: the newer one takes the older one's place.
+      expect(undoOf(0).id).toBe(undoOf(1).id);
+      expect(undoOf(0).id).toBeTruthy();
+    };
+
+    it("the older Undo, pressed first, does nothing; the newer one then puts its email back", async () => {
+      await removeTwo();
+      act(() => undoOf(0).action.onClick());
+      expect(order()).toEqual(["2", null, null]);
+      act(() => undoOf(1).action.onClick());
+      expect(order()).toEqual(["3", "2", null]);
+    });
+
+    it("the newer Undo first, then the older: only the newer one does anything", async () => {
+      await removeTwo();
+      act(() => undoOf(1).action.onClick());
+      expect(order()).toEqual(["3", "2", null]);
+      act(() => undoOf(0).action.onClick());
+      expect(order()).toEqual(["3", "2", null]);
+    });
+  });
+
+  it("an Undo left over from before a save, or before the saved version was shown, is put away and does nothing", async () => {
+    state.campaign = campaign;
+    state.templates = templates;
+    state.people = nobody;
+    await renderCampaign();
+    await click("Remove email 1");
+    const undo = (state.toast.success.mock.calls.at(-1) as [string, { id: string; action: { onClick: () => void } }])[1];
+    await click("Save campaign");
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Campaign saved"));
+    expect(state.toast.dismiss).toHaveBeenCalledWith(undo.id);
+    const emails = () => screen.queryAllByLabelText(/^Template for email/).map((box) => (box as HTMLSelectElement).value);
+    const saved = emails();
+    act(() => undo.action.onClick());
+    expect(emails()).toEqual(saved);
+    expect(screen.queryByText("Not saved yet.")).toBeNull();
+  });
+
+  it("a move that leaves a later email with a wait of 0 says so beside the button at once, and shows that box", async () => {
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      state.campaign = campaign;
+      state.templates = templates;
+      state.people = nobody;
+      await renderCampaign();
+      const down = screen.getByRole("button", { name: "Move email 1 down" });
+      act(() => down.focus());
+      await click("Move email 1 down");
+      // In the words of the box's own red line, true of whatever it holds.
+      const said = "Email 2 needs a wait of 1 to 365 days: every email after the first waits at least a day.";
+      expect(screen.getByText(`${said} Not saved yet.`)).toHaveAttribute("role", "status");
+      expect(scrolled.mock.contexts.at(-1)).toBe(screen.getByLabelText("Days to wait before email 2"));
+      // The button pressed keeps the keyboard.
+      expect(screen.getByLabelText("Days to wait before email 2")).not.toHaveFocus();
+      fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "2" } });
+      expect(screen.queryByText(/needs a wait of/)).toBeNull();
+      expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+      // A move that leaves every wait right says nothing of the kind.
+      scrolled.mockClear();
+      await click("Move email 2 up");
+      expect(screen.queryByText(/needs a wait of/)).toBeNull();
+      expect(scrolled).not.toHaveBeenCalled();
+      // A box left at 400, moved down: the same words, which are true of it too.
+      fireEvent.change(screen.getByLabelText("Days to wait before email 1"), { target: { value: "400" } });
+      await click("Move email 1 down");
+      expect(screen.getByText(`${said} Not saved yet.`)).toBeInTheDocument();
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("from email 3 on, each wait also says how long after email 1 it goes at the soonest", async () => {
+    state.templates = templates;
+    render(<NewCampaignPage />);
+    for (let n = 0; n < 4; n += 1) fireEvent.click(screen.getByRole("button", { name: "Add an email" }));
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Days to wait before email 3"), { target: { value: "7" } });
+    fireEvent.change(screen.getByLabelText("Days to wait before email 4"), { target: { value: "1" } });
+    expect(screen.getByLabelText("Days to wait before email 2")).toHaveAccessibleDescription("3 days after the email before it, in the morning");
+    expect(screen.getByLabelText("Days to wait before email 3")).toHaveAccessibleDescription(
+      "7 days after the email before it, in the morning (10 days after email 1 at the soonest)",
+    );
+    expect(screen.getByLabelText("Days to wait before email 4")).toHaveAccessibleDescription(
+      "1 day after the email before it, in the morning (11 days after email 1 at the soonest)",
+    );
+    // A wait that is not a number yet: no total that would be untrue.
+    fireEvent.change(screen.getByLabelText("Days to wait before email 2"), { target: { value: "" } });
+    expect(screen.getByLabelText("Days to wait before email 3")).toHaveAccessibleDescription("7 days after the email before it, in the morning");
+  });
+
+  it("someone who may not edit reads the total too, with an old wait of 0 counted as the 1 day it is sent as", async () => {
+    state.campaign = {
+      ...campaign,
+      steps: [campaign.steps[0], { ...campaign.steps[1], delayDays: 0 }, { delayDays: 4, templateId: "t1", channel: "email" }],
+    };
+    state.templates = templates;
+    state.role = "assistant";
+    await renderCampaign();
+    expect(screen.getByText("4 days after the email before it, in the morning (5 days after email 1 at the soonest)")).toBeInTheDocument();
+  });
+
   it("the move and remove buttons say so in words, inside their whole names, and are big enough to tap", () => {
     state.templates = templates;
     render(<NewCampaignPage />);
@@ -593,6 +739,33 @@ describe("a new campaign", () => {
       }, [address]);
       return <>{children}</>;
     }
+
+    it("just made: its own page says so beside the button until something changes, and the address forgets it", async () => {
+      state.campaign = campaign;
+      state.templates = templates;
+      state.people = nobody;
+      at("/dashboard/campaigns/new");
+      await act(async () => {
+        render(
+          <Arriving address="/dashboard/campaigns/c1?made=1">
+            <CampaignPage params={params} />
+          </Arriving>,
+        );
+      });
+      expect(await screen.findByText("Campaign made.")).toHaveAttribute("role", "status");
+      expect(window.location.pathname + window.location.search).toBe("/dashboard/campaigns/c1");
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+      expect(screen.queryByText("Campaign made.")).toBeNull();
+      expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
+    });
+
+    it("“made” typed by hand on New campaign says nothing there, and is taken out of the address", () => {
+      state.templates = templates;
+      at("/dashboard/campaigns/new?made=1");
+      render(<NewCampaignPage />);
+      expect(screen.queryByText("Campaign made.")).toBeNull();
+      expect(window.location.search).toBe("");
+    });
 
     it("as Next really arrives: drawn while the address is still the template's, the new one is still added", async () => {
       state.templates = templates;
@@ -1124,7 +1297,7 @@ describe("a campaign deleted somewhere else while it is open", () => {
       { name: "campaigns:create", args: { name: "New buyer welcome", steps: [{ delayDays: 0, templateId: "t1", channel: "email" }], workspace: "o1" } },
     ]);
     expect(state.push).toHaveBeenCalledTimes(1);
-    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9");
+    expect(state.push).toHaveBeenCalledWith("/dashboard/campaigns/c9?made=1");
   });
 
   it("saved as a new one, left, and refused after that: a toast says so, and never that it is kept", async () => {
@@ -1432,7 +1605,8 @@ describe("a campaign's emails, from old data and with people part-way", () => {
     expect(dialog).toHaveTextContent("1 person is in it, waiting for their next email. Removing or moving emails changes which email they get next.");
     expect(dialog).not.toHaveTextContent("That count is from");
     expect(screen.queryByText(/The server's own words/)).toBeNull();
-    expect(state.toast.success).not.toHaveBeenCalled();
+    // Nothing says it was saved (the Remove before it has its own toast, with Undo).
+    expect(state.toast.success.mock.calls.filter(([words]) => /saved/i.test(String(words)))).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Campaign saved"));
     expect(state.calls[1]).toEqual({ name: "campaigns:update", args: { ...args, peopleShown: { moved: 1, returning: 0, more: false } } });
@@ -1711,12 +1885,18 @@ describe("a campaign's people", () => {
     await renderCampaign();
     const items = within(screen.getByRole("list", { name: "People in this campaign" })).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining("Ana RuizEmail 2 goes the morning of Tue, Dec 8"),
-      expect.stringContaining("Bo LeeWaiting for email 1, which would go the morning of Tue, Dec 8: no email address"),
-      expect.stringContaining("Cy ParkPaused before email 2"),
+      // Each with the name of the email it is about, as the campaign stands.
+      expect.stringContaining("Ana RuizEmail 2, “Market update”, goes the morning of Tue, Dec 8"),
+      expect.stringContaining("Bo LeeWaiting for email 1, “Welcome”, which would go the morning of Tue, Dec 8: no email address"),
+      expect.stringContaining("Cy ParkPaused before email 2, “Market update”"),
       expect.stringContaining("Dee FoxHad every email"),
+      // No name: the record does not keep which email it stopped before, and the emails may have been moved since.
       expect.stringContaining("A deleted contactTaken out before email 1"),
     ]);
+    // Pause, Resume and Take out are big enough to tap.
+    for (const name of ["Pause Ana Ruiz", "Resume Cy Park", "Take out Ana Ruiz", "Take out Cy Park"]) {
+      expect(screen.getByRole("button", { name }).className).toMatch(/(^| )min-h-10( |$)/);
+    }
     expect(within(items[0]).getByRole("link", { name: "Ana Ruiz" })).toHaveAttribute("href", "/dashboard/contacts/k1");
     expect(screen.getByText("1 getting the emails · 1 waiting · 1 paused · 1 had every email · 1 taken out")).toBeInTheDocument();
     expect(screen.getByText("Waiting: no email address (1). Their emails are not sent until that changes.")).toBeInTheDocument();
@@ -1804,7 +1984,7 @@ describe("a campaign's people", () => {
     state.people = { ...nobody, rows: [row({ emailNumber: 1 })], counts: { ...nobody.counts, in: 1 } };
     const view = await renderCampaign();
     const person = () => within(screen.getByRole("list", { name: "People in this campaign" })).getAllByRole("listitem")[0];
-    expect(person()).toHaveTextContent("Email 1 goes the morning of Tue, Dec 8Then email 2: Fri, Dec 11");
+    expect(person()).toHaveTextContent("Email 1, “Welcome”, goes the morning of Tue, Dec 8Then email 2: Fri, Dec 11");
     expect(screen.getByText("Ana Ruiz gets it Tue, Dec 8")).toBeInTheDocument();
     expect(screen.getByText("Ana Ruiz gets it Fri, Dec 11")).toBeInTheDocument();
     // A wait typed and not saved makes no dates on the emails.
@@ -1993,13 +2173,20 @@ describe("a campaign's people", () => {
     expect(state.calls).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Add 2 people" }));
     await waitFor(() => expect(state.calls).toEqual([{ name: "enrollments:enrollMany", args: { campaignId: "c1", contactIds: ["k1", "k4"] } }]));
-    expect(state.toast.success).toHaveBeenCalledWith("Added 2 people. Next: turn the campaign on.");
-    // The list is asked for again by itself, without the two just added.
+    // Said in the page, where it stays; the search is cleared, so nothing reads as "nobody found" after it.
+    expect(await screen.findByText("Added 2 people. Next: turn the campaign on.")).toHaveAttribute("role", "status");
+    expect(tag).toHaveValue("");
+    expect(screen.getByLabelText("Add people: find them by name or email")).toHaveValue("");
+    expect(screen.queryByText(/^Nobody else/)).toBeNull();
+    expect(screen.queryByText(/^Not in your contacts yet/)).toBeNull();
     state.found = { people: [find("k2", "Bo Lee", { before: true })], more: false };
     await act(async () => view.rerender(<CampaignPage params={params} />));
     expect(screen.queryByLabelText(/Ana Ruiz/)).toBeNull();
     expect(screen.queryByRole("button", { name: /^Pick/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Add people" })).toBeDisabled();
+    // A new search: the line is done with.
+    fireEvent.change(screen.getByLabelText("Add people: find them by name or email"), { target: { value: "Bo" } });
+    expect(screen.queryByText(/^Added 2 people/)).toBeNull();
   });
 
   it("in a campaign that is off, the people still in it say so", async () => {
@@ -2007,7 +2194,36 @@ describe("a campaign's people", () => {
     state.templates = templates;
     state.people = { ...people, rows: [row({})] };
     await renderCampaign();
-    expect(screen.getByText("Waiting for email 2: the campaign is off")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for email 2, “Market update”: the campaign is off")).toBeInTheDocument();
+  });
+
+  it("a person's line names their next email only where it is known; without it the words are as before", () => {
+    const named = (n: number) => (n === 2 ? "Market update" : undefined);
+    expect(personWords(row({}) as never, true, named)).toBe("Email 2, “Market update”, goes the morning of Tue, Dec 8");
+    expect(personWords(row({ problem: "no_email" }) as never, true, named)).toBe(
+      "Waiting for email 2, “Market update”, which would go the morning of Tue, Dec 8: no email address",
+    );
+    expect(personWords(row({ nextActionAt: null }) as never, true, named)).toBe("Email 2, “Market update”, is next");
+    expect(personWords(row({ triedAgain: "busy" }) as never, true, named)).toBe(
+      "Email 2, “Market update”, did not go: the email service was too busy. It is tried again the morning of Tue, Dec 8",
+    );
+    // A deleted template, or a step the campaign no longer has: no name.
+    expect(personWords(row({ emailNumber: 3 }) as never, true, named)).toBe("Email 3 goes the morning of Tue, Dec 8");
+    // Paused: the email they get on going on, as the campaign stands, so named.
+    expect(personWords(row({ state: "paused" }) as never, true, named)).toBe("Paused before email 2, “Market update”");
+    // Taken out: never named, whatever the campaign holds now.
+    expect(personWords(row({ state: "taken_out" }) as never, true, named)).toBe("Taken out before email 2");
+  });
+
+  it("someone taken out before email 2, with the emails then put in another order: their line names no email they already had", async () => {
+    // Ana had “Welcome” and was taken out before “Market update”; the order is now the other way round.
+    state.campaign = { ...campaign, steps: [campaign.steps[1], campaign.steps[0]] };
+    state.templates = templates;
+    state.people = { ...nobody, rows: [row({ state: "taken_out", emailNumber: 2 })], counts: { ...nobody.counts, taken_out: 1 } };
+    await renderCampaign();
+    const line = within(screen.getByRole("list", { name: "People in this campaign" })).getByRole("listitem");
+    expect(line).toHaveTextContent("Ana RuizTaken out before email 2");
+    expect(line).not.toHaveTextContent("Welcome");
   });
 
   it("pause and resume act at once; take out asks first", async () => {
@@ -2068,7 +2284,7 @@ describe("a campaign's people", () => {
     fireEvent.click(screen.getByLabelText(/Anya Bounce/));
     fireEvent.click(screen.getByRole("button", { name: "Add 2 people" }));
     await waitFor(() => expect(state.calls).toEqual([{ name: "enrollments:enrollMany", args: { campaignId: "c1", contactIds: ["k1", "k8"] } }]));
-    expect(state.toast.success).toHaveBeenCalledWith("Added 1 person.");
+    expect(await screen.findByText("Added 1 person.")).toHaveAttribute("role", "status");
     expect(await screen.findByText("Anya Bounce has an email address that bounced.")).toBeInTheDocument();
   });
 });

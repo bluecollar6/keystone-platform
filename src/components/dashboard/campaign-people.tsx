@@ -52,15 +52,19 @@ const stoppedBy = (row: PersonRow, campaignOn: boolean): WaitingProblem | null =
   row.state === "in" && !row.unsettled && row.problem && (campaignOn || !WORKSPACE_PROBLEMS.has(row.problem)) ? row.problem : null;
 
 /** Where a person stands, in words. */
-export function personWords(row: PersonRow, campaignOn: boolean): string {
-  const words = standsAt(row, campaignOn);
+export function personWords(row: PersonRow, campaignOn: boolean, nameOf?: (emailNumber: number) => string | undefined): string {
+  const words = standsAt(row, campaignOn, nameOf?.(row.emailNumber));
   if (row.unconfirmed.length === 0) return words;
   const named = emailsNamed(row.unconfirmed);
   return `${words}. ${named.charAt(0).toUpperCase()}${named.slice(1)} could not be confirmed as sent`;
 }
 
-function standsAt(row: PersonRow, campaignOn: boolean): string {
-  const email = `email ${row.emailNumber}`;
+/** `name`: the template of the email this person gets next, as the campaign stands, when it is known. */
+function standsAt(row: PersonRow, campaignOn: boolean, name?: string): string {
+  const named = name ? `, “${name}”` : "";
+  // "email 2, “Market update”" where it ends a clause; "Email 2, “Market update”," where words follow.
+  const email = `email ${row.emailNumber}${named}`;
+  const Email = `Email ${row.emailNumber}${named}${named ? "," : ""}`;
   // Started and not settled comes before anything else: no date, and no reason it waits, would be true of it.
   if (row.unsettled && (row.state === "in" || row.state === "paused")) {
     const open = `Email ${row.emailNumber} is not confirmed yet: it may or may not have gone. It is never sent twice`;
@@ -79,13 +83,13 @@ function standsAt(row: PersonRow, campaignOn: boolean): string {
     if (row.heldUntil !== null && row.heldUntil > Date.now()) {
       return "Held: the email service did not answer this morning. It is tried again within the hour";
     }
-    if (row.nextActionAt === null) return `Email ${row.emailNumber} is next`;
+    if (row.nextActionAt === null) return `${Email} is next`;
     const morning = `the morning of ${sendMorning(row.nextActionAt)}`;
     if (row.triedAgain) {
       const why = row.triedAgain === "refused" ? "the email service refused it" : "the email service was too busy";
-      return `Email ${row.emailNumber} did not go: ${why}. It is tried again ${morning}`;
+      return `${Email} did not go: ${why}. It is tried again ${morning}`;
     }
-    return `Email ${row.emailNumber} goes ${morning}`;
+    return `${Email} goes ${morning}`;
   }
   if (row.state === "paused") {
     if (row.problem === "unsubscribed") return "Unsubscribed: they get no more of these emails";
@@ -94,7 +98,9 @@ function standsAt(row: PersonRow, campaignOn: boolean): string {
   }
   // "Every" would not be known to be true when one could not be confirmed.
   if (row.state === "finished") return row.unconfirmed.length ? "Finished" : "Had every email";
-  if (row.state === "taken_out") return `Taken out before ${email}`;
+  // Never named: the record keeps the number, not the template, and the emails may have been put in another order
+  // since, so a name could be one they already had.
+  if (row.state === "taken_out") return `Taken out before email ${row.emailNumber}`;
   return "Unsubscribed";
 }
 
@@ -190,6 +196,8 @@ export function CampaignPeople({
   }
 
   const nameOf = (row: PersonRow) => row.name ?? "A deleted contact";
+  /** The template of the campaign's email N as saved, when it is known (not deleted, the list loaded). */
+  const emailName = (n: number) => listed?.templates.find((one) => one._id === campaign.steps[n - 1]?.templateId)?.name;
   const waitingLine = people
     ? (Object.entries(people.waiting) as Array<[WaitingProblem, number]>).map(([problem, n]) => `${WAITING_WORDS[problem]} (${n})`).join(" · ")
     : "";
@@ -240,7 +248,7 @@ export function CampaignPeople({
                     ) : (
                       <span className="font-medium text-muted-foreground">{name}</span>
                     )}
-                    <p className={`text-sm ${waiting ? "text-error" : "text-muted-foreground"}`}>{personWords(row, campaignOn)}</p>
+                    <p className={`text-sm ${waiting ? "text-error" : "text-muted-foreground"}`}>{personWords(row, campaignOn, emailName)}</p>
                     {later.length > 0 ? (
                       <p className="text-sm text-muted-foreground">Then {later.map(({ email, date }) => `email ${email}: ${date}`).join(" · ")}</p>
                     ) : null}
@@ -251,6 +259,7 @@ export function CampaignPeople({
                         <Button
                           variant="outline"
                           size="sm"
+                          className="min-h-10"
                           disabled={busy}
                           aria-label={`Pause ${name}`}
                           onClick={() => void act(`Paused ${name}.`, () => pause({ id: row._id }))}
@@ -261,6 +270,7 @@ export function CampaignPeople({
                         <Button
                           variant="outline"
                           size="sm"
+                          className="min-h-10"
                           disabled={busy || row.name === null}
                           aria-label={`Resume ${name}`}
                           onClick={() => void act(`Resumed ${name}: email ${row.emailNumber} is next.`, () => resume({ id: row._id }))}
@@ -268,7 +278,7 @@ export function CampaignPeople({
                           Resume
                         </Button>
                       )}
-                      <Button variant="ghost" size="sm" disabled={busy} aria-label={`Take out ${name}`} onClick={() => setAsking(row)}>
+                      <Button variant="ghost" size="sm" className="min-h-10" disabled={busy} aria-label={`Take out ${name}`} onClick={() => setAsking(row)}>
                         Take out
                       </Button>
                     </div>
@@ -351,6 +361,7 @@ function AddPeople({ campaignId, campaignOn, canSend }: { campaignId: Id<"dripCa
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<string[]>([]);
+  const [addedLine, setAddedLine] = useState("");
   const term = search.trim();
   const sent = useTyped(term);
   const looking = Boolean(term || tag);
@@ -388,8 +399,12 @@ function AddPeople({ campaignId, campaignOn, canSend }: { campaignId: Id<"dripCa
     setRefused([]);
     try {
       const done = await add({ campaignId, contactIds: [...picked.keys()] });
+      // Said in the box, where it stays until the next search or pick; the search is cleared, so nothing under it
+      // reads as "nobody found" straight after people were added.
       if (done.added > 0) {
-        toast.success(`Added ${done.added === 1 ? "1 person" : `${done.added} people`}.${campaignOn ? "" : " Next: turn the campaign on."}`);
+        setAddedLine(`Added ${done.added === 1 ? "1 person" : `${done.added} people`}.${campaignOn ? "" : " Next: turn the campaign on."}`);
+        setSearch("");
+        setTag("");
       }
       setRefused(done.refused.map((one) => `${one.name} ${JOIN_PROBLEM_WORDS[one.problem]}.`));
       setPicked(new Map());
@@ -408,7 +423,10 @@ function AddPeople({ campaignId, campaignOn, canSend }: { campaignId: Id<"dripCa
           <Input
             id="campaign-people-find"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setAddedLine("");
+            }}
             aria-describedby="campaign-people-find-example"
             autoComplete="off"
           />
@@ -418,7 +436,14 @@ function AddPeople({ campaignId, campaignOn, canSend }: { campaignId: Id<"dripCa
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="campaign-people-tag">Or by tag</Label>
-          <NativeSelect id="campaign-people-tag" value={tag} onChange={(event) => setTag(event.target.value)}>
+          <NativeSelect
+            id="campaign-people-tag"
+            value={tag}
+            onChange={(event) => {
+              setTag(event.target.value);
+              setAddedLine("");
+            }}
+          >
             <option value="">Any tag</option>
             {tagList?.tags
               .filter((one) => one.count > 0 || one.name === tag)
@@ -523,6 +548,10 @@ function AddPeople({ campaignId, campaignOn, canSend }: { campaignId: Id<"dripCa
             : `${full ? `${PEOPLE_ADD_MAX} picked, the most at a time: ` : "Picked: "}${picks.map((one) => one.name).join(", ")}`}
         </p>
       </div>
+      {/* Always there, so what is put in it is read out. */}
+      <p role="status" className="text-sm font-medium empty:hidden">
+        {addedLine}
+      </p>
       <AlertDialog open={confirming} onOpenChange={(open) => (open ? undefined : setConfirming(false))}>
         <AlertDialogContent>
           <AlertDialogHeader>

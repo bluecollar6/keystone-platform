@@ -76,14 +76,10 @@ export default function CampaignsPage() {
             {!access
               ? "None have been made yet."
               : listed && listed.templates.length === 0
-                ? "Each email in a campaign is one of your email templates. Write a template first, then make a campaign with New campaign."
+                ? // Its emails are written from inside it, and each comes back into it.
+                  "Start with New campaign: you write its emails as you go."
                 : "Make your first one with New campaign."}
           </p>
-          {access && listed && listed.templates.length === 0 ? (
-            <Link href="/dashboard/templates/new" className="mt-4 text-sm font-medium text-primary underline underline-offset-2">
-              Write a template
-            </Link>
-          ) : null}
         </div>
       ) : (
         <ul aria-label="Campaigns" className="space-y-4">
