@@ -120,6 +120,8 @@ export function DealForm({
   const takeTheirs = (field: Changing) => {
     setEdits(({ [field]: _gone, ...rest }) => rest);
     setFrom(({ [field]: _gone, ...rest }) => rest);
+    // The last mark gone, so is the refusal: a box changed somewhere else later shows its own line, not this again.
+    if (clashes.every((one) => one === field)) setCrossed(false);
     // The line and its button go: the keys go to the box.
     document.getElementById(`deal-${field}`)?.focus();
   };

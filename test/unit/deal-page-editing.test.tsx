@@ -416,6 +416,22 @@ describe("two people changing the same deal", () => {
     expect(state.toast.success).toHaveBeenCalledWith("Nothing was changed.");
   });
 
+  it("a refusal's words do not come back by themselves once every mark is gone", async () => {
+    const change = await open();
+    click("Change the details");
+    set("Price (optional)", "425,000");
+    await change(theirs({ price: 430000 }));
+    state.updated = { ok: false, changed: ["price"] };
+    await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Deal details" })));
+    click("Use theirs for the price");
+    expect(screen.queryByRole("alert")).toBeNull();
+    // Another box changed somewhere else later, with nothing pressed since: its line shows, and no refusal.
+    set("Property address", "14 Palm Way");
+    await change(theirs({ price: 430000, propertyAddress: "16 Palm Way" }));
+    expect(lines()).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("refused because they saved the very same thing meanwhile: no mark, no words, and nothing more to send", async () => {
     const change = await open();
     click("Change the details");

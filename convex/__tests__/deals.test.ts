@@ -170,6 +170,8 @@ describe("a deal's details", () => {
     expect(await update({ price: 2, notes: "Gate 1", expected: { price: 1 } })).toEqual({ ok: false, changed: ["notes"] });
     expect(await update({ price: 2, clearFields: ["closingDate"], expected: { price: 1 } })).toEqual({ ok: false, changed: ["closingDate"] });
     expect(await update({ propertyAddress: "3 C St", expected: {} })).toEqual({ ok: false, changed: ["propertyAddress"] });
+    // And each field it names, sent or not: what the person saw of it is checked too.
+    expect(await update({ price: 2, expected: { price: 1, propertyAddress: "Somewhere else" } })).toEqual({ ok: false, changed: ["propertyAddress"] });
     expect((await stored()).price).toBe(1);
 
     // Another workspace's deal, or someone who can only look: refused before anything is compared, as ever, so even
