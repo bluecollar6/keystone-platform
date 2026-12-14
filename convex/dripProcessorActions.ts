@@ -289,13 +289,16 @@ async function processOne(ctx: ActionCtx, enrollmentId: string, before: number):
       await ctx.runMutation(internal.dripProcessor.alertTextStep, { organizationId: data.org._id, campaignName: data.campaign.name });
     } else if (data.problem === "cannot_fill") {
       await ctx.runMutation(internal.dripProcessor.alertUnknownMergeFields, { templateId: data.template._id, unknown: data.unknown });
-    } else if (data.problem === "no_mailing_address") {
-      await ctx.runMutation(internal.dripProcessor.alertMailingAddressMissing, { organizationId: data.org._id });
-    } else if (data.problem === "email_not_set_up") {
-      await ctx.runMutation(internal.dripProcessor.alertDripEmailNotSetUp, { organizationId: data.org._id });
-      logger.error(`Drip email for enrollment ${enrollmentId} waits: the email service is not set up (RESEND_API_KEY)`);
-    } else if (data.problem === "web_address_not_set_up") {
-      await ctx.runMutation(internal.dripProcessor.alertDripNoWebAddress, { organizationId: data.org._id });
+    } else if (
+      data.problem === "no_mailing_address" ||
+      data.problem === "email_not_set_up" ||
+      data.problem === "web_address_not_set_up"
+    ) {
+      // One notice saying everything that stops them, the agent's own part first (only the notice; who waits is above).
+      await ctx.runMutation(internal.dripProcessor.alertSendingWaits, { organizationId: data.org._id });
+      if (data.problem === "email_not_set_up") {
+        logger.error(`Drip email for enrollment ${enrollmentId} waits: the email service is not set up (RESEND_API_KEY)`);
+      }
     } else if (data.problem === "link_not_set_up" || !keys) {
       logger.error(`Drip email for enrollment ${enrollmentId} waits: the unsubscribe link is not set up`);
     }

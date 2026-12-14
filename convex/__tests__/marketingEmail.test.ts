@@ -11,7 +11,12 @@ import {
   marketingProblems,
 } from "../lib/marketingReady";
 import { linkKeysFromEnv } from "../lib/unsubscribeToken";
-import { DRIP_EMAIL_SERVICE_ALERT, DRIP_WEB_ADDRESS_ALERT, MAILING_ADDRESS_ALERT, dripTooLongAlert } from "../dripProcessor";
+import { dripTooLongAlert, sendingWaitsAlert } from "../dripProcessor";
+
+// The notice that follow-up emails wait, for each thing that stops them (one notice says all of them; Set N).
+const DRIP_WEB_ADDRESS_ALERT = sendingWaitsAlert(["web_address_not_set_up"]);
+const DRIP_EMAIL_SERVICE_ALERT = sendingWaitsAlert(["email_not_set_up"]);
+const MAILING_ADDRESS_ALERT = sendingWaitsAlert(["no_mailing_address"]);
 import {
   TEST_LINK_SECRET,
   TEST_MAILING_ADDRESS,
@@ -699,8 +704,11 @@ describe("nothing is sent without the link secret or the mailing address", () =>
     // Waiting: same step and state; only its due time moves to the next run.
     expect(await t.run((ctx) => ctx.db.get(enrollment))).toEqual({ ...before, nextActionAt: expect.any(Number) });
     const alerts = await t.run((ctx) => ctx.db.query("alerts").collect());
-    expect(alerts).toEqual([expect.objectContaining({ organizationId: orgA, type: "system", message: MAILING_ADDRESS_ALERT })]);
-    expect(MAILING_ADDRESS_ALERT).toContain("Settings → Mailing address for your emails");
+    // It names Settings, and carries the button there.
+    expect(alerts).toEqual([
+      expect.objectContaining({ organizationId: orgA, type: "system", message: MAILING_ADDRESS_ALERT, place: "mailing_address" }),
+    ]);
+    expect(MAILING_ADDRESS_ALERT).toContain("Add your mailing address in Settings.");
     vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
     await runDrips(t);
     expect(await t.run((ctx) => ctx.db.query("alerts").collect())).toHaveLength(2);

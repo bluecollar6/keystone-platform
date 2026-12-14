@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
-import { Activity, Bell, Info, User, Zap } from "lucide-react";
+import { Activity, ArrowRight, Bell, Info, User, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { api } from "../../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { isFeatureRouteAvailable } from "@/lib/feature-readiness";
 
 /** How long a removed notification can be brought back before it is really deleted. */
 const UNDO_MS = 6000;
@@ -17,6 +18,14 @@ const SHOWN = 100;
 const TOAST_ID = "notification-removed";
 
 const ICONS: Record<Doc<"alerts">["type"], typeof Zap> = { system: Info, activity: Activity, behavioral: Zap };
+
+/** The screen a notice names (convex/lib/alertPlace), as its button: the server sends only which, never an address. */
+const PLACES: Record<NonNullable<Doc<"alerts">["place"]>, { href: string; label: string }> = {
+  mailing_address: { href: "/dashboard/settings", label: "Open Settings" },
+  campaigns: { href: "/dashboard/campaigns", label: "Open Campaigns" },
+  templates: { href: "/dashboard/templates", label: "Open Email templates" },
+  contact_tags: { href: "/dashboard/settings/tags", label: "Open Contact tags" },
+};
 
 /** When, in words: minutes and hours today, then "Yesterday" and "N days ago" by calendar day, then the date. */
 function formatRelative(ts: number, now = Date.now()): string {
@@ -52,6 +61,8 @@ export default function AlertsPage() {
   const markAllAsRead = useMutation(api.alerts.markAllAsRead);
   const dismissAlert = useMutation(api.alerts.dismiss);
   const [marking, setMarking] = useState(false);
+  // "Marked as read." and the like, in the quiet status line under the description.
+  const [said, setSaid] = useState("");
 
   // Remove hides the row at once; the real delete is sent when the Undo toast ends, or at once when another row is
   // removed or the page is left. Undo only shows it again, so nothing is ever written back.
@@ -110,9 +121,11 @@ export default function AlertsPage() {
 
   async function markAll() {
     setMarking(true);
+    setSaid("");
     try {
       const result = await markAllAsRead({});
       if (result.more) toast(`Marked ${result.marked} as read. Press Mark all as read again for the rest.`);
+      else setSaid("All marked as read.");
     } catch {
       toast.error("They could not be marked as read. Try again.");
     } finally {
@@ -141,7 +154,11 @@ export default function AlertsPage() {
           </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
             Things that need you, newest first, such as a campaign email that could not be sent. Ones you have read stay in this
-            list. Ones you remove are gone for good.
+            list. Ones you remove can be brought back with Undo for a few seconds; after that they are gone for good.
+          </p>
+          {/* Said quietly, not in a pop-up: marking as read is small, and the row changes too. */}
+          <p role="status" className="mt-1 text-sm text-muted-foreground">
+            {said}
           </p>
         </div>
         {access && unreadWords ? (
@@ -171,6 +188,7 @@ export default function AlertsPage() {
           <ul aria-label="Notifications" className="space-y-3">
             {rows.map((alert) => {
               const Icon = ICONS[alert.type] ?? Info;
+              const place = alert.place ? PLACES[alert.place] : undefined;
               return (
                 <li
                   key={alert._id}
@@ -204,6 +222,17 @@ export default function AlertsPage() {
                           <User className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" /> Open contact
                         </Link>
                       ) : null}
+                      {place && isFeatureRouteAvailable(place.href) ? (
+                        <Link
+                          href={place.href}
+                          onClick={() => {
+                            if (access && !alert.isRead) markAsRead({ id: alert._id }).catch(() => undefined);
+                          }}
+                          className="mt-2 inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+                        >
+                          <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" /> {place.label}
+                        </Link>
+                      ) : null}
                     </div>
                   </div>
                   {access ? (
@@ -213,9 +242,13 @@ export default function AlertsPage() {
                           size="sm"
                           variant="outline"
                           aria-label={`Mark as read: ${firstWords(alert.message)}`}
-                          onClick={() =>
-                            markAsRead({ id: alert._id }).catch(() => toast.error("That could not be marked as read. Try again."))
-                          }
+                          onClick={() => {
+                            setSaid("");
+                            markAsRead({ id: alert._id }).then(
+                              () => setSaid("Marked as read."),
+                              () => toast.error("That could not be marked as read. Try again."),
+                            );
+                          }}
                         >
                           Mark as read
                         </Button>

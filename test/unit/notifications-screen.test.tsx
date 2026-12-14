@@ -72,12 +72,13 @@ describe("the notifications page", () => {
   it("says it is loading, then lists them in plain words with no kind labels", () => {
     vi.useFakeTimers({ now });
     const { rerender } = render(<AlertsPage />);
-    expect(screen.getByRole("status")).toHaveTextContent("Loading your notifications…");
+    // Two status lines: this one, and the quiet "Marked as read." line under the description (empty until then).
+    expect(screen.getAllByRole("status").map((line) => line.textContent)).toContain("Loading your notifications…");
     state.list = rows;
     state.unread = { count: 2, more: false };
     rerender(<AlertsPage />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Notifications2 unread");
-    expect(screen.getByText("Things that need you, newest first, such as a campaign email that could not be sent. Ones you have read stay in this list. Ones you remove are gone for good.")).toBeInTheDocument();
+    expect(screen.getByText("Things that need you, newest first, such as a campaign email that could not be sent. Ones you have read stay in this list. Ones you remove can be brought back with Undo for a few seconds; after that they are gone for good.")).toBeInTheDocument();
     expect(messages()).toEqual(["New text from Ann: hello", "Bob looked at 4 homes today", "The drip email to Cy could not be sent"]);
     expect(screen.getByText("5 min ago")).toBeInTheDocument();
     expect(screen.getByText("3 hours ago")).toBeInTheDocument();

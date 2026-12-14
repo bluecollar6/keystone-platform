@@ -48,6 +48,7 @@ import type * as flyerCopyActions from "../flyerCopyActions.js";
 import type * as http from "../http.js";
 import type * as lib_adCheck from "../lib/adCheck.js";
 import type * as lib_agentTeam from "../lib/agentTeam.js";
+import type * as lib_alertPlace from "../lib/alertPlace.js";
 import type * as lib_assistantSpend from "../lib/assistantSpend.js";
 import type * as lib_billingCatalog from "../lib/billingCatalog.js";
 import type * as lib_blogPost from "../lib/blogPost.js";
@@ -224,6 +225,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   "lib/adCheck": typeof lib_adCheck;
   "lib/agentTeam": typeof lib_agentTeam;
+  "lib/alertPlace": typeof lib_alertPlace;
   "lib/assistantSpend": typeof lib_assistantSpend;
   "lib/billingCatalog": typeof lib_billingCatalog;
   "lib/blogPost": typeof lib_blogPost;

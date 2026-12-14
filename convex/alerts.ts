@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthenticatedOrg, getWritableOrg, tryGetAuthenticatedOrg } from "./auth";
+import type { Doc } from "./_generated/dataModel";
 
 /** The most notifications one list returns. */
 export const ALERTS_LIST_MAX = 200;
@@ -8,6 +9,21 @@ export const ALERTS_LIST_MAX = 200;
 export const UNREAD_SHOWN = 99;
 /** The most one "Mark all as read" marks, so one press stays one small write. */
 export const MARK_ALL_MAX = 500;
+/**
+ * Rows read past a list's limit or the count's, so the notices left out (outOfSight) do not make the list short or the
+ * count low. Such a notice is written at most a few times a day, and only until the agent fixes its cause.
+ */
+const OUT_OF_SIGHT_ROOM = 100;
+
+/**
+ * Whether a notice is out of sight because the agent has fixed its cause: the mailing address notice once the address
+ * is filled in. It stays stored, so emptying the address again shows it again; the next morning's run writes a new one
+ * if something of ours still stops emails going.
+ */
+function outOfSight(org: Doc<"organizations">) {
+  const addressIn = Boolean(org.physicalAddress?.trim());
+  return (alert: Doc<"alerts">) => alert.kind === "mailing_address" && addressIn;
+}
 
 /**
  * The workspace's notifications, newest first (they are shared by everyone in it). With unreadOnly, only unread
@@ -21,19 +37,20 @@ export const list = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     const limit = Math.max(1, Math.min(Math.floor(args.limit ?? 50), ALERTS_LIST_MAX));
+    const hidden = outOfSight(org);
 
-    if (args.unreadOnly) {
-      return await ctx.db
-        .query("alerts")
-        .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", org._id).eq("isRead", false))
-        .order("desc")
-        .take(limit);
-    }
-    return await ctx.db
-      .query("alerts")
-      .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
-      .order("desc")
-      .take(limit);
+    const rows = args.unreadOnly
+      ? await ctx.db
+          .query("alerts")
+          .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", org._id).eq("isRead", false))
+          .order("desc")
+          .take(limit + OUT_OF_SIGHT_ROOM)
+      : await ctx.db
+          .query("alerts")
+          .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
+          .order("desc")
+          .take(limit + OUT_OF_SIGHT_ROOM);
+    return rows.filter((alert) => !hidden(alert)).slice(0, limit);
   },
 });
 
@@ -49,10 +66,13 @@ export const unreadCount = query({
     if (!found) return { count: 0, more: false };
     const { org } = found;
 
-    const unread = await ctx.db
-      .query("alerts")
-      .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", org._id).eq("isRead", false))
-      .take(UNREAD_SHOWN + 1);
+    const hidden = outOfSight(org);
+    const unread = (
+      await ctx.db
+        .query("alerts")
+        .withIndex("by_organizationId_isRead", (q) => q.eq("organizationId", org._id).eq("isRead", false))
+        .take(UNREAD_SHOWN + 1 + OUT_OF_SIGHT_ROOM)
+    ).filter((alert) => !hidden(alert));
 
     return { count: Math.min(unread.length, UNREAD_SHOWN), more: unread.length > UNREAD_SHOWN };
   },

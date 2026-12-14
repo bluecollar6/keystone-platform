@@ -9,7 +9,9 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { NOT_SENT_BECAUSE } from "./lib/resendSend";
 import { unknownMergeFieldsMessage } from "./lib/mergeFields";
-import { NO_MAILING_ADDRESS_MESSAGE } from "./lib/marketingReady";
+import { marketingProblems, type MarketingProblem } from "./lib/marketingReady";
+import { SENDING_PROBLEM_LINES } from "./lib/campaignText";
+import type { AlertKind, AlertPlace } from "./lib/alertPlace";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -587,7 +589,7 @@ export const alertTextStep = internalMutation({
   args: { organizationId: v.id("organizations"), campaignName: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await alertOnceADay(ctx, args.organizationId, TEXT_STEP_ALERT(args.campaignName));
+    await alertOnceADay(ctx, args.organizationId, TEXT_STEP_ALERT(args.campaignName), undefined, undefined, { place: "campaigns" });
     return null;
   },
 });
@@ -675,27 +677,69 @@ export const alertUnknownMergeFields = internalMutation({
       type: "system",
       message,
       isRead: false,
+      place: "templates",
       createdAt: Date.now(),
     });
     return null;
   },
 });
 
-export const MAILING_ADDRESS_ALERT = `Follow-up emails are waiting and have not been sent. ${NO_MAILING_ADDRESS_MESSAGE}`;
+/**
+ * The notice that follow-up emails are waiting, telling the whole truth as the Campaigns screen does: every thing that
+ * stops them, in the same lines (SENDING_PROBLEM_LINES), the agent's own part first and what is ours after it.
+ */
+export function sendingWaitsAlert(problems: MarketingProblem[]): string {
+  const yours = problems.filter((problem) => SENDING_PROBLEM_LINES[problem].yours);
+  const ours = problems.filter((problem) => !SENDING_PROBLEM_LINES[problem].yours);
+  return ["Follow-up emails are waiting and have not been sent.", ...[...yours, ...ours].map((problem) => SENDING_PROBLEM_LINES[problem].text)].join(" ");
+}
 
-/** Follow-up emails wait for the workspace's mailing address: the agent is told once a day. */
-export const alertMailingAddressMissing = internalMutation({
+/**
+ * Follow-up emails wait for the mailing address, the email service or the product's web address: one notice saying
+ * all of what stops them, once a day. Only which notice is written is decided here; who waits is the job's, unchanged.
+ * With the mailing address among them it carries its button to Settings, and goes out of sight once the address is
+ * saved (alerts.list).
+ */
+export const alertSendingWaits = internalMutation({
   args: { organizationId: v.id("organizations") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await alertOnceADay(ctx, args.organizationId, MAILING_ADDRESS_ALERT);
+    await writeSendingWaits(ctx, args.organizationId);
     return null;
   },
 });
 
+/** The same notice, by its old name (a walk's seeding line calls it). */
+export const alertMailingAddressMissing = internalMutation({
+  args: { organizationId: v.id("organizations") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await writeSendingWaits(ctx, args.organizationId);
+    return null;
+  },
+});
+
+async function writeSendingWaits(ctx: MutationCtx, organizationId: Id<"organizations">) {
+  const org = await ctx.db.get(organizationId);
+  if (!org) return;
+  const problems = marketingProblems(org);
+  // Put right since the job looked: nothing to say.
+  if (problems.length === 0) return;
+  const theirs = problems.includes("no_mailing_address");
+  await alertOnceADay(
+    ctx,
+    organizationId,
+    sendingWaitsAlert(problems),
+    undefined,
+    undefined,
+    theirs ? { kind: "mailing_address", place: "mailing_address" } : {},
+  );
+}
+
 /**
  * A system alert for the agent, unless the same one was raised in this workspace in the last day: the agent is
  * told once a day, not on every run or for every contact. `since` looks back to another moment instead of a day.
+ * `fields`: the screen it names (its button) and whether it goes out of sight once fixed (lib/alertPlace).
  */
 export async function alertOnceADay(
   ctx: MutationCtx,
@@ -703,6 +747,7 @@ export async function alertOnceADay(
   message: string,
   contactId?: Id<"contacts">,
   since = Date.now() - DAY_MS,
+  fields: { kind?: AlertKind; place?: AlertPlace } = {},
 ): Promise<void> {
   for await (const alert of ctx.db
     .query("alerts")
@@ -711,7 +756,7 @@ export async function alertOnceADay(
     if (alert._creationTime < since) break;
     if (alert.type === "system" && alert.message === message) return;
   }
-  await ctx.db.insert("alerts", { organizationId, contactId, type: "system", message, isRead: false, createdAt: Date.now() });
+  await ctx.db.insert("alerts", { organizationId, contactId, type: "system", message, isRead: false, ...fields, createdAt: Date.now() });
 }
 
 /** The alert when a campaign step's template is not in the workspace (deleted, or never this workspace's). */
@@ -724,32 +769,7 @@ export const alertStepTemplateMissing = internalMutation({
   args: { organizationId: v.id("organizations"), campaignName: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await alertOnceADay(ctx, args.organizationId, stepTemplateMissingAlert(args.campaignName));
-    return null;
-  },
-});
-
-export const DRIP_EMAIL_SERVICE_ALERT = "Follow-up emails are waiting and have not been sent: the email service is not set up on the server.";
-
-/** Follow-up emails wait for the email service to be set up on the server: the agent is told once a day. */
-export const alertDripEmailNotSetUp = internalMutation({
-  args: { organizationId: v.id("organizations") },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    await alertOnceADay(ctx, args.organizationId, DRIP_EMAIL_SERVICE_ALERT);
-    return null;
-  },
-});
-
-export const DRIP_WEB_ADDRESS_ALERT =
-  "Follow-up emails are waiting and have not been sent: the product's own web address is not set up, so the unsubscribe link in them would not work. This is ours to do, not yours.";
-
-/** Follow-up emails wait while the product's web address is the stand-in one: the agent is told once a day. */
-export const alertDripNoWebAddress = internalMutation({
-  args: { organizationId: v.id("organizations") },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    await alertOnceADay(ctx, args.organizationId, DRIP_WEB_ADDRESS_ALERT);
+    await alertOnceADay(ctx, args.organizationId, stepTemplateMissingAlert(args.campaignName), undefined, undefined, { place: "campaigns" });
     return null;
   },
 });
@@ -766,7 +786,7 @@ export const alertDripTooLong = internalMutation({
   handler: async (ctx, args) => {
     const template = await ctx.db.get(args.templateId);
     if (!template) return null;
-    await alertOnceADay(ctx, template.organizationId, dripTooLongAlert(template.name));
+    await alertOnceADay(ctx, template.organizationId, dripTooLongAlert(template.name), undefined, undefined, { place: "templates" });
     return null;
   },
 });

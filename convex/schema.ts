@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { onboardingStepValidator } from "./lib/onboarding";
+import { alertKindValidator, alertPlaceValidator } from "./lib/alertPlace";
 
 export const propertyStage = v.union(
   v.literal("prospect"),
@@ -631,6 +632,8 @@ export default defineSchema({
     newsletterId: v.optional(v.id("newsletters")), // This recipient's copy of a newsletter: never moves "Last contacted"
     // A logged call that moved "Last contacted": the date it replaced (null: there was none), so Undo can put it back.
     lastContactedBefore: v.optional(v.union(v.number(), v.null())),
+    // A logged call: the sign-in id of whoever logged it, the one who may take it back (with the owner).
+    loggedBy: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
@@ -932,7 +935,9 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_transactionId", ["transactionId"]),
+    .index("by_transactionId", ["transactionId"])
+    // The deals a contact was picked onto (dealPeople.ts forContact).
+    .index("by_organizationId_and_contactId", ["organizationId", "contactId"]),
 
   // ─── Email Templates ───────────────────────────────────────────────
   emailTemplates: defineTable({
@@ -1028,6 +1033,10 @@ export default defineSchema({
     isRead: v.boolean(),
     // The tag change it says was given up part way (tags.changeStopped).
     tagChangeId: v.optional(v.id("tagChanges")),
+    // Out of sight once its cause is fixed (lib/alertPlace): kept stored, left out by alerts.list and unreadCount.
+    kind: v.optional(alertKindValidator),
+    // The screen it names, shown as a button: one of a fixed list, never an address (lib/alertPlace).
+    place: v.optional(alertPlaceValidator),
     createdAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])

@@ -244,6 +244,7 @@ async function finishGivingUp(ctx: MutationCtx, change: Doc<"tagChanges">) {
     message: stoppedTagChangeMessage(change),
     isRead: false,
     tagChangeId: change._id,
+    place: "contact_tags",
     createdAt: Date.now(),
   });
   await ctx.db.delete(change._id);

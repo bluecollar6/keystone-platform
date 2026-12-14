@@ -383,6 +383,7 @@ export const removeInBatches = internalMutation({
           other && TAG_STARTS.on ? ` It has no starting tag now: ${tag} starts "${other.name}", and one tag starts one campaign.` : ""
         }`,
         isRead: false,
+        place: "campaigns",
         createdAt: at,
       });
       return null;
