@@ -107,6 +107,7 @@ try-out is there.
 | What | The do-not-build or removed-feature line it matches |
 |------|------------------------------------------------------|
 | AI that writes or rewrites contract or addendum wording | "AI that drafts contract clauses or answers a client's questions about rights and deadlines" |
+| "Do not build: AI that writes or rewrites contract or addendum wording" (to-do list, Contract documents; moved here 2026-12-14) | the same line |
 
 ## Pretend people the bot created
 - buildbot.pat.0050165+clerk_test@example.com ("Pat Palmetto Homes"; two test houses)
@@ -354,3 +355,158 @@ Found, not fixed, for a later item:
 - Found in finished parts, on the owner's list, nothing changed: the welcome question vanishing (four testers; the cause of blank names and phones in emails); the menu word and Today not mentioning email; Today and Tasks not knowing deal dates; one client name per deal; the "drip campaign" card on the welcome checklist; the leave warning's split-second gap; the first new contact staying on the list.
 - Pretend people to remove before stopping: pat14 `buildbot.pat14.1601323+clerk_test@example.com`, pat15 `buildbot.pat15.3487997+clerk_test@example.com`, pat16 `buildbot.pat16.6970177+clerk_test@example.com`, pat17 `buildbot.pat17.2763964+clerk_test@example.com`, pat18 `buildbot.pat18.6021984+clerk_test@example.com`, pat19 `buildbot.pat19.7526858+clerk_test@example.com`, and the earlier pat, pat12, pat13.
 - The owner, about 4:05 pm: "can we get the most needed things done first" and then "yes to all three": (1) fix the vanished welcome question (the guard sends an owner who has not answered back to the one question, prefilled; no skip); (2) rename the menu group "Marketing" to "Email" and add one line on Today when there are no campaigns; (3) Today shows deal dates once Deals is on. Text steps in Campaigns are PARKED behind these (plan approved, nothing written). Order now: welcome question, Deals finished and on, walks of Alerts and Blog, the site on a server (he asked the bot to take Vercel over), Billing, then text steps.
+
+## 2026-12-14 about 4:40 pm: what is left (93)
+
+Made by builder-2 from the four lists, checked against the code and the 57 saves of 14 December. 33 ready, 19 ready with a stand-in, 38 need the owner, 3 never. [checked] = seen in the code; [inferred] = from the lists or file names only. Sizes: small, a day, more. In the owner's order: Deals switched on; walks of Notifications and Blog; Billing; text steps; the rest.
+
+### Ready (33)
+
+Deals switched on
+1. Other people on a deal (deal-people.tsx, builder-3): in fix review. small
+2. A second newcomer walk of Deals after today's fixes, the people and Today's dates; then switch on `transactions` with `taskLinkTransaction`. small
+3. Contact page tabs (`contactTabs`: Household, Timeline, Activity, Deals): walk with Deals, switch on together. small
+4. Under contract on a property offers to open a deal linked to it (to-do "Link a property to the transaction checklist", listed twice; queue #23). Not started: the property page has no deal link [checked]; a deal already holds a property. a day, backend
+5. A record for each deal document, slice 1: a status and a history that cannot be edited (to-do Contract documents; queue #34). Versions and five-year keeping later. Upload, private files and Download all are done. more, backend
+
+Walks of Notifications and Blog
+6. Notifications: walk, then switch on `alerts`. The bell's count is already zero with no workspace [checked]. With it, untrue words: convex/stripe.ts "Payment failed. Please update your payment method to avoid service interruption." (nothing is interrupted). small
+7. Notifications: dismissing one that is already gone returns quietly. small
+8. Blog: walk, then switch on `blog`. The screen already says the website is not online [checked]; posts are readable nowhere until the agent website is on. small
+
+Billing
+9. Billing says only true things: done cabc609.
+10. Ending trials (trialManager expireTrials) reads every workspace with `.filter().collect()`: bound it with an index. small, backend
+11. An in-app notice three days before a trial ends (to-do "Billing"). Not found [checked]. small, backend
+
+The rest
+12. Integrations screen: an honest list, built [checked]; walk, switch on. small
+13. Showings screen (every house's "get back to"): walk, switch on. small
+14. Planned posts (`social`): walk, switch on. small
+15. Import insights (`importInsights`): walk, switch on. small [inferred]
+16. A4 "Is this already listed?" for a house brought in from a live listing (owner's yes 2026-12-08; not found [checked]). small
+17. C43 showings and offers kept (archived) when a house is deleted (owner's yes; no archive field [checked]). a day, backend
+18. A11 / #41 photos attach as they upload, the "added before the upload was interrupted" line, leftovers cleaned (owner's yes; plan by builder-2 2026-12-08; not built [checked]). a day, backend
+19. A10 ask the brokerage's name the first time a flyer is made (owner's yes, plan first); then C39, the licensed name in the email footer. a day
+20. Open house sign-in page: match a returning visitor by phone too (to-do; queue #29). The paper sheet already does [checked convex/openHouseVisits.ts]; the public page by email only [inferred]. small
+21. Agent website: page titles and descriptions for search engines; only the listing and search pages set them [checked]. small
+22. Agent website: say plainly that viewing activity is shown to the agent; no trackers before consent (queue #32). Not found [checked]. small
+23. Accessibility test of the site templates (queue #33). a day
+24. Wire fraud: strip bank details from anything sent and show a fixed warning. a day
+25. Terms accepted at sign-up: keep the record; the words are the attorney's. small
+26. Homestead filing reminder on Closed (queue #39); not in the stage list [checked]; it adds a step to the finished stage list. small
+27. Platform admin tools: extend a trial, give a credit, change a plan, switch an account off, each logged (queue #30); none found [checked]. "View as the agent" is the owner's. more, in slices
+28. Refusal words that survive a live backend (ConvexError) on the hidden screens; the eight finished property screens wait for the owner. a day
+29. `withRetry` treats a 429 as permanent (rule 3). small
+30. `src/lib/cloudflare.ts` has no retries (rule 3), before a real domain. small
+31. Mail records for an agent's own domain: the priority field (schema, optional), before email from the agent's own address. small
+32. Remove the pretend accounts (pat, pat12 to pat19, walks 11 to 13). small
+33. `trialManager:restoreEndedTrials` dry run on dev (owed since 2026-12-10). small
+
+### Ready with a stand-in (19)
+
+- S1. Text steps in Campaigns behind their own switch, nothing able to send (plan approved, parked). Twilio. more
+- S2. Receipts with a yearly total inside the app. Stripe. a day
+- S3. Trial-end reminder by email (after 11). Resend. small
+- S4. Newsletters: record opens and clicks (name fields and the editor are done [checked]). Resend. a day
+- S5. Just-listed email (listed twice in the to-do list). Resend. a day
+- S6. Open house welcome email. Resend. small
+- S7. Seller update by email on a set day. Resend. a day
+- S8. Reminders by email or text. Resend, Twilio. a day
+- S9. Compose email on the contact page (`contactCompose`, split from texting). Resend. small
+- S10. Headshot and bio from the agent's website (queue #8). The assistant (a few cents). a day
+- S11. A deeper wording check beside the flyer's (queue #15). The assistant. a day
+- S12. Type the address, facts fill in: `src/lib/leepa.ts` is mock data only [checked]. Lee County records. more
+- S13. Forward an email to create a property. Resend inbound. more
+- S14. Checking helpers on uploaded deal documents (never contract wording). The assistant. more
+- S15 to S19. MLS, only when other brokers' listings are shown: the source MLS, office and agent on each listing (small); refresh every 12 hours with "last updated" (small); each MLS's credit, disclaimer and logo (small); a record of each broker's approval per MLS (a day); withdrawn, expired and cancelled listings and private fields never shown (small). The MLS feed.
+
+### Needs the owner (38)
+
+Deals
+- O1. Schedule the deal date notices (e408c95); one or two per date; a link to the deal (changes the finished Notifications screen).
+- O2. Schedule the deal file clean-up (4a10c1b); may the film code change first so it sees reels.
+- O3. Tries by hand before Deals is on: upload and open a file; one near 20 MB on the web host; Download all on an iPhone and on Windows; Dates on a phone; two browsers on one deal.
+- O4. May a deal with documents be deleted (five-year records; attorney).
+- O5. One line on Tasks: "N deal dates are due this week".
+- O6. Which inspection line carries the date; lock a closed deal (recommendation: leave it).
+
+Billing
+- O7. The six Billing questions, and the yes for the two fixes below the Stripe webhook's signature check.
+- O8. Plan numbers and what happens at the limit (B29). The "Sends are blocked" notice in convex/usage.ts is used only once that is true.
+- O9. Prices never confirmed; the public pricing page's untrue claims.
+- O10. A Stripe account and its settings.
+- O11. A plan step in sign-up (only the older developer-only steps have one). Recommendation: no.
+
+Text steps
+- O12. The ending on campaign texts, which number, what happens at the plan's limit (attorney).
+- O13. A Twilio account; the sub-account sign-in and incoming signature lines; delivery status; sending the carrier application.
+- O14. Texting consent for the attorney: per phone number, STOP words, START, a link for existing clients, a couple sharing a phone, either number, a tick from an existing contact, replies counting toward three, a retry that may send twice, the consent box on the client register page.
+
+The rest
+- O15. Which hidden screens stay; remove Audiences (recommendation: yes; its export file is empty).
+- O16. QR codes screen: wanted at all.
+- O17. Open house sign-in page public: his yes, Turnstile, a real address; then the QR sign (queue #19 slice 2).
+- O18. Agent website and client portal: a real domain, Cloudflare, client accounts and search (MLS), whose details in a team.
+- O19. Platform admin: the Clerk mark (his steps); "view as the agent" (advised against).
+- O20. Team: one real invitation.
+- O21. Email: Resend key, link secret on the real backend, mailing address, reply-to address, a real from-address, one live walk, click tracking off.
+- O22. Who may be emailed: agent-recorded agreement, imports, paper visitors (attorney). `TAG_STARTS` waits for it.
+- O23. Email, for the attorney: an Advertisement line, the licensed name in the footer, one-to-one email after an unsubscribe (C40; still refused today [checked]), a confirmation email for an open house sign-in, the "By registering" line.
+- O24. The Monday email: reword "Hot Leads (Score > 70)" or give it an off switch before the Resend key.
+- O25. Activity count rules: searches, paper sign-ins.
+- O26. Remove the brokerage stand-in ("<name>'s Real Estate"), so the picture post and flyer stops can fire (A24).
+- O27. Changes to finished tools: #13 own checklist steps, #16 wording check on posts and the description, #17 flyer tick, #18 9:16 story shape, #20 reel caption with Copy (the queue says ready; it changes the reel maker), #21 Content page watch and download, an email signature in Personalize, which launch kit pieces per listing.
+- O28. The "Blocked" list above (flyer, writing style, video maker, picture posts): which, if any.
+- O29. Refusal messages on the eight finished property screens.
+- O30. Typed words lost when the sign-in check fails.
+- O31. The leave warning's split-second gap (shared code).
+- O32. Walk findings in finished screens: a stage name moves the house; unknown words; Prep "(done)" without Approve; the own-colour ring; Personalize's Save words, emails in its sentence and a Saved word; "45 of 60"; the first contact stays on the list; the contacts count, Last, newest first; tags in the import preview; Marketing and More menus overlap; a marketing choice on New Contact; the "drip campaign" checklist card; "organization" and "workspace"; menus and bell with no workspace; a look-only member told first; Mailing address Saved and a way back; campaigns on the contact page; the first campaign email the same day; people counts on Campaigns; the Live box links (B36); the 8-photo message every visit.
+- O33. Smaller product questions: Tasks in the menu; Gmail, Outlook and Calendar; replacing photos when a promo video exists; fill-in clearing the usual type; walkthrough order automatic; a bounce and Last contacted; the website's brokerage or the workspace name; a stopped person ticking again; designed newsletters plainer; a link to an inactive house; the open house sheet's six choices; what the open house sign carries; clearing a withdrawn note; showings booked for later; the "Seller update sent" step; Planned posts' three questions; names saved as the workspace name; old visitor counts; the unsubscribe link's visitor counts.
+- O34. Music licence on reels, or silent export said on screen.
+- O35. Privacy and Terms untrue; the Features page and its cost line; a written data breach plan; an accessibility statement; the sign-up terms' wording.
+- O36. Attorney and expert list: the Zillow link import, Florida stage steps (#36), small print by state, the net sheet and offer sentences, the showings fair housing line, ShowingTime terms, title companies, five-year showings and offers, a fair housing reader, trademark, insurance, tax, Florida Realtors forms.
+- O37. Services: property data (also comparable sales), FGCMLS and the other feeds, when to share one MLS copy (CLAUDE.md: per workspace until 50 agents), Dropbox and Google, Meta, video maker hosting and storage, the checking-service keys, Sentry, Vercel, production Convex and Clerk, a real domain, rotating the Clerk test key, push and merge, the done-for-you setup.
+- O38. Tries only he can do: the real-listing, real-flyer, real-video and real-export tries in the to-do list; Safari Back; the Convex plan warning; the "Try these" list.
+
+### Never (3)
+
+- N1. "Do not build: AI that writes or rewrites contract or addendum wording": moved to Dropped.
+- N2. The parked "Map on property search": the removed feature "Map view on property search".
+- N3. Lead scoring as a number: "'Likely to sell' prediction scores". The activity count stays a count (F-5).
+
+### Ticked or noted in the to-do list today
+
+Weekly seller update (b560c9a); Campaigns (e7d28d5); deal documents (d2f5d47, c0d3c19); sending hours and the three-a-day cap (b96b93a). Noted, still open: newsletters (opens and clicks), deal reminders (scheduling), onboarding steps, agent website (search titles), open house QR code. Done earlier in the tables above: A2, A5 (photo strip), A6, A13, A14, F-2 (d5a45ac, 932245a, 7c8b9f0). A12 not confirmed.
+
+### Hidden switches (`src/lib/feature-readiness.ts`: 30, templates and campaigns on, 28 off)
+
+| Switch | What stands between it and on |
+|---|---|
+| transactions, taskLinkTransaction | ready 1 and 2; O3 |
+| contactTabs | a walk with Deals |
+| newsletters | O21, O22; a walk after the fixes (walk 19 graded D only for sending) |
+| alerts | ready 6 |
+| blog | ready 8 |
+| social | ready 14 |
+| showings | ready 13 |
+| settingsIntegrations | ready 12 |
+| importInsights | ready 15 |
+| settingsBilling | O7, O10, a walk |
+| pricing | O9 |
+| features | O35 |
+| settingsTeam | O20 |
+| settingsTexting, contactTexting | O13, O14; the area-code table checked against the official list |
+| contactCompose | O21, O23 |
+| verifyBadges | the checking-service keys (O37) |
+| behaviouralScore | the client portal for its signals; O24 |
+| settingsDomain | a real domain, Cloudflare; ready 30 |
+| settingsWebsite, agentWebsite | O18; ready 21 to 23 |
+| portal | O18 (client sign-up says a link was sent and sends nothing; search is empty) |
+| qr | a real web address |
+| qrcodes | O16 |
+| openHouseSignIn | O17 |
+| audiences | O15 |
+| admin | O19; ready 27 |
+
+Outside that file: `TAG_STARTS` (convex/lib/campaignStart.ts) off until O22; the deal date notices and the deal file clean-up are built and not scheduled (O1, O2); the text steps switch does not exist yet (S1).

@@ -151,7 +151,7 @@ Build order: contact details and logo first (the flyer already needs them), then
 - [ ] Put the picture beside the words on each tab (today the picture is its own section just below), and add a 9:16 story shape
 - [ ] Try the social posts on a real listing, with a real open house and a price change
 - [ ] Direct posting to Facebook and Instagram. Needs approval from Meta first; today the agent copies and downloads
-- [ ] Open house sign-in QR code tied to the property, visitors land in contacts
+- [ ] Open house sign-in QR code tied to the property, visitors land in contacts (Paper sign-in sheet with visitors into contacts done 4d37369; the online sign-in page and a printable sign are built and hidden. Left: the owner's yes to a public page, Turnstile and a real web address.)
   - Done 2026-12-08: the paper half. On a Live property, "Open house" downloads a sign-in sheet with the date and takes the typed-in sign-ins into contacts, with a list of who came. The QR sign waits for the real web address, a bot-check account and the sign-in page being made public.
 - [ ] Just-listed announcement email. Needs a Resend account.
 - [x] Promo video on each property, made by the estate-vision video maker (the app on Colin's Mac, reached at its public address). Two paid steps, each with its price on the button: plan (about $3), then make (about $13 on the houses already planned). Progress is kept on the property, so the page can be closed. The finished film and its phone reels are copied onto the property
@@ -220,9 +220,9 @@ One look for everything (a Design section in Personalize)
 
 Finishing the stages (the tools still marked "coming soon")
 - [ ] Comparable sales for Win the listing. Needs the property-data service
-- [ ] Open house sign-in QR code
+- [ ] Open house sign-in QR code (Same item as the one under Launch kit.)
 - [ ] Just-listed email. Needs a Resend account
-- [ ] Weekly seller update (Same item as the ticked one a few lines below.)
+- [x] Weekly seller update (Same item as the ticked one a few lines below: b560c9a.)
 - [ ] Transaction checklist linked when a property goes under contract
 
 ## Live and under contract
@@ -282,16 +282,16 @@ session opened in the `murging` worktree:
 - [x] Contact list stops at 500 people. Load in pages so nobody is hidden. (Done: the list loads in pages.)
 - [x] "Last contact" date never updates when an email, text or call is logged. (Built 2026-12-07: updates on a logged call or a sent or received email or text; not on a note or a failed send.)
 - [x] Unsubscribe link and mailing-address footer on every marketing email. Needed before any campaign or newsletter is sent. (Built 2026-12-08, e50c1ee. Before any email can go out the owner must set the link secret, connect the email service and type a mailing address in Settings: see docs/product/your-to-do-list.md.)
-- [ ] Campaigns: turning one off must stop its sends; add a contact to a campaign and pause or stop it from the contact page; edit a campaign after it is made. Do the unsubscribe link first. (Built and reviewed 2026-12-09/10, still hidden: waits for a tester walk on the running site before it is switched on.)
-- [ ] Newsletters: fill in name fields, record opens and clicks, a proper editor instead of an HTML box.
-- [ ] Deal documents: upload a file instead of pasting a link; download all as one file.
-- [ ] Deal deadline reminders (day before, day of, overdue), a deadlines card on Today, and a month calendar.
+- [x] Campaigns: turning one off must stop its sends; add a contact to a campaign and pause or stop it from the contact page; edit a campaign after it is made. Do the unsubscribe link first. (Built 2026-12-09/10; walked twice; switched on for everyone 2026-12-14, e7d28d5. People are added and paused from the campaign's own page; showing a contact's campaigns on the contact page is on the owner's list.)
+- [ ] Newsletters: fill in name fields, record opens and clicks, a proper editor instead of an HTML box. (Name fields filled in fa9c02c; the editor came with the screens 53faf64; still hidden. Left: opens and clicks, which need the email service.)
+- [x] Deal documents: upload a file instead of pasting a link; download all as one file. (d2f5d47 upload, c0d3c19 Download all; hidden until Deals is switched on.)
+- [ ] Deal deadline reminders (day before, day of, overdue), a deadlines card on Today, and a month calendar. (Month view 5e29a78; deal dates on Today 7fee14c; a day-before notice built e408c95 but not scheduled. Left: scheduling it and a second notice, both the owner's.)
 - [ ] Open house sign-in: welcome email, match returning visitors by phone as well as email, work without a QR code.
 - [ ] Plan limits: warn at 80% of the monthly emails or texts, stop at 100%, lock editing after failed payments, and hold higher-plan features back from Solo. Decide the limits first (see "Needs Colin").
 - [ ] Billing: seat count at checkout, trial that starts with Team features, a reminder 3 days before the trial ends, a receipts list with a yearly total inside the app.
-- [ ] Onboarding steps that are placeholders today: choose a plan, email domain, bring contacts.
+- [ ] Onboarding steps that are placeholders today: choose a plan, email domain, bring contacts. (Bring contacts done 82bf300. The plan and email domain steps exist only in the older sign-up steps that developers see.)
 - [ ] Platform admin tools for Colin: extend a trial, give a credit, change a plan, switch an account off, view an account as its agent (with a log).
-- [ ] Agent website: blog editor, page titles and descriptions for search engines, logo upload, contact form that alerts the agent.
+- [ ] Agent website: blog editor, page titles and descriptions for search engines, logo upload, contact form that alerts the agent. (Blog editor 4f83e35 and the contact form notice 116f08e done, hidden. Left: page titles and descriptions for search engines.)
 - [ ] Check new contacts' email and phone automatically (needs the two checking-service keys).
 
 Parked on purpose (already on the do-not-build or later lists):
@@ -312,7 +312,7 @@ Texting, before the first text is sent:
 - [ ] Send the stored carrier application to Twilio and handle the approval (needs the Twilio account)
 - [ ] A way for an existing client who never used a form to agree, for example a link they open (see "Needs Colin")
 - [ ] Consent box on the client register page, which has no backend yet
-- [ ] Sending hours (8 a.m. to 8 p.m. in the recipient's time) and a cap of three texts a day per person
+- [x] Sending hours (8 a.m. to 8 p.m. in the recipient's time) and a cap of three texts a day per person (b96b93a, hidden; three per number in any 24 hours)
 
 Before the first paying customer (the legal checklist in `reports/Estate Vision product legal tools.md`):
 - [ ] Check on every exported flyer and post: brokerage name present, fair housing wording, facts match the property record
@@ -325,7 +325,6 @@ Before the first paying customer (the legal checklist in `reports/Estate Vision 
 Contract documents (read `docs/legal/contract-documents/report.md` first):
 - [ ] A record for each deal document: status, versions, the signed copy, a history that cannot be edited, and keeping it five years. Build this before anything else on contracts
 - [ ] Checking helpers on uploaded documents: missing signatures and blanks, a deadline timeline the agent confirms, a disclosure checklist
-- [ ] Do not build: AI that writes or rewrites contract or addendum wording
 
 MLS listings (only when other brokers' listings are shown; read `docs/mls-rules/report.md` first):
 - [ ] Record which MLS each listing came from, and the listing office and agent
