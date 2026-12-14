@@ -97,16 +97,15 @@ export const markAllAsRead = mutation({
 });
 
 /**
- * Dismiss (delete) an alert.
+ * Dismiss (delete) an alert. One already gone (removed in another tab) and one that is not this workspace's both
+ * return without doing anything, alike, so the answer never tells whether an id exists elsewhere.
  */
 export const dismiss = mutation({
   args: { id: v.id("alerts") },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
     const alert = await ctx.db.get(args.id);
-    if (!alert || alert.organizationId !== org._id) {
-      throw new Error("Alert not found");
-    }
+    if (!alert || alert.organizationId !== org._id) return;
 
     await ctx.db.delete(args.id);
   },

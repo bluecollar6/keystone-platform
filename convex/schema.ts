@@ -263,7 +263,9 @@ export default defineSchema({
     .index("by_ownerId", ["ownerId"])
     .index("by_stripeCustomerId", ["stripeCustomerId"])
     .index("by_stripeSubscriptionId", ["stripeSubscriptionId"])
-    .index("by_twilioPhoneNumber", ["twilioPhoneNumber"]),
+    .index("by_twilioPhoneNumber", ["twilioPhoneNumber"])
+    // The daily end-of-trial job reads only trials that have ended (trialManager.expireTrials).
+    .index("by_status_and_trialEndsAt", ["status", "trialEndsAt"]),
 
   // ─── Users (agents, admins within an org) ──────────────────────────
   users: defineTable({

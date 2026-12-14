@@ -163,7 +163,7 @@ export const handlePaymentFailed = internalMutation({
       organizationId: org._id,
       type: "system",
       message:
-        "Payment failed. Please update your payment method to avoid service interruption.",
+        "Payment failed: Stripe could not take the last payment. The workspace's owner can update the card under Settings, Billing.",
       isRead: false,
       createdAt: Date.now(),
     });

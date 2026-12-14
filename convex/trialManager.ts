@@ -19,30 +19,39 @@ export const checkExpiredTrials = internalAction({
   },
 });
 
+/** Ended trials looked at in one go; the next page is scheduled. */
+const TRIALS_PER_RUN = 100;
+
 /**
  * While nobody can pay, the end of a trial changes nothing: "past_due" would stop the weekly report, the listing
  * alerts and the digest (they go to active and trialing workspaces) with no way to get them back.
+ *
+ * Reads only trialing workspaces whose trial ended before `before` (fixed on the first call, so every page asks the
+ * same question), a page at a time, and schedules the next page. A row it marks leaves the range, so a second run
+ * meanwhile finds only what is still to do.
  */
 export const expireTrials = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    if (!billingSetUp()) return;
-    const now = Date.now();
+  args: { cursor: v.optional(v.string()), before: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (!billingSetUp()) return null;
+    const before = args.before ?? Date.now();
 
-    const trialingOrgs = await ctx.db
+    const { page, continueCursor, isDone } = await ctx.db
       .query("organizations")
-      .filter((q) => q.eq(q.field("status"), "trialing"))
-      .collect();
+      .withIndex("by_status_and_trialEndsAt", (q) => q.eq("status", "trialing").gt("trialEndsAt", 0).lt("trialEndsAt", before))
+      .paginate({ cursor: args.cursor ?? null, numItems: TRIALS_PER_RUN });
 
-    for (const org of trialingOrgs) {
-      if (org.trialEndsAt && org.trialEndsAt < now) {
-        // Only expire if no active Stripe subscription
-        if (!org.stripeSubscriptionId) {
-          // Kept for the billing screen to read, which says what there is to do. No notification.
-          await ctx.db.patch(org._id, { status: "past_due" });
-        }
+    for (const org of page) {
+      // Only expire if no active Stripe subscription
+      if (!org.stripeSubscriptionId) {
+        // Kept for the billing screen to read, which says what there is to do. No notification.
+        await ctx.db.patch(org._id, { status: "past_due" });
       }
     }
+
+    if (!isDone) await ctx.scheduler.runAfter(0, internal.trialManager.expireTrials, { cursor: continueCursor, before });
+    return null;
   },
 });
 
