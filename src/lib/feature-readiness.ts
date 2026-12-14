@@ -12,8 +12,8 @@ export const developmentFeaturesEnabled =
 export const SWITCHES = {
   // Screens (each owns the addresses in SCREEN_ADDRESSES).
   transactions: false,
-  templates: false,
-  campaigns: false,
+  templates: true,
+  campaigns: true,
   newsletters: false,
   qrcodes: false,
   social: false,

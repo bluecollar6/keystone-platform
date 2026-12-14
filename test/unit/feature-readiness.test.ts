@@ -26,13 +26,20 @@ const ready = [
   "/dashboard/settings/tags",
   "/dashboard/onboarding",
 ];
-const withheld = [
-  "/dashboard/transactions",
-  "/dashboard/transactions/sample",
+/** The screens switched on, each once a new person had used it in a real browser and nothing on it was untrue. */
+const ON: SwitchKey[] = ["templates", "campaigns"];
+/** Their addresses, open now to everyone. */
+const opened = [
   "/dashboard/templates",
   "/dashboard/templates/new",
   "/dashboard/templates/sample",
   "/dashboard/campaigns",
+  "/dashboard/campaigns/new",
+  "/dashboard/campaigns/sample",
+];
+const withheld = [
+  "/dashboard/transactions",
+  "/dashboard/transactions/sample",
   "/dashboard/newsletters",
   "/dashboard/qrcodes",
   "/dashboard/social",
@@ -67,21 +74,30 @@ it.each(withheld)(
     expect(isFeatureRouteAvailable(path, true)).toBe(true);
   },
 );
+it.each(opened)("opens switched-on route %s to everyone", (path) => {
+  expect(isFeatureRouteAvailable(path, false)).toBe(true);
+  expect(isFeatureRouteAvailable(path + "/", false)).toBe(true);
+  expect(isFeatureRouteAvailable(path, true)).toBe(true);
+});
 describe("H0 (a): a switch per hidden screen and piece", () => {
   const keys = Object.keys(SWITCHES) as SwitchKey[];
   const allOff = Object.fromEntries(keys.map((key) => [key, false])) as Record<SwitchKey, boolean>;
   const screens = Object.entries(SCREEN_ADDRESSES) as [SwitchKey, string[]][];
 
-  it("every switch is off, so nothing shows that did not show before", () => {
-    expect(SWITCHES).toEqual(allOff);
-    for (const key of keys) expect(featureOn(key, SWITCHES, false)).toBe(false);
-    for (const [, roots] of screens) {
+  it("exactly Templates and Campaigns are on; every other switch is off, so nothing else shows that did not show before", () => {
+    expect(SWITCHES).toEqual({ ...allOff, ...Object.fromEntries(ON.map((key) => [key, true])) });
+    for (const key of keys) expect(featureOn(key, SWITCHES, false)).toBe(ON.includes(key));
+    for (const [key, roots] of screens) {
       for (const root of roots) {
-        expect(isFeatureRouteAvailable(root, false)).toBe(false);
-        expect(isFeatureRouteAvailable(`${root}/sample`, false)).toBe(false);
+        expect(isFeatureRouteAvailable(root, false)).toBe(ON.includes(key));
+        expect(isFeatureRouteAvailable(`${root}/sample`, false)).toBe(ON.includes(key));
       }
     }
     for (const page of OLD_PAGES) expect(oldPageShown(page, false)).toBe(false);
+  });
+
+  it("every opened address belongs to a screen that is on", () => {
+    for (const path of opened) expect(ON).toContain(screenOf(path));
   });
 
   it("every hidden address has a screen switch", () => {
@@ -145,7 +161,16 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
     "Personalize",
     "Settings",
   ]);
-  expect(beta.NAVIGATION_GROUPS).toEqual([]);
+  // Only the two screens switched on, under Marketing; More stays empty, so it is not shown.
+  expect(beta.NAVIGATION_GROUPS).toEqual([
+    {
+      label: "Marketing",
+      links: [
+        { href: "/dashboard/campaigns", label: "Campaigns" },
+        { href: "/dashboard/templates", label: "Email templates" },
+      ],
+    },
+  ]);
   vi.stubEnv("NEXT_PUBLIC_ENABLE_DEVELOPMENT_FEATURES", "true");
   vi.resetModules();
   const dev = await import("@/lib/navigation");

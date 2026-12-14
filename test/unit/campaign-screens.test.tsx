@@ -635,20 +635,31 @@ describe("a new campaign", () => {
     });
   });
 
-  it("an Undo left over from before a save, or before the saved version was shown, is put away and does nothing", async () => {
+  it("an Undo left over from before a save is put away and does nothing", async () => {
     state.campaign = campaign;
     state.templates = templates;
     state.people = nobody;
-    await renderCampaign();
-    await click("Remove email 1");
+    const view = await renderCampaign();
+    // Email 2, so no email left on the page shares its place in the list with the one taken away.
+    await click("Remove email 2");
     const undo = (state.toast.success.mock.calls.at(-1) as [string, { id: string; action: { onClick: () => void } }])[1];
+    let release = () => {};
+    state.saving = new Promise<void>((done) => {
+      release = done;
+    });
     await click("Save campaign");
+    // What the server holds once the save is through: the one email left, so the page stays at one email.
+    state.campaign = { ...campaign, steps: [campaign.steps[0]] };
+    await act(async () => release());
+    // Read again, as Convex sends the saved campaign back.
+    await act(async () => view.rerender(<CampaignPage params={params} />));
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Campaign saved"));
     expect(state.toast.dismiss).toHaveBeenCalledWith(undo.id);
     const emails = () => screen.queryAllByLabelText(/^Template for email/).map((box) => (box as HTMLSelectElement).value);
-    const saved = emails();
+    expect(emails()).toEqual(["t1"]);
+    // An Undo not put away would bring “Market update” back as email 2 here.
     act(() => undo.action.onClick());
-    expect(emails()).toEqual(saved);
+    expect(emails()).toEqual(["t1"]);
     expect(screen.queryByText("Not saved yet.")).toBeNull();
   });
 
