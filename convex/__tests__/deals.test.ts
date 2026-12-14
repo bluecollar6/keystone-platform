@@ -166,10 +166,17 @@ describe("a deal's details", () => {
     // Without it, as ever.
     expect(await update({ price: 1 })).toEqual({ ok: true });
 
-    // Another workspace's deal, or someone who can only look: refused before anything is compared, as ever.
-    await expect(s.b.mutation(api.transactions.update, { id, price: 2, expected: { price: 1 } })).rejects.toThrow();
+    // With `expected`, every field sent is compared: one it does not name is expected empty, so none goes over blind.
+    expect(await update({ price: 2, notes: "Gate 1", expected: { price: 1 } })).toEqual({ ok: false, changed: ["notes"] });
+    expect(await update({ price: 2, clearFields: ["closingDate"], expected: { price: 1 } })).toEqual({ ok: false, changed: ["closingDate"] });
+    expect(await update({ propertyAddress: "3 C St", expected: {} })).toEqual({ ok: false, changed: ["propertyAddress"] });
+    expect((await stored()).price).toBe(1);
+
+    // Another workspace's deal, or someone who can only look: refused before anything is compared, as ever, so even
+    // a wrong `expected` gets no answer that names a field.
+    await expect(s.b.mutation(api.transactions.update, { id, price: 2, expected: { price: 999 } })).rejects.toThrow();
     await s.t.run((ctx) => ctx.db.insert("users", { organizationId: s.orgA, clerkUserId: "looker", role: "assistant", email: "l@example.test", name: "L", createdAt: 1 }));
-    await expect(s.t.withIdentity(makeIdentity("org_a", "looker")).mutation(api.transactions.update, { id, price: 2, expected: { price: 1 } })).rejects.toThrow();
+    await expect(s.t.withIdentity(makeIdentity("org_a", "looker")).mutation(api.transactions.update, { id, price: 2, expected: { price: 999 } })).rejects.toThrow();
     expect((await stored()).price).toBe(1);
   });
 

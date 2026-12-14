@@ -391,6 +391,57 @@ describe("two people changing the same deal", () => {
     expect(state.toast.success).not.toHaveBeenCalled();
   });
 
+  it("the words of a refusal go with the last mark, and with nothing left to send nothing is said to be saved", async () => {
+    const change = await open();
+    click("Change the details");
+    set("Price (optional)", "425,000");
+    await change(theirs({ price: 430000 }));
+    state.updated = { ok: false, changed: ["price"] };
+    await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Deal details" })));
+    expect(screen.getByRole("alert")).toHaveTextContent("Look at the boxes marked below.");
+    // Theirs taken: no box is marked, so the words go, and the box it was about has the keys.
+    click("Use theirs for the price");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Price (optional)")).toHaveFocus();
+    // Nothing left to send: nothing is sent, and it says so.
+    state.calls = [];
+    await act(async () => click("Save changes"));
+    expect(last("transactions:update")).toBeUndefined();
+    expect(state.toast.success).not.toHaveBeenCalledWith("Saved.");
+    expect(state.toast.success).toHaveBeenCalledWith("Nothing was changed.");
+  });
+
+  it("refused because they saved the very same thing meanwhile: no mark, no words, and nothing more to send", async () => {
+    const change = await open();
+    click("Change the details");
+    set("Price (optional)", "425,000");
+    state.updated = { ok: false, changed: ["price"] };
+    state.held = [];
+    await act(async () => click("Save changes"));
+    await change(theirs({ price: 425000 }));
+    await act(async () => state.held!.shift()!());
+    expect(lines()).toEqual([]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    state.calls = [];
+    state.held = null;
+    await act(async () => click("Save changes"));
+    expect(last("transactions:update")).toBeUndefined();
+    expect(state.toast.success).toHaveBeenCalledWith("Nothing was changed.");
+  });
+
+  it("emptied somewhere else is said so; the same price in other words is the same price", async () => {
+    const change = await open();
+    click("Change the details");
+    set("Price (optional)", "425,000");
+    await change(theirs({ price: undefined }));
+    expect(lines()).toEqual(["Emptied somewhere else while you were typing.Use theirs"]);
+    set("Price (optional)", "430000");
+    await change(theirs({ price: 430000 }));
+    expect(lines()).toEqual([]);
+    // Nothing to save, and nothing asked on leaving.
+    expect(!window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+  });
+
   it("the client and the side, said by name", async () => {
     const change = await open();
     click("Change the details");
@@ -428,6 +479,56 @@ describe("two people changing the same deal", () => {
     click("Use theirs");
     expect(screen.getByText("Call Bo")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull();
+  });
+
+  it("notes opened and not typed in follow the change made somewhere else, and ask nothing", async () => {
+    const change = await open();
+    tab(/^Notes/);
+    click("Change the notes");
+    await change(theirs({ notes: "Call Bo" }));
+    expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue("Call Bo");
+    expect(lines()).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Save mine anyway" })).toBeNull();
+    expect(!window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    // Typed in from there: what it was changed from is what they saw.
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Call Bo at 5" } });
+    await act(async () => click("Save notes"));
+    expect(last("transactions:update")).toEqual({ id: "t1", notes: "Call Bo at 5", expected: { notes: "Call Bo" } });
+  });
+
+  it("notes saved somewhere else as just what is typed here: typing on goes from there, with no line", async () => {
+    const change = await open();
+    tab(/^Notes/);
+    click("Change the notes");
+    const notes = () => screen.getByRole("textbox", { name: "Notes" });
+    fireEvent.change(notes(), { target: { value: "Call Bo" } });
+    await change(theirs({ notes: "Call Bo" }));
+    fireEvent.change(notes(), { target: { value: "Call Bo at 5" } });
+    expect(lines()).toEqual([]);
+    expect(screen.queryByText(/These notes were changed/)).toBeNull();
+    await act(async () => click("Save notes"));
+    expect(last("transactions:update")).toEqual({ id: "t1", notes: "Call Bo at 5", expected: { notes: "Call Bo" } });
+  });
+
+  it("notes saved over what was shown, refused, then put back as they were first: still said, never saved over unseen", async () => {
+    const change = await open();
+    tab(/^Notes/);
+    click("Change the notes");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Gate code 99" } });
+    await change(theirs({ notes: "Call Bo" }));
+    state.updated = { ok: false, changed: ["notes"] };
+    state.held = [];
+    await act(async () => click("Save mine anyway"));
+    // Put back as they were when the typing began.
+    await change(base());
+    await act(async () => state.held!.shift()!());
+    expect(screen.getByRole("textbox", { name: "The notes as they are now" })).toHaveValue("Gate code 12");
+    expect(screen.queryByRole("button", { name: "Save notes" })).toBeNull();
+    // And a further change is read out, not only shown.
+    await change(theirs({ notes: "Call Cy" }));
+    const said = screen.getAllByRole("status").find((line) => /These notes were changed/.test(line.textContent ?? ""));
+    // In the words read out, not only in the box beside them.
+    expect(said?.querySelector("p")).toHaveTextContent("Call Cy");
   });
 
   it("notes: a change elsewhere that is the same as mine, or none, asks nothing; the first save sends what they started from", async () => {

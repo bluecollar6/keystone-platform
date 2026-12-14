@@ -116,9 +116,9 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
                 deal={deal}
                 onUnsaved={report}
                 onCancel={closeDetails}
-                onSaved={(_id, after) => {
+                onSaved={(_id, after, changed = true) => {
                   closeDetails();
-                  toast.success("Saved.");
+                  toast.success(changed ? "Saved." : "Nothing was changed.");
                   const by = before === undefined || after === undefined ? 0 : daysUntil(dayOf(before), after);
                   if (by !== 0 && deal.checklist.some((item) => !item.completed && item.dueDate !== undefined)) setMoving({ by });
                 }}
@@ -271,29 +271,35 @@ function DealNotes({
 }) {
   const update = useMutation(api.transactions.update);
   const { busy, run } = useRun();
-  // What is being typed; null while only reading.
-  const [typed, setTyped] = useState<string | null>(null);
+  // Whether the box is open, and what is typed in it: none yet, it shows the notes as they are now.
+  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState<string | undefined>(undefined);
+  const typed = edit ?? notes;
   // The notes as they were when the typing started: different now, someone changed them somewhere else meanwhile.
   const [from, setFrom] = useState("");
-  const clash = typed !== null && from !== notes && changedWords(typed, notes) !== "";
+  const clash = open && edit !== undefined && from !== notes && changedWords(edit, notes) !== "";
+  const close = () => {
+    setOpen(false);
+    setEdit(undefined);
+  };
 
   /** `was`: what they are saved over, as the person last saw it. */
   function save(words: string, was: string) {
-    if (!changedWords(words, notes)) return setTyped(null);
+    if (!changedWords(words, notes)) return close();
     let answer: FunctionReturnType<typeof api.transactions.update> | undefined;
     void run(async () => void (answer = await update({ id: dealId, notes: words, expected: { notes: was } })), notDone("The notes were not saved.")).then(
       (sent) => {
         if (!sent) return;
-        if (answer?.ok) return setTyped(null);
+        if (answer?.ok) return close();
         // Shown beside theirs, from what they are now: a change after this one is found again.
         setFrom(was);
         toast.error("The notes were not saved: they were changed somewhere else while you were typing.");
       },
     );
   }
-  useReportUnsaved(onUnsaved, "notes", "Notes", typed === null ? "" : changedWords(typed, notes), busy);
+  useReportUnsaved(onUnsaved, "notes", "Notes", open && edit !== undefined ? changedWords(edit, notes) : "", busy);
 
-  if (typed === null || !canEdit) {
+  if (!open || !canEdit) {
     return (
       <div className="space-y-4">
         <p className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${notes ? "" : "text-muted-foreground"}`}>
@@ -303,10 +309,7 @@ function DealNotes({
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              setTyped(notes);
-              setFrom(notes);
-            }}
+            onClick={() => setOpen(true)}
           >
             {notes ? "Change the notes" : "Write a note"}
           </Button>
@@ -330,13 +333,21 @@ function DealNotes({
         maxLength={DEAL_LIMITS.notes}
         readOnly={busy}
         value={typed}
-        onChange={(event) => setTyped(event.target.value)}
+        onChange={(event) => {
+          // Typing starts here, or again from what is there now: that is what it is changed from.
+          if (edit === undefined || !changedWords(edit, notes)) setFrom(notes);
+          setEdit(event.target.value);
+        }}
       />
       <NotesFull length={typed.length} />
       <p className="text-xs text-muted-foreground">Only people in your workspace can read these.</p>
       {clash ? (
         <div role="status" className="space-y-2">
-          <p className="text-sm text-warning">These notes were changed somewhere else while you were typing. This is what they are now:</p>
+          <p className="text-sm text-warning">
+            These notes were changed somewhere else while you were typing. This is what they are now:
+            {/* Read out as well, so a further change is heard and not only shown. */}
+            <span className="sr-only"> {notes || "nothing"}</span>
+          </p>
           <Label htmlFor="deal-page-notes-now" className="sr-only">
             The notes as they are now
           </Label>
@@ -350,7 +361,7 @@ function DealNotes({
             <Button type="button" disabled={busy} onClick={() => save(typed, notes)}>
               {busy ? "Saving…" : "Save mine anyway"}
             </Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setTyped(null)}>
+            <Button type="button" variant="outline" disabled={busy} onClick={close}>
               Use theirs
             </Button>
           </>
@@ -359,7 +370,7 @@ function DealNotes({
             <Button type="submit" disabled={busy}>
               {busy ? "Saving…" : "Save notes"}
             </Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setTyped(null)}>
+            <Button type="button" variant="outline" disabled={busy} onClick={close}>
               Cancel
             </Button>
           </>

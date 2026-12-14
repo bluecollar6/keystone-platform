@@ -274,7 +274,11 @@ export const update = mutation({
     const { org } = await getWritableOrg(ctx);
     const deal = await ownedDeal(ctx, org._id, args.id);
     const { expected } = args;
-    const changed = expected ? DEAL_FIELDS.filter((field) => expected[field] !== undefined && !sameValue(deal[field], expected[field])) : [];
+    // Every field sent is compared, and each it names: one sent that it does not name is expected empty.
+    const sent = (field: (typeof DEAL_FIELDS)[number]) => args[field] !== undefined || (args.clearFields ?? []).some((one) => one === field);
+    const changed = expected
+      ? DEAL_FIELDS.filter((field) => (sent(field) || expected[field] !== undefined) && !sameValue(deal[field], expected[field]))
+      : [];
     if (changed.length > 0) return { ok: false as const, changed };
     // The same person again is always fine, even once they are deleted from the contacts.
     if (args.contactId && args.contactId !== deal.contactId) await requireContact(ctx, org._id, args.contactId);

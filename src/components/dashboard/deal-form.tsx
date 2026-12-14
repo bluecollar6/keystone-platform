@@ -69,7 +69,8 @@ export function DealForm({
   person?: PickedContact;
   /** Told what is changed here and not saved yet, as the part "details". */
   onUnsaved: ReportUnsaved;
-  onSaved: (id: Id<"transactions">, closingDate: number | undefined) => void;
+  /** `changed` is false when there was nothing to save. */
+  onSaved: (id: Id<"transactions">, closingDate: number | undefined, changed?: boolean) => void;
   onCancel: () => void;
 }) {
   const create = useMutation(api.transactions.create);
@@ -98,8 +99,16 @@ export function DealForm({
   // For each box typed in, the deal's value when that started: changed since, it was changed somewhere else meanwhile.
   const [from, setFrom] = useState<Partial<Record<Changing, Stored>>>({});
   const form: Form = { ...live, ...edits };
+  /** Whether two values of a box are the same: a price by its amount, so "430000" is "430,000". */
+  const sameBox = (field: Field, a: string, b: string) => {
+    if (field === "price") {
+      const [x, y] = [a, b].map((text) => (text.trim() ? parseDealPrice(text) : null));
+      if (x && y && "price" in x && "price" in y) return x.price === y.price;
+    }
+    return changedWords(a, b) === "";
+  };
   /** Typed here, and not what is there now. */
-  const mine = (field: Field) => edits[field] !== undefined && changedWords(edits[field], live[field]) !== "";
+  const mine = (field: Field) => edits[field] !== undefined && !sameBox(field, edits[field], live[field]);
   /** Typed here, and changed somewhere else since it was. */
   const clash = (field: Changing) => mine(field) && from[field] !== undefined && from[field] !== stored[field];
   const clashes = deal ? CHANGING.filter(clash) : [];
@@ -111,9 +120,13 @@ export function DealForm({
   const takeTheirs = (field: Changing) => {
     setEdits(({ [field]: _gone, ...rest }) => rest);
     setFrom(({ [field]: _gone, ...rest }) => rest);
+    // The line and its button go: the keys go to the box.
+    document.getElementById(`deal-${field}`)?.focus();
   };
   const [problems, setProblems] = useState<Partial<Record<Box, string>>>({});
   const [refusal, setRefusal] = useState("");
+  // Refused as changed somewhere else: said while a box is still marked.
+  const [crossed, setCrossed] = useState(false);
   // Nothing can be changed while it saves, nor after: the form goes then, and would take what was typed with it.
   const [saving, setSaving] = useState(false);
 
@@ -123,7 +136,10 @@ export function DealForm({
     ...(person && !deal ? [person] : []),
     ...(found && found._id !== (deal?.contactId ?? person?._id) ? [found] : []),
   ].filter((contact) => !listed.some((one) => one._id === contact._id));
-  const changed = (field: Field) => (edits[field] === undefined ? "" : changedWords(edits[field], live[field]));
+  const changed = (field: Field) => {
+    const now = edits[field];
+    return now !== undefined && mine(field) ? changedWords(now, live[field]) : "";
+  };
   const client = [...extra, ...listed].find((contact) => contact._id === form.client)?.primaryName;
   useReportUnsaved(
     onUnsaved,
@@ -154,6 +170,7 @@ export function DealForm({
     };
     setProblems(wrong);
     setRefusal("");
+    setCrossed(false);
     const first = (["client", "address", "price"] as const).find((box) => wrong[box]);
     if (first) {
       document.getElementById(`deal-${first}`)?.focus();
@@ -168,7 +185,7 @@ export function DealForm({
       if (deal) {
         // Only what was changed here, each with what it was changed from: nothing someone else saved is put back.
         const sent = CHANGING.filter(mine);
-        if (sent.length === 0) return onSaved(deal._id, deal.closingDate);
+        if (sent.length === 0) return onSaved(deal._id, deal.closingDate, false);
         const has = (field: Changing) => sent.includes(field);
         const answer = await update({
           id: deal._id,
@@ -188,7 +205,7 @@ export function DealForm({
         if (!answer.ok) {
           // The boxes say what each is now.
           setFrom((was) => ({ ...was, ...anyway }));
-          setRefusal("Nothing was saved: this deal was changed somewhere else while you were typing. Look at the boxes marked below.");
+          setCrossed(true);
           setSaving(false);
           return;
         }
@@ -392,6 +409,11 @@ export function DealForm({
         </div>
       )}
 
+      {crossed && clashes.length > 0 ? (
+        <p role="alert" className="text-sm text-error">
+          Nothing was saved: this deal was changed somewhere else while you were typing. Look at the boxes marked below.
+        </p>
+      ) : null}
       {refusal ? (
         <p role="alert" className="text-sm text-error">
           {refusal}
