@@ -860,6 +860,34 @@ export default defineSchema({
     // So an uploaded file can be recognised as a deal document (personalize: never adopted or deleted as a logo).
     .index("by_storageId", ["storageId"]),
 
+  // ─── Other People on a Deal ───────────────────────────────────────
+  // Co-buyer, lender, title company, the other side's agent…: at most PEOPLE_MAX a deal (lib/deals). Nothing is ever
+  // sent to them. Picked from the contacts, the contact's details are copied once and `contactId` kept for a link.
+  transactionPeople: defineTable({
+    organizationId: v.id("organizations"),
+    transactionId: v.id("transactions"),
+    role: v.union(
+      v.literal("co_buyer"),
+      v.literal("co_seller"),
+      v.literal("lender"),
+      v.literal("title"),
+      v.literal("other_agent"),
+      v.literal("attorney"),
+      v.literal("inspector"),
+      v.literal("other")
+    ),
+    // What they are, in the agent's words: only for "other".
+    roleWords: v.optional(v.string()),
+    name: v.string(),
+    phone: v.optional(v.string()),
+    email: v.optional(v.string()),
+    contactId: v.optional(v.id("contacts")),
+    order: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_transactionId", ["transactionId"]),
+
   // ─── Email Templates ───────────────────────────────────────────────
   emailTemplates: defineTable({
     organizationId: v.id("organizations"),

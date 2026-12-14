@@ -148,7 +148,8 @@ async function saveProgress(ctx: MutationCtx, id: Id<"transactions">) {
   await ctx.db.patch(id, { progressPercent: percentDone(await checklistOf(ctx, id)) });
 }
 
-async function addToTimeline(ctx: MutationCtx, deal: Doc<"transactions">, action: string, details: string) {
+/** A line in the deal's timeline. Also written from dealPeople.ts. */
+export async function addToTimeline(ctx: MutationCtx, deal: Doc<"transactions">, action: string, details: string) {
   await ctx.db.insert("transactionTimelineEvents", {
     organizationId: deal.organizationId,
     transactionId: deal._id,
@@ -365,8 +366,15 @@ async function removeStep(ctx: MutationCtx, deal: Doc<"transactions">): Promise<
     .take(REMOVE_ROWS);
   for (const property of properties) await ctx.db.patch(property._id, { transactionId: undefined });
 
+  // The other people on it (dealPeople.ts): at most PEOPLE_MAX, so one batch.
+  const people = await ctx.db
+    .query("transactionPeople")
+    .withIndex("by_transactionId", (q) => q.eq("transactionId", deal._id))
+    .take(REMOVE_ROWS);
+  for (const person of people) await ctx.db.delete(person._id);
+
   const more =
-    documents.length === REMOVE_DOCUMENTS || [items, events, tasks, properties].some((rows) => rows.length === REMOVE_ROWS);
+    documents.length === REMOVE_DOCUMENTS || [items, events, tasks, properties, people].some((rows) => rows.length === REMOVE_ROWS);
   if (!more) await ctx.db.delete(deal._id);
   return !more;
 }

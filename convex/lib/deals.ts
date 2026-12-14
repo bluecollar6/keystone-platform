@@ -20,10 +20,38 @@ export const DEAL_STATUS_WORDS: Record<DealStatus, string> = {
   canceled: "Canceled",
 };
 
-export const DEAL_LIMITS = { address: 300, notes: 10_000, item: 300, documentName: 200, link: 2000 } as const;
+export const DEAL_LIMITS = {
+  address: 300,
+  notes: 10_000,
+  item: 300,
+  documentName: 200,
+  link: 2000,
+  personName: 120,
+  personRoleWords: 60,
+  personPhone: 40,
+  personEmail: 254,
+} as const;
 /** The most checklist items and documents one deal holds. */
 export const CHECKLIST_MAX = 200;
 export const DOCUMENTS_MAX = 200;
+/** The most other people (co-buyer, lender…) one deal holds. */
+export const PEOPLE_MAX = 12;
+/** The fewest digits a phone number has. */
+const PHONE_DIGITS_MIN = 7;
+
+/** What another person on a deal is: a short fixed list, and Other in their own words. */
+export const PERSON_ROLES = ["co_buyer", "co_seller", "lender", "title", "other_agent", "attorney", "inspector", "other"] as const;
+export type PersonRole = (typeof PERSON_ROLES)[number];
+export const PERSON_ROLE_WORDS: Record<PersonRole, string> = {
+  co_buyer: "Co-buyer",
+  co_seller: "Co-seller",
+  lender: "Lender",
+  title: "Title company",
+  other_agent: "Other side's agent",
+  attorney: "Attorney",
+  inspector: "Inspector",
+  other: "Other",
+};
 /** The largest file kept as a deal document, and the kinds: ones every browser opens by itself. */
 export const DOCUMENT_FILE_MB = 20;
 const DOCUMENT_FILES: Record<string, readonly string[]> = {
@@ -70,6 +98,15 @@ export const DEAL_MESSAGES = {
   shift: `Enter a whole number of days, up to ${SHIFT_DAYS_MAX} either way.`,
   shiftTooFar: "That would move a date outside the years 2000 to 2100. Use fewer days.",
   closeFromPending: "Mark this deal as under contract before you close it.",
+  peopleFull: `A deal holds ${PEOPLE_MAX} people at most. Remove one you do not need first.`,
+  personNameMissing: "Enter their name.",
+  personNameLong: `Keep the name to ${DEAL_LIMITS.personName} characters.`,
+  personRoleWordsMissing: "Say what they are, for example Appraiser.",
+  personRoleWordsLong: `Keep what they are to ${DEAL_LIMITS.personRoleWords} characters.`,
+  personPhone: `Enter a phone number with at least ${PHONE_DIGITS_MIN} digits, like (239) 555-0142, or leave it empty.`,
+  personEmail: "Enter an email address like name@example.com, or leave it empty.",
+  personNotFound: "That person is no longer on this deal. They may have been removed.",
+  personCrossed: "Someone changed this person meanwhile, so yours was not saved. What they saved is shown now: change it again if you need to.",
 } as const;
 
 /** Trimmed text that has to be there and fit; throws the plain refusal. */
@@ -86,6 +123,34 @@ export const cleanItemTitle = (text: string) =>
   required(text, DEAL_LIMITS.item, DEAL_MESSAGES.itemMissing, DEAL_MESSAGES.itemLong);
 export const cleanDocumentName = (text: string) =>
   required(text, DEAL_LIMITS.documentName, DEAL_MESSAGES.documentNameMissing, DEAL_MESSAGES.documentNameLong);
+
+export const cleanPersonName = (text: string) =>
+  required(text, DEAL_LIMITS.personName, DEAL_MESSAGES.personNameMissing, DEAL_MESSAGES.personNameLong);
+export const cleanPersonRoleWords = (text: string) =>
+  required(text, DEAL_LIMITS.personRoleWords, DEAL_MESSAGES.personRoleWordsMissing, DEAL_MESSAGES.personRoleWordsLong);
+
+/** A phone number as typed, trimmed, or undefined when empty: digits and the usual marks, with enough digits. */
+export function cleanPersonPhone(text: string): string | undefined {
+  const clean = text.trim();
+  if (!clean) return undefined;
+  const digits = clean.replace(/\D/g, "").length;
+  if (clean.length > DEAL_LIMITS.personPhone || /[^\d\s+\-().]/.test(clean) || digits < PHONE_DIGITS_MIN) {
+    throw new ConvexError(DEAL_MESSAGES.personPhone);
+  }
+  return clean;
+}
+
+/** An email address, trimmed, or undefined when empty: the same shape the public forms take. */
+export function cleanPersonEmail(text: string): string | undefined {
+  const clean = text.trim();
+  if (!clean) return undefined;
+  if (clean.length > DEAL_LIMITS.personEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new ConvexError(DEAL_MESSAGES.personEmail);
+  return clean;
+}
+
+/** What a person on a deal is, in words: Other in their own. */
+export const personRoleText = (person: { role: PersonRole; roleWords?: string }) =>
+  person.role === "other" && person.roleWords ? person.roleWords : PERSON_ROLE_WORDS[person.role];
 
 /** The notes as typed, or undefined when there is nothing in them. */
 export function cleanNotes(text: string): string | undefined {
