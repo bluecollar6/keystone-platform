@@ -15,7 +15,8 @@ export const checkQrScan = internalMutation({
 
 /**
  * One per-IP limit of a public endpoint (CLAUDE.md rule 5), counted: true if the request may go on. The keys
- * are built by the HTTP routes and always include the workspace (lib/publicForms submissionLimits).
+ * are built by the HTTP routes and always include the workspace; they are counted in lib/publicForms visitorLimits,
+ * under the day (visitorKey).
  */
 export const checkPublicLimit = internalMutation({
   args: {
@@ -27,8 +28,11 @@ export const checkPublicLimit = internalMutation({
 });
 
 /**
- * Daily: deletes the visitor limits' counts of earlier days, so visitors' addresses, emails and phones are kept about
- * a day. Only rows of that copy's own table made before the last minute of yesterday (UTC) go; each has an earlier
+ * Daily: deletes the visitor limits' counts of earlier days, so visitors' addresses, emails and phones are not kept for
+ * good. A UTC day's counts go at 00:30 the next day, except one first made in that day's last minute: it outlives that
+ * clear and goes with the one after, 48.5 hours after its day began. So a count is kept from about half an hour to
+ * about 24.5 hours after it was first made. Only
+ * rows of that copy's own table made before the last minute of yesterday (UTC) go; each has an earlier
  * day in its key, never used again, so no count in force is touched. The copy deletes 100 at a time and schedules
  * itself again until done. Nothing else is cleared: not the shared limiter, not any table of the app.
  */

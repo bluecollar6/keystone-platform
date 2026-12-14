@@ -60,8 +60,12 @@ export const visitorKey = (key: string, now: number = Date.now()): string => `${
 /**
  * Limits on one visitor (an address, an email or a phone in the key), at most ten minutes long: in their own copy of
  * the rate limiter, cleared once a day of earlier days' counts (rateLimit.clearOldVisitorCounts), so what visitors
- * are counted by is not kept for good. Always keyed through visitorKey. At midnight UTC a count starts again: one
- * extra allowance a day, at most.
+ * are counted by is not kept for good. At midnight UTC a count starts again: one extra allowance a day, at most.
+ *
+ * Every use of it (limit, check, reset, getValue…) must pass a key made by visitorKey. A key without the day would be
+ * used again on later days, so the daily clear, which goes by when a row was first made, would delete a count still
+ * in force (a visitor's limit starting over), and that visitor's address, email or phone would be kept past its day.
+ * The uses today: rateLimit.checkQrScan and checkPublicLimit, openHouseSignIn.store, and limitPublicSubmission below.
  */
 export const visitorLimits = new RateLimiter(components.visitorLimits, {
   qrScan: { kind: "fixed window", rate: 30, period: MINUTE },
