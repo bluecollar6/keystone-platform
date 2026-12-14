@@ -510,7 +510,7 @@ describe("the list of deals", () => {
     const itemId = (await detail(s, soon)).checklist[0].id;
     await s.a.mutation(api.transactions.updateChecklistItem, { transactionId: soon, itemId, dueDate: day("2026-12-09") });
     const [row] = (await page(s, { status: "active", dated: true })).page;
-    expect(row).toMatchObject({ contactName: "Dana Buyer", contactGone: false, done: 0, total: 20, late: 1, nextDue: day("2026-12-09") });
+    expect(row).toMatchObject({ contactName: "Dana Buyer", contactGone: false, done: 0, total: 21, late: 1, nextDue: day("2026-12-09") });
   });
 
   it("goes on from where a page ended, and refuses too large a page or a date that is not one", async () => {
@@ -605,7 +605,7 @@ describe("who can see and change a deal", () => {
     await expect(s.a.mutation(api.transactions.update, { id, contactId: theirs })).rejects.toThrow("Contact not found");
 
     await expect(s.t.query(api.transactions.pickList, {})).rejects.toThrow();
-    expect((await detail(s, id)).checklist).toHaveLength(20);
+    expect((await detail(s, id)).checklist).toHaveLength(21);
   });
 
   it("lets someone who can only look see a deal and change nothing", async () => {
@@ -711,9 +711,9 @@ describe("what a new person met on a deal", () => {
     expect(rows.every((row) => row.closing !== undefined)).toBe(true);
     const lines = (await detail(s, id)).checklist;
     expect(lines.filter((line) => line.closing)).toHaveLength(1);
-    expect(lines.findIndex((line) => line.closing)).toBe(19);
+    expect(lines.findIndex((line) => line.closing)).toBe(20);
     // Removed, there is no closing line, though another has its words.
-    await s.a.mutation(api.transactions.removeChecklistItem, { transactionId: id, itemId: lines[19].id });
+    await s.a.mutation(api.transactions.removeChecklistItem, { transactionId: id, itemId: lines[20].id });
     expect((await detail(s, id)).checklist.some((line) => line.closing)).toBe(false);
   });
 
@@ -935,5 +935,48 @@ describe("what the 20th walk met", () => {
       ctx.db.insert("transactions", { organizationId: s.orgA, contactId: s.dana, propertyAddress: "9 Old Rd", type: "buyer", status: "closed", closingDate: day("2026-01-02"), createdAt: 1 }),
     );
     expect((await page(s, { status: "closed" })).page.find((row) => row._id === old)?.closedAt).toBeUndefined();
+  });
+});
+
+describe("an Inspection line in the starting checklist (the owner, 2026-12-14)", () => {
+  const titles = (deal: { checklist: { title: string }[] }) => deal.checklist.map((item) => item.title);
+
+  it("a new buyer deal has it between ordering the inspection and reviewing its report, in order, its closing line still last", async () => {
+    const s = await setup();
+    const deal = await detail(s, await s.deal());
+    expect(titles(deal).slice(2, 6)).toEqual(["Open escrow", "Order home inspection", "Inspection", "Review inspection report"]);
+    expect(deal.checklist).toHaveLength(21);
+    expect(deal.checklist.map((item) => item.order)).toEqual([...Array(21).keys()]);
+    expect(deal.checklist.filter((item) => item.closing).map((item) => item.title)).toEqual(["Attend closing"]);
+    expect(deal.checklist.at(-1)).toMatchObject({ title: "Attend closing", closing: true });
+  });
+
+  it("a new dual deal has it once, in the same place; a seller deal keeps its buyer's inspection period", async () => {
+    const s = await setup();
+    const dual = await s.a.query(api.transactions.get, {
+      id: await s.a.mutation(api.transactions.create, { contactId: s.dana, propertyAddress: "2 A St", type: "dual" }),
+    });
+    expect(titles(dual!).filter((title) => title === "Inspection")).toHaveLength(1);
+    expect(titles(dual!).slice(3, 6)).toEqual(["Order home inspection", "Inspection", "Review inspection report"]);
+    expect(dual!.checklist.map((item) => item.order)).toEqual([...Array(dual!.checklist.length).keys()]);
+    const seller = await s.a.query(api.transactions.get, {
+      id: await s.a.mutation(api.transactions.create, { contactId: s.dana, propertyAddress: "3 A St", type: "seller" }),
+    });
+    expect(titles(seller!)).not.toContain("Inspection");
+    expect(titles(seller!)).toContain("Buyer inspection period");
+    expect(seller!.checklist).toHaveLength(16);
+  });
+
+  it("a deal made before keeps its checklist as it was: nothing is added to it", async () => {
+    const s = await setup();
+    const id = await s.deal();
+    const inspection = (await detail(s, id)).checklist.find((item) => item.title === "Inspection")!;
+    // As a deal from before the line: its checklist without it.
+    await s.a.mutation(api.transactions.removeChecklistItem, { transactionId: id, itemId: inspection.id });
+    await s.a.mutation(api.transactions.update, { id, propertyAddress: "1 A Street" });
+    await s.a.mutation(api.transactions.updateStatus, { id, status: "pending" });
+    const after = await detail(s, id);
+    expect(titles(after)).not.toContain("Inspection");
+    expect(after.checklist).toHaveLength(20);
   });
 });
