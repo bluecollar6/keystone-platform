@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { useLeaveWarning } from "@/hooks/use-leave-warning";
-import { useUnsaved } from "@/hooks/use-unsaved";
+import { leavingSays, useUnsaved } from "@/hooks/use-unsaved";
 import { DealForm } from "@/components/dashboard/deal-form";
 import { api } from "../../../../../../convex/_generated/api";
 
@@ -39,7 +39,14 @@ function NewDeal() {
     | FunctionReturnType<typeof api.transactions.clientFromAddress>
     | undefined;
   const [unsaved, report] = useUnsaved();
-  const leaveWarning = useLeaveWarning(Object.keys(unsaved).length > 0, "What you typed for this deal is lost if you leave now.");
+  const leaveWarning = useLeaveWarning(
+    Object.keys(unsaved).length > 0,
+    leavingSays(
+      Object.values(unsaved),
+      "What you typed for this deal is lost if you leave now.",
+      "This deal is still being started. If you leave now, you may not see whether it worked.",
+    ),
+  );
   const back = person ? `/dashboard/contacts/${person._id}?show=deals` : "/dashboard/transactions";
   return (
     <div className="mx-auto max-w-2xl space-y-6">

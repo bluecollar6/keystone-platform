@@ -12,7 +12,7 @@ import { useEditAccess } from "@/hooks/use-edit-access";
 import { useLeaveWarning } from "@/hooks/use-leave-warning";
 import { useLocalToday } from "@/hooks/use-local-today";
 import { useRun } from "@/hooks/use-run";
-import { useReportUnsaved, useUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
+import { changedWords, leavingSays, useReportUnsaved, useUnsaved, type ReportUnsaved, type Unsaved } from "@/hooks/use-unsaved";
 import { DealChecklist, MoveDatesDialog } from "@/components/dashboard/deal-checklist";
 import { DealDocuments } from "@/components/dashboard/deal-documents";
 import { DealForm, NotesFull } from "@/components/dashboard/deal-form";
@@ -50,7 +50,14 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   const [unsaved, report] = useUnsaved();
   // Deleted from this page, its words go with it, as was asked.
   const lost = deal === null && deleting ? [] : Object.entries(unsaved);
-  const leaveWarning = useLeaveWarning(lost.length > 0, "What you typed on this deal and did not save is lost if you leave now.");
+  const leaveWarning = useLeaveWarning(
+    lost.length > 0,
+    leavingSays(
+      lost.map(([, one]) => one),
+      "What you typed on this deal and did not save is lost if you leave now.",
+      "What you changed on this deal is still being saved. If you leave now, you may not see whether it worked.",
+    ),
+  );
   const closeDetails = () => {
     setEditing(false);
     report("details", "Details", "");
@@ -70,16 +77,8 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
           {deleting ? "Deal deleted." : "This deal is not here. It may have been deleted."}
         </p>
         {lost.length > 0 ? (
-          <div className={`${CARD} mt-6 space-y-4 text-left`}>
-            <p role="alert" className="text-sm">
-              What you typed was not saved, and there is no deal to save it on any more. Copy what you need before you leave this page.
-            </p>
-            {lost.map(([part, { label, words }]) => (
-              <div key={part}>
-                <Label htmlFor={`deal-lost-${part}`}>{label}</Label>
-                <Textarea id={`deal-lost-${part}`} className="mt-1.5" rows={Math.min(12, words.split("\n").length + 1)} readOnly value={words} />
-              </div>
-            ))}
+          <div className="mt-6 text-left">
+            <TypedWords why="there is no deal to save it on any more" lost={lost} />
           </div>
         ) : null}
         {leaveWarning}
@@ -107,8 +106,9 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
 
       <div className="grid gap-8 lg:grid-cols-12">
         <div className="min-w-0 space-y-8 lg:col-span-8">
-          {editing && access ? (
-            <section aria-labelledby="deal-edit" className={`${CARD} space-y-5`}>
+          {/* Out of sight, not closed, for someone who may no longer edit: what is typed is there again if they may. */}
+          {editing ? (
+            <section aria-labelledby="deal-edit" hidden={!access} className={`${CARD} space-y-5`}>
               <h1 id="deal-edit" className="text-2xl text-primary">
                 Change the details
               </h1>
@@ -124,7 +124,8 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
                 }}
               />
             </section>
-          ) : (
+          ) : null}
+          {editing && access ? null : (
             <header className="space-y-3">
               <h1 className="break-words text-2xl text-primary">{deal.propertyAddress}</h1>
               <p className="text-sm text-muted-foreground">{DEAL_TYPE_WORDS[deal.type]}</p>
@@ -144,6 +145,8 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
               )}
             </header>
           )}
+
+          {!access && lost.length > 0 ? <TypedWords why="you cannot change this deal any more" lost={lost} /> : null}
 
           <Progress done={progress.done} total={progress.total} late={progress.late} />
 
@@ -223,6 +226,23 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   );
 }
 
+/** What was typed and can no longer be saved, to be copied. */
+function TypedWords({ why, lost }: { why: string; lost: [part: string, typed: Unsaved[string]][] }) {
+  return (
+    <div className={`${CARD} space-y-4`}>
+      <p role="alert" className="text-sm">
+        What you typed is not saved, and {why}. Copy what you need before you leave this page.
+      </p>
+      {lost.map(([part, { label, words }]) => (
+        <div key={part}>
+          <Label htmlFor={`deal-lost-${part}`}>{label}</Label>
+          <Textarea id={`deal-lost-${part}`} className="mt-1.5" rows={Math.min(12, words.split("\n").length + 1)} readOnly value={words} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Progress({ done, total, late }: { done: number; total: number; late: number }) {
   if (total === 0) return null;
   return (
@@ -253,9 +273,9 @@ function DealNotes({
   const { busy, run } = useRun();
   // What is being typed; null while only reading.
   const [typed, setTyped] = useState<string | null>(null);
-  useReportUnsaved(onUnsaved, "notes", "Notes", typed !== null && typed !== notes ? typed : "");
+  useReportUnsaved(onUnsaved, "notes", "Notes", typed === null ? "" : changedWords(typed, notes), busy);
 
-  if (typed === null) {
+  if (typed === null || !canEdit) {
     return (
       <div className="space-y-4">
         <p className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${notes ? "" : "text-muted-foreground"}`}>

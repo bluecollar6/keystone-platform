@@ -97,6 +97,7 @@ export function DealDocuments({
   const addFile = useMutation(api.documents.addFile);
   const removeDocument = useMutation(api.documents.remove);
   const { busy, run } = useRun();
+  const [removing, setRemoving] = useState<DealDocument | null>(null);
   const [form, setForm] = useState<typeof EMPTY | null>(null);
   const [problems, setProblems] = useState<Partial<Record<(typeof BOXES)[number], string>>>({});
   // A file can take minutes to arrive. What goes with it can still be changed until then, and the last of it is kept.
@@ -116,10 +117,11 @@ export function DealDocuments({
       ["Web address", form?.url],
       ["Signing page", form?.sign],
     ]),
+    // Not while it is another document that is being deleted.
+    busy && removing === null,
   );
   // A file that arrived and is not kept yet, so trying again does not send it twice.
   const arrived = useRef<{ file: File; id: Id<"_storage"> } | null>(null);
-  const [removing, setRemoving] = useState<DealDocument | null>(null);
   const full = documents !== undefined && documents.length >= DOCUMENTS_MAX;
 
   const fileProblem = (file: File | null) =>

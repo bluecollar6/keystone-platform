@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   role: "owner",
   pick: undefined as unknown,
   failure: null as Error | null,
+  /** Set, a save waits for it. */
+  held: null as Promise<void> | null,
   calls: [] as { name: string; args: unknown }[],
   push: vi.fn(),
   /** What follows the "?" of the new deal page's address, the person it names, and a person's own deals. */
@@ -30,6 +32,7 @@ vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "member" } }) })
 vi.mock("convex/react", () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     state.calls.push({ name: getFunctionName(ref), args });
+    if (state.held) await state.held;
     if (state.failure) throw state.failure;
     return "t9";
   },
@@ -60,7 +63,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
-  Object.assign(state, { serve: () => ({ results: [], status: "Exhausted" }), loads: [], asked: [], role: "owner", pick: undefined, failure: null, calls: [], address: "", person: undefined, theirs: undefined });
+  Object.assign(state, { serve: () => ({ results: [], status: "Exhausted" }), loads: [], asked: [], role: "owner", pick: undefined, failure: null, held: null, calls: [], address: "", person: undefined, theirs: undefined });
 });
 
 const deal = (id: string, more: object = {}) => ({
@@ -272,7 +275,15 @@ describe("starting a deal", () => {
     expect(closing()).toBe(false);
     fill("Client", "c1");
     fill("Property address", "1 Palm Way");
+    // On its way it is not lost, and the question says so.
+    let answer = () => {};
+    state.held = new Promise((done) => (answer = done));
     start();
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    away();
+    expect(asks()).toHaveTextContent("This deal is still being started. If you leave now, you may not see whether it worked.");
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    answer();
     await waitFor(() => expect(state.push).toHaveBeenCalledWith("/dashboard/transactions/t9"));
     expect(closing()).toBe(false);
   });
@@ -326,6 +337,7 @@ describe("starting a deal", () => {
     const contacts = screen.getByRole("link", { name: "Add them to your contacts in a new tab" });
     expect(contacts).toHaveAttribute("href", "/dashboard/contacts?new=true");
     expect(contacts).toHaveAttribute("target", "_blank");
+    expect(contacts).toHaveAttribute("rel", expect.stringContaining("noopener"));
     cleanup();
     state.pick = { contacts: [{ _id: "c1", primaryName: "Dana" }], more: true };
     state.failure = new Error("[CONVEX M(transactions:create)] Server Error\nUncaught Error: That person is no longer in your contacts. Choose someone else.\n    at handler (x)");

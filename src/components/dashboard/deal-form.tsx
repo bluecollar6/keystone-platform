@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
-import { unsavedLines, useReportUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
+import { changedWords, unsavedLines, useReportUnsaved, type ReportUnsaved } from "@/hooks/use-unsaved";
 import { ContactSearchPicker, type PickedContact, type PickList } from "@/components/dashboard/contact-search-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -89,19 +89,21 @@ export function DealForm({
     ...(person && !deal ? [person] : []),
     ...(found && found._id !== (deal?.contactId ?? person?._id) ? [found] : []),
   ].filter((contact) => !listed.some((one) => one._id === contact._id));
-  const changed = (box: keyof typeof form) => form[box] !== opened[box] && form[box];
+  const changed = (box: keyof typeof form) => changedWords(form[box], opened[box]);
+  const client = [...extra, ...listed].find((contact) => contact._id === form.client)?.primaryName;
   useReportUnsaved(
     onUnsaved,
     "details",
     "Details",
     unsavedLines([
-      ["Client", changed("client") && [...extra, ...listed].find((contact) => contact._id === form.client)?.primaryName],
+      ["Client", changed("client") && (form.client ? (client ?? "someone no longer in your contacts") : changed("client"))],
       ["Property address", changed("address")],
       ["Price", changed("price")],
       ["Closing date", changed("closing")],
       ["Who you represent", changed("type") && DEAL_TYPE_WORDS[form.type]],
       ["Notes", changed("notes")],
     ]),
+    saving,
   );
   const nobody = pickList !== undefined && listed.length === 0 && extra.length === 0;
 

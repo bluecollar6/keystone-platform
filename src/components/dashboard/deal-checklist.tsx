@@ -87,6 +87,8 @@ export function DealChecklist({
       ["New item", title],
       ...Object.values(names).map((one): [string, string] => [`New name for “${one.label}”`, one.words]),
     ]),
+    // All of it sent already: nothing in the box, nothing refused, no name open.
+    !title.trim() && adding.every((one) => !one.refused) && Object.values(names).every((one) => one.sending),
   );
 
   async function addItem(event: FormEvent) {
@@ -175,7 +177,8 @@ export function DealChecklist({
         </ul>
       )}
 
-      {orphans.map(([id, { label, words }]) => (
+      {/* Someone who can only look cannot add it: the page shows them the words. */}
+      {(canEdit ? orphans : []).map(([id, { label, words }]) => (
         <div key={id} role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-sm">
           <p className="min-w-0 break-words">
             “{label}” was removed somewhere else while you were changing its name. You typed: “{words}”. To keep it, add it as a new item.
@@ -300,7 +303,7 @@ function Item({
   }, [name]);
   const shown = sent ?? item.title;
   const unsaved = (name ?? sent ?? "").trim();
-  useReportUnsaved(onUnsaved, item.id, item.title, unsaved === item.title ? "" : unsaved);
+  useReportUnsaved(onUnsaved, item.id, item.title, unsaved === item.title ? "" : unsaved, name === null);
 
   const late = open && isLate(item, today);
   const dueToday = open && !item.completed && item.dueDate !== undefined && daysUntil(today, item.dueDate) === 0;
@@ -345,7 +348,7 @@ function Item({
         disabled={!canEdit}
         onCheckedChange={() => void run(() => toggle({ transactionId: dealId, itemId: item.id }), NOT_SAVED)}
       />
-      {name !== null ? (
+      {name !== null && canEdit ? (
         <div className="min-w-40 flex-1">
           <Input
             autoFocus={takesKeys}

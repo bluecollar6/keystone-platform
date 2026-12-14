@@ -624,7 +624,7 @@ describe("typed and not saved", () => {
     const words = Object.fromEntries(screen.getAllByRole("textbox").map((box) => [(box as HTMLTextAreaElement).labels?.[0]?.textContent, (box as HTMLTextAreaElement).value]));
     expect(words).toEqual({
       Notes: "Gate code 99\nCall Ann",
-      Details: "Property address: 14 Palm Way",
+      Details: "Property address: 14 Palm Way\nPrice: (emptied)",
       "Link not saved yet": "Name: Survey\nWeb address: https://x.test/s",
       Checklist: "New item: Radon test\nNew name for “Order survey”: Order boundary survey",
     });
@@ -651,6 +651,148 @@ describe("typed and not saved", () => {
     await mine(null);
     expect(screen.getByText("Deal deleted.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(closing()).toBe(false);
+  });
+
+  it("a box emptied is a change too, and one put back is none", async () => {
+    await open();
+    click("Change the details");
+    for (const [box, was] of [["Price (optional)", "410,000"], ["Closing date (optional)", "2027-01-15"]]) {
+      expect(screen.getByLabelText(box)).toHaveValue(was);
+      set(box, "");
+      expect(closing()).toBe(true);
+      set(box, was);
+      expect(closing()).toBe(false);
+    }
+    tab(/^Notes/);
+    click("Change the notes");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "" } });
+    expect(closing()).toBe(true);
+  });
+
+  it("someone who may no longer edit still sees what they typed, to copy, and has it back in its boxes if they may again", async () => {
+    const change = await open();
+    tab(/^Notes/);
+    click("Change the notes");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Gate code 99" } });
+    click("Change the details");
+    set("Property address", "14 Palm Way");
+    tab(/Documents/);
+    click("Add a link");
+    set("Name", "Survey");
+    tab(/^Checklist/);
+    set("Add an item at the end", "Radon test");
+    click("Order survey");
+    set("Checklist item name", "Order boundary survey");
+    state.role = "assistant";
+    await change(base());
+    expect(screen.getByRole("heading", { name: "12 Palm Way" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "What you typed is not saved, and you cannot change this deal any more. Copy what you need before you leave this page.",
+    );
+    // Each word once, in a box that only shows it: no form is left open that would be refused.
+    const boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+    expect(Object.fromEntries(boxes.map((box) => [box.labels?.[0]?.textContent, box.value]))).toEqual({
+      Notes: "Gate code 99",
+      Details: "Property address: 14 Palm Way",
+      "Link not saved yet": "Name: Survey",
+      Checklist: "New item: Radon test\nNew name for “Order survey”: Order boundary survey",
+    });
+    for (const box of boxes) expect(box).toHaveAttribute("readonly");
+    // In the tabs that are not open too.
+    expect(screen.queryByRole("button", { name: "Save notes", hidden: true })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Add a document link", hidden: true })).toBeNull();
+    expect(closing()).toBe(true);
+    state.role = "owner";
+    await change(base());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Property address")).toHaveValue("14 Palm Way");
+    expect(screen.getByLabelText("Add an item at the end")).toHaveValue("Radon test");
+    expect(screen.getByLabelText("Checklist item name")).toHaveValue("Order boundary survey");
+    expect(state.calls).toEqual([]);
+    state.role = "assistant";
+    // An item gone meanwhile is told of by those same boxes, not by a note to add it again, which they cannot.
+    await change({ ...base(), checklist: base().checklist.filter((item) => item.id !== "b") });
+    expect(screen.queryByText(/was removed somewhere else/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Checklist" })).toHaveValue("New item: Radon test\nNew name for “Order survey”: Order boundary survey");
+  });
+
+  it("what is only on its way is said to be still being saved, not lost; once it is saved nothing is asked", async () => {
+    const SENDING = "What you changed on this deal is still being saved. If you leave now, you may not see whether it worked.";
+    const LOST = "What you typed on this deal and did not save is lost if you leave now.";
+    state.documents = [{ _id: "d1", name: "Old survey", url: "https://a.com", category: "other", uploadedAt: 1 }];
+    await open();
+    const says = (words: string) => {
+      fireEvent.click(screen.getByRole("link", { name: "Back to deals", hidden: true }));
+      const ask = screen.getByRole("alertdialog", { name: "Leave with changes not saved?" });
+      expect(ask).toHaveTextContent(words);
+      click("Stay here", within(ask));
+    };
+    const answer = async (failure?: Error) => {
+      await waitFor(() => expect(state.held).not.toHaveLength(0));
+      await act(async () => state.held!.shift()!(failure));
+    };
+    state.held = [];
+    const add = screen.getByLabelText("Add an item at the end");
+    set("Add an item at the end", "Radon test");
+    says(LOST);
+    await act(async () => void fireEvent.submit(add.closest("form")!));
+    says(SENDING);
+    // The next one, typed meanwhile, would be lost.
+    set("Add an item at the end", "Termite report");
+    says(LOST);
+    set("Add an item at the end", "");
+    await answer();
+    expect(closing()).toBe(false);
+    // Refused, it is not on its way any more.
+    set("Add an item at the end", "Radon test");
+    await act(async () => void fireEvent.submit(add.closest("form")!));
+    await answer(refused("no"));
+    says(LOST);
+    // Nor once the box is empty again: it still says "Not added" below.
+    set("Add an item at the end", "");
+    says(LOST);
+    click("Hide this");
+    expect(closing()).toBe(false);
+
+    click("Order survey");
+    set("Checklist item name", "Order boundary survey");
+    says(LOST);
+    await act(async () => void fireEvent.keyDown(screen.getByLabelText("Checklist item name"), { key: "Enter" }));
+    says(SENDING);
+    await answer();
+    expect(closing()).toBe(false);
+
+    click("Change the details");
+    set("Property address", "14 Palm Way");
+    await act(async () => click("Save changes"));
+    says(SENDING);
+    // Saved while the question is open: it no longer says anything is lost.
+    fireEvent.click(screen.getByRole("link", { name: "Back to deals" }));
+    await answer();
+    expect(screen.getByRole("alertdialog", { name: "Leave with changes not saved?" })).toHaveTextContent("Nothing here is waiting to be saved any more.");
+    click("Stay here", within(screen.getByRole("alertdialog")));
+
+    tab(/^Notes/);
+    click("Change the notes");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Gate code 99" } });
+    await act(async () => click("Save notes"));
+    says(SENDING);
+    await answer();
+
+    tab(/Documents/);
+    click("Add a link");
+    set("Name", "Survey");
+    set("Web address", "https://x.test/s");
+    says(LOST);
+    // Another document being deleted meanwhile does not save this one.
+    click("Delete the link to Old survey");
+    await act(async () => click(/^Delete/, within(screen.getByRole("alertdialog"))));
+    says(LOST);
+    await answer();
+    await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Add a document link" })));
+    says(SENDING);
+    await answer();
     expect(closing()).toBe(false);
   });
 
