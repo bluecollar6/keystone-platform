@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useTemplateAccess } from "@/components/dashboard/template-access";
 import { serverMessage } from "@/lib/server-message";
+import { subjectInWords } from "@/lib/template-variables";
 
 type Row = { _id: Id<"emailTemplates">; name: string; subject: string; usedIn: string[] };
 
@@ -122,7 +123,7 @@ export default function TemplatesPage() {
             >
               <div>
                 <h2 className="break-words font-display text-lg font-normal text-primary">{template.name}</h2>
-                <p className="mt-1 line-clamp-2 break-words text-sm text-muted-foreground">{template.subject}</p>
+                <p className="mt-1 line-clamp-2 break-words text-sm text-muted-foreground">{subjectInWords(template.subject)}</p>
                 <p className="mt-2 text-xs text-muted-foreground">{usedLine(template.usedIn, listed?.usedInComplete ?? true)}</p>
               </div>
               <div className="mt-4 flex gap-2">

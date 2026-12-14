@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { PEOPLE_NAMED } from "../newsletters";
 import { REPLIES_TO, createTestConvex, createTestOrg, makeIdentity, stubMarketingEnv, newsletterReaches } from "./helpers.test";
 
 // The product's own web address is set up, so its unsubscribe links are real (lib/marketingReady).
@@ -71,6 +72,13 @@ async function storedNewsletter(t: Awaited<ReturnType<typeof seeded>>["t"], orga
   );
 }
 
+/** The count alone: who it names comes with it, and is tested on its own below. */
+function countOf(answer: { count: number; more: boolean; sharing?: number; people?: unknown }) {
+  const { people, ...count } = answer;
+  void people;
+  return count;
+}
+
 describe("newsletters: people named one by one belong to the workspace", () => {
   it("refuses another workspace's person, a deleted person and someone who stopped emails, and keeps its own once", async () => {
     const { t, ids, asA } = await seeded();
@@ -97,7 +105,7 @@ describe("newsletters: people named one by one belong to the workspace", () => {
       asA.query(api.newsletters.getRecipientCount, { recipientFilter: "manual", recipientContactIds }).then((answer) => answer.count);
     expect(await count([ids.bob])).toBe(0);
     expect(await count([ids.ann, ids.ann, ids.bob, ids.deleted, ids.stopped, ids.noEmail])).toBe(1);
-    expect(await asB.query(api.newsletters.getRecipientCount, { recipientFilter: "manual", recipientContactIds: [ids.ann] })).toEqual({ count: 0, more: false });
+    expect(countOf(await asB.query(api.newsletters.getRecipientCount, { recipientFilter: "manual", recipientContactIds: [ids.ann] }))).toEqual({ count: 0, more: false });
   });
 
   it("an older row holding another workspace's person schedules and sends only its own", async () => {
@@ -123,7 +131,7 @@ describe("newsletters: people named one by one belong to the workspace", () => {
         (await newsletterReaches(t, { organizationId: a, recipientFilter, recipientTags: ["Buyer"] })).recipients
       ).map((c: { primaryName: string }) => c.primaryName);
       expect(names).toEqual(["Ann Own"]);
-      expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter, recipientTags: ["Buyer"] })).toEqual({ count: 1, more: false });
+      expect(countOf(await asA.query(api.newsletters.getRecipientCount, { recipientFilter, recipientTags: ["Buyer"] }))).toEqual({ count: 1, more: false });
     }
     const tagged = await asA.mutation(api.newsletters.create, { name: "Buyers", subject: "Buyers", body: "<p>Hi</p>" });
     await asA.mutation(api.newsletters.update, { id: tagged, recipientFilter: "tags", recipientTags: ["Buyer"] });
@@ -146,7 +154,7 @@ describe("newsletters: a missing choice of who gets it is nobody, never everyone
   it("counts nobody, refuses to send or schedule and says why, and a send already due reaches nobody", async () => {
     const { t, a, ids, asA } = await seeded();
     // "All contacts" still reaches the one person who can get it, so nobody below is not just an empty workspace.
-    expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" })).toEqual({ count: 1, more: false });
+    expect(countOf(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" }))).toEqual({ count: 1, more: false });
     for (const [saved, why] of MISSING) {
       const choice = { ...saved, recipientTags: "recipientTags" in saved ? [...saved.recipientTags] : undefined,
         recipientContactIds: "recipientContactIds" in saved ? [...saved.recipientContactIds] : undefined };
@@ -181,5 +189,128 @@ describe("newsletters: a missing choice of who gets it is nobody, never everyone
     expect(await asA.mutation(api.newsletters.schedule, { id: everyone, scheduledAt: Date.now() + 60_000 })).toEqual({ recipientCount: 2 });
     expect((await stored(await make({ recipientFilter: "manual", recipientContactIds: [ids.ann, ids.ann] })))?.recipientContactIds).toEqual([ids.ann]);
     await expect(make({ recipientFilter: "manual", recipientContactIds: [ids.bob] })).rejects.toThrow("Some of those people are not in your contacts");
+  });
+});
+
+describe("newsletters: the count names who gets it and who is left out, and why", () => {
+  type Person = { name: string; email?: string; tags?: string[]; unsubscribed?: boolean; bounced?: boolean; spouseName?: string; deleted?: boolean };
+  /** A workspace of its own, its people put in in the order they are listed (the order the count reads them in). */
+  async function workspace(people: Person[]) {
+    const t = createTestConvex();
+    const c = await createTestOrg(t, { clerkOrgId: "org_c", subdomain: "c", ownerId: "user_c" });
+    const other = await createTestOrg(t, { clerkOrgId: "org_d", subdomain: "d", ownerId: "user_d" });
+    const ids: Record<string, Id<"contacts">> = {};
+    for (const one of people) {
+      ids[one.name] = await t.run((ctx) =>
+        ctx.db.insert("contacts", {
+          organizationId: c,
+          primaryName: one.name,
+          primaryEmail: one.email,
+          tags: one.tags,
+          unsubscribed: one.unsubscribed,
+          spouseName: one.spouseName,
+          ...(one.bounced && one.email ? { emailBounces: [{ address: one.email, type: "permanent" as const, at: 1 }] } : {}),
+          ...(one.deleted ? { deletedAt: 1 } : {}),
+          createdAt: 0,
+        }),
+      );
+    }
+    // Someone in another workspace, with everything that would get them a newsletter there.
+    ids.outsider = await t.run((ctx) =>
+      ctx.db.insert("contacts", { organizationId: other, primaryName: "Otto Outside", primaryEmail: "otto@example.com", tags: ["Buyer"], createdAt: 0 }),
+    );
+    return { t, c, ids, asC: t.withIdentity(makeIdentity("org_c", "user_c")) };
+  }
+
+  it("names each address it goes to, a shared one once with all its people, and each person left out with why", async () => {
+    const { t, c, asC } = await workspace([
+      { name: "Al Stop", email: "al@example.com", tags: ["Buyer"] },
+      { name: "Ann Own", email: "ann@example.com", tags: ["Buyer"], spouseName: "Andy" },
+      { name: "Bea Bounce", email: "bea@example.com", tags: ["Buyer"], bounced: true },
+      { name: "Dee Gone", email: "dee@example.com", tags: ["Buyer"], deleted: true },
+      { name: "Nell None", tags: ["Buyer"] },
+      { name: "Sid Home", email: "home@example.com", tags: ["Buyer"] },
+      { name: "Stan Asked", email: "stan@example.com", tags: ["Buyer"], unsubscribed: true },
+      { name: "Sue Home", email: "Home@Example.com ", tags: ["Buyer"] },
+      { name: "Val Seller", email: "val@example.com", tags: ["Seller"] },
+    ]);
+    await t.run((ctx) => ctx.db.insert("emailAddressStates", { organizationId: c, address: "al@example.com", stopped: true, source: "link", at: 1 }));
+    const left = [
+      { name: "Al Stop", why: "address_stopped" },
+      { name: "Bea Bounce", why: "bounced" },
+      { name: "Nell None", why: "no_email" },
+      { name: "Stan Asked", why: "asked_to_stop" },
+    ];
+    expect(await asC.query(api.newsletters.getRecipientCount, { recipientFilter: "tags", recipientTags: ["Buyer"] })).toEqual({
+      count: 2,
+      sharing: 1,
+      more: false,
+      people: { gets: [["Ann Own"], ["Sid Home", "Sue Home"]], left, leftCount: 4, inChoice: 7, first: { name: "Ann Own", spouseName: "Andy" } },
+    });
+    // Everyone: the one with another tag too, and still nobody deleted or from another workspace.
+    const everyone = await asC.query(api.newsletters.getRecipientCount, { recipientFilter: "all" });
+    expect(everyone.people?.gets).toEqual([["Ann Own"], ["Sid Home", "Sue Home"], ["Val Seller"]]);
+    expect(everyone.people?.inChoice).toBe(8);
+    expect(JSON.stringify(everyone)).not.toMatch(/Dee Gone|Otto Outside/);
+    // A tag nobody has: nobody in the choice, so nothing to name.
+    expect(await asC.query(api.newsletters.getRecipientCount, { recipientFilter: "tags", recipientTags: ["Nobody"] })).toEqual({
+      count: 0,
+      more: false,
+      people: { gets: [], left: [], leftCount: 0, inChoice: 0 },
+    });
+  });
+
+  it("names at most ten of each, and counts all of them", async () => {
+    const two = (n: number) => String(n).padStart(2, "0");
+    const { asC } = await workspace([
+      ...Array.from({ length: 12 }, (_, n) => ({ name: `P${two(n)}`, email: `p${n}@example.com` })),
+      ...Array.from({ length: 12 }, (_, n) => ({ name: `Q${two(n)}` })),
+    ]);
+    const answer = await asC.query(api.newsletters.getRecipientCount, { recipientFilter: "all" });
+    expect(answer.count).toBe(12);
+    expect(answer.people?.gets).toEqual(Array.from({ length: PEOPLE_NAMED }, (_, n) => [`P${two(n)}`]));
+    expect(answer.people?.left).toEqual(Array.from({ length: PEOPLE_NAMED }, (_, n) => ({ name: `Q${two(n)}`, why: "no_email" })));
+    expect(answer.people?.leftCount).toBe(12);
+    expect(answer.people?.inChoice).toBe(24);
+  });
+
+  it("people chosen one by one: only this workspace's, not deleted, in name order; another workspace's are never named", async () => {
+    const { ids, asC, t } = await workspace([
+      { name: "Stan Asked", email: "stan@example.com", unsubscribed: true },
+      { name: "Ann Own", email: "ann@example.com" },
+      { name: "Dee Gone", email: "dee@example.com", deleted: true },
+      { name: "Nell None" },
+    ]);
+    const answer = await asC.query(api.newsletters.getRecipientCount, {
+      recipientFilter: "manual",
+      recipientContactIds: [ids["Stan Asked"], ids["Ann Own"], ids["Dee Gone"], ids["Nell None"], ids.outsider, ids["Ann Own"]],
+    });
+    expect(answer).toEqual({
+      count: 1,
+      more: false,
+      people: {
+        gets: [["Ann Own"]],
+        left: [{ name: "Nell None", why: "no_email" }, { name: "Stan Asked", why: "asked_to_stop" }],
+        leftCount: 2,
+        inChoice: 3,
+        first: { name: "Ann Own" },
+      },
+    });
+    // Asked from the other workspace, this one's people are nobody there.
+    const fromOther = t.withIdentity(makeIdentity("org_d", "user_d"));
+    expect((await fromOther.query(api.newsletters.getRecipientCount, { recipientFilter: "manual", recipientContactIds: [ids["Ann Own"]] })).people).toEqual({
+      gets: [],
+      left: [],
+      leftCount: 0,
+      inChoice: 0,
+    });
+  });
+
+  it("the count asked before sending names nobody: it is only the number", async () => {
+    const { t, c, asC } = await workspace([{ name: "Ann Own", email: "ann@example.com" }]);
+    const id = await t.run((ctx) =>
+      ctx.db.insert("newsletters", { organizationId: c, name: "N", subject: "S", body: "<p>Hi</p>", status: "draft", recipientFilter: "all", createdAt: 1 }),
+    );
+    expect(await asC.query(api.newsletters.getSendCount, { id })).toEqual({ count: 1, more: false });
   });
 });

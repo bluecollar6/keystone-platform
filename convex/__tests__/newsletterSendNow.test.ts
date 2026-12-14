@@ -27,6 +27,13 @@ afterEach(() => {
 type T = ReturnType<typeof createTestConvex>;
 type Email = { to: string; subject: string; html: string; reply_to?: string | string[] };
 
+/** The count alone: who it names comes with it, and is tested in newsletterRecipients. */
+function countOf(answer: { count: number; more: boolean; sharing?: number; people?: unknown }) {
+  const { people, ...count } = answer;
+  void people;
+  return count;
+}
+
 function stubResend() {
   vi.stubEnv("RESEND_API_KEY", "re_test_key");
   stubMarketingEnv();
@@ -401,10 +408,11 @@ describe("who it would go to", () => {
     const gone = await createTestContact(t, orgA, { primaryName: "Gone", primaryEmail: "g@example.com" });
     await t.run((ctx) => ctx.db.patch(gone, { deletedAt: 1 }));
     await createTestContact(t, orgA, { primaryName: "Buyer", primaryEmail: "buyer@example.com", tags: ["Buyer"] });
-    expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" })).toEqual({ count: 3, more: false });
-    expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "tags", recipientTags: ["Buyer"] })).toEqual({
+    expect(countOf(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" }))).toEqual({ count: 3, more: false });
+    expect(countOf(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "tags", recipientTags: ["Buyer"] }))).toEqual({
       count: 1, more: false,
     });
+    // Nothing chosen: nobody is read, so nobody is named either.
     expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "tags", recipientTags: [] })).toEqual({ count: 0, more: false });
   });
 
@@ -417,7 +425,7 @@ describe("who it would go to", () => {
         } as never);
       }
     });
-    expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" })).toEqual({ count: RECIPIENT_COUNT_CAP, more: true });
+    expect(countOf(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" }))).toEqual({ count: RECIPIENT_COUNT_CAP, more: true });
   }, 60_000);
 
   it("leaves out an address that asked to stop even when its contact still says it gets emails, as the send does", async () => {
@@ -429,7 +437,7 @@ describe("who it would go to", () => {
       await ctx.db.insert("emailAddressDecisions", { organizationId: orgA, address, decision: "stopped", source: "link", createdAt: 1 });
       await ctx.db.insert("emailAddressStates", { organizationId: orgA, address, stopped: true, source: "link", at: 1 });
     });
-    expect(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" })).toEqual({ count: before.count - 1, more: false });
+    expect(countOf(await asA.query(api.newsletters.getRecipientCount, { recipientFilter: "all" }))).toEqual({ count: before.count - 1, more: false });
   });
 
   it("counts the saved newsletter for Send now, only in its own workspace", async () => {

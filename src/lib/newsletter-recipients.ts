@@ -12,6 +12,12 @@ export function sharingLine(sharing: number | undefined): string {
     : `${sharing.toLocaleString("en-US")} more share an address with someone already counted, so each address gets one copy.`;
 }
 
+/**
+ * Where a draft's name waits, in this tab only, between being deleted and the list it goes back to saying so. Not in
+ * the address, so no link can make the list say it.
+ */
+export const NEWSLETTER_DELETED = "newsletter-deleted";
+
 /** A day and time as this device shows them: "Thu, Dec 10, 2026, 9:00 AM". */
 export const whenLabel = (at: number) =>
   new Date(at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });

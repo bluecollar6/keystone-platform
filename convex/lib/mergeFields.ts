@@ -47,6 +47,18 @@ export function fillMergeFields(text: string, values: Record<string, string>, as
   });
 }
 
+/**
+ * A contact's own fields, as drips and newsletters fill them: the first word of the name, the rest of it, and the
+ * spouse's name. One place, so a preview "as" a real person shows what that person would get.
+ */
+export function contactMergeValues(contact: { primaryName: string; spouseName?: string }) {
+  return {
+    "{{firstName}}": contact.primaryName.split(" ")[0] ?? "",
+    "{{lastName}}": contact.primaryName.split(" ").slice(1).join(" ") ?? "",
+    "{{spouseName}}": contact.spouseName ?? "",
+  };
+}
+
 /** The {{fields}} in these texts that cannot be filled in, each once, as {{name}}. */
 export function unknownMergeFields(...texts: string[]): string[] {
   const unknown = new Set<string>();

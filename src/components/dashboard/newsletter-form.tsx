@@ -10,6 +10,7 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import type { LeftOutWhy, RecipientPeople } from "../../../convex/newsletters";
 import { composeProblem } from "../../../convex/lib/marketingReady";
 import { newsletterNameProblem, newsletterVersion } from "../../../convex/lib/newsletterText";
 import { OTHER_WORKSPACE, isOtherWorkspace } from "../../../convex/lib/otherWorkspace";
@@ -33,12 +34,41 @@ import { Label } from "@/components/ui/label";
 import { useKeptWhile } from "@/hooks/use-another-workspace";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useLeaveWarning } from "@/hooks/use-leave-warning";
-import { peopleLabel, sharingLine, whenLabel } from "@/lib/newsletter-recipients";
+import { NEWSLETTER_DELETED, peopleLabel, sharingLine, whenLabel } from "@/lib/newsletter-recipients";
 import { serverMessage } from "@/lib/server-message";
 import { mergeFieldProblem } from "@/lib/template-variables";
 
 export type Newsletter = Doc<"newsletters">;
-type Count = { count: number; more: boolean; sharing?: number };
+type Count = { count: number; more: boolean; sharing?: number; people?: RecipientPeople };
+
+/** Why nobody can get it when nobody at all is in the choice. */
+const NOBODY: Record<"all" | "tags" | "manual", string> = {
+  all: "You have no contacts yet.",
+  tags: "Nobody has the tags ticked.",
+  manual: "None of the people chosen are in your contacts any more.",
+};
+
+/**
+ * Who gets it, by address: one with several people is one copy, and which of them it goes to is the send's to choose,
+ * so it is not said.
+ */
+function getsLine(counted: Count, people: RecipientPeople): string {
+  const named = people.gets.map((names) => (names.length === 1 ? names[0] : `${names.join(" or ")} (one shared address, one copy)`));
+  const rest = counted.more
+    ? " and more"
+    : counted.count > people.gets.length
+      ? ` and ${(counted.count - people.gets.length).toLocaleString("en-US")} more`
+      : "";
+  return `Gets it: ${named.join(", ")}${rest}.`;
+}
+
+/** Why someone chosen is left out, after their name. */
+const LEFT_OUT: Record<LeftOutWhy, string> = {
+  no_email: "no email address",
+  asked_to_stop: "asked not to get emails",
+  bounced: "their address bounced",
+  address_stopped: "emails to their address were stopped",
+};
 /** Who it goes to. "manual" (the `people` named one by one) is only on older newsletters: kept, not offered. */
 type Who = { filter: "all" | "tags" | "manual" | null; tags: string[]; people: Id<"contacts">[] };
 type Copy = { name: string; subject: string; body: string; who: Who };
@@ -315,6 +345,13 @@ export function NewsletterForm({
       ? "skip"
       : { ...choice, ...named },
   ) as Count | undefined;
+  // Who they are, from the same count (an older server gives only the number).
+  const whoNamed = problems.who || elsewhere ? undefined : counted?.people;
+  // Nobody at all in the choice, as against everyone in it being left out (which the names say, person by person).
+  const nobodyWhy = whoNamed && counted?.count === 0 && whoNamed.inChoice === 0 && form.who.filter ? NOBODY[form.who.filter] : "";
+  // Shown as the first real person it goes to, instead of the example: only ever one from this count.
+  const [asPerson, setAsPerson] = useState(false);
+  const firstPerson = whoNamed?.first;
 
   const tagNames = [...new Set([...(tagList?.tags ?? []).filter((tag) => tag.count > 0).map((tag) => tag.name), ...form.who.tags])];
   const tagCount = (name: string) => tagList?.tags.find((tag) => tag.name === name)?.count ?? 0;
@@ -463,7 +500,12 @@ export function NewsletterForm({
     setBusy("deleting");
     try {
       await remove({ id });
-      toast.success("Newsletter deleted");
+      // Said on the list it goes back to, in the page, not in a message that goes away.
+      try {
+        window.sessionStorage.setItem(NEWSLETTER_DELETED, newsletter?.name ?? "");
+      } catch {
+        // Storage turned off: the list then says nothing, and the newsletter is gone from it.
+      }
       router.push(NEWSLETTERS);
       return "leaving";
     } catch (cause) {
@@ -546,7 +588,7 @@ export function NewsletterForm({
 
       <div className="space-y-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8" inert={leaving}>
         <div className="space-y-1.5">
-          <Label htmlFor="newsletter-name">Name</Label>
+          <Label htmlFor="newsletter-name">Name for your own list</Label>
           <Input
             id="newsletter-name"
             value={form.name}
@@ -555,7 +597,7 @@ export function NewsletterForm({
             aria-describedby={describedBy("name", "newsletter-name-example")}
           />
           <p id="newsletter-name-example" className="text-xs text-muted-foreground">
-            For example: March market update. Only you and your team see it.
+            For example: March market update. Only you and your team see it; the people who get it see the subject.
           </p>
           {problemLine("name")}
         </div>
@@ -630,18 +672,49 @@ export function NewsletterForm({
             </div>
           ) : null}
           <p id="newsletter-who-count" role="status" className="text-sm text-muted-foreground">
-            {problems.who || elsewhere
+            {elsewhere
               ? ""
-              : counted
-                ? `${[`${peopleLabel(counted)} can get it now.`, sharingLine(counted.sharing)].filter(Boolean).join(" ")} People without an email address, who asked not to get emails, or whose address bounced are left out.`
-                : "Counting who can get it…"}
+              : form.who.filter === "tags" && form.who.tags.length === 0
+                ? shown("who")
+                  ? ""
+                  : "No tag is ticked, so nobody is chosen yet."
+                : problems.who
+                  ? ""
+                  : counted
+                    ? whoNamed
+                      ? [`${peopleLabel(counted)} can get it now.`, nobodyWhy].filter(Boolean).join(" ")
+                      : `${[`${peopleLabel(counted)} can get it now.`, sharingLine(counted.sharing)].filter(Boolean).join(" ")} People without an email address, who asked not to get emails, or whose address bounced are left out.`
+                    : "Counting who can get it…"}
           </p>
+          {counted && whoNamed ? (
+            <section aria-label="Who gets it, by name" className="space-y-1 text-sm text-muted-foreground">
+              {whoNamed.gets.length > 0 ? <p className="break-words">{getsLine(counted, whoNamed)}</p> : null}
+              {whoNamed.leftCount > 0 ? (
+                <div>
+                  <p>{`Left out (${whoNamed.leftCount.toLocaleString("en-US")}${counted.more ? " or more" : ""}):`}</p>
+                  <ul className="list-disc pl-5">
+                    {whoNamed.left.map((one, at) => (
+                      <li key={at} className="break-words">{`${one.name}: ${LEFT_OUT[one.why]}`}</li>
+                    ))}
+                  </ul>
+                  {whoNamed.leftCount > whoNamed.left.length ? <p>{`and ${(whoNamed.leftCount - whoNamed.left.length).toLocaleString("en-US")} more`}</p> : null}
+                </div>
+              ) : null}
+            </section>
+          ) : null}
           {problemLine("who")}
         </fieldset>
         <div>
-          <p className="mb-1 text-sm font-medium">Preview</p>
-          <NewsletterPreview subject={form.subject} body={form.body} sender={sender} live />
-          {sender?.repliesTo ? <p className="mt-2 text-sm">Replies go to {sender.repliesTo}.</p> : null}
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium">Preview</p>
+            {firstPerson ? (
+              <Button type="button" variant="outline" size="sm" className="min-h-10" aria-pressed={asPerson} onClick={() => setAsPerson((now) => !now)}>
+                Show it as {firstPerson.name}
+              </Button>
+            ) : null}
+          </div>
+          <NewsletterPreview subject={form.subject} body={form.body} sender={sender} live as={asPerson ? firstPerson : undefined} />
+          {sender?.repliesTo ? <p className="mt-2 text-sm [overflow-wrap:anywhere]">Replies go to {sender.repliesTo}.</p> : null}
         </div>
       </div>
 
@@ -684,6 +757,12 @@ export function NewsletterForm({
               Send it later
             </Button>
           </div>
+          {blocked && sender ? (
+            // Off until sending is set up: what each will do then, with no boxes that cannot be used yet.
+            <p className="text-xs text-muted-foreground">
+              Once sending is set up, Send now asks you first, then sends it; Send it later lets you pick a day and time.
+            </p>
+          ) : null}
           {later && !blocked ? (
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">

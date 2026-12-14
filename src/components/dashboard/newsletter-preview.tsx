@@ -23,8 +23,24 @@ const BLANKS: Array<[keyof PreviewAgent, string]> = [
   ["agentEmail", "email address"],
 ];
 
-/** The email as it arrives: an example contact, the sender's own details, and the footer every newsletter carries. */
-export function NewsletterPreview({ subject, body, sender, live = false }: { subject: string; body: string; sender: Sender | undefined; live?: boolean }) {
+/**
+ * The email as it arrives: an example contact, the sender's own details, and the footer every newsletter carries.
+ * `as`: a real person it goes to, to show it as they would get it instead of the example.
+ */
+export function NewsletterPreview({
+  subject,
+  body,
+  sender,
+  live = false,
+  as,
+}: {
+  subject: string;
+  body: string;
+  sender: Sender | undefined;
+  live?: boolean;
+  as?: { name: string; spouseName?: string };
+}) {
+  const person = as ? { primaryName: as.name, ...(as.spouseName ? { spouseName: as.spouseName } : {}) } : undefined;
   const blank = sender
     ? BLANKS.filter(([field]) => !sender.agent[field] && new RegExp(`\\{\\{\\s*${field}\\s*\\}\\}`).test(`${subject} ${body}`)).map(([, name]) => name)
     : [];
@@ -35,16 +51,17 @@ export function NewsletterPreview({ subject, body, sender, live = false }: { sub
   return (
     <div>
       <p id="newsletter-preview-hint" className="text-xs text-muted-foreground">
-        The contact, John Smith, is an example.{live ? " Updates as you type." : ""}
+        {as ? `As ${as.name} would get it. Nothing is sent.` : "The contact, John Smith, is an example."}
+        {live ? " Updates as you type." : ""}
       </p>
       <div aria-label="Email preview" aria-describedby="newsletter-preview-hint" className="mt-2 rounded-lg border border-border bg-card p-5 text-foreground">
-        <p className="break-words border-b border-border pb-3 text-sm font-semibold">{fillTemplatePreview(subject, sender?.agent, "text") || "(no subject)"}</p>
+        <p className="break-words border-b border-border pb-3 text-sm font-semibold">{fillTemplatePreview(subject, sender?.agent, "text", person) || "(no subject)"}</p>
         {bodyIsEmpty(body) ? (
           <p className="mt-3 text-sm text-muted-foreground">Nothing written yet.</p>
         ) : (
           <div
             className="prose prose-sm mt-3 max-w-none break-words"
-            dangerouslySetInnerHTML={{ __html: safeHtml(fillTemplatePreview(body, sender?.agent, "html")) }}
+            dangerouslySetInnerHTML={{ __html: safeHtml(fillTemplatePreview(body, sender?.agent, "html", person)) }}
           />
         )}
         <MarketingFooterPreview workspace={sender?.agent.companyName} mailingAddress={sender?.mailingAddress} />

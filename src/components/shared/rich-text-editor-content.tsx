@@ -8,6 +8,9 @@ import { LinkBox } from "@/components/shared/link-box";
 import { Button } from "@/components/ui/button";
 import { Bold, Heading2, Italic, Link2, List, ListOrdered } from "lucide-react";
 
+/** A toolbar button: 40 px to tap on a phone, as small as before from a wider screen up; marked while it is on. */
+const tool = (on: boolean | undefined) => `size-10 sm:size-7${on ? " bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""}`;
+
 export interface RichTextEditorProps {
   content: string;
   onChange: (html: string) => void;
@@ -137,9 +140,7 @@ export function RichTextEditor({
           onClick={() => editor.chain().focus().toggleBold().run()}
           aria-label="Bold"
           aria-pressed={formatting?.bold ?? false}
-          className={
-            formatting?.bold ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""
-          }
+          className={tool(formatting?.bold)}
         >
           <Bold className="h-4 w-4" strokeWidth={1.75} />
         </Button>
@@ -150,9 +151,7 @@ export function RichTextEditor({
           onClick={() => editor.chain().focus().toggleItalic().run()}
           aria-label="Italic"
           aria-pressed={formatting?.italic ?? false}
-          className={
-            formatting?.italic ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""
-          }
+          className={tool(formatting?.italic)}
         >
           <Italic className="h-4 w-4" strokeWidth={1.75} />
         </Button>
@@ -163,11 +162,7 @@ export function RichTextEditor({
           onClick={() => editor.chain().focus().toggleBulletList().run()}
           aria-label="Bullet list"
           aria-pressed={formatting?.bulletList ?? false}
-          className={
-            formatting?.bulletList
-              ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]"
-              : ""
-          }
+          className={tool(formatting?.bulletList)}
         >
           <List className="h-4 w-4" strokeWidth={1.75} />
         </Button>
@@ -178,11 +173,7 @@ export function RichTextEditor({
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
           aria-label="Numbered list"
           aria-pressed={formatting?.orderedList ?? false}
-          className={
-            formatting?.orderedList
-              ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]"
-              : ""
-          }
+          className={tool(formatting?.orderedList)}
         >
           <ListOrdered className="h-4 w-4" strokeWidth={1.75} />
         </Button>
@@ -199,7 +190,7 @@ export function RichTextEditor({
             }}
             aria-label="Heading"
             aria-pressed={formatting?.heading ?? false}
-            className={formatting?.heading ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""}
+            className={tool(formatting?.heading)}
           >
             <Heading2 className="h-4 w-4" strokeWidth={1.75} />
           </Button>
@@ -212,7 +203,7 @@ export function RichTextEditor({
             onClick={() => setLinkBoxFor(linkBoxOpen ? null : (formatting?.link ?? ""))}
             aria-label="Link"
             aria-expanded={linkBoxOpen}
-            className={formatting?.link || linkBoxOpen ? "bg-card text-primary shadow-sm ring-1 ring-foreground/[0.07]" : ""}
+            className={tool(Boolean(formatting?.link) || linkBoxOpen)}
           >
             <Link2 className="h-4 w-4" strokeWidth={1.75} />
           </Button>

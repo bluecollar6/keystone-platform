@@ -7,7 +7,7 @@ import { canEdit } from "./lib/permissions";
 import { styleOf } from "./personalize";
 import { isGone } from "./lib/campaignEligibility";
 import { refuseOtherWorkspace } from "./lib/otherWorkspace";
-import { fillMergeFields, MERGE_FIELD_SAMPLES, refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
+import { contactMergeValues, fillMergeFields, MERGE_FIELD_SAMPLES, refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
 import {
   CAMPAIGNS_READ,
   TEMPLATE_CHANGED_WHILE_SAVING,
@@ -37,9 +37,7 @@ export function mergeFields(
   org: { name: string },
 ): Record<string, string> {
   return {
-    "{{firstName}}": contact.primaryName.split(" ")[0] ?? "",
-    "{{lastName}}": contact.primaryName.split(" ").slice(1).join(" ") ?? "",
-    "{{spouseName}}": contact.spouseName ?? "",
+    ...contactMergeValues(contact),
     "{{agentName}}": agent?.name ?? org.name,
     "{{agentPhone}}": agent?.phone ?? "",
     "{{agentEmail}}": agent?.email ?? "",

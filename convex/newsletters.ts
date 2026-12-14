@@ -37,16 +37,6 @@ async function ownContact(ctx: QueryCtx, organizationId: Id<"organizations">, id
 const canEmail = (contact: Doc<"contacts">) =>
   !contact.unsubscribed && Boolean(contact.primaryEmail) && !bounceFor(contact, contact.primaryEmail);
 
-/** The named recipients who would actually get it: this workspace's, not deleted, emailable, each once. */
-async function namedRecipients(ctx: QueryCtx, organizationId: Id<"organizations">, ids: Id<"contacts">[]) {
-  const recipients: Doc<"contacts">[] = [];
-  for (const id of new Set(ids)) {
-    const contact = await ownContact(ctx, organizationId, id);
-    if (contact && canEmail(contact)) recipients.push(contact);
-  }
-  return recipients;
-}
-
 /** Who a newsletter was saved to go to. */
 type Choice = Pick<Doc<"newsletters">, "recipientFilter" | "recipientTags" | "recipientContactIds">;
 
@@ -443,50 +433,133 @@ export const RECIPIENT_COUNT_CAP = TAG_COUNT_CAP;
  * How many would get it: exact, or, when more contacts were not read, at least `count`. `sharing`, when any: how many
  * more were chosen whose address somebody counted already has (one mailbox gets one copy).
  */
-type RecipientCount = { count: number; more: boolean; sharing?: number };
-const recipientCount = v.object({ count: v.number(), more: v.boolean(), sharing: v.optional(v.number()) });
+/** Why someone chosen does not get it. */
+export type LeftOutWhy = "no_email" | "asked_to_stop" | "bounced" | "address_stopped";
+/** Who it goes to and who is left out, by name, as far as the count read (the form shows them under the count). */
+export type RecipientPeople = {
+  /** The first addresses it goes to, each by the names of the people at it: more than one share it, and get one copy. */
+  gets: string[][];
+  /** The first people left out, each with why. */
+  left: Array<{ name: string; why: LeftOutWhy }>;
+  /** Everyone left out, of those read. */
+  leftCount: number;
+  /** Everyone in the choice, of those read, whether they get it or not. */
+  inChoice: number;
+  /** The first person who has an address to themselves: the preview can show the email as they would get it. */
+  first?: { name: string; spouseName?: string };
+};
+type RecipientCount = { count: number; more: boolean; sharing?: number; people?: RecipientPeople };
+const recipientCount = v.object({
+  count: v.number(),
+  more: v.boolean(),
+  sharing: v.optional(v.number()),
+  people: v.optional(
+    v.object({
+      gets: v.array(v.array(v.string())),
+      left: v.array(
+        v.object({
+          name: v.string(),
+          why: v.union(v.literal("no_email"), v.literal("asked_to_stop"), v.literal("bounced"), v.literal("address_stopped")),
+        }),
+      ),
+      leftCount: v.number(),
+      inChoice: v.number(),
+      first: v.optional(v.object({ name: v.string(), spouseName: v.optional(v.string()) })),
+    }),
+  ),
+});
 
 /** The workspace's stopped addresses looked through for a count; a send checks each address itself. */
 const STOPS_READ = 4000;
+/** How many addresses, and how many people left out, a count names; the form says "and N more" for the rest. */
+export const PEOPLE_NAMED = 10;
+/** The most names given for one shared address. */
+const NAMES_PER_ADDRESS = 5;
 
-/** Those of `contacts` who would be sent it, counted by mailbox, as the send does (nextPeople). */
-async function countMailboxes(ctx: QueryCtx, organizationId: Id<"organizations">, contacts: Doc<"contacts">[]) {
-  if (contacts.length === 0) return { count: 0 };
-  const stops = await ctx.db
-    .query("emailAddressStates")
-    .withIndex("by_organizationId_stopped", (q) => q.eq("organizationId", organizationId).eq("stopped", true))
-    .take(STOPS_READ);
-  const stopped = new Set(stops.map((one) => one.address));
-  const addresses = contacts.map((contact) => cleanAddress(contact.primaryEmail)).filter((one) => one !== undefined && !stopped.has(one));
-  const count = new Set(addresses).size;
-  const sharing = addresses.length - count;
-  return { count, ...(sharing > 0 ? { sharing } : {}) };
+/** Why this person would not be sent it, or null when they would: as the send leaves people out (canEmail, then the stops). */
+function leftOutWhy(contact: Doc<"contacts">, stopped: Set<string>): LeftOutWhy | null {
+  const address = cleanAddress(contact.primaryEmail);
+  if (address === undefined) return "no_email";
+  if (contact.unsubscribed) return "asked_to_stop";
+  if (bounceFor(contact, contact.primaryEmail)) return "bounced";
+  return stopped.has(address) ? "address_stopped" : null;
 }
 
 /**
- * Count who a newsletter would reach (no email, asked to stop and bounced left
- * out, one for each address), reading at most RECIPIENT_COUNT_CAP contacts through the index that
- * already leaves deleted ones out.
+ * Count who a newsletter would reach (no email, asked to stop and bounced left out, one for each address, as the send
+ * does: nextPeople), reading at most RECIPIENT_COUNT_CAP contacts through the index that already leaves deleted ones
+ * out. `named`: with who they are (`people`), from the same reads: no contact is read for it that the count does not.
  */
 async function countRecipients(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
   choice: Choice,
+  named = false,
 ): Promise<RecipientCount> {
   // Nothing chosen is nobody: no contact is read.
   if (choiceProblem(choice)) return { count: 0, more: false };
+  let chosen: Doc<"contacts">[];
+  let more = false;
   if (choice.recipientFilter === "manual") {
-    const recipientContactIds = choice.recipientContactIds ?? [];
-    if (recipientContactIds.length > MAX_NAMED_RECIPIENTS) {
+    const ids = [...new Set(choice.recipientContactIds ?? [])];
+    if (ids.length > MAX_NAMED_RECIPIENTS) {
       throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
     }
-    const named = await namedRecipients(ctx, organizationId, recipientContactIds);
-    return { ...(await countMailboxes(ctx, organizationId, named)), more: false };
+    chosen = [];
+    for (const id of ids) {
+      const contact = await ownContact(ctx, organizationId, id);
+      if (contact) chosen.push(contact);
+    }
+    chosen.sort((one, other) => one.primaryName.localeCompare(other.primaryName));
+  } else {
+    const read = await contactsInOrder(ctx, organizationId, "name").take(RECIPIENT_COUNT_CAP + 1);
+    more = read.length > RECIPIENT_COUNT_CAP;
+    chosen = read.slice(0, RECIPIENT_COUNT_CAP).filter((contact) => inChoice(contact, choice));
   }
-  const read = await contactsInOrder(ctx, organizationId, "name").take(RECIPIENT_COUNT_CAP + 1);
-  const more = read.length > RECIPIENT_COUNT_CAP;
-  const chosen = read.slice(0, RECIPIENT_COUNT_CAP).filter((c) => canEmail(c) && inChoice(c, choice));
-  return { ...(await countMailboxes(ctx, organizationId, chosen)), more };
+  // The stopped addresses are read only when someone chosen could otherwise be sent it.
+  const stopped = chosen.some((contact) => canEmail(contact) && cleanAddress(contact.primaryEmail) !== undefined)
+    ? new Set(
+        (
+          await ctx.db
+            .query("emailAddressStates")
+            .withIndex("by_organizationId_stopped", (q) => q.eq("organizationId", organizationId).eq("stopped", true))
+            .take(STOPS_READ)
+        ).map((one) => one.address),
+      )
+    : new Set<string>();
+  // One copy for each address, whoever shares it.
+  const byAddress = new Map<string, Doc<"contacts">[]>();
+  const left: RecipientPeople["left"] = [];
+  let leftCount = 0;
+  for (const contact of chosen) {
+    const why = leftOutWhy(contact, stopped);
+    if (why !== null) {
+      leftCount += 1;
+      if (left.length < PEOPLE_NAMED) left.push({ name: contact.primaryName, why });
+      continue;
+    }
+    const address = cleanAddress(contact.primaryEmail) as string;
+    const sharers = byAddress.get(address);
+    if (sharers) sharers.push(contact);
+    else byAddress.set(address, [contact]);
+  }
+  const count = byAddress.size;
+  const sharing = chosen.length - leftCount - count;
+  const counted = { count, ...(sharing > 0 ? { sharing } : {}), more };
+  if (!named) return counted;
+  const addresses = [...byAddress.values()];
+  // Which of a shared address's people gets the copy is the send's choice, so only someone alone at theirs is shown.
+  const alone = addresses.find((sharers) => sharers.length === 1)?.[0];
+  return {
+    ...counted,
+    people: {
+      gets: addresses.slice(0, PEOPLE_NAMED).map((sharers) => sharers.slice(0, NAMES_PER_ADDRESS).map((contact) => contact.primaryName)),
+      left,
+      leftCount,
+      inChoice: chosen.length,
+      ...(alone ? { first: { name: alone.primaryName, ...(alone.spouseName ? { spouseName: alone.spouseName } : {}) } } : {}),
+    },
+  };
 }
 
 /**
@@ -504,8 +577,9 @@ export const getRecipientCount = query({
   },
   returns: recipientCount,
   handler: async (ctx, args) => {
+    // Any member of the workspace: the same people who can read these contacts in Contacts (contacts.list).
     const { org } = await getAuthenticatedOrg(ctx);
-    return await countRecipients(ctx, org._id, args);
+    return await countRecipients(ctx, org._id, args, true);
   },
 });
 

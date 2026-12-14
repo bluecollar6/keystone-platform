@@ -1,4 +1,5 @@
 import {
+  contactMergeValues,
   fillMergeFields,
   MERGE_FIELD_SAMPLES,
   MERGE_FIELD_TOKENS,
@@ -41,11 +42,18 @@ export const WITHHELD = "(filled in when the email is sent)";
  * field we cannot fill is shown as typed, so the agent sees it before saving (saving it is refused). `as` is "html"
  * for the email, "text" for the subject.
  */
-export function fillTemplatePreview(text: string, agent: PreviewAgent | undefined, as: "html" | "text"): string {
+export function fillTemplatePreview(
+  text: string,
+  agent: PreviewAgent | undefined,
+  as: "html" | "text",
+  /** A real person to show it as, in place of the example: their own fields, filled as the send fills them. */
+  contact?: { primaryName: string; spouseName?: string },
+): string {
   return fillMergeFields(
     text,
     {
       ...MERGE_FIELD_SAMPLES,
+      ...(contact ? contactMergeValues(contact) : {}),
       "{{agentName}}": agent?.agentName ?? "…",
       "{{agentPhone}}": agent?.withheld?.phone ? WITHHELD : (agent?.agentPhone ?? "…"),
       "{{agentEmail}}": agent?.withheld?.email ? WITHHELD : (agent?.agentEmail ?? "…"),
@@ -65,6 +73,17 @@ export const MERGE_FIELD_NAMES: Record<MergeFieldToken, string> = {
   "{{agentEmail}}": "your email",
   "{{companyName}}": "your company",
 };
+
+/**
+ * A subject as a list shows it, for nobody in particular: each field in plain words in brackets ("[First name], your
+ * December market note"), not as typed and not filled for an example person. A field we cannot fill stays as typed.
+ */
+export function subjectInWords(subject: string): string {
+  const words = Object.fromEntries(
+    MERGE_FIELD_TOKENS.map((token) => [token, `[${MERGE_FIELD_NAMES[token].charAt(0).toUpperCase()}${MERGE_FIELD_NAMES[token].slice(1)}]`]),
+  );
+  return fillMergeFields(subject, words, "text");
+}
 /** The buttons, in the one list's order. */
 export const MERGE_FIELD_BUTTONS = MERGE_FIELD_TOKENS.map((token) => ({ token, name: MERGE_FIELD_NAMES[token] }));
 

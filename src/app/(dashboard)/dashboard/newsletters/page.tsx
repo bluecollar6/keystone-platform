@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Newspaper, Plus } from "lucide-react";
 import { api } from "../../../../../convex/_generated/api";
@@ -9,7 +9,8 @@ import { sendingLine, sentWord } from "../../../../../convex/lib/newsletterText"
 import { NewsletterNotice, type Sender } from "@/components/dashboard/newsletter-preview";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
-import { peopleLabel, whenLabel } from "@/lib/newsletter-recipients";
+import { NEWSLETTER_DELETED, peopleLabel, whenLabel } from "@/lib/newsletter-recipients";
+import { subjectInWords } from "@/lib/template-variables";
 
 type Row = Omit<Doc<"newsletters">, "body" | "blocks" | "recipientContactIds">;
 type Status = Row["status"];
@@ -50,6 +51,19 @@ function rowLine(row: Row): string {
 
 export default function NewslettersPage() {
   const [status, setStatus] = useState<Status | null>(null);
+  // The draft just deleted on its own page, said here until another view is asked for.
+  const [deleted, setDeleted] = useState("");
+  useEffect(() => {
+    let name: string | null = null;
+    try {
+      name = window.sessionStorage.getItem(NEWSLETTER_DELETED);
+      window.sessionStorage.removeItem(NEWSLETTER_DELETED);
+    } catch {
+      // Storage turned off: nothing to say.
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- kept in this tab's storage, which is read only after drawing
+    if (name) setDeleted(name);
+  }, []);
   const rows = useAuthedQuery(api.newsletters.list, status ? { status } : {}) as Row[] | undefined;
   const sender = useAuthedQuery(api.newsletters.sender, {}) as Sender | undefined;
   const access = useEditAccess();
@@ -74,14 +88,21 @@ export default function NewslettersPage() {
       </div>
       {access === false ? <p className="text-sm text-muted-foreground">Only people who can edit can write or send newsletters.</p> : null}
       <NewsletterNotice sender={sender} canEdit={access === true} />
+      {/* Always there, so what is put in it is read out. */}
+      <p role="status" className="text-sm font-medium empty:hidden">
+        {deleted ? `Deleted “${deleted}”.` : ""}
+      </p>
 
-      <div role="group" aria-label="Show" className="flex flex-wrap gap-x-7 gap-y-1 border-b border-border">
+      <div role="group" aria-label="Show" className="flex flex-wrap gap-x-5 gap-y-1 border-b border-border sm:gap-x-7">
         {FILTERS.map((one) => (
           <button
             key={one.word}
             type="button"
             aria-pressed={one.status === status}
-            onClick={() => setStatus(one.status)}
+            onClick={() => {
+              setStatus(one.status);
+              setDeleted("");
+            }}
             className={`-mb-px min-h-10 border-b-2 px-0.5 text-sm font-medium transition-colors ${
               one.status === status ? "border-gold text-primary" : "border-transparent text-muted-foreground hover:text-primary"
             }`}
@@ -122,7 +143,7 @@ export default function NewslettersPage() {
                 </h2>
                 <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium ${badge(row).look}`}>{badge(row).word}</span>
               </div>
-              <p className="mt-1 break-words text-sm text-muted-foreground">{row.subject || "(no subject yet)"}</p>
+              <p className="mt-1 break-words text-sm text-muted-foreground">{row.subject ? subjectInWords(row.subject) : "(no subject yet)"}</p>
               <p className="mt-2 text-xs text-muted-foreground">{rowLine(row)}</p>
             </li>
           ))}

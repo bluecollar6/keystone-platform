@@ -124,3 +124,10 @@ it("the box goes away when the caret moves out of the link it is about", async (
   await select(2, 2);
   await waitFor(() => expect(screen.queryByLabelText("Where the link goes")).toBeNull());
 });
+
+it("every toolbar button is 40 px on a phone, and as small as before from a wider screen up", async () => {
+  await open("<p>Hello</p>");
+  for (const button of screen.getAllByRole("button")) {
+    expect(button.className.split(/\s+/)).toEqual(expect.arrayContaining(["size-10", "sm:size-7"]));
+  }
+});

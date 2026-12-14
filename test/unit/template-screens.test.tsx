@@ -1104,6 +1104,13 @@ describe("the templates list", () => {
     }
   });
 
+  it("a subject's fields are shown in plain words, not as typed and not as an example person", () => {
+    state.list = [{ _id: "t9", name: "Note", subject: "{{firstName}}, a note from {{ companyName }} {{shoeSize}}", usedIn: [] }];
+    render(<TemplatesPage />);
+    expect(screen.getByText("[First name], a note from [Your company] {{shoeSize}}")).toBeInTheDocument();
+    expect(screen.queryByText(/John/)).toBeNull();
+  });
+
   it("with none: a true empty state", () => {
     state.list = [];
     render(<TemplatesPage />);

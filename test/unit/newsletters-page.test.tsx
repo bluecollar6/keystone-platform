@@ -24,7 +24,7 @@ const state = vi.hoisted(() => ({
   role: "owner" as string,
   /** The workspace the server answers for now. */
   org: "o1",
-  count: { count: 12, more: false } as { count: number; more: boolean; sharing?: number },
+  count: { count: 12, more: false } as { count: number; more: boolean; sharing?: number; people?: unknown },
   /** Held back, the count the send asks for stays on its way. */
   hold: null as Promise<void> | null,
   asked: [] as Array<{ name: string; args: unknown }>,
@@ -257,7 +257,7 @@ describe("writing one", () => {
     await press("Save and go on");
     expect(screen.getByText("Give the newsletter a name.")).toBeInTheDocument();
     expect(state.calls).toEqual([]);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: " March " } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: " March " } });
     fireEvent.click(screen.getByRole("radio", { name: "People with a tag" }));
     // Only tags somebody has.
     expect(screen.queryByRole("checkbox", { name: /Nobody/ })).not.toBeInTheDocument();
@@ -280,7 +280,7 @@ describe("writing one", () => {
     state.results["newsletters:create"] = "n9";
     state.failures["newsletters:create"] = "The name is taken.";
     render(<NewNewsletterPage />);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "March" } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     await press("Save and go on");
     expect(screen.getByRole("alert")).toHaveTextContent("The name is taken.");
     expect(state.push).not.toHaveBeenCalled();
@@ -300,7 +300,7 @@ describe("writing one", () => {
   it("words typed while a new one is being made are kept and saved onto the same draft, and only then does its page open", async () => {
     state.results["newsletters:create"] = "n9";
     const view = render(<NewNewsletterPage />);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: " March " } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: " March " } });
     const answer = heldBack("saving");
     await press("Save and go on");
     writeEmail("<p>Typed since</p>");
@@ -331,14 +331,14 @@ describe("writing one", () => {
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "New words " } });
     await press("Save draft");
     writeEmail("<p>Hi, and more</p>");
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "April" } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "April" } });
     fireEvent.click(screen.getByRole("radio", { name: "People with a tag" }));
     await answer();
     await again();
     expect(toast.success).toHaveBeenLastCalledWith("Draft saved. What you changed since is not saved yet.");
     expect(email()).toHaveValue("<p>Hi, and more</p>");
     expect(screen.getByLabelText("Email preview")).toHaveTextContent("Hi, and more");
-    expect(screen.getByLabelText("Name")).toHaveValue("April");
+    expect(screen.getByLabelText("Name for your own list")).toHaveValue("April");
     expect(screen.getByLabelText("Subject")).toHaveValue("New words");
     expect(screen.getByRole("radio", { name: "People with a tag" })).toBeChecked();
     expect(screen.getByText("Not saved yet.")).toBeInTheDocument();
@@ -359,7 +359,7 @@ describe("writing one", () => {
     state.one = undefined;
     state.results["newsletters:create"] = "n9";
     render(<NewNewsletterPage />);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: " March " } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: " March " } });
     answer = heldBack("saving");
     await press("Save and go on");
     writeEmail("<p>oops</p>");
@@ -368,13 +368,13 @@ describe("writing one", () => {
     expect(toast.success).toHaveBeenLastCalledWith("Draft saved. Next: send it now, or pick a time.");
     expect(state.push).toHaveBeenCalledWith("/dashboard/newsletters/n9");
     // Its page is opening: nothing more can be typed in this one.
-    expect(screen.getByLabelText("Name").closest("[inert]")).not.toBeNull();
+    expect(screen.getByLabelText("Name for your own list").closest("[inert]")).not.toBeNull();
   });
 
   it("a sign-in recheck after a new one was made does not say it is saving", async () => {
     state.results["newsletters:create"] = "n9";
     const view = render(<NewNewsletterPage />);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "March" } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     const answer = heldBack("saving");
     await press("Save and go on");
     writeEmail("<p>Since</p>");
@@ -394,14 +394,14 @@ describe("writing one", () => {
     state.one = base;
     let view!: ReturnType<typeof render>;
     await act(async () => void (view = render(<NewsletterPage params={params} />)));
-    expect(screen.getByLabelText("Name")).toHaveValue("March");
+    expect(screen.getByLabelText("Name for your own list")).toHaveValue("March");
     const second = Promise.resolve({ id: "n2" });
     await act(async () => view.rerender(<NewsletterPage params={second} />));
     expect(screen.getByText("Loading the newsletter…")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     state.others = { n2: { ...base, _id: "n2", name: "April" } };
     await act(async () => view.rerender(<NewsletterPage params={second} />));
-    expect(screen.getByLabelText("Name")).toHaveValue("April");
+    expect(screen.getByLabelText("Name for your own list")).toHaveValue("April");
   });
 
   it("the same newsletter read again as a new copy is no change, over and over", async () => {
@@ -414,10 +414,10 @@ describe("writing one", () => {
 
   it("a sign-in recheck takes away neither form, nor what was typed", async () => {
     const view = render(<NewNewsletterPage />);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "Mine" } });
     state.rechecking = true;
     view.rerender(<NewNewsletterPage />);
-    expect(screen.getByLabelText("Name")).toHaveValue("Mine");
+    expect(screen.getByLabelText("Name for your own list")).toHaveValue("Mine");
     state.rechecking = false;
     state.role = "assistant";
     view.rerender(<NewNewsletterPage />);
@@ -438,7 +438,7 @@ describe("writing one", () => {
   it("has no grey example text in any box", () => {
     render(<NewNewsletterPage />);
     for (const box of screen.getAllByRole("textbox")) expect(box).not.toHaveAttribute("placeholder");
-    expect(screen.getByLabelText("Name")).toHaveAccessibleDescription(/For example: March market update/);
+    expect(screen.getByLabelText("Name for your own list")).toHaveAccessibleDescription(/For example: March market update/);
   });
 
   it("the insert buttons are short to see and whole to a screen reader, the line about them is said once, and a held key never presses one again", () => {
@@ -896,7 +896,7 @@ describe("deleted, sent or scheduled somewhere else while it is open", () => {
     expect(screen.getByRole("button", { name: "Taking it back…" })).toBeDisabled();
     expect(newOne()).toBeDisabled();
     expect(newOne()).toHaveAccessibleDescription("Taking it back. One moment.");
-    await act(async () => void fireEvent.submit(screen.getByLabelText("Name").closest("form")!));
+    await act(async () => void fireEvent.submit(screen.getByLabelText("Name for your own list").closest("form")!));
     state.one = base;
     await again();
     await answer();
@@ -1153,7 +1153,7 @@ describe("deleted, sent or scheduled somewhere else while it is open", () => {
   it("a new one just made and then deleted somewhere else keeps the words typed since", async () => {
     state.results["newsletters:create"] = "n9";
     const view = render(<NewNewsletterPage />);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "March" } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     const answer = heldBack("saving");
     await press("Save and go on");
     writeEmail("<p>Since</p>");
@@ -1173,7 +1173,7 @@ describe("another workspace opened in another tab, which this page is not taken 
   const ELSEWHERE =
     "Another workspace is open now, so this newsletter cannot be saved here. What you wrote is still here. In the tab where you changed workspace, go back to the one you wrote this in: saving then comes on again by itself.";
   const saveButton = () => screen.getByRole("button", { name: /^Sav/ });
-  const submit = () => act(async () => void fireEvent.submit(screen.getByLabelText("Name").closest("form")!));
+  const submit = () => act(async () => void fireEvent.submit(screen.getByLabelText("Name for your own list").closest("form")!));
 
   it("a draft with words not saved: it is said, nothing can be saved there, and back again it goes on as it was", async () => {
     const { again } = await openOne(base);
@@ -1207,7 +1207,7 @@ describe("another workspace opened in another tab, which this page is not taken 
     state.results["newsletters:create"] = "n9";
     const view = render(<NewNewsletterPage />);
     const again = () => act(async () => view.rerender(<NewNewsletterPage />));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "March" } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     Object.assign(state, { org: "o2", role: "assistant" });
     await again();
     expect(screen.getByText(ELSEWHERE)).toBeInTheDocument();
@@ -1216,7 +1216,7 @@ describe("another workspace opened in another tab, which this page is not taken 
     expect(state.calls).toEqual([]);
     Object.assign(state, { org: "o1", role: "owner" });
     await again();
-    expect(screen.getByLabelText("Name")).toHaveValue("March");
+    expect(screen.getByLabelText("Name for your own list")).toHaveValue("March");
     await press("Save and go on");
     expect(called("newsletters:create")).toHaveLength(1);
   });
@@ -1303,7 +1303,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
       expect(button).toBeDisabled();
       expect(button).toHaveAccessibleDescription(/^Another workspace is open now/);
     }
-    await act(async () => void fireEvent.submit(screen.getByLabelText("Name").closest("form")!));
+    await act(async () => void fireEvent.submit(screen.getByLabelText("Name for your own list").closest("form")!));
     expect(state.calls).toEqual([]);
   });
 
@@ -1317,7 +1317,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/deleted/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Name")).toHaveValue("March");
+    expect(screen.getByLabelText("Name for your own list")).toHaveValue("March");
     expect(screen.getByRole("button", { name: "Send now" })).toBeDisabled();
     Object.assign(state, { org: "o1", one: base });
     await again();
@@ -1366,7 +1366,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
     await again();
     expect(screen.queryByText(/deleted|not here/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save as a new newsletter" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Name")).toHaveValue("March");
+    expect(screen.getByLabelText("Name for your own list")).toHaveValue("March");
     Object.assign(state, { others: {}, one: base });
     await again();
     expect(state.calls).toEqual([]);
@@ -1396,7 +1396,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
     state.results["newsletters:create"] = "n9";
     const view = render(<NewNewsletterPage />);
     const again = () => act(async () => view.rerender(<NewNewsletterPage />));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "March" } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     const answer = heldBack("saving");
     await press("Save and go on");
     writeEmail("<p>More</p>");
@@ -1408,7 +1408,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
     await again();
     expect(screen.queryByText(/deleted|not here/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save as a new newsletter" })).not.toBeInTheDocument();
-    await act(async () => void fireEvent.submit(screen.getByLabelText("Name").closest("form")!));
+    await act(async () => void fireEvent.submit(screen.getByLabelText("Name for your own list").closest("form")!));
     Object.assign(state, { others: { n9: { ...base, _id: "n9", subject: "", body: "", recipientFilter: undefined } } });
     await again();
     expect(called("newsletters:create")).toHaveLength(1);
@@ -1438,7 +1438,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
   it("a new one the server refuses because another workspace is open now: its words are said, what was typed stays, and back again it is made once", async () => {
     state.results["newsletters:create"] = "n9";
     const view = render(<NewNewsletterPage />);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "March" } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     writeEmail("<p>Mine</p>");
     state.failures["newsletters:create"] = live({ code: "other_workspace", message: OTHER });
     await press("Save and go on");
@@ -1469,7 +1469,7 @@ describe("another workspace, with nothing left to save", () => {
     state.results["newsletters:create"] = "n9";
     const view = render(<NewNewsletterPage />);
     const again = () => act(async () => view.rerender(<NewNewsletterPage />));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "March" } });
+    fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     const answer = heldBack("saving");
     await press("Save and go on");
     Object.assign(state, { org: "o2", one: null });
@@ -1492,7 +1492,7 @@ describe("another workspace, with nothing left to save", () => {
     Object.assign(state, { org: "o2", one: { ...base, _id: "n2", name: "Theirs" } });
     const other = Promise.resolve({ id: "n2" });
     await act(async () => view.rerender(<NewsletterPage params={other} />));
-    expect(screen.getByLabelText("Name")).toHaveValue("Theirs");
+    expect(screen.getByLabelText("Name for your own list")).toHaveValue("Theirs");
     expect(screen.queryByText(/Another workspace is open now/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
   });
@@ -1560,5 +1560,171 @@ describe("once it is on its way", () => {
     expect(screen.getByText(/^Nothing was sent: there was nobody to send it to/)).toBeInTheDocument();
     await press("Change it and try again");
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Only a newsletter that sent nothing can be opened again"));
+  });
+});
+
+describe("what a new person missed in Newsletters", () => {
+  afterEach(() => window.sessionStorage.clear());
+  const people = (more: object = {}) => ({
+    gets: [["Ana Ruiz"], ["Cy Park", "Dee Park"]],
+    left: [
+      { name: "Tom Havers", why: "no_email" },
+      { name: "Lily Brennan", why: "asked_to_stop" },
+      { name: "Bo Bounce", why: "bounced" },
+      { name: "Al Stop", why: "address_stopped" },
+    ],
+    leftCount: 14,
+    inChoice: 18,
+    first: { name: "Ana Ruiz", spouseName: "Luis" },
+    ...more,
+  });
+  const names = () => screen.getByRole("region", { name: "Who gets it, by name" });
+
+  it("who gets it is named, a shared address once without saying which of them gets the copy, and each person left out says why", async () => {
+    state.count = { count: 5, more: false, sharing: 1, people: people() };
+    await openOne(base);
+    expect(screen.getByText("5 people can get it now.")).toHaveAttribute("role", "status");
+    expect(within(names()).getByText("Gets it: Ana Ruiz, Cy Park or Dee Park (one shared address, one copy) and 3 more.")).toBeInTheDocument();
+    expect(within(names()).getByText("Left out (14):")).toBeInTheDocument();
+    expect(within(names()).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Tom Havers: no email address",
+      "Lily Brennan: asked not to get emails",
+      "Bo Bounce: their address bounced",
+      "Al Stop: emails to their address were stopped",
+    ]);
+    expect(within(names()).getByText("and 10 more")).toBeInTheDocument();
+    // The names say it now: not the general line, nor the sharing count, again.
+    expect(screen.queryByText(/People without an email address/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/shares an address with someone already counted/)).not.toBeInTheDocument();
+  });
+
+  it("everyone named fits: no “more”; past the most the count reads, “and more”", async () => {
+    state.count = { count: 1, more: false, people: { gets: [["Ana Ruiz"]], left: [{ name: "Tom Havers", why: "no_email" }], leftCount: 1, inChoice: 2 } };
+    await openOne(base);
+    expect(within(names()).getByText("Gets it: Ana Ruiz.")).toBeInTheDocument();
+    expect(within(names()).getByText("Left out (1):")).toBeInTheDocument();
+    expect(within(names()).queryByText(/more/)).not.toBeInTheDocument();
+    cleanup();
+    state.count = { count: 4000, more: true, people: people({ leftCount: 4 }) };
+    await openOne(base);
+    expect(within(names()).getByText("Gets it: Ana Ruiz, Cy Park or Dee Park (one shared address, one copy) and more.")).toBeInTheDocument();
+    expect(within(names()).getByText("Left out (4 or more):")).toBeInTheDocument();
+  });
+
+  it("an older server that names nobody: the count and the general line, as before", async () => {
+    state.count = { count: 11, more: false, sharing: 1 };
+    await openOne(base);
+    expect(screen.getByText(/^11 people can get it now\./)).toHaveTextContent("People without an email address, who asked not to get emails, or whose address bounced are left out.");
+    expect(screen.queryByRole("region", { name: "Who gets it, by name" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Show it as/ })).not.toBeInTheDocument();
+  });
+
+  it("nobody can get it: says why where it can", async () => {
+    state.count = { count: 0, more: false, people: { gets: [], left: [], leftCount: 0, inChoice: 0 } };
+    await openOne(base);
+    expect(screen.getByText("0 people can get it now. You have no contacts yet.")).toBeInTheDocument();
+    cleanup();
+    await openOne({ ...base, recipientFilter: "tags", recipientTags: ["Buyer"] });
+    expect(screen.getByText("0 people can get it now. Nobody has the tags ticked.")).toBeInTheDocument();
+    cleanup();
+    // Everyone chosen is left out: the list says why, person by person.
+    state.count = { count: 0, more: false, people: { gets: [], left: [{ name: "Tom Havers", why: "no_email" }], leftCount: 1, inChoice: 1 } };
+    await openOne(base);
+    expect(screen.getByText("0 people can get it now.")).toBeInTheDocument();
+    expect(within(names()).getByRole("listitem")).toHaveTextContent("Tom Havers: no email address");
+    expect(within(names()).queryByText(/^Gets it/)).not.toBeInTheDocument();
+  });
+
+  it("People with a tag and no tag ticked says nobody is chosen yet, quietly, until a press asks for one", async () => {
+    await openOne({ ...base, recipientFilter: "tags", recipientTags: [] });
+    expect(screen.getByText("No tag is ticked, so nobody is chosen yet.")).toHaveAttribute("role", "status");
+    await press("Send now");
+    expect(screen.getByText("Choose at least one tag.")).toBeInTheDocument();
+    expect(screen.queryByText("No tag is ticked, so nobody is chosen yet.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Buyer (5)" }));
+    expect(screen.queryByText(/No tag is ticked/)).not.toBeInTheDocument();
+  });
+
+  it("the preview can be shown as the first real person it goes to, and back to the example; nothing is sent", async () => {
+    state.count = { count: 5, more: false, people: people() };
+    await openOne({ ...base, subject: "{{firstName}}, your note", body: "<p>Hi {{firstName}} {{lastName}} and {{spouseName}}</p>" });
+    const preview = () => screen.getByLabelText("Email preview");
+    const toggle = screen.getByRole("button", { name: "Show it as Ana Ruiz" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(preview()).toHaveTextContent("John, your note");
+    expect(preview()).toHaveTextContent("Hi John Smith and Jane");
+    expect(screen.getByText("The contact, John Smith, is an example. Updates as you type.")).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(preview()).toHaveTextContent("Ana, your note");
+    expect(preview()).toHaveTextContent("Hi Ana Ruiz and Luis");
+    expect(screen.getByText("As Ana Ruiz would get it. Nothing is sent. Updates as you type.")).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(preview()).toHaveTextContent("Hi John Smith and Jane");
+    expect(state.calls).toEqual([]);
+    cleanup();
+    // Nobody alone at their address: no real person to show it as.
+    state.count = { count: 1, more: false, people: { gets: [["Cy Park", "Dee Park"]], left: [], leftCount: 0, inChoice: 2 } };
+    await openOne(base);
+    expect(screen.queryByRole("button", { name: /^Show it as/ })).not.toBeInTheDocument();
+  });
+
+  it("the list shows a subject's fields in plain words, not as typed and not as an example person", () => {
+    state.list = [{ ...base, subject: "{{firstName}}, your December note from {{ agentName }} {{shoeSize}}" }];
+    render(<NewslettersPage />);
+    expect(screen.getByText("[First name], your December note from [Your name] {{shoeSize}}")).toBeInTheDocument();
+    expect(screen.queryByText(/John/)).not.toBeInTheDocument();
+  });
+
+  it("a deleted draft is said on the list it goes back to, once; a link cannot make the list say it", async () => {
+    await openOne(base);
+    await press("Delete this draft");
+    await press("Delete", dialog());
+    expect(state.push).toHaveBeenCalledWith("/dashboard/newsletters");
+    expect(toast.success).not.toHaveBeenCalled();
+    cleanup();
+    state.list = [];
+    render(<NewslettersPage />);
+    expect(await screen.findByText("Deleted “March”.")).toHaveAttribute("role", "status");
+    // Said until another view is asked for.
+    fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+    expect(screen.queryByText(/^Deleted/)).not.toBeInTheDocument();
+    cleanup();
+    render(<NewslettersPage />);
+    expect(screen.queryByText(/^Deleted/)).not.toBeInTheDocument();
+    cleanup();
+    window.history.replaceState(null, "", "/dashboard/newsletters?deleted=Free%20money");
+    render(<NewslettersPage />);
+    expect(screen.queryByText(/Free money/)).not.toBeInTheDocument();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("the name box says it is for the agent's own list, apart from the subject people see", () => {
+    render(<NewNewsletterPage />);
+    expect(screen.getByLabelText("Name for your own list")).toHaveAccessibleDescription(
+      "For example: March market update. Only you and your team see it; the people who get it see the subject.",
+    );
+  });
+
+  it("while nothing can be sent, says what each button will do once it can, with no stand-in boxes", async () => {
+    state.sender = { ...READY, problems: ["email_not_set_up"] };
+    await openOne(base);
+    const line = "Once sending is set up, Send now asks you first, then sends it; Send it later lets you pick a day and time.";
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Day")).not.toBeInTheDocument();
+    cleanup();
+    state.sender = READY;
+    await openOne(base);
+    expect(screen.queryByText(line)).not.toBeInTheDocument();
+  });
+
+  it("on a phone: a long address for replies wraps, and the list's six views keep to one line", async () => {
+    state.sender = { ...READY, repliesTo: "a-very-long-mailbox-name-for-replies@an-even-longer-brokerage-domain.example" };
+    await openOne(base);
+    expect(screen.getByText(/^Replies go to a-very-long/).className).toContain("[overflow-wrap:anywhere]");
+    cleanup();
+    state.list = [];
+    render(<NewslettersPage />);
+    expect(screen.getByRole("group", { name: "Show" }).className.split(/\s+/)).toEqual(expect.arrayContaining(["gap-x-5", "sm:gap-x-7"]));
   });
 });
