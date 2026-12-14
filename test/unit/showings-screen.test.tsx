@@ -7,7 +7,8 @@ const state = vi.hoisted(() => ({ found: undefined as unknown, asked: [] as unkn
 vi.mock("@/hooks/use-authed-query", () => ({
   useAuthedQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     state.asked.push([getFunctionName(ref), args]);
-    return state.found;
+    // A function answers per view, as the server does for each.
+    return typeof state.found === "function" ? state.found(args) : state.found;
   },
 }));
 afterEach(() => {
@@ -72,4 +73,19 @@ it("says when older ones are left out, and where they are", () => {
   state.found = { showings: rows, older: true };
   render(<ShowingsPage />);
   expect(screen.getByText("Only the newest are listed here. Any older ones are under Showings on each property.")).toBeInTheDocument();
+});
+
+it("switching view says it is loading until that view's list comes, and never shows the other view's list meanwhile", () => {
+  const answers: Record<string, unknown> = { false: { showings: rows, older: false } };
+  state.found = (args: { toGetBackTo: boolean }) => answers[String(args.toGetBackTo)];
+  const { rerender } = render(<ShowingsPage />);
+  expect(screen.getByRole("list", { name: "Showings, newest first" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "To get back to" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Loading the showings…");
+  expect(screen.queryByRole("list", { name: "Showings, newest first" })).toBeNull();
+  expect(screen.queryByText(/Nobody to get back to|No showings to list/)).toBeNull();
+  answers.true = { showings: [rows[0]], older: false };
+  rerender(<ShowingsPage />);
+  expect(within(screen.getByRole("list", { name: "Showings, newest first" })).getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.queryByRole("status")).toBeNull();
 });
