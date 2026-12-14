@@ -11,7 +11,7 @@ export const developmentFeaturesEnabled =
  */
 export const SWITCHES = {
   // Screens (each owns the addresses in SCREEN_ADDRESSES).
-  transactions: false,
+  transactions: true,
   templates: true,
   campaigns: true,
   newsletters: false,
@@ -50,7 +50,7 @@ export const SWITCHES = {
   /** Import insights: the card with no birthdays this week, and the not-reached-in-90-days line. */
   importInsights: false,
   /** New and edit task: Link Transaction. */
-  taskLinkTransaction: false,
+  taskLinkTransaction: true,
 } satisfies Record<string, boolean>;
 export type SwitchKey = keyof typeof SWITCHES;
 

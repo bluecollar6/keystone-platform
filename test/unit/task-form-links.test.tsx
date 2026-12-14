@@ -103,12 +103,14 @@ describe("Tasks: linking a deal", () => {
   it("asks for no deals and shows no box while the switch is off", () => {
     state.linkDeals = false;
     edit({});
-    expect(screen.queryByText("Link Deal")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Link deal$/i)).not.toBeInTheDocument();
     expect(state.asked).not.toContain("transactions:pickList");
   });
 
-  it("offers the open deals, and links the one chosen", async () => {
+  it("offers the open deals under a sentence-case label, and links the one chosen", async () => {
     edit({});
+    expect(screen.getByText("Link deal")).toBeInTheDocument();
+    expect(screen.queryByText("Link Deal")).not.toBeInTheDocument();
     expect(screen.getByText("Your open deals are listed here.")).toBeInTheDocument();
     await choose("Link deal", "2 Heron Lane");
     save();
@@ -147,10 +149,21 @@ describe("Tasks: linking a deal", () => {
     expect(screen.getByRole("combobox", { name: "Link deal" })).toHaveTextContent("None");
   });
 
-  it("says when the list is not all of them", () => {
+  it("says when the list is not all of them, in Deals' own words for the stages", () => {
     state.deals = { deals: open, more: true };
     edit({});
-    expect(screen.getByText("Only your newest open deals are listed here, up to 100 active and 100 pending.")).toBeInTheDocument();
+    expect(screen.getByText("Only your newest open deals are listed here, up to 100 active and 100 under contract.")).toBeInTheDocument();
+    expect(screen.queryByText(/pending/)).not.toBeInTheDocument();
+  });
+
+  it("while the deals are still coming, says so, and never that they are listed", () => {
+    state.task = task;
+    state.deals = undefined;
+    render(<TasksPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Call" }));
+    expect(screen.getByText("Getting your open deals…")).toBeInTheDocument();
+    expect(screen.queryByText("Your open deals are listed here.")).not.toBeInTheDocument();
+    expect(screen.queryByText("You have no open deals to link.")).not.toBeInTheDocument();
   });
 
   it("keeps what was typed and says what to check when the live service hides the reason", async () => {

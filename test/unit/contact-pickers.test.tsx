@@ -38,9 +38,13 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "tasksCrud:board") return { tasks: [], more: { open: false, done: false } };
     if (name === "contacts:pickList") return state.pick;
     if (name === "contacts:setupProgress") return state.setup;
+    // With Deals on, the task form also offers the open deals: none here.
+    if (name === "transactions:pickList") return { deals: [], more: false };
     return undefined;
   },
 }));
+// Today asks for the deals' dates once Deals is switched on: none here, so the switch changes nothing in these tests.
+vi.mock("@/hooks/use-deal-dates", () => ({ useDealDates: () => ({ rows: [], looking: false, more: false, moreClosings: false }) }));
 
 afterEach(() => {
   cleanup();

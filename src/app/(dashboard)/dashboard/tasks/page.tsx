@@ -4,7 +4,7 @@ import { useCanEdit } from "@/hooks/use-can-edit";
 import { toast } from "sonner";
 import { featureOn } from "@/lib/feature-readiness";
 import { serverMessage } from "@/lib/server-message";
-import { DEAL_PICK_MAX } from "../../../../../convex/lib/deals";
+import { DEAL_PICK_MAX, DEAL_STATUS_WORDS } from "../../../../../convex/lib/deals";
 import { moreTasksLine } from "../../../../../convex/lib/tasks";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -775,7 +775,7 @@ function TaskForm({
         {featureOn("taskLinkTransaction") && (
           <div>
             <Label className="mb-2 block">
-              Link Deal
+              Link deal
             </Label>
             <Select
               items={[
@@ -806,9 +806,11 @@ function TaskForm({
               </SelectContent>
             </Select>
             <p id="task-link-deal-hint" className="mt-1.5 text-xs text-muted-foreground">
-              {dealList?.more
-                ? `Only your newest open deals are listed here, up to ${DEAL_PICK_MAX} active and ${DEAL_PICK_MAX} pending.`
-                : dealList?.deals.length === 0
+              {dealList === undefined
+                ? "Getting your open deals…"
+                : dealList.more
+                ? `Only your newest open deals are listed here, up to ${DEAL_PICK_MAX} ${DEAL_STATUS_WORDS.active.toLowerCase()} and ${DEAL_PICK_MAX} ${DEAL_STATUS_WORDS.pending.toLowerCase()}.`
+                : dealList.deals.length === 0
                   ? "You have no open deals to link."
                   : "Your open deals are listed here."}
             </p>
