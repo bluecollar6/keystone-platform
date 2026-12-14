@@ -35,7 +35,17 @@ describe("a deal document's history", () => {
       .filter((path) => readFileSync(path, "utf8").includes(TABLE))
       .map((path) => relative(root, path))
       .sort();
-    expect(naming).toEqual(["convex/documents.ts", "convex/schema.ts", "convex/transactions.ts"]);
+    expect(naming).toEqual(["convex/documents.ts", "convex/schema.ts", "convex/seedTestData.ts", "convex/transactions.ts"]);
+  });
+
+  it("is named by the demo data only in the list of tables its Clear data empties, whole workspaces at a time", () => {
+    const seed = read("seedTestData.ts");
+    expect(count(seed, TABLE)).toBe(1);
+    const start = seed.indexOf("const SEEDED_TABLES = [");
+    const list = seed.slice(start, seed.indexOf("] as const;", start));
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(list).toContain(`"${TABLE}",`);
+    for (const never of [`.insert("${TABLE}"`, `Id<"${TABLE}">`, `normalizeId("${TABLE}"`]) expect(seed).not.toContain(never);
   });
 
   it("is added to in one place only, and never patched, replaced or deleted row by row", () => {
