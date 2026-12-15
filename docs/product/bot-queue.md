@@ -547,3 +547,13 @@ Walks 21, 22 and 23 each graded the bell C. The screen stays hidden (`alerts: fa
 - Nothing on Today mentions what the bell holds.
 - Staging only, not the app: the walk's notice said the email service "refused" the email while Campaigns said it is not connected (recordFailedSend was called by hand).
 Not to be walked again without the owner's say. The fixes above are bot work if he wants it finished.
+
+## 2026-12-14 about 9 pm: where the bot stopped
+
+- ON since tonight: Showings (B), Planned posts (B+), Integrations (B), walk 24; a8cec66. Blog on earlier (38fdefe).
+- Queue 28 (refusal words on hidden screens): Newsletters and Team done (6e98874). QR codes and Audiences left alone (QR is not built until the owner says; Audiences is recommended for removal). Billing, Website, Texting, Portal not for this item (closed, live or price).
+- A11 photo upload: slice 1 done (53fd92f). Slice 2 (the "interrupted" line) PARKED for the owner: it changes the finished property backend; plan is in builder-3's last message and on the Decide list. Slice 3 (cleaning leftovers) parked for the owner (a job that deletes uploads).
+- Notifications PARKED after three walks (see above).
+- Waiting on the owner, live files: convex/auth.ts:138 getWritableOrg plain Error; websiteSettings updateMailingAddress line 111; convex/properties.ts ~505.
+- Whole suite at 20:42: 258 files, 4134 passed, 1 skipped, none failed. tsc clean at 20:41. Convex dev pushed 20:36 (60th).
+- No ready bot-alone work is left that does not wait on a Decide entry.
