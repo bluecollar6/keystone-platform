@@ -17,7 +17,7 @@ export const SWITCHES = {
   newsletters: false,
   qrcodes: false,
   social: false,
-  blog: false,
+  blog: true,
   audiences: false,
   showings: false,
   alerts: false,

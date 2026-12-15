@@ -27,7 +27,7 @@ const ready = [
   "/dashboard/onboarding",
 ];
 /** The screens switched on, each once a new person had used it in a real browser and nothing on it was untrue. */
-const ON: SwitchKey[] = ["templates", "campaigns", "transactions", "taskLinkTransaction"];
+const ON: SwitchKey[] = ["templates", "campaigns", "transactions", "taskLinkTransaction", "blog"];
 /** Their addresses, open now to everyone. */
 const opened = [
   "/dashboard/templates",
@@ -39,6 +39,9 @@ const opened = [
   "/dashboard/transactions",
   "/dashboard/transactions/new",
   "/dashboard/transactions/sample",
+  "/dashboard/blog",
+  "/dashboard/blog/new",
+  "/dashboard/blog/sample",
 ];
 const withheld = [
   "/dashboard/newsletters",
@@ -85,7 +88,7 @@ describe("H0 (a): a switch per hidden screen and piece", () => {
   const allOff = Object.fromEntries(keys.map((key) => [key, false])) as Record<SwitchKey, boolean>;
   const screens = Object.entries(SCREEN_ADDRESSES) as [SwitchKey, string[]][];
 
-  it("exactly Templates, Campaigns, Deals and the task form's deal link are on; every other switch is off, so nothing else shows that did not show before", () => {
+  it("exactly Templates, Campaigns, Deals, the task form's deal link and Blog are on; every other switch is off, so nothing else shows that did not show before", () => {
     expect(SWITCHES).toEqual({ ...allOff, ...Object.fromEntries(ON.map((key) => [key, true])) });
     for (const key of keys) expect(featureOn(key, SWITCHES, false)).toBe(ON.includes(key));
     for (const [key, roots] of screens) {
@@ -163,7 +166,7 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
     "Deals",
     "Settings",
   ]);
-  // Only the two email screens switched on, under Email; Marketing and More stay empty, so they are not shown.
+  // The two email screens under Email, and Blog alone under Marketing; More stays empty, so it is not shown.
   expect(beta.NAVIGATION_GROUPS).toEqual([
     {
       label: "Email",
@@ -172,6 +175,7 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
         { href: "/dashboard/templates", label: "Email templates" },
       ],
     },
+    { label: "Marketing", links: [{ href: "/dashboard/blog", label: "Blog" }] },
   ]);
   vi.stubEnv("NEXT_PUBLIC_ENABLE_DEVELOPMENT_FEATURES", "true");
   vi.resetModules();
