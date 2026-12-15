@@ -109,6 +109,23 @@ describe("no example text inside a box on the agent website's forms", () => {
   });
 });
 
+describe("each box on those forms is tied to the label above it", () => {
+  it("a listing's showing request: Preferred Date, Preferred Time and Notes each name their own box", async () => {
+    await pageAt("listings/[id]/");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Request a Showing" }));
+    });
+    expect(screen.getByLabelText("Preferred Date")).toHaveAttribute("type", "date");
+    expect(screen.getByLabelText("Preferred Time")).toHaveAttribute("type", "time");
+    expect(screen.getByLabelText("Notes (optional)").tagName).toBe("TEXTAREA");
+  });
+
+  it("open house sign-in: Buying Timeline names its drop-down", async () => {
+    await pageAt("open-house/[code]/");
+    expect(screen.getByLabelText("Buying Timeline")).toHaveAttribute("role", "combobox");
+  });
+});
+
 describe("source pin: no placeholder written into any portal page or website component", () => {
   const ROOTS = ["src/app/(portal)", "src/components/website", "src/components/portal"];
   const files = (dir: string): string[] =>

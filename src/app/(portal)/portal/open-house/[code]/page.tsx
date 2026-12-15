@@ -220,7 +220,7 @@ export default function OpenHouseRegistrationPage({
             Buying Timeline
           </Label>
           <Select value={buyingTimeline} disabled={submitting} onValueChange={(v) => v !== null && setBuyingTimeline(v)}>
-            <SelectTrigger className="mt-1.5 w-full">
+            <SelectTrigger id="buyingTimeline" className="mt-1.5 w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

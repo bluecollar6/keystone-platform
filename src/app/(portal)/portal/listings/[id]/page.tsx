@@ -322,8 +322,9 @@ export default function ListingDetailPage({
             ) : (
               <div className="mt-4 space-y-4">
                 <div>
-                  <Label className="mb-1.5">Preferred Date</Label>
+                  <Label htmlFor="showing-date" className="mb-1.5">Preferred Date</Label>
                   <Input
+          id="showing-date"
           type="date"
           value={preferredDate}
           onChange={(e) => setPreferredDate(e.target.value)}
@@ -331,8 +332,9 @@ export default function ListingDetailPage({
                   />
                 </div>
                 <div>
-                  <Label className="mb-1.5">Preferred Time</Label>
+                  <Label htmlFor="showing-time" className="mb-1.5">Preferred Time</Label>
                   <Input
+          id="showing-time"
           type="time"
           value={preferredTime}
           onChange={(e) => setPreferredTime(e.target.value)}
@@ -340,8 +342,9 @@ export default function ListingDetailPage({
                   />
                 </div>
                 <div>
-                  <Label className="mb-1.5">Notes (optional)</Label>
+                  <Label htmlFor="showing-notes" className="mb-1.5">Notes (optional)</Label>
                   <Textarea
+                    id="showing-notes"
                     value={showingNotes}
                     onChange={(e) => setShowingNotes(e.target.value)}
                     rows={3}
