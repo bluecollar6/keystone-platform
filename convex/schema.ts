@@ -763,6 +763,8 @@ export default defineSchema({
     organizationId: v.id("organizations"),
     contactId: v.id("contacts"),
     propertyAddress: v.string(),
+    // The house it was started from (properties.transactionId points back while the deal is not canceled).
+    propertyId: v.optional(v.id("properties")),
     price: v.optional(v.number()),
     closingDate: v.optional(v.number()),
     type: v.union(

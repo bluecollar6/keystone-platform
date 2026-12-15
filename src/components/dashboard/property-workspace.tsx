@@ -32,6 +32,7 @@ import { showingDraftTimes, subscribeShowingDrafts } from "@/lib/showing-drafts"
 import { netSheetDraftAt } from "@/lib/net-sheet-drafts";
 import { openHouseDraftAt, subscribeOpenHouseDrafts } from "@/lib/open-house-drafts";
 import { serverRefusal } from "@/lib/server-message";
+import { featureOn } from "@/lib/feature-readiness";
 import { WalkthroughOrder } from "@/components/dashboard/property-photo-order";
 import { ContactSearchPicker, type PickList, type PickedContact } from "@/components/dashboard/contact-search-picker";
 import { api } from "../../../convex/_generated/api";
@@ -620,7 +621,7 @@ function StageSection({
                     {!step.manual ? (
                       <span className="sr-only">{step.done ? " (done)" : " (not done yet)"}</span>
                     ) : null}
-                    {step.comingSoon ? (
+                    {step.comingSoon && !(step.key === "transaction_opened" && featureOn("transactions")) ? (
                       <span className="ml-2 inline-flex h-5 items-center rounded-[14px] bg-muted px-2 align-middle text-[11px] font-medium text-muted-foreground">
                         Tool coming soon
                       </span>
@@ -637,6 +638,15 @@ function StageSection({
                   <button type="button" onClick={onOpenInfo} className="ml-[1.875rem] shrink-0 text-sm font-medium text-primary underline-offset-4 hover:underline sm:ml-0">
                     Open property info
                   </button>
+                ) : null}
+                {/* A house under contract starts its deal here, or opens the one it has (queue #23). */}
+                {step.key === "transaction_opened" && featureOn("transactions") && (property.transactionId || canEdit) ? (
+                  <Link
+                    href={property.transactionId ? `/dashboard/transactions/${property.transactionId}` : `/dashboard/transactions/new?property=${property._id}`}
+                    className="ml-[1.875rem] shrink-0 text-sm font-medium text-primary underline-offset-4 hover:underline sm:ml-0"
+                  >
+                    {property.transactionId ? "Open the deal" : "Start the deal"}
+                  </Link>
                 ) : null}
               </li>
             );

@@ -62,17 +62,21 @@ export function NotesFull({ length }: { length: number }) {
 /**
  * Start a deal, or change the details of one. `onSaved` gets the deal's id, and its closing date as saved. Notes are
  * asked for only at the start: after that they have a place of their own on the deal's page. `person` is already
- * chosen as the client of a new deal, and can still be changed.
+ * chosen as the client of a new deal, and can still be changed. `house` is the house under contract a new deal is
+ * started for: its address, its seller as the client, the seller's side and "under contract" come filled in, and the
+ * deal is linked to it.
  */
 export function DealForm({
   deal,
   person,
+  house,
   onUnsaved,
   onSaved,
   onCancel,
 }: {
   deal?: DealDetails;
   person?: PickedContact;
+  house?: { _id: Id<"properties">; address: string; seller: PickedContact | null };
   /** Told what is changed here and not saved yet, as the part "details". */
   onUnsaved: ReportUnsaved;
   /** `changed` is false when there was nothing to save. */
@@ -86,13 +90,13 @@ export function DealForm({
   const [found, setFound] = useState<PickedContact | null>(null);
   // The deal as it is now: it changes as it is saved somewhere else.
   const live: Form = {
-    client: deal?.contactId ?? person?._id ?? "",
-    address: deal?.propertyAddress ?? "",
+    client: deal?.contactId ?? person?._id ?? house?.seller?._id ?? "",
+    address: deal?.propertyAddress ?? house?.address ?? "",
     price: deal?.price === undefined ? "" : centsForBox(centsOf(deal.price)),
     closing: deal?.closingDate === undefined ? "" : dayOf(deal.closingDate),
-    type: deal?.type ?? "buyer",
+    type: deal?.type ?? (house ? "seller" : "buyer"),
     notes: "",
-    stage: "active",
+    stage: house ? "pending" : "active",
   };
   const stored: Record<Changing, Stored> = {
     client: deal?.contactId ?? null,
@@ -159,7 +163,8 @@ export function DealForm({
   const extra: PickedContact[] = [
     ...(deal ? [{ _id: deal.contactId, primaryName: deal.contactGone ? `${deal.contactName} (no longer in your contacts)` : deal.contactName }] : []),
     ...(person && !deal ? [person] : []),
-    ...(found && found._id !== (deal?.contactId ?? person?._id) ? [found] : []),
+    ...(house?.seller && !deal && !person ? [house.seller] : []),
+    ...(found && found._id !== (deal?.contactId ?? person?._id ?? house?.seller?._id) ? [found] : []),
   ].filter((contact) => !listed.some((one) => one._id === contact._id));
   /** What these edits change, in words: one line for each box. */
   const wordsOf = (all: Partial<Form>, partlyNow: boolean) => {
@@ -260,6 +265,7 @@ export function DealForm({
           closingDate,
           notes: form.notes.trim() ? form.notes : undefined,
           status: form.stage,
+          ...(house ? { propertyId: house._id } : {}),
         });
         onSaved(id, closingDate);
       }

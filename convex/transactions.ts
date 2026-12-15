@@ -19,6 +19,7 @@ import {
   DEAL_PICK_MAX,
   dateChangeLine,
   dealProgress,
+  houseAddressLine,
   isOpenDeal,
   movedDay,
   closingLine,
@@ -211,15 +212,24 @@ export const create = mutation({
     notes: v.optional(v.string()),
     // Already under contract when it is started ("pending"); otherwise active. Never closed or canceled from the start.
     status: v.optional(v.union(v.literal("active"), v.literal("pending"))),
+    // Started from a house's page: the house is linked to it, so its "Open the deal checklist" step is done.
+    propertyId: v.optional(v.id("properties")),
   },
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
     await requireContact(ctx, org._id, args.contactId);
+    const house = args.propertyId === undefined ? null : await ownHouse(ctx, org._id, args.propertyId);
+    if (args.propertyId !== undefined) {
+      if (!house) throw new ConvexError(DEAL_MESSAGES.houseGone);
+      const problem = houseProblem(house) ?? ((await dealHolding(ctx, org._id, house)) ? DEAL_MESSAGES.houseHasDeal : null);
+      if (problem) throw new ConvexError(problem);
+    }
 
     const template = args.checklistTemplate ?? args.type;
     const id = await ctx.db.insert("transactions", {
       organizationId: org._id,
       contactId: args.contactId,
+      ...(house ? { propertyId: house._id } : {}),
       propertyAddress: cleanAddress(args.propertyAddress),
       price: args.price === undefined ? undefined : cleanPrice(args.price),
       closingDate: args.closingDate === undefined ? undefined : cleanDay(args.closingDate),
@@ -243,10 +253,30 @@ export const create = mutation({
         order: item.order,
       });
     }
+    if (house) await ctx.db.patch(house._id, { transactionId: id });
     await addToTimeline(ctx, await ownedDeal(ctx, org._id, id), "created", args.status === "pending" ? "Deal created, already under contract" : "Deal created");
     return id;
   },
 });
+
+/** The workspace's own house, or null when it is not there or belongs to another workspace. */
+async function ownHouse(ctx: QueryCtx | MutationCtx, organizationId: Id<"organizations">, id: Id<"properties">) {
+  const house = await ctx.db.get(id);
+  return house && house.organizationId === organizationId ? house : null;
+}
+
+/** The deal a house is linked to, while it is there and not canceled; null when the house is free to start one. */
+async function dealHolding(ctx: QueryCtx | MutationCtx, organizationId: Id<"organizations">, house: Doc<"properties">) {
+  if (!house.transactionId) return null;
+  const deal = await findDeal(ctx, organizationId, house.transactionId);
+  return deal && deal.status !== "canceled" ? deal : null;
+}
+
+/** Why a house cannot start its deal from its page, other than already having one; null when it can. */
+function houseProblem(house: Doc<"properties">): string | null {
+  if (house.archivedAt !== undefined) return DEAL_MESSAGES.houseArchived;
+  return house.stage === "under_contract" ? null : DEAL_MESSAGES.houseNotUnderContract;
+}
 
 /** The details and notes of a deal that a save can find changed by someone else since it was started. */
 const DEAL_FIELDS = ["propertyAddress", "price", "closingDate", "contactId", "type", "notes"] as const;
@@ -326,6 +356,19 @@ export const updateStatus = mutation({
     if (problem) throw new ConvexError(problem);
     await ctx.db.patch(deal._id, { status: args.status });
     await addToTimeline(ctx, deal, "status_change", statusChangeLine(deal.status, args.status));
+    // A canceled deal lets go of every house pointing at it (as remove does); reopened, it takes its own house back only
+    // when no other deal has it since.
+    if (args.status === "canceled") {
+      const houses = await ctx.db
+        .query("properties")
+        .withIndex("by_organizationId_and_transactionId", (q) => q.eq("organizationId", org._id).eq("transactionId", deal._id))
+        .take(REMOVE_ROWS);
+      for (const linked of houses) await ctx.db.patch(linked._id, { transactionId: undefined });
+    }
+    const house = deal.propertyId === undefined ? null : await ownHouse(ctx, org._id, deal.propertyId);
+    if (house && deal.status === "canceled" && house.archivedAt === undefined && !(await dealHolding(ctx, org._id, house))) {
+      await ctx.db.patch(house._id, { transactionId: deal._id });
+    }
   },
 });
 
@@ -865,6 +908,40 @@ export const clientFromAddress = query({
     const contact = id && (await ctx.db.get(id));
     if (!contact || contact.organizationId !== org._id || contact.deletedAt !== undefined) return null;
     return { _id: contact._id, primaryName: contact.primaryName };
+  },
+});
+
+/**
+ * The house a new deal is started for, named by the page's address (?property=): its address on one line, its seller
+ * while they are still a contact, why it cannot start a deal (or null), and the deal it already has (or null). What is
+ * no house of this workspace is answered as gone (null).
+ */
+export const houseForNewDeal = query({
+  args: { id: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      _id: v.id("properties"),
+      address: v.string(),
+      seller: v.union(v.null(), v.object({ _id: v.id("contacts"), primaryName: v.string() })),
+      problem: v.union(v.null(), v.string()),
+      dealId: v.union(v.null(), v.id("transactions")),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const id = ctx.db.normalizeId("properties", args.id);
+    const house = id && (await ownHouse(ctx, org._id, id));
+    if (!house) return null;
+    const contact = house.sellerContactId && (await ctx.db.get(house.sellerContactId));
+    const seller = contact && contact.organizationId === org._id && contact.deletedAt === undefined ? { _id: contact._id, primaryName: contact.primaryName } : null;
+    return {
+      _id: house._id,
+      address: houseAddressLine(house),
+      seller,
+      problem: houseProblem(house),
+      dealId: (await dealHolding(ctx, org._id, house))?._id ?? null,
+    };
   },
 });
 

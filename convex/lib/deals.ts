@@ -118,6 +118,11 @@ export const DEAL_MESSAGES = {
   shift: `Enter a whole number of days, up to ${SHIFT_DAYS_MAX} either way.`,
   shiftTooFar: "That would move a date outside the years 2000 to 2100. Use fewer days.",
   closeFromPending: "Mark this deal as under contract before you close it.",
+  // Starting a deal from a house's page (transactions.create with propertyId).
+  houseGone: "That house is no longer in your properties.",
+  houseNotUnderContract: "Only a house that is under contract starts its deal from its page. Move it to Under contract first.",
+  houseArchived: "That house is archived. Restore it before you start its deal.",
+  houseHasDeal: "This house already has a deal. Open it from the house's page.",
   peopleFull: `A deal holds ${PEOPLE_MAX} people at most. Remove one you do not need first.`,
   personNameMissing: "Enter their name.",
   personNameLong: `Keep the name to ${DEAL_LIMITS.personName} characters.`,
@@ -143,6 +148,10 @@ function required(text: string, max: number, missing: string, long: string): str
 
 export const cleanAddress = (text: string) =>
   required(text, DEAL_LIMITS.address, DEAL_MESSAGES.addressMissing, DEAL_MESSAGES.addressLong);
+
+/** A house's address on one line, as a deal started from it is first filled in: "12 Palm Way, Cape Coral, FL 33904". */
+export const houseAddressLine = (house: { address: string; city?: string; state?: string; zip?: string }) =>
+  [house.address, house.city, [house.state, house.zip].filter(Boolean).join(" ")].map((part) => part?.trim()).filter(Boolean).join(", ");
 export const cleanItemTitle = (text: string) =>
   required(text, DEAL_LIMITS.item, DEAL_MESSAGES.itemMissing, DEAL_MESSAGES.itemLong);
 export const cleanDocumentName = (text: string) =>
