@@ -535,3 +535,15 @@ Left that the bots can do alone:
 Not for the bots alone: 11 (Billing), 20, 22, 24, 25, 26, 32, 33.
 
 Walk notes: every walk script opens a new browser session, so "type, leave, come back" must be one script. Never run dripProcessorActions:processDueEnrollments to make notices: it goes over every workspace. Seed with dripProcessor:alertSendingWaits and dripProcessor:recordFailedSend for the one workspace.
+
+## 2026-12-14 about 8 pm: Notifications PARKED after three walks (C, C, C)
+
+Walks 21, 22 and 23 each graded the bell C. The screen stays hidden (`alerts: false`). What worked every time: the mailing-address notice takes you to the box and goes by itself when the address is saved; Remove and Undo; phone width. What walk 23 still found:
+- The paused-send notice never goes or changes after the person is resumed: it keeps saying "paused… press Resume" when there is no Resume button. It needs the same "out of sight once fixed" rule the mailing notice has (hidden while that person is no longer paused in that campaign).
+- "Open Campaigns" opens the list, not the campaign the notice names (place is a fixed list; it would need the campaign's id on the notice).
+- A cause that returns after the notice was marked read or removed does not ring the bell until the next morning's run.
+- "Open contact" marks its notice read, "Open Settings" does not (deliberate since walk 22, but it reads as inconsistent).
+- The combined waiting notice mixes the agent's job with ours in one paragraph; the tester read it twice.
+- Nothing on Today mentions what the bell holds.
+- Staging only, not the app: the walk's notice said the email service "refused" the email while Campaigns said it is not connected (recordFailedSend was called by hand).
+Not to be walked again without the owner's say. The fixes above are bot work if he wants it finished.
