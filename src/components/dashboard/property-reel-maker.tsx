@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { PostCheckList } from "@/components/dashboard/post-check-list";
 import { MoreInfo } from "@/components/dashboard/more-info";
 import { reelChecks } from "@/lib/post-check";
+import { serverRefusal } from "@/lib/server-message";
 import { api } from "../../../convex/_generated/api";
 import { SOCIAL_PURPOSES, type SocialOccasion, type SocialPurpose } from "../../../convex/lib/propertyStages";
 
@@ -21,9 +22,7 @@ type Loaded = Extract<FunctionReturnType<typeof api.propertyReelActions.view>, {
 const LOOK_AGAIN_MS = 15_000;
 
 function errorText(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message : "";
-  const match = message.match(/Uncaught Error: ([^\n]+)/);
-  return match ? match[1].trim() : fallback;
+  return serverRefusal(error, fallback);
 }
 
 /** The lengths a reel can be asked to run. */

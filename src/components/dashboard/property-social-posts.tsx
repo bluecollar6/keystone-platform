@@ -15,6 +15,7 @@ import { PicturePostSection } from "@/components/dashboard/property-picture-post
 import { PostCheckList } from "@/components/dashboard/post-check-list";
 import { MoreInfo } from "@/components/dashboard/more-info";
 import { postChecks } from "@/lib/post-check";
+import { serverRefusal } from "@/lib/server-message";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import {
@@ -68,10 +69,7 @@ const WITH_IT: Record<SocialPlatform, string | null> = {
 };
 
 function errorText(error: unknown, fallback: string): string {
-  // Convex wraps a thrown message as "... Uncaught Error: <message>\n at ...".
-  const message = error instanceof Error ? error.message : "";
-  const match = message.match(/Uncaught Error: ([^\n]+)/);
-  return match ? match[1].trim() : fallback;
+  return serverRefusal(error, fallback);
 }
 
 /**
