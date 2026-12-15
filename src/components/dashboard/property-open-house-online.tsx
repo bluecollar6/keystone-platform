@@ -8,6 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { displayPhone } from "../../../convex/lib/openHouseVisits";
 import { Button } from "@/components/ui/button";
+import { serverRefusal } from "@/lib/server-message";
 
 /** What a visitor who signed in online answered, and the boxes they ticked that did not count (openHouseVisits.list). */
 export type OnlineAnswers = { timeline: string | null; preApproved: boolean; emailTicked: boolean; smsTicked: boolean; askWho: boolean };
@@ -53,7 +54,7 @@ export function WhoIsThis({
       // True also when they were on the list already, and this second sign-in of theirs went.
       toast.success(`Done. ${name} is on the list for this open house.`);
     } catch (error) {
-      setProblem((error instanceof Error ? error.message.match(/Uncaught Error: ([^\n]+)/)?.[1]?.trim() : undefined) || "Your answer could not be saved. Try again.");
+      setProblem(serverRefusal(error, "Your answer could not be saved. Try again."));
     } finally {
       setBusy(false);
     }

@@ -314,6 +314,6 @@ describe("photos are attached as they upload", () => {
     const source = readFileSync("convex/properties.ts", "utf8");
     expect(source).toContain("reason = `Only ${MAX_PHOTOS_PER_PROPERTY} photos fit on one property`");
     // Refused before the upload, when the house filled meanwhile.
-    expect(source).toContain("throw new Error(`A property holds up to ${MAX_PHOTOS_PER_PROPERTY} photos`)");
+    expect(source).toContain("throw new ConvexError(`A property holds up to ${MAX_PHOTOS_PER_PROPERTY} photos`)");
   });
 });

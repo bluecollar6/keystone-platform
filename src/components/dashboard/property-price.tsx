@@ -11,6 +11,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import type { FlyerEdits } from "../../../convex/lib/flyer";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { agentLinesOf, flyerContent, flyerShows, type FlyerAgent, type FlyerProperty } from "@/lib/flyer-content";
+import { serverMessage } from "@/lib/server-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,10 +50,7 @@ type Details = FunctionReturnType<typeof api.properties.get>;
 type ShowingsFact = FunctionReturnType<typeof api.propertyPrices.showingsFact>;
 
 function errorText(error: unknown, fallback: string): string {
-  // Convex wraps a thrown message as "... Uncaught Error: <message>\n at ...".
-  const message = error instanceof Error ? error.message : "";
-  const match = message.match(/Uncaught Error: ([^\n]+)/);
-  return (match ? match[1] : message).trim() || fallback;
+  return serverMessage(error, fallback);
 }
 
 /** `forPrice`: Social posts opens on Price change with the picture maker open (the picture posts reminder). */

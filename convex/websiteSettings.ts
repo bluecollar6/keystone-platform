@@ -1,6 +1,6 @@
 import { query, mutation, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { MAILING_ADDRESS_MAX } from "./lib/marketingReady";
 import { lookOf } from "./lib/look";
 import { hasMinRole } from "./lib/permissions";
@@ -108,7 +108,7 @@ export const updateMailingAddress = mutation({
       .map((line) => line.replace(/\s+/g, " ").trim().replace(/,+$/, "").trim())
       .filter(Boolean)
       .join(", ");
-    if (address.length > MAILING_ADDRESS_MAX) throw new Error("Keep the mailing address to 300 characters.");
+    if (address.length > MAILING_ADDRESS_MAX) throw new ConvexError("Keep the mailing address to 300 characters.");
     await ctx.db.patch(org._id, { physicalAddress: address || undefined });
     return null;
   },

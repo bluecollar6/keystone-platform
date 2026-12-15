@@ -3,6 +3,7 @@ import type { Id, Doc } from "./_generated/dataModel";
 import { hasMinRole } from "./lib/permissions";
 import { refusal } from "./lib/team";
 import type { UserIdentity } from "convex/server";
+import { ConvexError } from "convex/values";
 
 /**
  * Typed view over the Clerk JWT claims we read in mutations/queries.
@@ -135,6 +136,6 @@ export async function getWritableOrg(ctx: QueryCtx | MutationCtx, minimum: Doc<"
   const { identity, org } = result;
   const member = await getOrgUser(ctx, org._id, identity.subject);
   const role = org.ownerId === identity.subject ? "owner" : member?.role;
-  if (!role || !hasMinRole(role, minimum)) throw new Error(words ?? refusal(role, minimum));
+  if (!role || !hasMinRole(role, minimum)) throw new ConvexError(words ?? refusal(role, minimum));
   return { ...result, role };
 }

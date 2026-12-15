@@ -20,3 +20,12 @@ export function serverMessage(error: unknown, fallback: string): string {
   if (!message.trim() || message.includes("[CONVEX") || /Server Error/.test(message)) return fallback;
   return message.trim();
 }
+
+/**
+ * The same, for a screen whose other failures (a copy the browser refuses, a file not made) have their own sentence:
+ * only words the server sent are passed on, and anything else gives the fallback.
+ */
+export function serverRefusal(error: unknown, fallback: string): string {
+  const fromServer = error instanceof ConvexError || (error instanceof Error && /Uncaught Error:/.test(error.message));
+  return fromServer ? serverMessage(error, fallback) : fallback;
+}

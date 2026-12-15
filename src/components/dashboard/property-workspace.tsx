@@ -31,6 +31,7 @@ import { offerDraftTimes, offerDraftsFor, subscribeOfferDrafts } from "@/lib/off
 import { showingDraftTimes, subscribeShowingDrafts } from "@/lib/showing-drafts";
 import { netSheetDraftAt } from "@/lib/net-sheet-drafts";
 import { openHouseDraftAt, subscribeOpenHouseDrafts } from "@/lib/open-house-drafts";
+import { serverRefusal } from "@/lib/server-message";
 import { WalkthroughOrder } from "@/components/dashboard/property-photo-order";
 import { ContactSearchPicker, type PickList, type PickedContact } from "@/components/dashboard/contact-search-picker";
 import { api } from "../../../convex/_generated/api";
@@ -97,10 +98,7 @@ const price = (n: number) => `$${n.toLocaleString("en-US")}`;
 const listWords = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
 
 function errorText(error: unknown, fallback: string): string {
-  // Convex wraps a thrown message as "... Uncaught Error: <message>\n at ...".
-  const message = error instanceof Error ? error.message : "";
-  const match = message.match(/Uncaught Error: ([^\n]+)/);
-  return match ? match[1].trim() : fallback;
+  return serverRefusal(error, fallback);
 }
 
 /** One property: its stage, the short list for that stage, and the tools that fill it in. */

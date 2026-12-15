@@ -10,6 +10,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import Link from "next/link";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import type { FlyerAgent } from "@/lib/flyer-content";
+import { serverRefusal } from "@/lib/server-message";
 import {
   clearOfferDraft,
   offerDraftsFor,
@@ -204,8 +205,7 @@ type ListedOffer = SavedOffer & OfferStanding;
 /** "December 8, 2026", on the viewer's own calendar. */
 const dayOf = (time: number) => new Date(time).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
-const errorText = (error: unknown, fallback: string) =>
-  (error instanceof Error ? error.message.match(/Uncaught Error: ([^\n]+)/)?.[1]?.trim() : undefined) || fallback;
+const errorText = (error: unknown, fallback: string) => serverRefusal(error, fallback);
 
 /**
  * The offers on a property, laid side by side for the seller in the agent's own order. Every term is as entered:

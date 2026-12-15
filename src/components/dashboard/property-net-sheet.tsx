@@ -10,6 +10,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { OfferNetsBlock } from "./property-offer-nets";
 import type { FlyerAgent } from "@/lib/flyer-content";
+import { serverRefusal } from "@/lib/server-message";
 import {
   clearNetSheetDraft,
   readNetSheetDraft,
@@ -458,8 +459,7 @@ function NetSheetEditor({
     } catch (error) {
       setSent(null);
       if (savedToast.current !== null) toast.dismiss(savedToast.current);
-      const message = error instanceof Error ? error.message.match(/Uncaught Error: ([^\n]+)/)?.[1] : undefined;
-      toast.error(message?.trim() || "The net sheet could not be saved. Try again.");
+      toast.error(serverRefusal(error, "The net sheet could not be saved. Try again."));
     } finally {
       setSaving(false);
     }

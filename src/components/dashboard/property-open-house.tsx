@@ -11,6 +11,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import type { FlyerAgent } from "@/lib/flyer-content";
 import { featureOn } from "@/lib/feature-readiness";
+import { serverRefusal } from "@/lib/server-message";
 import { ONLINE_WORDS, OpenHousePageCard, type SignInProperty } from "@/components/dashboard/property-open-house-page";
 import { OnlineDetails, WhoIsThis, type OnlineAnswers } from "@/components/dashboard/property-open-house-online";
 import {
@@ -165,8 +166,7 @@ function sheetDateProblem(date: string, yearAhead: string): string {
   return date > yearAhead ? OPEN_HOUSE_WORDS.sheetDateFar : "";
 }
 
-const errorText = (error: unknown, fallback: string) =>
-  (error instanceof Error ? error.message.match(/Uncaught Error: ([^\n]+)/)?.[1]?.trim() : undefined) || fallback;
+const errorText = (error: unknown, fallback: string) => serverRefusal(error, fallback);
 
 /** What the agent's contact block is missing on the sheet, in plain words. */
 function missingFromSheet(agent: FlyerAgent | null | undefined): string[] {

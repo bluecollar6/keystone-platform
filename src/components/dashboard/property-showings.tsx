@@ -9,6 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { agentLinesOf, type FlyerAgent } from "@/lib/flyer-content";
+import { serverRefusal } from "@/lib/server-message";
 import {
   clearShowingDraft,
   readSellerUpdateChoices,
@@ -144,8 +145,7 @@ function readForm(form: ShowingForm, today: string): { terms: ShowingTerms | nul
   return { terms: Object.keys(errors).length ? null : terms, errors };
 }
 
-const errorText = (error: unknown, fallback: string) =>
-  (error instanceof Error ? error.message.match(/Uncaught Error: ([^\n]+)/)?.[1]?.trim() : undefined) || fallback;
+const errorText = (error: unknown, fallback: string) => serverRefusal(error, fallback);
 
 /** The first 80 characters of the feedback, in quotes, for telling one showing from another. */
 function feedbackStart(feedback?: string): string {

@@ -3,6 +3,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { useMutation } from "convex/react";
 import { makeSmallCopy } from "@/lib/image-resize";
+import { serverMessage } from "@/lib/server-message";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { MAX_PHOTO_BYTES, MAX_PHOTOS_PER_PROPERTY } from "../../convex/lib/propertyStages";
@@ -126,7 +127,7 @@ export function usePhotoUpload() {
         await attach();
       } catch (error) {
         // The house filled meanwhile (another tab): said as the property says it, not as a drop.
-        const filled = error instanceof Error && error.message.includes(FULL_BEFORE_UPLOAD);
+        const filled = serverMessage(error, "").includes(FULL_BEFORE_UPLOAD);
         refused.push(filled ? FULL : "The upload stopped. Try again.");
       } finally {
         setRunning(propertyId, upload, null);

@@ -3,7 +3,7 @@ import { VIDEO_MIN_PHOTOS, VIDEO_PLAN_ESTIMATE_USD } from "./lib/propertyVideo";
 import { query, mutation } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { agentCard, alreadyAttached } from "./personalize";
 import { recordPriceChange } from "./propertyPrices";
@@ -502,7 +502,7 @@ export const generatePhotoUploadUrl = mutation({
     const { org } = await getWritableOrg(ctx);
     const property = await ownedProperty(ctx, org._id, args.propertyId);
     if (property.photoCount >= MAX_PHOTOS_PER_PROPERTY) {
-      throw new Error(`A property holds up to ${MAX_PHOTOS_PER_PROPERTY} photos`);
+      throw new ConvexError(`A property holds up to ${MAX_PHOTOS_PER_PROPERTY} photos`);
     }
     return await ctx.storage.generateUploadUrl();
   },

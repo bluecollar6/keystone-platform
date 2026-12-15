@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { getBaseUrl } from "@/lib/utils";
 import type { FlyerAgent } from "@/lib/flyer-content";
+import { serverRefusal } from "@/lib/server-message";
 import type { OpenHouseProperty } from "@/components/dashboard/property-open-house";
 
 /** The words of the sign-in page's card and of the screen around it, once the openHouseSignIn switch is on. */
@@ -109,8 +110,7 @@ function PageOfDay({
       await work();
     } catch (error) {
       // The server's own words for a refusal (the property was archived meanwhile), else the general line.
-      const said = error instanceof Error ? error.message.match(/Uncaught Error: ([^\n]+)/)?.[1]?.trim() : undefined;
-      setProblem(said || failed);
+      setProblem(serverRefusal(error, failed));
     } finally {
       setBusy(null);
     }
