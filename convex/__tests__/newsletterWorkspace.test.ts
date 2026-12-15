@@ -111,7 +111,7 @@ describe("a newsletter that exists is only ever changed by its own workspace", (
       () => writes.mutation(api.newsletters.reopen, { id: failed }),
       () => writes.query(api.newsletters.getSendCount, { id: draft }),
     ]) {
-      await expect(attempt()).rejects.toThrow("Newsletter not found");
+      await expect(attempt()).rejects.toThrow("This newsletter is gone.");
     }
     expect(await t.run((ctx) => ctx.db.query("newsletters").collect())).toEqual(before);
     expect(await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).toEqual([]);

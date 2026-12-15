@@ -277,9 +277,9 @@ describe("what stops everyone stops the send, and it can carry on", () => {
   it("stop and carry on are only for this workspace's members who may change things", async () => {
     const { t, newsletterId } = await setup(1);
     const asB = t.withIdentity(makeIdentity("org_b", "user_b"));
-    await expect(asB.mutation(api.newsletters.stop, { id: newsletterId })).rejects.toThrow("Newsletter not found");
-    await expect(asB.mutation(api.newsletters.carryOn, { id: newsletterId })).rejects.toThrow("Newsletter not found");
-    await expect(asB.mutation(api.newsletters.unschedule, { id: newsletterId })).rejects.toThrow("Newsletter not found");
+    await expect(asB.mutation(api.newsletters.stop, { id: newsletterId })).rejects.toThrow("This newsletter is gone.");
+    await expect(asB.mutation(api.newsletters.carryOn, { id: newsletterId })).rejects.toThrow("This newsletter is gone.");
+    await expect(asB.mutation(api.newsletters.unschedule, { id: newsletterId })).rejects.toThrow("This newsletter is gone.");
   });
 
   it("a sender that died part-way: the end is told, and the page names those in doubt", { timeout: HEAVY_TEST_MS }, async () => {

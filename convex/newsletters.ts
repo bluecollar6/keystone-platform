@@ -7,7 +7,7 @@ import { bounceFor } from "./lib/emailBounce";
 import { addressStopped, cleanAddress } from "./lib/emailOptOut";
 import { agentDetails, headerName, incrementUsage, oneLine } from "./communications";
 import { logger } from "./lib/logger";
-import { refuseUnknownMergeFields, unknownMergeFields } from "./lib/mergeFields";
+import { unknownMergeFields, unknownMergeFieldsMessage } from "./lib/mergeFields";
 import { composeProblem, marketingProblem, marketingProblemMessage, marketingProblems, senderAddress } from "./lib/marketingReady";
 import { NEWSLETTER_CHANGED_WHILE_SAVING, newsletterNameProblem, newsletterVersion, sendEndedAlert, sentAny, type EndReason } from "./lib/newsletterText";
 import { refuseOtherWorkspace } from "./lib/otherWorkspace";
@@ -19,6 +19,12 @@ import { contactsInOrder } from "./contacts";
 
 /** The most people a newsletter can name one by one; a tag reaches more. */
 const MAX_NAMED_RECIPIENTS = 2000;
+
+/**
+ * Every refusal here is a ConvexError, so its words reach the agent from a live backend too (a plain Error arrives
+ * there as "Server Error"). One that is gone, or never this workspace's, is told the same way.
+ */
+const NEWSLETTER_GONE = "This newsletter is gone. Reload to see where it stands.";
 
 /**
  * A contact named by id as a recipient, only if it belongs to this workspace and
@@ -57,7 +63,7 @@ function choiceProblem(choice: Choice): string | null {
 async function checkedNames(ctx: QueryCtx, organizationId: Id<"organizations">, named: Id<"contacts">[]) {
   const ids = [...new Set(named)];
   if (ids.length > MAX_NAMED_RECIPIENTS) {
-    throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
+    throw new ConvexError("Choose at most 2,000 people by name. Use a tag to reach more.");
   }
   for (const id of ids) {
     const contact = await ownContact(ctx, organizationId, id);
@@ -92,9 +98,9 @@ export const NEWSLETTERS_SHOWN = 100;
 
 /** Words longer than a newsletter keeps are refused when saved. What is missing is only asked for when it is sent. */
 function refuseTooLong(words: { name?: string; subject?: string; body?: string }) {
-  if (characterCount(words.name ?? "") > TEMPLATE_LIMITS.name) throw new Error(`Keep the name to ${TEMPLATE_LIMITS.name} characters.`);
-  if (characterCount(words.subject ?? "") > TEMPLATE_LIMITS.subject) throw new Error(`Keep the subject to ${TEMPLATE_LIMITS.subject} characters.`);
-  if (byteSize(words.body ?? "") > TEMPLATE_LIMITS.body) throw new Error("The newsletter is too long. Shorten it.");
+  if (characterCount(words.name ?? "") > TEMPLATE_LIMITS.name) throw new ConvexError(`Keep the name to ${TEMPLATE_LIMITS.name} characters.`);
+  if (characterCount(words.subject ?? "") > TEMPLATE_LIMITS.subject) throw new ConvexError(`Keep the subject to ${TEMPLATE_LIMITS.subject} characters.`);
+  if (byteSize(words.body ?? "") > TEMPLATE_LIMITS.body) throw new ConvexError("The newsletter is too long. Shorten it.");
 }
 
 /**
@@ -212,7 +218,7 @@ export const create = mutation({
     if (args.workspace !== undefined) refuseOtherWorkspace((await getAuthenticatedOrg(ctx)).org._id, args.workspace);
     const { org } = await getWritableOrg(ctx);
     const nameProblem = newsletterNameProblem(args.name);
-    if (nameProblem) throw new Error(nameProblem);
+    if (nameProblem) throw new ConvexError(nameProblem);
     refuseTooLong(args);
 
     return await ctx.db.insert("newsletters", {
@@ -250,14 +256,14 @@ export const update = mutation({
     const { org } = await getWritableOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
     if (!newsletter || newsletter.organizationId !== org._id) {
-      throw new Error("Newsletter not found");
+      throw new ConvexError(NEWSLETTER_GONE);
     }
     if (newsletter.status !== "draft") {
-      throw new Error("This newsletter is not a draft any more, so it cannot be changed. Reload to see where it stands.");
+      throw new ConvexError("This newsletter is not a draft any more, so it cannot be changed. Reload to see where it stands.");
     }
-    if (args.basedOn !== undefined && args.basedOn !== newsletterVersion(newsletter)) throw new Error(NEWSLETTER_CHANGED_WHILE_SAVING);
+    if (args.basedOn !== undefined && args.basedOn !== newsletterVersion(newsletter)) throw new ConvexError(NEWSLETTER_CHANGED_WHILE_SAVING);
     const nameProblem = args.name === undefined ? null : newsletterNameProblem(args.name);
-    if (nameProblem) throw new Error(nameProblem);
+    if (nameProblem) throw new ConvexError(nameProblem);
     refuseTooLong(args);
 
     const { id: _id, basedOn: _basedOn, ...updates } = { ...args, name: args.name?.trim(), subject: args.subject?.trim() };
@@ -277,7 +283,7 @@ export const update = mutation({
 async function ownNewsletter(ctx: MutationCtx, id: Id<"newsletters">) {
   const found = await getWritableOrg(ctx);
   const newsletter = await ctx.db.get(id);
-  if (!newsletter || newsletter.organizationId !== found.org._id) throw new Error("Newsletter not found");
+  if (!newsletter || newsletter.organizationId !== found.org._id) throw new ConvexError(NEWSLETTER_GONE);
   return { ...found, newsletter };
 }
 
@@ -287,7 +293,7 @@ function refuseNotReady(org: Doc<"organizations">) {
   if (!problem) return;
   // Only the mailing address is the agent's to fill in.
   if (problem !== "no_mailing_address") logger.error(`Newsletter refused: ${problem}`);
-  throw new Error(marketingProblemMessage(problem));
+  throw new ConvexError(marketingProblemMessage(problem));
 }
 
 /** Marks a newsletter as sending from its first person, and starts it (only if this saves); a scheduled one is counted again first. */
@@ -337,19 +343,21 @@ export const schedule = mutation({
   handler: async (ctx, args) => {
     const { org, identity, newsletter } = await ownNewsletter(ctx, args.id);
     if (newsletter.status !== "draft") {
-      throw new Error("This newsletter is not a draft any more. Reload to see where it stands.");
+      throw new ConvexError("This newsletter is not a draft any more. Reload to see where it stands.");
     }
-    if (args.basedOn !== undefined && args.basedOn !== newsletterVersion(newsletter)) throw new Error(NEWSLETTER_CHANGED_WHILE_SAVING);
+    if (args.basedOn !== undefined && args.basedOn !== newsletterVersion(newsletter)) throw new ConvexError(NEWSLETTER_CHANGED_WHILE_SAVING);
     const problem = choiceProblem(newsletter) ?? composeProblem(newsletter.subject, newsletter.body);
-    if (problem) throw new Error(problem);
-    // A {{field}} nothing can fill is refused, never sent as typed or quietly taken out.
-    refuseUnknownMergeFields(newsletter.subject, newsletter.body);
+    if (problem) throw new ConvexError(problem);
+    // A {{field}} nothing can fill is refused, never sent as typed or quietly taken out. The same words as
+    // refuseUnknownMergeFields, which templates (live) also uses and is left as it is: here they go as a ConvexError.
+    const unknown = unknownMergeFields(newsletter.subject, newsletter.body);
+    if (unknown.length > 0) throw new ConvexError(unknownMergeFieldsMessage(unknown));
     refuseNotReady(org);
-    if (args.scheduledAt !== undefined && !(args.scheduledAt > Date.now())) throw new Error("Choose a time that has not passed yet.");
+    if (args.scheduledAt !== undefined && !(args.scheduledAt > Date.now())) throw new ConvexError("Choose a time that has not passed yet.");
     const agent = await agentDetails(ctx, org, identity.subject, identity);
-    if (!agent.email) throw new Error("Add your email address in Personalize first, so their replies reach you.");
+    if (!agent.email) throw new ConvexError("Add your email address in Personalize first, so their replies reach you.");
     const { count, more } = await countRecipients(ctx, org._id, newsletter);
-    if (count === 0 && !more) throw new Error("No one chosen can get an email right now, so there is nobody to send it to.");
+    if (count === 0 && !more) throw new ConvexError("No one chosen can get an email right now, so there is nobody to send it to.");
 
     await ctx.db.patch(args.id, {
       recipientCount: count,
@@ -369,7 +377,7 @@ export const unschedule = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { newsletter } = await ownNewsletter(ctx, args.id);
-    if (newsletter.status !== "scheduled") throw new Error("This newsletter is not waiting to be sent any more. Reload to see where it stands.");
+    if (newsletter.status !== "scheduled") throw new ConvexError("This newsletter is not waiting to be sent any more. Reload to see where it stands.");
     await ctx.db.patch(args.id, { status: "draft" as const, scheduledAt: undefined });
     return null;
   },
@@ -381,7 +389,7 @@ export const stop = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { newsletter } = await ownNewsletter(ctx, args.id);
-    if (newsletter.status !== "sending") throw new Error("This newsletter is not sending any more.");
+    if (newsletter.status !== "sending") throw new ConvexError("This newsletter is not sending any more.");
     await endSend(ctx, newsletter, "stopped");
     return null;
   },
@@ -397,7 +405,7 @@ export const carryOn = mutation({
   handler: async (ctx, args) => {
     const { org, newsletter } = await ownNewsletter(ctx, args.id);
     if (newsletter.status !== "sent" || !newsletter.stoppedEarly || !newsletter.stopReason) {
-      throw new Error("Only a newsletter that stopped part-way can carry on.");
+      throw new ConvexError("Only a newsletter that stopped part-way can carry on.");
     }
     refuseNotReady(org);
     await ctx.db.patch(args.id, {
@@ -417,10 +425,10 @@ export const remove = mutation({
     const { org } = await getWritableOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
     if (!newsletter || newsletter.organizationId !== org._id) {
-      throw new Error("Newsletter not found");
+      throw new ConvexError(NEWSLETTER_GONE);
     }
     if (newsletter.status !== "draft") {
-      throw new Error("Can only delete draft newsletters");
+      throw new ConvexError("Can only delete draft newsletters");
     }
     await ctx.db.delete(args.id);
   },
@@ -506,7 +514,7 @@ async function countRecipients(
   if (choice.recipientFilter === "manual") {
     const ids = [...new Set(choice.recipientContactIds ?? [])];
     if (ids.length > MAX_NAMED_RECIPIENTS) {
-      throw new Error("Choose at most 2,000 people by name. Use a tag to reach more.");
+      throw new ConvexError("Choose at most 2,000 people by name. Use a tag to reach more.");
     }
     chosen = [];
     for (const id of ids) {
@@ -599,7 +607,7 @@ export const getSendCount = query({
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
-    if (!newsletter || newsletter.organizationId !== org._id) throw new Error("Newsletter not found");
+    if (!newsletter || newsletter.organizationId !== org._id) throw new ConvexError(NEWSLETTER_GONE);
     return await countRecipients(ctx, org._id, newsletter);
   },
 });
@@ -614,9 +622,9 @@ export const reopen = mutation({
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
     const newsletter = await ctx.db.get(args.id);
-    if (!newsletter || newsletter.organizationId !== org._id) throw new Error("Newsletter not found");
+    if (!newsletter || newsletter.organizationId !== org._id) throw new ConvexError(NEWSLETTER_GONE);
     if (newsletter.status !== "failed" || sentAny(newsletter)) {
-      throw new Error("Only a newsletter that sent nothing can be opened again");
+      throw new ConvexError("Only a newsletter that sent nothing can be opened again");
     }
     await ctx.db.patch(args.id, {
       status: "draft" as const,

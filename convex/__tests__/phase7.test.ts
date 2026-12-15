@@ -301,6 +301,6 @@ describe("phase7:multi-tenant isolation", () => {
         id: orgBNlId,
         name: "Hacked",
       })
-    ).rejects.toThrow("Newsletter not found");
+    ).rejects.toThrow("This newsletter is gone.");
   });
 });

@@ -379,7 +379,7 @@ describe("trying again", () => {
     await expect(asA.mutation(api.newsletters.reopen, { id: maybe })).rejects.toThrow("Only a newsletter that sent nothing can be opened again");
     const failed = await draft({ status: "failed", failedReason: "not_sent" });
     await expect(t.withIdentity(makeIdentity("org_b", "user_b")).mutation(api.newsletters.reopen, { id: failed })).rejects.toThrow(
-      "Newsletter not found",
+      "This newsletter is gone.",
     );
     await expect(t.withIdentity(makeIdentity("org_a", "user_helper")).mutation(api.newsletters.reopen, { id: failed })).rejects.toThrow();
     expect((await get(t, failed))?.status).toBe("failed");
@@ -447,7 +447,7 @@ describe("who it would go to", () => {
     await t.run((ctx) => ctx.db.patch(id, { recipientFilter: "all" }));
     expect(await asA.query(api.newsletters.getSendCount, { id })).toEqual({ count: 3, more: false });
     await expect(t.withIdentity(makeIdentity("org_b", "user_b")).query(api.newsletters.getSendCount, { id })).rejects.toThrow(
-      "Newsletter not found",
+      "This newsletter is gone.",
     );
   });
 });

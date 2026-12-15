@@ -1,5 +1,5 @@
 import { query, mutation, type MutationCtx } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { canManageTeam } from "./lib/permissions";
@@ -85,13 +85,13 @@ export const keepInvite = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx, "admin");
-    if (!isTeamEmail(args.email)) throw new Error(TEAM_WORDS.badEmail);
+    if (!isTeamEmail(args.email)) throw new ConvexError(TEAM_WORDS.badEmail);
     const email = teamEmail(args.email);
     const users = await ctx.db
       .query("users")
       .withIndex("by_organizationId", (q) => q.eq("organizationId", org._id))
       .take(TEAM_MAX);
-    if (users.some((user) => teamEmail(user.email) === email)) throw new Error(TEAM_WORDS.alreadyHere);
+    if (users.some((user) => teamEmail(user.email) === email)) throw new ConvexError(TEAM_WORDS.alreadyHere);
     const before = await inviteFor(ctx, org._id, email);
     if (before) {
       await ctx.db.patch(before._id, { access: args.access, createdAt: Date.now() });
@@ -105,7 +105,7 @@ export const keepInvite = mutation({
     const now = Date.now();
     const ended = open.length >= TEAM_INVITES_MAX ? open.filter((row) => inviteOver(row.createdAt, now)) : [];
     for (const row of ended) await ctx.db.delete(row._id);
-    if (open.length - ended.length >= TEAM_INVITES_MAX) throw new Error(TEAM_WORDS.tooManyInvites);
+    if (open.length - ended.length >= TEAM_INVITES_MAX) throw new ConvexError(TEAM_WORDS.tooManyInvites);
     await ctx.db.insert("teamInvites", { organizationId: org._id, email, access: args.access, createdAt: now });
     return null;
   },
@@ -134,9 +134,9 @@ export const setAccess = mutation({
   handler: async (ctx, args) => {
     const { org, identity } = await getWritableOrg(ctx, "admin");
     const user = await ctx.db.get(args.id);
-    if (!user || user.organizationId !== org._id) throw new Error(TEAM_WORDS.notHere);
-    if (user.role === "owner" || user.clerkUserId === org.ownerId) throw new Error(TEAM_WORDS.ownerFixed);
-    if (user.clerkUserId === identity.subject) throw new Error(TEAM_WORDS.notYourself);
+    if (!user || user.organizationId !== org._id) throw new ConvexError(TEAM_WORDS.notHere);
+    if (user.role === "owner" || user.clerkUserId === org.ownerId) throw new ConvexError(TEAM_WORDS.ownerFixed);
+    if (user.clerkUserId === identity.subject) throw new ConvexError(TEAM_WORDS.notYourself);
     const viewOnly = args.access === "look";
     await ctx.db.patch(user._id, { viewOnly, role: viewOnly ? "assistant" : "agent" });
     return null;
