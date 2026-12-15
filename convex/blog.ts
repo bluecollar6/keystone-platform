@@ -326,7 +326,10 @@ export const publish = mutation({
     // Back to draft is checked too: it is tidied now, as nobody can have linked to it yet.
     const slug = linkedTo(post) ? post.slug : await typedSlug(ctx, org._id, post.slug, post._id);
     const updatedAt = nextSave(post);
-    await ctx.db.patch(post._id, { title, content, slug, isPublished: true, publishedAt: post.publishedAt ?? Date.now(), updatedAt });
+    // Ready: the address is no longer the app's to move (slugMade cleared), whatever becomes of the never-ready rule.
+    await ctx.db.patch(post._id, {
+      title, content, slug, slugMade: undefined, isPublished: true, publishedAt: post.publishedAt ?? Date.now(), updatedAt,
+    });
     return { savedAt: updatedAt };
   },
 });
