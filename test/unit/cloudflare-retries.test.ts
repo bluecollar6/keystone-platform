@@ -148,3 +148,48 @@ it("a refusal that comes as a page, not the service's answer, is still not tried
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(error?.message).toBe("Failed to check hostname status: Cloudflare refused it (403): Unknown Cloudflare error");
 });
+
+/** A request that never answers until it is called off, as a hung connection. */
+const hangs = (_url: unknown, init?: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
+  });
+
+it("gives each request ten seconds; one that hangs counts as unreachable and is tried again", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  fetch.mockImplementationOnce(hangs).mockResolvedValueOnce(ok(host));
+  const call = checkHostnameStatus("h1");
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect((fetch.mock.calls[0][1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+  await vi.advanceTimersByTimeAsync(1 + 500);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await expect(call).resolves.toMatchObject({ id: "h1" });
+});
+
+it("requests that all hang end within their limits, saying it could not be reached", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  fetch.mockImplementation(hangs);
+  const call = createCustomHostname("agent.example.test").then(
+    () => null,
+    (error: Error) => error,
+  );
+  // Three tries and two looks, ten seconds at most each, and the two waits between: well under the minute.
+  await vi.advanceTimersByTimeAsync(5 * 10_000 + 500 + 1_000);
+  const error = await call;
+  expect(error?.message).toBe("Failed to create custom hostname: Cloudflare could not be reached");
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
+it("a 200 that is not the service's answer is tried again", async () => {
+  fetch.mockResolvedValueOnce(page(200)).mockResolvedValueOnce(ok(host));
+  const { value } = await settle(checkHostnameStatus("h1"));
+  expect(value?.id).toBe("h1");
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("an id with odd characters stays one part of the address", async () => {
+  fetch.mockResolvedValue(ok(host));
+  await settle(checkHostnameStatus("a/b?c#d"));
+  expect(asked()).toEqual(["GET https://api.cloudflare.com/client/v4/zones/zone/custom_hostnames/a%2Fb%3Fc%23d"]);
+});

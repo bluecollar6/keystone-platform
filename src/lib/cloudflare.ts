@@ -4,7 +4,9 @@
  * Requires env vars: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID
  *
  * Every request follows rule 3: busy (429), down (5xx, or an answer that is not the service's) or unreachable is tried
- * up to three times, waiting half a second, then a second (with a little spread); a request refused (any other 4xx,
+ * up to three times, waiting half a second, then a second (with a little spread); each request gets ten seconds, and
+ * one that takes longer is called off and counts as unreachable, so hung requests end well inside an action's time; a
+ * request refused (any other 4xx,
  * or an answer saying it failed) is not tried again. The key is only ever in the request's header, never in an error.
  */
 
@@ -51,6 +53,8 @@ class CloudflareFailure extends Error {
 
 const TRIES = 3;
 const FIRST_WAIT_MS = 500;
+/** How long one request may take before it is called off. */
+const REQUEST_LIMIT_MS = 10_000;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const waitBefore = (attempt: number) => {
@@ -61,23 +65,30 @@ const waitBefore = (attempt: number) => {
 /** One request, once: its result, or a CloudflareFailure saying whether to try again. */
 async function requestOnce<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   const { apiToken, zoneId } = getConfig();
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), REQUEST_LIMIT_MS);
   let res: Response;
   try {
     res = await fetch(`${CF_BASE}/zones/${zoneId}${path}`, {
       method,
       headers: headers(apiToken),
+      signal: limit.signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
+    clearTimeout(timer);
+    // Unreachable, or past its time and called off: both worth another try.
     throw new CloudflareFailure("Cloudflare could not be reached", true, null);
   }
   const busy = res.status === 429 || res.status >= 500;
   let data: { success?: boolean; errors?: { message: string }[]; result?: T } | null = null;
   try {
+    // The answer's body is read within the same ten seconds.
     data = await res.json();
   } catch {
     // Not the service's answer (a gateway's page, say): down, unless it was a refusal.
   }
+  clearTimeout(timer);
   if (res.ok && data?.success) return data.result as T;
   const said = data?.errors?.map((e) => e.message).join(", ");
   const why = said ? `: ${said}` : "";
