@@ -97,7 +97,9 @@ export default function OrgDetailPage({ params }: { params: Promise<{ id: string
 
       <section className="mt-12">
         <h2 className="text-lg">Sent this month</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Since the first of the month.</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Since the first of the month in UTC: in Florida, from 7 or 8 pm on the last evening of the month before.
+        </p>
         <dl className="mt-4 grid max-w-2xl grid-cols-2 gap-4 sm:grid-cols-3">
           <CountCard label="Emails" count={org.sentThisMonth.emails} />
           <CountCard label="Text messages" count={org.sentThisMonth.texts} />
@@ -107,7 +109,7 @@ export default function OrgDetailPage({ params }: { params: Promise<{ id: string
       <section className="mt-12">
         <h2 className="text-lg">People</h2>
         {org.users.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">Nobody is in this workspace.</p>
+          <p className="mt-2 text-sm text-muted-foreground">No people are listed for this workspace.</p>
         ) : (
           <>
             {org.people.more && <p className="mt-1 text-sm text-muted-foreground">Only the first {org.users.length} are listed.</p>}

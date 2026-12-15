@@ -161,6 +161,29 @@ describe("one workspace", () => {
     expect(document.body.textContent).not.toMatch(/impersonat|limit/i);
   });
 
+  it("says the month is counted in UTC, so a Florida evening on the last day is already the new month", async () => {
+    server.answers["adminApi:orgDetail"] = detail;
+    await open();
+    expect(
+      screen.getByText("Since the first of the month in UTC: in Florida, from 7 or 8 pm on the last evening of the month before."),
+    ).toBeInTheDocument();
+  });
+
+  it("with nobody listed, says only that none are listed; with more than it lists, says how many it shows", async () => {
+    server.answers["adminApi:orgDetail"] = { ...detail, users: [], people: { count: 0, more: false } };
+    await open();
+    expect(screen.getByText("No people are listed for this workspace.")).toBeInTheDocument();
+    expect(screen.queryByText(/Nobody is in/)).toBeNull();
+    cleanup();
+    const hundred = Array.from({ length: 100 }, (_, n) => ({ _id: `u${n}`, name: `Person ${n}`, email: `p${n}@example.test`, role: "agent" }));
+    server.answers["adminApi:orgDetail"] = { ...detail, users: hundred, people: { count: 100, more: true } };
+    await open();
+    expect(screen.getByText("Only the first 100 are listed.")).toBeInTheDocument();
+    // The count, not the section of the same name.
+    const people = screen.getAllByText("People").find((label) => label.tagName === "DT")!;
+    expect(people.parentElement!.querySelector("dd")!.textContent).toBe("More than100");
+  });
+
   it("no workspace there: says so, with the way back", async () => {
     server.answers["adminApi:orgDetail"] = null;
     await open();

@@ -2,6 +2,24 @@ import { query, type QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { platformDetailRow, platformListRow, platformPerson } from "./lib/workspaceRow";
+import schema from "./schema";
+
+/** What each function returns, field by field, from the tables' own checks: nothing more can leave by accident. */
+const org = schema.tables.organizations.validator.fields;
+const user = schema.tables.users.validator.fields;
+const listRow = {
+  _id: v.id("organizations"),
+  name: org.name,
+  subdomain: org.subdomain,
+  tier: org.tier,
+  status: org.status,
+  trialEndsAt: org.trialEndsAt,
+  customDomain: org.customDomain,
+  customDomainVerified: org.customDomainVerified,
+  mlsConnections: org.mlsConnections,
+  createdAt: org.createdAt,
+};
+const countedValidator = v.object({ count: v.number(), more: v.boolean() });
 
 /**
  * The platform's own screens (/admin): the only functions that read across workspaces for a person. Each one checks
@@ -55,6 +73,16 @@ function standing(org: Doc<"organizations">, now: number): "trial" | "ended" | "
 /** The overview: how many workspaces there are and where each stands at `now`. */
 export const platformStats = query({
   args: { now: v.number() },
+  returns: v.object({
+    trial: v.number(),
+    ended: v.number(),
+    paying: v.number(),
+    canceled: v.number(),
+    other: v.number(),
+    total: v.number(),
+    newIn30Days: v.number(),
+    complete: v.boolean(),
+  }),
   handler: async (ctx, { now }) => {
     await requirePlatformAdmin(ctx);
     const { workspaces, complete } = await newestWorkspaces(ctx);
@@ -76,6 +104,7 @@ export const orgList = query({
     status: v.optional(v.union(v.literal("active"), v.literal("trialing"), v.literal("past_due"), v.literal("canceled"))),
     tier: v.optional(v.union(v.literal("solo"), v.literal("team"), v.literal("brokerage"))),
   },
+  returns: v.object({ rows: v.array(v.object(listRow)), complete: v.boolean() }),
   handler: async (ctx, args) => {
     await requirePlatformAdmin(ctx);
     const { workspaces, complete } = await newestWorkspaces(ctx);
@@ -95,6 +124,21 @@ export const orgList = query({
 /** One workspace, or null when there is none at that address (an address typed wrong is none). */
 export const orgDetail = query({
   args: { orgId: v.string(), now: v.number() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      ...listRow,
+      clerkOrgId: org.clerkOrgId,
+      ownerId: org.ownerId,
+      stripeCustomerId: org.stripeCustomerId,
+      stripeSubscriptionId: org.stripeSubscriptionId,
+      contacts: countedValidator,
+      people: countedValidator,
+      houses: countedValidator,
+      users: v.array(v.object({ _id: v.id("users"), name: user.name, email: user.email, role: user.role })),
+      sentThisMonth: v.object({ emails: v.number(), texts: v.number() }),
+    }),
+  ),
   handler: async (ctx, args) => {
     await requirePlatformAdmin(ctx);
     const orgId = ctx.db.normalizeId("organizations", args.orgId);

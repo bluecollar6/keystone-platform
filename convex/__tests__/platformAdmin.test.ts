@@ -37,6 +37,11 @@ describe("who can call the platform's functions", () => {
     expect(functions.every(([, each]) => each.isPublic && each.isQuery)).toBe(true);
   });
 
+  it("every function in the file says what it returns, so nothing more can leave by accident", () => {
+    const functions = Object.entries(adminApi).filter(([, value]) => typeof value === "function") as unknown as [string, { exportReturns: () => string }][];
+    for (const [name, each] of functions) expect([name, JSON.parse(each.exportReturns())]).not.toEqual([name, null]);
+  });
+
   // Taken from `calls`, so a function added there is tried by all three.
   const each = Object.keys(calls(""));
 
