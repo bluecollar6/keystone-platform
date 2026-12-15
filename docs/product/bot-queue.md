@@ -557,3 +557,10 @@ Not to be walked again without the owner's say. The fixes above are bot work if 
 - Waiting on the owner, live files: convex/auth.ts:138 getWritableOrg plain Error; websiteSettings updateMailingAddress line 111; convex/properties.ts ~505.
 - Whole suite at 20:42: 258 files, 4134 passed, 1 skipped, none failed. tsc clean at 20:41. Convex dev pushed 20:36 (60th).
 - No ready bot-alone work is left that does not wait on a Decide entry.
+
+## 2026-12-15 about 4 am: after the owner's "yes to all of them"
+
+Read as "do what you recommended". Done and saved: Done button on the all-showings list, Today's planned-post line, Integrations renamed Connections (12db95b); sixteen placeholders off the website pages (63c3148) and two label gaps (e6bf4d2); the lost-sentence fix in auth.ts, websiteSettings.ts, properties.ts and eight house screens with serverRefusal (b5a3bdb, reviewer: SAFE TO SAVE, no findings).
+- NOT covered by a general yes, asked by name: property-reel-maker.tsx and property-social-posts.tsx (same one-line helper change); the flyer brokerage line (personalize.ts); C43; darker input borders; Billing's six questions.
+- Next: contact tabs walk and switch-on at B; a house under contract offers a deal (plan and 17 tests).
+- MACHINE: 8 days up, about 7 GB of swap in use. The whole suite took 18 and then 31 minutes instead of under 3; the second time six test files could not even start (each then passed alone: 1, 108, 9, 136, 4, 13). The first slow run reported one failing test whose name I lost; no test failed in the second run. A whole-suite run is owed after the Mac is restarted.
