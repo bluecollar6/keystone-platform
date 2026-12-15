@@ -344,12 +344,13 @@ function PostRow({
             {copied === "yes" ? `Copied. Paste it into ${where}.` : copied === "no" ? "This browser did not let us copy. Select the words above and copy them yourself." : ""}
           </p>
           {post.property?.toolOpen ? (
+            // A house may have no picture post yet: this says where one would be, not that there is one.
             <p className="mt-2 text-xs text-muted-foreground">
-              For a picture,{" "}
+              If you made a picture post for this home, it is in{" "}
               <Link href={`/dashboard/properties/${post.property._id}?show=social`} className="font-medium text-primary underline underline-offset-2">
-                open this property&apos;s posts
-              </Link>{" "}
-              and download one there.
+                this property&apos;s posts
+              </Link>
+              .
             </p>
           ) : null}
         </>

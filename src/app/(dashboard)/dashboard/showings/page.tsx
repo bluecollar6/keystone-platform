@@ -57,7 +57,7 @@ export default function ShowingsPage() {
       ) : found.showings.length === 0 ? (
         <div className="py-12 text-center">
           <h2 className="font-display text-xl font-normal">
-            {found.older ? "None among the newest showings" : toGetBackTo ? "Nobody to get back to" : "No showings to list"}
+            {found.older ? "None among the newest showings" : toGetBackTo ? "Nobody to get back to on your properties that are not archived" : "No showings to list"}
           </h2>
           <p className="mx-auto mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">
             {found.older ? (

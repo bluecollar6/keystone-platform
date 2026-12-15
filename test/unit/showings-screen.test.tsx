@@ -54,7 +54,8 @@ it("To get back to asks the server for those only; each empty view says what wou
   expect(state.asked.at(-1)).toEqual(["propertyShowings:acrossProperties", { toGetBackTo: true }]);
   expect(screen.getByRole("button", { name: "To get back to" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
-  expect(screen.getByText("Nobody to get back to")).toBeInTheDocument();
+  // Archived properties are not looked through, so it cannot say there is nobody at all (walk 24).
+  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Nobody to get back to on your properties that are not archived");
 });
 
 it("never says there are none when older ones were not looked at", () => {

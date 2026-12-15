@@ -27,7 +27,7 @@ const ready = [
   "/dashboard/onboarding",
 ];
 /** The screens switched on, each once a new person had used it in a real browser and nothing on it was untrue. */
-const ON: SwitchKey[] = ["templates", "campaigns", "transactions", "taskLinkTransaction", "blog"];
+const ON: SwitchKey[] = ["templates", "campaigns", "transactions", "taskLinkTransaction", "blog", "social", "showings", "settingsIntegrations"];
 /** Their addresses, open now to everyone. */
 const opened = [
   "/dashboard/templates",
@@ -42,19 +42,19 @@ const opened = [
   "/dashboard/blog",
   "/dashboard/blog/new",
   "/dashboard/blog/sample",
+  "/dashboard/social",
+  "/dashboard/showings",
+  "/dashboard/settings/integrations",
 ];
 const withheld = [
   "/dashboard/newsletters",
   "/dashboard/qrcodes",
-  "/dashboard/social",
   "/dashboard/audiences",
-  "/dashboard/showings",
   "/dashboard/alerts",
   "/dashboard/settings/billing",
   "/dashboard/settings/team",
   "/dashboard/settings/domain",
   "/dashboard/settings/website",
-  "/dashboard/settings/integrations",
   "/admin",
   "/admin/organizations",
   "/portal",
@@ -88,7 +88,7 @@ describe("H0 (a): a switch per hidden screen and piece", () => {
   const allOff = Object.fromEntries(keys.map((key) => [key, false])) as Record<SwitchKey, boolean>;
   const screens = Object.entries(SCREEN_ADDRESSES) as [SwitchKey, string[]][];
 
-  it("exactly Templates, Campaigns, Deals, the task form's deal link and Blog are on; every other switch is off, so nothing else shows that did not show before", () => {
+  it("exactly Templates, Campaigns, Deals, the task form's deal link, Blog, Planned posts, Showings and Integrations are on; every other switch is off, so nothing else shows that did not show before", () => {
     expect(SWITCHES).toEqual({ ...allOff, ...Object.fromEntries(ON.map((key) => [key, true])) });
     for (const key of keys) expect(featureOn(key, SWITCHES, false)).toBe(ON.includes(key));
     for (const [key, roots] of screens) {
@@ -166,7 +166,7 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
     "Deals",
     "Settings",
   ]);
-  // The two email screens under Email, and Blog alone under Marketing; More stays empty, so it is not shown.
+  // The two email screens under Email; Planned posts and Blog under Marketing; Showings alone under More (walk 24).
   expect(beta.NAVIGATION_GROUPS).toEqual([
     {
       label: "Email",
@@ -175,7 +175,14 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
         { href: "/dashboard/templates", label: "Email templates" },
       ],
     },
-    { label: "Marketing", links: [{ href: "/dashboard/blog", label: "Blog" }] },
+    {
+      label: "Marketing",
+      links: [
+        { href: "/dashboard/social", label: "Planned posts" },
+        { href: "/dashboard/blog", label: "Blog" },
+      ],
+    },
+    { label: "More", links: [{ href: "/dashboard/showings", label: "Showings" }] },
   ]);
   vi.stubEnv("NEXT_PUBLIC_ENABLE_DEVELOPMENT_FEATURES", "true");
   vi.resetModules();

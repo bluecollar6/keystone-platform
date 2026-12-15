@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { useEditAccess } from "@/hooks/use-edit-access";
+import { featureOn } from "@/lib/feature-readiness";
 
 /** Only what an agent can rely on today, on any computer. */
 const WORKS = [
@@ -21,11 +23,26 @@ const WORKS = [
   },
 ];
 
+const linkClass = "font-medium text-primary underline decoration-gold/60 underline-offset-4";
+
+/** Where a post is copied from: Planned posts once it is on, else Content. */
+const copyFrom = (): ReactNode => featureOn("social") ? (
+  <>
+    Nothing is posted for you. Until then, copy your post from{" "}
+    <Link href="/dashboard/social" className={linkClass}>
+      Planned posts
+    </Link>{" "}
+    and paste it there.
+  </>
+) : (
+  "Nothing is posted for you. Until then, copy your post from Content and paste it there."
+);
+
 /** Nothing in the program does these: what that means for the agent, and what to do instead. No button, no date. */
-const NOT_YET = [
+const NOT_YET: { name: string; words: ReactNode | (() => ReactNode) }[] = [
   { name: "Gmail and Outlook email", words: "Emails you send or get there do not show on your contacts. Until then, add a note to the contact." },
   { name: "Google and Outlook calendars", words: "Dates here do not appear in your calendar. Until then, add them there yourself." },
-  { name: "Facebook, Instagram and LinkedIn", words: "Nothing is posted for you. Until then, copy your post from Content and paste it there." },
+  { name: "Facebook, Instagram and LinkedIn", words: copyFrom },
   { name: "Your MLS", words: "Listings do not come in from the MLS. Until then, add each property yourself." },
   { name: "County property records", words: "Owner and tax details are not looked up. Until then, look the home up on the county\u2019s own website." },
 ];
@@ -68,7 +85,7 @@ export default function IntegrationsPage() {
             <li key={one.name} className={row}>
               <div className="min-w-0">
                 <h3 className="text-sm font-medium">{one.name}</h3>
-                <p className={words}>{one.words}</p>
+                <p className={words}>{typeof one.words === "function" ? one.words() : one.words}</p>
               </div>
             </li>
           ))}

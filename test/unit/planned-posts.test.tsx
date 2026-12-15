@@ -97,12 +97,17 @@ describe("the list", () => {
     const property = { _id: "h1", address: "12 Palm Ave", toolOpen: true };
     const view = open([post({ property, sourceChanged: true })]);
     expect(screen.getByRole("link", { name: "12 Palm Ave" })).toHaveAttribute("href", "/dashboard/properties/h1?show=social");
-    expect(screen.getByRole("link", { name: "open this property's posts" })).toHaveAttribute("href", "/dashboard/properties/h1?show=social");
+    // A house may have no picture post: the line says where one would be, not that there is one (walk 24).
+    expect(screen.getByText(/^If you made a picture post for this home, it is in/)).toHaveTextContent(
+      "If you made a picture post for this home, it is in this property's posts.",
+    );
+    expect(screen.getByRole("link", { name: "this property's posts" })).toHaveAttribute("href", "/dashboard/properties/h1?show=social");
+    expect(screen.queryByText(/For a picture|download one there/)).toBeNull();
     expect(screen.getByText(/has been changed since you planned this one\. These are the words from before\./)).toBeInTheDocument();
     view.unmount();
     open([post({ property: { ...property, toolOpen: false } })]);
     expect(screen.getByRole("link", { name: "12 Palm Ave" })).toHaveAttribute("href", "/dashboard/properties/h1");
-    expect(screen.queryByText(/For a picture/)).toBeNull();
+    expect(screen.queryByText(/picture post/)).toBeNull();
   });
 
   it("copies the words and says where to paste them; when the browser refuses, shows them all and says so", async () => {

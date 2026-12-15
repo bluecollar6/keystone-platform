@@ -2,11 +2,20 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IntegrationsPage from "@/app/(dashboard)/dashboard/settings/integrations/page";
 import { isFeatureRouteAvailable } from "@/lib/feature-readiness";
+import type * as Readiness from "@/lib/feature-readiness";
 
-const state = vi.hoisted(() => ({ access: true as boolean | undefined }));
+const state = vi.hoisted(() => ({ access: true as boolean | undefined, social: false }));
 vi.mock("@/hooks/use-edit-access", () => ({ useEditAccess: () => state.access }));
+// Planned posts' own switch, set by each test.
+vi.mock("@/lib/feature-readiness", async (original) => {
+  const real = await original<typeof Readiness>();
+  return { ...real, featureOn: (key: Parameters<typeof real.featureOn>[0], ...rest: unknown[]) => (key === "social" ? state.social : real.featureOn(key, ...(rest as []))) };
+});
 
-beforeEach(() => void (state.access = true));
+beforeEach(() => {
+  state.access = true;
+  state.social = false;
+});
 afterEach(cleanup);
 const part = (name: string) => within(screen.getByRole("region", { name }));
 
@@ -41,5 +50,27 @@ describe("Settings → Integrations", () => {
     render(<IntegrationsPage />);
     expect(screen.getByText("Only people who can edit can bring these in.")).toBeInTheDocument();
     expect(screen.queryAllByRole("link")).toEqual([]);
+  });
+
+  it("with Planned posts off, the social line points to Content, as before", () => {
+    render(<IntegrationsPage />);
+    expect(part("Not available yet").getByText(/^Nothing is posted for you\./)).toHaveTextContent(
+      "Nothing is posted for you. Until then, copy your post from Content and paste it there.",
+    );
+  });
+
+  it("with Planned posts on, the social line points there, with a link anyone may follow (walk 24)", () => {
+    state.social = true;
+    for (const access of [true, false]) {
+      state.access = access;
+      const view = render(<IntegrationsPage />);
+      const missing = part("Not available yet");
+      expect(missing.getByText(/^Nothing is posted for you\./)).toHaveTextContent(
+        "Nothing is posted for you. Until then, copy your post from Planned posts and paste it there.",
+      );
+      expect(missing.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Planned posts", "/dashboard/social"]]);
+      expect(missing.queryByText(/from Content/)).toBeNull();
+      view.unmount();
+    }
   });
 });
