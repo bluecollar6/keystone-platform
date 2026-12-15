@@ -564,3 +564,11 @@ Read as "do what you recommended". Done and saved: Done button on the all-showin
 - NOT covered by a general yes, asked by name: property-reel-maker.tsx and property-social-posts.tsx (same one-line helper change); the flyer brokerage line (personalize.ts); C43; darker input borders; Billing's six questions.
 - Next: contact tabs walk and switch-on at B; a house under contract offers a deal (plan and 17 tests).
 - MACHINE: 8 days up, about 7 GB of swap in use. The whole suite took 18 and then 31 minutes instead of under 3; the second time six test files could not even start (each then passed alone: 1, 108, 9, 136, 4, 13). The first slow run reported one failing test whose name I lost; no test failed in the second run. A whole-suite run is owed after the Mac is restarted.
+
+## 2026-12-15 about 6:15 am: handover note, in case the session is closed or the Mac restarted
+
+- IN THE TREE, NOT SAVED: "a house under contract offers a deal" (owner said yes), being built by builder-2 from its 19-test plan. Backend is in and pushed (convex/schema.ts transactions.propertyId; convex/lib/deals.ts; convex/transactions.ts create with optional propertyId, updateStatus let-go and take-back, houseForNewDeal; convex/__tests__/dealFromProperty.test.ts 14/14). Screens still to do: transactions/new/page.tsx, deal-form.tsx, and in property-workspace.tsx one changed line (the "Tool coming soon" badge) and one added link block. Before saving: tsc, a reviewer (it touches the finished house page), then commit by file name. A new session should check `git status` and finish or review what is there, not start over.
+- Owed after a restart: one clean whole-suite run (`npx vitest run --maxWorkers=2`); the contact tabs walk (switch on at B or better).
+- Waiting on the owner by name: reel maker and social post tool error line; flyer brokerage line; C43; darker input borders; Billing's six questions; push; Vercel sign-in check.
+- To bring things back: site `cd /Users/colin/orca/workspaces/keystone-platform/murging && pnpm run dev:frontend`; then in a new Claude session in that folder say "run the bot".
+- The owner wants his model allowance to last: see the memory note "Save the model allowance".
