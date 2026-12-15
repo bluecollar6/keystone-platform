@@ -69,7 +69,7 @@ vi.mock("@/components/shared/rich-text-editor", () => ({
 
 const draft: Post = { _id: "p1", title: "Spring market", slug: "spring-market", slugFixed: false, content: "<p>Prices rose.</p>", isPublished: false, savedAt: 100 };
 const up: Post = { ...draft, slugFixed: true, isPublished: true, publishedAt: 50 };
-const NOT_OPEN = "Your website is not on the internet yet, so nobody can read this there. Posts marked ready go on it when it opens.";
+const NOT_OPEN = "Your website is not on the internet yet, so nobody can read this there. Opening it is ours to do, not yours. Posts marked ready go on it when it opens.";
 
 beforeEach(() => {
   Object.assign(state, { role: "owner", websiteOn: false, post: undefined, made: undefined, posts: { status: "Exhausted", results: [] }, asked: [], calls: [], failure: null, wait: null });
@@ -339,7 +339,7 @@ it("a post that is gone says so; while loading, no form shows", async () => {
 it("saving a draft sends the version it is based on and shows the address it got", async () => {
   state.post = draft;
   const view = await show(edit("1"));
-  expect(screen.getByText("Saved as a draft. Only people in your workspace can see it.")).toBeTruthy();
+  expect(screen.getByText("Saved as a draft. Only you and your team can see it.")).toBeTruthy();
   type("Address on your website", "spring-2027");
   expect(screen.getByText("Not saved yet.")).toBeTruthy();
   await press("Save draft");

@@ -16,9 +16,11 @@ import {
   SLUG_MAX,
   SLUG_TAKEN,
   STILL_PUBLISHED,
+  TITLE_MAX,
   TOO_MANY_POSTS,
   plainWords,
   slugFrom,
+  tidyTitle,
 } from "./lib/blogWords";
 
 /** The most posts one page of the editor's list reads, as each is read with its whole text. */
@@ -81,6 +83,8 @@ export const get = query({
       title: v.string(),
       slug: v.string(),
       slugFixed: v.boolean(),
+      // The app made the address from the title, so while the post was never ready it follows the title.
+      slugMade: v.boolean(),
       content: v.string(),
       isPublished: v.boolean(),
       publishedAt: v.optional(v.number()),
@@ -92,9 +96,26 @@ export const get = query({
     const post = await ctx.db.get(args.id);
     if (!post || post.organizationId !== org._id) return null;
     return {
-      _id: post._id, title: post.title, slug: post.slug, slugFixed: addressFixed(post), content: post.content,
+      _id: post._id, title: post.title, slug: post.slug, slugFixed: addressFixed(post), slugMade: post.slugMade === true, content: post.content,
       isPublished: post.isPublished, publishedAt: post.publishedAt, savedAt: savedAtOf(post),
     };
+  },
+});
+
+/** Whether another post of this workspace has this title, as a save would keep it. A quiet note, never a refusal. */
+export const titleUsed = query({
+  args: { title: v.string(), except: v.optional(v.id("blogPosts")) },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx, "admin");
+    const title = tidyTitle(args.title);
+    // Nothing, or longer than a save keeps: no post can have it.
+    if (!title || title.length > TITLE_MAX) return false;
+    const same = await ctx.db
+      .query("blogPosts")
+      .withIndex("by_organizationId_and_title", (q) => q.eq("organizationId", org._id).eq("title", title))
+      .take(2);
+    return same.some((post) => post._id !== args.except);
   },
 });
 
@@ -199,17 +220,23 @@ async function typedSlug(ctx: MutationCtx, organizationId: Id<"organizations">, 
 /** Numbers tried after a taken address before the time is used instead. */
 const SLUG_NUMBERS = 20;
 
-/** A free address made from the title: "market-update", then "market-update-2" and so on. */
-async function slugFromTitle(ctx: MutationCtx, organizationId: Id<"organizations">, title: string): Promise<string> {
+/**
+ * A free address made from the title: "market-update", then "market-update-2" and so on. `own`: the post it is for,
+ * whose own address counts as free.
+ */
+async function slugFromTitle(ctx: MutationCtx, organizationId: Id<"organizations">, title: string, own?: Id<"blogPosts">): Promise<string> {
   const base = slugFrom(title) || "post";
-  if (!(await slugTaken(ctx, organizationId, base))) return base;
+  if (!(await slugTaken(ctx, organizationId, base, own))) return base;
   const ended = (end: string) => `${slugFrom(title, SLUG_MAX - end.length - 1) || "post"}-${end}`;
   for (let number = 2; number <= SLUG_NUMBERS; number++) {
     const slug = ended(String(number));
-    if (!(await slugTaken(ctx, organizationId, slug))) return slug;
+    if (!(await slugTaken(ctx, organizationId, slug, own))) return slug;
   }
-  return await typedSlug(ctx, organizationId, ended(Date.now().toString(36)));
+  return await typedSlug(ctx, organizationId, ended(Date.now().toString(36)), own);
 }
+
+/** Never marked ready: nobody can have linked to it, and its address is still the one it started with or was given. */
+const neverReady = (post: Doc<"blogPosts">) => !post.isPublished && post.publishedAt === undefined;
 
 /**
  * The workspace and a post of its own to change. The blog is part of the website, which "Can edit" cannot change
@@ -234,13 +261,15 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx, "admin");
     const { title, content } = checkPost({ title: args.title, content: args.content, published: args.isPublished });
-    const slug = args.slug?.trim() ? await typedSlug(ctx, org._id, args.slug) : await slugFromTitle(ctx, org._id, title);
+    const made = !args.slug?.trim();
+    const slug = made ? await slugFromTitle(ctx, org._id, title) : await typedSlug(ctx, org._id, args.slug ?? "");
     if (!(await newPosts.limit(ctx, "blogPostStarted", { key: org._id })).ok) throw new ConvexError(TOO_MANY_POSTS);
     const now = Date.now();
     return await ctx.db.insert("blogPosts", {
       organizationId: org._id,
       title,
       slug,
+      ...(made ? { slugMade: true } : {}),
       content,
       isPublished: args.isPublished,
       publishedAt: args.isPublished ? now : undefined,
@@ -249,7 +278,10 @@ export const create = mutation({
   },
 });
 
-/** Save a post's words. On a published post they are on the website at once. Without an address, or a blank one, it keeps its own. */
+/**
+ * Save a post's words. On a published post they are on the website at once. Without an address it keeps its own. A
+ * post never marked ready gets one from its title for a blank address, and follows a new title until one is typed.
+ */
 export const update = mutation({
   args: { id: v.id("blogPosts"), title: v.string(), content: v.string(), slug: v.optional(v.string()), savedAt: v.number() },
   returns: v.object({ slug: v.string(), savedAt: v.number() }),
@@ -258,13 +290,24 @@ export const update = mutation({
     if (savedAtOf(post) !== args.savedAt) throw new ConvexError(POST_CHANGED);
     const { title, content } = checkPost({ title: args.title, content: args.content, published: post.isPublished });
     let slug = post.slug;
+    // Whether the app made the address: kept on the post, never guessed from how the address looks.
+    let slugMade = post.slugMade;
     const typed = args.slug?.trim();
     if (typed && typed !== post.slug && slugFrom(typed) !== post.slug) {
       if (addressFixed(post)) throw new ConvexError(SLUG_FIXED);
       slug = await typedSlug(ctx, org._id, typed, post._id);
+      slugMade = undefined;
+    } else if (args.slug !== undefined && neverReady(post)) {
+      // Never marked ready only: one that is or has been ready keeps its address here. The box emptied: made from the
+      // title. The box as it was, and an address the app made: it follows a new title.
+      const follows = typed !== undefined && typed !== "" && title !== post.title && post.slugMade === true;
+      if (!typed || follows) {
+        slug = await slugFromTitle(ctx, org._id, title, post._id);
+        slugMade = true;
+      }
     }
     const updatedAt = nextSave(post);
-    await ctx.db.patch(post._id, { title, content, slug, updatedAt });
+    await ctx.db.patch(post._id, { title, content, slug, slugMade, updatedAt });
     return { slug, savedAt: updatedAt };
   },
 });

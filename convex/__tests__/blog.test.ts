@@ -247,8 +247,8 @@ describe("a post's address", () => {
     const save = async (slug?: string) => admin.mutation(api.blog.update, { id: two, title: "T", content: "x", slug, savedAt: await savedAt(two) });
     expect(await told(save("my-post"))).toBe(SLUG_TAKEN);
     expect(await told(save("!!"))).toBe(SLUG_EMPTY);
-    // Left blank, it keeps its own.
-    for (const blank of ["", " "]) expect((await save(blank)).slug).toBe("two");
+    // Left blank, a draft never marked ready gets one made from its title (walk 22); left out, it keeps its own.
+    for (const blank of ["", " "]) expect((await save(blank)).slug).toBe("t");
     expect((await save("two")).slug).toBe("two");
     expect((await save()).slug).toBe("two");
     expect((await save("three")).slug).toBe("three");

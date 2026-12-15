@@ -1087,6 +1087,8 @@ export default defineSchema({
     organizationId: v.id("organizations"),
     title: v.string(),
     slug: v.string(),
+    // True when the app made the address from the title (none given, or the box emptied); unset once a person types one.
+    slugMade: v.optional(v.boolean()),
     content: v.string(), // Rich text (HTML)
     featuredImageUrl: v.optional(v.string()),
     isPublished: v.boolean(),
@@ -1096,7 +1098,8 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_and_isPublished_and_publishedAt", ["organizationId", "isPublished", "publishedAt"]) // the public list
-    .index("by_organizationId_slug", ["organizationId", "slug"]),
+    .index("by_organizationId_slug", ["organizationId", "slug"])
+    .index("by_organizationId_and_title", ["organizationId", "title"]), // "You already have a post with this title."
 
   // ─── Tasks ─────────────────────────────────────────────────────────
   tasks: defineTable({

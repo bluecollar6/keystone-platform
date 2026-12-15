@@ -96,7 +96,7 @@ export default function BlogPage() {
       {access === false ? <p className="text-sm text-muted-foreground">{ONLY_ADMINS_WRITE}</p> : null}
       {websiteOn ? null : (
         <p className="text-sm text-muted-foreground">
-          Your website is not on the internet yet. You can write posts now, and the ones marked ready go on it when it opens.
+          Your website is not on the internet yet. Opening it is ours to do, not yours. You can write posts now, and the ones marked ready go on it when it opens.
         </p>
       )}
 

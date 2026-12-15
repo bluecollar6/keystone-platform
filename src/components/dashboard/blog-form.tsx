@@ -45,6 +45,17 @@ const copyOf = (post: SavedPost | null | undefined): Copy =>
 const same = (one: Copy, other: Copy) => one.title === other.title && one.slug === other.slug && one.content === other.content;
 /** Whether a post has nothing in it to read, judged as the server judges it. */
 const noWords = (html: string) => !visible(plainWords(html));
+/** How long after the last keystroke the title is looked for among the other posts. */
+const TYPING_MS = 300;
+/** The title as typed, once the typing has stopped; one with nothing in it at once. */
+function useSettledTitle(typed: string): string {
+  const [settled, setSettled] = useState(typed);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(typed), TYPING_MS);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  return tidyTitle(typed) ? settled : "";
+}
 /** The box around the editor, to tell whether the caret is in it. */
 const TEXT_BOX = "post-text-box";
 const CARD = "rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8";
@@ -142,6 +153,12 @@ export function BlogForm({ post: given, made = false }: { post?: SavedPost | nul
   const [askingSaved, setAskingSaved] = useState(false);
   const titleBox = useRef<HTMLInputElement>(null);
   const tookSaved = useRef(false);
+  // Another post with this title: said quietly under the box, never a refusal.
+  const settledTitle = useSettledTitle(form.title);
+  const settledUsed =
+    useAuthedQuery(api.blog.titleUsed, tidyTitle(settledTitle) ? { title: settledTitle, ...(post ? { except: post._id } : {}) } : "skip") === true;
+  // Only about the title in the box: once typing goes on past it, the answer is for a title no longer there.
+  const titleUsed = settledUsed && tidyTitle(form.title) === tidyTitle(settledTitle);
 
   // Saved, with nothing typed since: on to the post's own page. Nothing can be typed while that loads.
   const leaving = madeId !== null && !changed && doing === null && !gone;
@@ -277,7 +294,7 @@ export function BlogForm({ post: given, made = false }: { post?: SavedPost | nul
         </div>
         {made && post && !post.isPublished && !changed && !problem ? (
           <p role="status" className="mt-3 rounded-lg bg-success-container px-4 py-3 text-sm text-success">
-            Saved as a draft. Only people in your workspace can see it.
+            Saved as a draft. Only you and your team can see it.
           </p>
         ) : null}
       </div>
@@ -313,11 +330,23 @@ export function BlogForm({ post: given, made = false }: { post?: SavedPost | nul
             value={form.title}
             onChange={(event) => set("title")(event.target.value)}
             aria-invalid={problem?.at === "title" ? true : undefined}
-            aria-describedby={problem?.at === "title" ? "post-title-example post-title-problem" : "post-title-example"}
+            aria-describedby={[
+              "post-title-example",
+              ...(titleUsed ? ["post-title-same"] : []),
+              ...(problem?.at === "title" ? ["post-title-problem"] : []),
+            ].join(" ")}
           />
           <p id="post-title-example" className="text-xs text-muted-foreground">
             For example: What homes sold for in March.
           </p>
+          {/* Its line is kept when nothing is said, so the boxes below never move as the title is typed. */}
+          <div data-title-note className="min-h-4">
+            {titleUsed ? (
+              <p id="post-title-same" className="text-xs text-muted-foreground">
+                You already have a post with this title.
+              </p>
+            ) : null}
+          </div>
           {problemLine("title")}
         </div>
         <div className="space-y-1.5">
@@ -366,9 +395,14 @@ export function BlogForm({ post: given, made = false }: { post?: SavedPost | nul
               aria-describedby="post-address-help"
             />
             <p id="post-address-help" className="text-xs text-muted-foreground">
+              {/* Empty: one never marked ready gets an address made from its title; one that has been keeps its own (convex/blog.ts update). */}
               {post
-                ? `The last part of the post's web address. It is saved as /blog/${post.slug}.`
-                : "The last part of the post's web address, for example march-home-sales. Leave it empty to have it made from the title."}
+                ? `The last part of the post's web address. It is saved as /blog/${post.slug}. ${
+                    !post.isPublished && post.publishedAt === undefined
+                      ? `${post.slugMade ? "It follows the title until you type your own. " : ""}Leave it empty to have it made from the title.`
+                      : "Leave it empty to keep it."
+                  }`
+                :"The last part of the post's web address, for example march-home-sales. Leave it empty to have it made from the title."}
             </p>
           </div>
         )}
