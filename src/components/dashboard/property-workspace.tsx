@@ -16,7 +16,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
-import { usePhotoUpload } from "@/hooks/use-photo-upload";
+import { usePhotoUpload, useUploadProgress } from "@/hooks/use-photo-upload";
 import { VideoSection } from "@/components/dashboard/property-video";
 import { FlyerEditor } from "@/components/dashboard/property-flyer-editor";
 import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
@@ -932,9 +932,12 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
   const removePhoto = useMutation(api.properties.removePhoto);
   const reorderPhotos = useMutation(api.properties.reorderPhotos);
   const input = useRef<HTMLInputElement>(null);
-  const [progress, setProgress] = useState<string | null>(null);
+  // Kept by the upload itself, so it is still known after this page is left and opened again mid-upload.
+  const progress = useUploadProgress(property._id);
   const [busy, setBusy] = useState(false);
   const room = MAX_PHOTOS_PER_PROPERTY - photos.length;
+  // Photos come in five at a time while an upload runs, so moving or removing one then would act on a list about to change.
+  const held = busy || progress !== null;
   const readPhoto = useAction(api.propertyAssistantActions.readPhoto);
   const [reading, setReading] = useState<string | null>(null);
   const unread = photos.filter((photo) => !photo.reading);
@@ -965,8 +968,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
   }
 
   async function upload(files: File[]) {
-    const result = await uploadPhotos(property._id, files, room, setProgress);
-    setProgress(null);
+    const result = await uploadPhotos(property._id, files, room, () => {});
     if (input.current) input.current.value = "";
     if (result.added > 0) toast.success(`${result.added} ${result.added === 1 ? "photo" : "photos"} added.`);
     for (const problem of result.problems) toast.error(problem);
@@ -1052,6 +1054,11 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
           {photos.length > 0 ? <ReplaceAllPhotos data={data} disabled={progress !== null || reading !== null || busy} /> : null}
         </div>
       ) : null}
+      {canEdit && progress !== null && photos.length > 0 ? (
+        <p role="status" className="mt-2 text-sm text-muted-foreground">
+          Moving and removing photos waits until the upload finishes.
+        </p>
+      ) : null}
 
       {photos.length > 0 ? (
         <div className="mt-6 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
@@ -1097,7 +1104,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
           {photos.map((photo, index) => (
             <li
               key={photo._id}
-              draggable={canEdit && !busy && photos.length > 1}
+              draggable={canEdit && !held && photos.length > 1}
               onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = "move";
                 setDragging(index);
@@ -1141,7 +1148,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
                       variant="ghost"
                       size="icon-sm"
                       aria-label={`Move photo ${index + 1} earlier`}
-                      disabled={busy || index === 0}
+                      disabled={held || index === 0}
                       onClick={() => move(index, -1)}
                     >
                       <ArrowLeft aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
@@ -1151,7 +1158,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
                       variant="ghost"
                       size="icon-sm"
                       aria-label={`Move photo ${index + 1} later`}
-                      disabled={busy || index === photos.length - 1}
+                      disabled={held || index === photos.length - 1}
                       onClick={() => move(index, 1)}
                     >
                       <ArrowRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
@@ -1161,7 +1168,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
                       variant="ghost"
                       size="icon-sm"
                       aria-label={`Remove photo ${index + 1}`}
-                      disabled={busy}
+                      disabled={held}
                       onClick={() => remove(photo)}
                     >
                       <Trash2 aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
