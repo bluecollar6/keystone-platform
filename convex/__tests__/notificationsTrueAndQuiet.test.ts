@@ -38,7 +38,7 @@ describe("campaign notices say campaign, as the screens do", () => {
     await t.mutation(internal.dripProcessor.recordFailedSend, { enrollmentId, step: 0, kind: "refused" });
     const messages = await t.run(async (ctx) => (await ctx.db.query("alerts").collect()).map((a) => a.message));
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatch(/^The follow-up email to Cy Reyes could not be sent after 3 tries because .*, so "New buyers" has stopped for them\./);
+    expect(messages[0]).toMatch(/^The follow-up email to Cy Reyes could not be sent after 3 tries because .*, so they are paused in "New buyers"\./);
     expect(EMAIL_NOT_SET_UP_ALERT).toMatch(/^Follow-up emails are waiting because /);
     for (const message of [...messages, EMAIL_NOT_SET_UP_ALERT]) expect(message).not.toMatch(/drip/i);
   });

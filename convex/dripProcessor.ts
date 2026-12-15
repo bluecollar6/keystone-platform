@@ -640,12 +640,15 @@ export const recordFailedSend = internalMutation({
     const campaign = await ctx.db.get(enrollment.campaignId);
     const who = contact?.primaryName ?? "a contact";
     const which = campaign ? `"${campaign.name}"` : "their campaign";
+    // Only a refusal gets here, and the address is its likely cause. In the campaign screen's words ("Paused", "Resume"),
+    // with a button to Campaigns, where they are resumed, as well as to the contact.
     await ctx.db.insert("alerts", {
       organizationId: enrollment.organizationId,
       contactId: enrollment.contactId,
       type: "system",
-      message: `The follow-up email to ${who} could not be sent after ${MAX_DRIP_SEND_ATTEMPTS} tries because ${NOT_SENT_BECAUSE[args.kind]}, so ${which} has stopped for them. Check the email address on their contact page.`,
+      message: `The follow-up email to ${who} could not be sent after ${MAX_DRIP_SEND_ATTEMPTS} tries because ${NOT_SENT_BECAUSE[args.kind]}, so they are paused in ${which}. Check the email address on their contact page, then open the campaign and press Resume beside their name.`,
       isRead: false,
+      place: "campaigns",
       createdAt: Date.now(),
     });
     return { outcome: "paused" };

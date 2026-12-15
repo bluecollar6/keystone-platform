@@ -226,7 +226,9 @@ export default function AlertsPage() {
                         <Link
                           href={place.href}
                           onClick={() => {
-                            if (access && !alert.isRead) markAsRead({ id: alert._id }).catch(() => undefined);
+                            // One that goes out of sight once its cause is fixed stays unread: if the cause comes back,
+                            // so does the notice, unread and counted.
+                            if (access && !alert.isRead && !alert.kind) markAsRead({ id: alert._id }).catch(() => undefined);
                           }}
                           className="mt-2 inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-primary hover:underline"
                         >
