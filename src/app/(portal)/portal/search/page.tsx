@@ -183,6 +183,7 @@ export default function SearchPage() {
               <div className="flex gap-2">
                 <Input
                   type="number"
+                  aria-label="Lowest price"
                   placeholder="Min"
                   value={minPrice}
                   onChange={(e) => setMinPrice(e.target.value)}
@@ -191,6 +192,7 @@ export default function SearchPage() {
                 <span className="self-center text-sm text-muted-foreground">-</span>
                 <Input
                   type="number"
+                  aria-label="Highest price"
                   placeholder="Max"
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(e.target.value)}
@@ -201,9 +203,9 @@ export default function SearchPage() {
 
             {/* Bedrooms */}
             <div className="mb-4">
-              <Label className="mb-1.5">Bedrooms</Label>
+              <Label htmlFor="search-beds" className="mb-1.5">Bedrooms</Label>
               <Select value={minBeds} onValueChange={(v) => v !== null && setMinBeds(v)}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="search-beds" className="w-full">
                   <SelectValue placeholder="Any" />
                 </SelectTrigger>
                 <SelectContent>
@@ -219,9 +221,9 @@ export default function SearchPage() {
 
             {/* Bathrooms */}
             <div className="mb-4">
-              <Label className="mb-1.5">Bathrooms</Label>
+              <Label htmlFor="search-baths" className="mb-1.5">Bathrooms</Label>
               <Select value={minBaths} onValueChange={(v) => v !== null && setMinBaths(v)}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="search-baths" className="w-full">
                   <SelectValue placeholder="Any" />
                 </SelectTrigger>
                 <SelectContent>
@@ -240,6 +242,7 @@ export default function SearchPage() {
               <div className="flex gap-2">
                 <Input
                   type="number"
+                  aria-label="Smallest, in square feet"
                   placeholder="Min"
                   value={minSqft}
                   onChange={(e) => setMinSqft(e.target.value)}
@@ -248,6 +251,7 @@ export default function SearchPage() {
                 <span className="self-center text-sm text-muted-foreground">-</span>
                 <Input
                   type="number"
+                  aria-label="Largest, in square feet"
                   placeholder="Max"
                   value={maxSqft}
                   onChange={(e) => setMaxSqft(e.target.value)}
@@ -275,8 +279,9 @@ export default function SearchPage() {
 
             {/* Keywords */}
             <div className="mb-4">
-              <Label className="mb-1.5">Keywords</Label>
+              <Label htmlFor="search-keywords" className="mb-1.5">Keywords</Label>
               <Input
+                id="search-keywords"
                 type="text"
                 placeholder="Search description..."
                 value={keywords}
@@ -319,7 +324,7 @@ export default function SearchPage() {
               </p>
             </div>
             <Select value={sort} onValueChange={(v) => { if (v === null) return; setSort(v); setPage(0); }}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Sort by">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

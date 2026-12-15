@@ -73,8 +73,9 @@ export default function RegisterPage() {
           />
 
           <div>
-            <Label className="mb-1.5">Full Name</Label>
+            <Label htmlFor="register-name" className="mb-1.5">Full Name</Label>
             <Input
+       id="register-name"
        type="text"
        required
        value={name}
@@ -85,8 +86,9 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <Label className="mb-1.5">Email</Label>
+            <Label htmlFor="register-email" className="mb-1.5">Email</Label>
             <Input
+       id="register-email"
        type="email"
        required
        value={email}
@@ -97,8 +99,9 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <Label className="mb-1.5">Phone (optional)</Label>
+            <Label htmlFor="register-phone" className="mb-1.5">Phone (optional)</Label>
             <Input
+       id="register-phone"
        type="tel"
        value={phone}
        onChange={(e) => setPhone(e.target.value)}

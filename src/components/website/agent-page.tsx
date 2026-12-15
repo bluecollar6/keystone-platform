@@ -54,10 +54,13 @@ function Home({ home, textColor }: { home: WebsiteHome; textColor: string }) {
 /**
  * The agent's one-page website. It sizes itself by its own width, so it looks the same in the settings' preview as on
  * a phone. `noBrokerage`: what stands where the brokerage's name goes while it is missing (the preview says so).
- * `live`: the phone number and the email can be pressed (in the preview they are only words).
+ * `live`: the phone number and the email can be pressed (in the preview they are only words), and the agent's name is
+ * the page's main heading.
  */
 export function AgentPage({ page, noBrokerage, live = false }: { page: WebsitePage; noBrokerage?: ReactNode; live?: boolean }) {
   const { agent, bio, quotes, homes } = page;
+  // The page's main heading when it is the page; in the preview it sits under the settings page's own.
+  const Name = live ? "h1" : "h2";
   const textColor = readableOnWhite(agent.accentColor);
   const ink = inkOn(agent.accentColor);
   const contact = (text: string, href: string) =>
@@ -77,7 +80,7 @@ export function AgentPage({ page, noBrokerage, live = false }: { page: WebsitePa
             <img src={agent.photoUrl} alt={agent.name ?? ""} className="h-28 w-28 shrink-0 rounded-full object-cover" />
           ) : null}
           <div className="min-w-0 space-y-2">
-            {agent.name ? <h2 className="break-words font-display text-3xl font-normal">{agent.name}</h2> : null}
+            {agent.name ? <Name className="break-words font-display text-3xl font-normal">{agent.name}</Name> : null}
             {agent.title ? <p className="break-words text-sm">{agent.title}</p> : null}
             {/* Florida: the brokerage's name stands right beside the way to reach the agent. */}
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">

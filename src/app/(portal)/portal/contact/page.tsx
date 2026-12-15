@@ -115,10 +115,11 @@ export default function PortalContactPage() {
       {/* While it is being sent nothing on it can change: what is seen here is what was sent, above all what was agreed to. */}
       <form onSubmit={handleSubmit} className="mt-10 space-y-5 rounded-xl bg-card p-6 shadow-soft ring-1 ring-foreground/[0.07] sm:p-8">
         <div>
-          <Label className="mb-1.5">
+          <Label htmlFor="contact-name" className="mb-1.5">
             Name <span className="text-destructive">*</span>
           </Label>
           <Input
+      id="contact-name"
       type="text"
       value={name}
       readOnly={submitting}
@@ -129,10 +130,11 @@ export default function PortalContactPage() {
         </div>
 
         <div>
-          <Label className="mb-1.5">
+          <Label htmlFor="contact-email" className="mb-1.5">
             Email <span className="text-destructive">*</span>
           </Label>
           <Input
+      id="contact-email"
       type="email"
       value={email}
       readOnly={submitting}
@@ -143,8 +145,9 @@ export default function PortalContactPage() {
         </div>
 
         <div>
-          <Label className="mb-1.5">Phone</Label>
+          <Label htmlFor="contact-phone" className="mb-1.5">Phone</Label>
           <Input
+      id="contact-phone"
       type="tel"
       value={phone}
       readOnly={submitting}
@@ -158,8 +161,9 @@ export default function PortalContactPage() {
         )}
 
         <div>
-          <Label className="mb-1.5">Message</Label>
+          <Label htmlFor="contact-message" className="mb-1.5">Message</Label>
           <Textarea
+            id="contact-message"
             value={message}
             readOnly={submitting}
             onChange={(e) => setMessage(e.target.value)}
