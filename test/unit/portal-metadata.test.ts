@@ -66,6 +66,8 @@ const page = async (path: string, params?: Record<string, string>) => {
   };
   return layout.generateMetadata ? layout.generateMetadata({ params: Promise.resolve(params ?? {}) }) : (layout.metadata as Metadata);
 };
+/** The title as the tab shows it: whole, never filled into a template. */
+const named = (metadata: Metadata) => (metadata.title as { absolute: string }).absolute;
 const indexed = (metadata: Metadata) => (metadata.robots as { index?: boolean } | undefined)?.index;
 const words = (metadata: Metadata) => JSON.stringify(metadata);
 
@@ -75,7 +77,7 @@ describe("the whole site", () => {
       state.host = host;
       vi.resetModules();
       const metadata = await site();
-      expect(metadata.title).toEqual({ default: "Sam Lee Homes", template: "%s · Sam Lee Homes" });
+      expect(metadata.title).toEqual({ absolute: "Sam Lee Homes" });
       expect(metadata.description).toBe("Homes on the Gulf coast, found with care.");
       expect(indexed(metadata)).toBe(true);
     }
@@ -89,7 +91,7 @@ describe("the whole site", () => {
   it("an unknown or closed workspace gets the platform's name, no sales line, and is never indexed", async () => {
     state.host = "nobody.realplatform.com";
     const metadata = await site();
-    expect(metadata.title).toBe(PLATFORM_NAME);
+    expect(metadata.title).toEqual({ absolute: PLATFORM_NAME });
     expect(metadata.description).toBeNull();
     expect(metadata.robots).toEqual({ index: false, follow: false });
     expect(state.asked.map(([name]) => name)).not.toContain("portalData:getWebsiteSettings");
@@ -119,7 +121,7 @@ describe("each page", () => {
     ["blog", "Blog"],
   ])("%s is named for what it is", async (path, title) => {
     const metadata = await page(path);
-    expect(metadata.title).toBe(title);
+    expect(named(metadata)).toBe(`${title} · Sam Lee Homes`);
     expect(metadata.robots).toBeUndefined();
   });
 
@@ -127,38 +129,114 @@ describe("each page", () => {
     expect((await page("contact")).description).toBe("Send Sam Lee Homes a message.");
   });
 
-  it.each([["account"], ["register"]])("%s is never indexed", async (path) => {
+  it.each([["account"], ["register"], ["open-house/[code]"]])("%s is never indexed", async (path) => {
     expect((await page(path)).robots).toEqual({ index: false, follow: false });
   });
 
   it("a blog post is named by its title; a draft, a missing post, or another workspace's is 'not found' and never indexed", async () => {
-    expect((await page("blog/[slug]", { slug: "five-things" })).title).toBe("Five things to know before you list");
+    expect(named(await page("blog/[slug]", { slug: "five-things" }))).toBe("Five things to know before you list · Sam Lee Homes");
     const missing = await page("blog/[slug]", { slug: "my-draft" });
-    expect(missing.title).toBe("Post not found");
+    expect(named(missing)).toBe("Post not found · Sam Lee Homes");
     expect(missing.robots).toEqual({ index: false, follow: false });
     expect(state.asked).toContainEqual(["blog:getBySlug", { organizationId: "org_sam", slug: "my-draft" }]);
   });
 
   it("a listing is named by its address with what the page shows; one not shown is 'not found' and never indexed", async () => {
     const listing = await page("listings/[id]", { id: "l1" });
-    expect(listing.title).toBe("12 Palm Way, Naples");
+    expect(named(listing)).toBe("12 Palm Way, Naples · Sam Lee Homes");
     expect(listing.description).toBe("$650,000 · 3 beds · 2 baths · 12 Palm Way, Naples, FL 34102");
     expect(listing.robots).toBeUndefined();
     serve({ "listings:portalGet": () => { throw new Error("ArgumentValidationError"); } });
     const odd = await page("listings/[id]", { id: "not-an-id" });
-    expect(odd.title).toBe("Listing not found");
+    expect(named(odd)).toBe("Listing not found · Sam Lee Homes");
     expect(odd.robots).toEqual({ index: false, follow: false });
     serve();
-    expect((await page("listings/[id]", { id: "theirs" })).title).toBe("Listing not found");
+    expect(named(await page("listings/[id]", { id: "theirs" }))).toBe("Listing not found · Sam Lee Homes");
     // The workspace is the one at this address, never one named in the link.
     expect(state.asked.filter(([name]) => name === "listings:portalGet").every(([, args]) => (args as { organizationId: string }).organizationId === "org_sam")).toBe(true);
   });
 
   it("on an unknown site, a post or listing is not looked up at all", async () => {
     state.host = "nobody.realplatform.com";
-    expect((await page("listings/[id]", { id: "l1" })).title).toBe("Listing not found");
-    expect((await page("blog/[slug]", { slug: "five-things" })).title).toBe("Post not found");
+    expect(named(await page("listings/[id]", { id: "l1" }))).toBe("Listing not found");
+    expect(named(await page("blog/[slug]", { slug: "five-things" }))).toBe("Post not found");
     expect(state.asked.map(([name]) => name)).not.toContain("listings:portalGet");
     expect(state.asked.map(([name]) => name)).not.toContain("blog:getBySlug");
+  });
+});
+
+describe("what the reviewer asked for", () => {
+  it("a '$$' in a post's title and a '%s' in the agent's name come out exactly as written", async () => {
+    serve({
+      "subdomains:getBySubdomain": () => ({ _id: "org_sam", name: "100%s Homes $& Co" }),
+      "blog:getBySlug": () => ({ ...POST, title: "Save $$ on closing $& more %s" }),
+    });
+    expect(named(await page("blog/[slug]", { slug: "five-things" }))).toBe("Save $$ on closing $& more %s · 100%s Homes $& Co");
+    expect((await site()).title).toEqual({ absolute: "100%s Homes $& Co" });
+  });
+
+  it("a listing with only some details says what it has: no address is 'Listing'; the price is rounded as its page shows it", async () => {
+    const as = async (listing: Record<string, unknown>) => {
+      serve({ "listings:portalGet": () => ({ _id: "l1", mlsStatus: "active", ...listing }) });
+      return page("listings/[id]", { id: "l1" });
+    };
+    const bare = await as({ address: "" });
+    expect(named(bare)).toBe("Listing · Sam Lee Homes");
+    expect(bare.description).toBeUndefined();
+    const partial = await as({ address: "12 Palm Way", zip: "34102", price: 1234567.5, baths: 2.5 });
+    expect(named(partial)).toBe("12 Palm Way · Sam Lee Homes");
+    expect(partial.description).toBe("$1,234,568 · 2.5 baths · 12 Palm Way, 34102");
+    const one = await as({ address: "12 Palm Way", city: "Naples", beds: 1, baths: 1 });
+    expect(one.description).toBe("1 bed · 1 bath · 12 Palm Way, Naples");
+  });
+
+  it("the agent's own line, when long, is cut near 160 characters at a word", async () => {
+    const long = "We help families across the Gulf coast find homes they love, with honest advice, careful pricing and calm negotiation from the first call to the last signature at closing.";
+    serve({ "portalData:getWebsiteSettings": () => ({ ...SETTINGS, heroSubheadline: long }) });
+    const description = (await site()).description as string;
+    expect(description.length).toBeLessThanOrEqual(161);
+    expect(description.endsWith("…")).toBe(true);
+    expect(long.startsWith(description.slice(0, -1))).toBe(true);
+    expect(long[description.length - 1]).toBe(" ");
+  });
+
+  it("a preview or staging build on Vercel is never indexed; production on Vercel, or production elsewhere, is", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    expect(indexed(await site())).toBe(false);
+    vi.resetModules();
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(indexed(await site())).toBe(true);
+    vi.resetModules();
+    delete process.env.VERCEL_ENV;
+    expect(indexed(await site())).toBe(true);
+  });
+});
+
+describe("how the site is found (as before #21, pinned)", () => {
+  const lookup = async () => {
+    vi.resetModules();
+    state.asked = [];
+    const { siteForRequest } = await import("@/lib/portal-site");
+    const { org } = await siteForRequest();
+    return { org: org?._id ?? null, asked: state.asked };
+  };
+  it.each([
+    ["sam.realplatform.com", "production", undefined, "org_sam", [["subdomains:getBySubdomain", { subdomain: "sam" }]]],
+    ["SAM.RealPlatform.com:3000", "production", undefined, "org_sam", [["subdomains:getBySubdomain", { subdomain: "sam" }]]],
+    ["www.samlee.test", "production", undefined, "org_sam", [["subdomains:getByCustomDomain", { domain: "www.samlee.test" }]]],
+    ["nobody.realplatform.com", "production", undefined, null, [["subdomains:getBySubdomain", { subdomain: "nobody" }]]],
+    ["localhost:3000", "development", "sam", "org_sam", [["subdomains:getBySubdomain", { subdomain: "sam" }]]],
+    ["localhost:3000", "production", "sam", null, [["subdomains:getByCustomDomain", { domain: "localhost" }]]],
+    ["nobody.realplatform.com", "development", "sam", null, [["subdomains:getBySubdomain", { subdomain: "nobody" }]]],
+  ])("%s (%s, preview %s) finds %s by asking exactly that", async (host, env, preview, org, asked) => {
+    state.host = host;
+    vi.stubEnv("NODE_ENV", env);
+    if (preview) vi.stubEnv("PORTAL_PREVIEW_SUBDOMAIN", preview);
+    expect(await lookup()).toEqual({ org, asked });
+  });
+
+  it("with no backend address set, asks nothing and finds nothing", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "");
+    expect(await lookup()).toEqual({ org: null, asked: [] });
   });
 });

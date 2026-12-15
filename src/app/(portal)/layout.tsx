@@ -6,19 +6,20 @@ import { ConvexClientProvider } from "@/components/providers/convex-client-provi
 import Link from "next/link";
 import { PLATFORM_NAME } from "@/lib/constants";
 import { Brand } from "@/components/shared/brand";
-import { NOT_INDEXED, siteForRequest } from "@/lib/portal-site";
+import { NOT_INDEXED, shortDescription, siteForRequest } from "@/lib/portal-site";
 
 /**
- * What a browser tab and a search engine are told: the agent's name (each page's own name goes before it) and the
- * agent's own line from the home page. Never the platform's sales line, and nothing indexed but a real, live site.
+ * What a browser tab and a search engine are told: the agent's name (each page puts its own name before it, whole:
+ * pageMetadata) and the agent's own line from the home page. Never the platform's sales line, and nothing indexed but
+ * a real, live site.
  */
 export async function generateMetadata(): Promise<Metadata> {
   const { org, indexable } = await siteForRequest();
-  if (!org) return { title: PLATFORM_NAME, description: null, robots: NOT_INDEXED };
+  if (!org) return { title: { absolute: PLATFORM_NAME }, description: null, robots: NOT_INDEXED };
   const settings = await fetchQuery(api.portalData.getWebsiteSettings, { organizationId: org._id }).catch(() => null);
   return {
-    title: { default: org.name, template: `%s · ${org.name}` },
-    description: settings?.heroSubheadline?.trim() || `Homes for sale and how to reach ${org.name}.`,
+    title: { absolute: org.name },
+    description: shortDescription(settings?.heroSubheadline?.trim() || `Homes for sale and how to reach ${org.name}.`),
     robots: indexable ? { index: true, follow: true } : NOT_INDEXED,
   };
 }

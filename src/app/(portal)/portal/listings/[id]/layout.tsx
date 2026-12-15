@@ -5,6 +5,8 @@ import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { pageMetadata, siteForRequest } from "@/lib/portal-site";
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+/** As the listing's page shows it: whole dollars. */
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
 /**
  * A listing by its address, with what its page shows (price, beds, baths, the full address). Only one this site's own
@@ -17,16 +19,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
     : null;
   if (!listing) return pageMetadata("Listing not found", { hidden: true });
   const place = [listing.address, listing.city].filter(Boolean).join(", ");
-  const whole = [place, [listing.state, listing.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  const where = [place, [listing.state, listing.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const description = [
-    typeof listing.price === "number" ? `$${listing.price.toLocaleString("en-US")}` : null,
+    typeof listing.price === "number" ? dollars.format(listing.price) : null,
     typeof listing.beds === "number" ? plural(listing.beds, "bed") : null,
     typeof listing.baths === "number" ? plural(listing.baths, "bath") : null,
-    whole,
+    where,
   ]
     .filter(Boolean)
     .join(" · ");
-  return pageMetadata(place, { description });
+  return pageMetadata(place || "Listing", { description: description || undefined });
 }
 
 export default function Layout({ children }: { children: ReactNode }) {
