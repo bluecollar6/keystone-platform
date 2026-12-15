@@ -1,27 +1,34 @@
-import { headers } from "next/headers";
+import type { Metadata } from "next";
 import { fetchQuery } from "convex/nextjs";
 import { api } from "../../../convex/_generated/api";
 import { PortalTenantProvider } from "@/components/providers/portal-tenant-provider";
 import { ConvexClientProvider } from "@/components/providers/convex-client-provider";
 import Link from "next/link";
-import { PLATFORM_DOMAIN, PLATFORM_NAME } from "@/lib/constants";
+import { PLATFORM_NAME } from "@/lib/constants";
 import { Brand } from "@/components/shared/brand";
+import { NOT_INDEXED, siteForRequest } from "@/lib/portal-site";
+
+/**
+ * What a browser tab and a search engine are told: the agent's name (each page's own name goes before it) and the
+ * agent's own line from the home page. Never the platform's sales line, and nothing indexed but a real, live site.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const { org, indexable } = await siteForRequest();
+  if (!org) return { title: PLATFORM_NAME, description: null, robots: NOT_INDEXED };
+  const settings = await fetchQuery(api.portalData.getWebsiteSettings, { organizationId: org._id }).catch(() => null);
+  return {
+    title: { default: org.name, template: `%s · ${org.name}` },
+    description: settings?.heroSubheadline?.trim() || `Homes for sale and how to reach ${org.name}.`,
+    robots: indexable ? { index: true, follow: true } : NOT_INDEXED,
+  };
+}
 
 export default async function PortalLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const hostname = (await headers()).get("host")?.split(":")[0].toLowerCase() ?? "";
-  const platform = process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? PLATFORM_DOMAIN;
-  const subdomain = hostname.endsWith(`.${platform}`) ? hostname.slice(0, -(platform.length + 1)) : null;
-  const previewSubdomain = process.env.NODE_ENV !== "production" ? process.env.PORTAL_PREVIEW_SUBDOMAIN : undefined;
-  let org = null;
-  if (process.env.NEXT_PUBLIC_CONVEX_URL) {
-    const tenant = subdomain || previewSubdomain;
-    org = tenant ? await fetchQuery(api.subdomains.getBySubdomain, { subdomain: tenant })
-      : await fetchQuery(api.subdomains.getByCustomDomain, { domain: hostname });
-  }
+  const { org } = await siteForRequest();
   return (
     <ConvexClientProvider>
       <PortalTenantProvider organizationId={org?._id ?? null}>
