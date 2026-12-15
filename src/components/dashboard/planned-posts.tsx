@@ -30,7 +30,7 @@ type Planned = FunctionReturnType<typeof api.social.planned>;
 type Post = Planned["toPost"][number];
 
 /** The day it is planned for, on this device's calendar for one that only has a time. */
-const dayOf = (post: Post) => post.day ?? (post.at === null ? null : localToday(new Date(post.at)));
+export const dayOf = (post: Post) => post.day ?? (post.at === null ? null : localToday(new Date(post.at)));
 
 /** The day somebody said they posted it; for one from before days were kept, the day of its time. */
 const postedDay = (post: Post) => post.posted?.day ?? (post.posted?.at ? localToday(new Date(post.posted.at)) : null);

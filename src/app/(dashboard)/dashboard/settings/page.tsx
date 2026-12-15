@@ -61,7 +61,7 @@ const SETTINGS_SECTIONS = [
     icon: MessageSquare,
   },
   {
-    title: "Integrations",
+    title: "Connections",
     description: "What works with other programs today, and what does not yet.",
     href: "/dashboard/settings/integrations",
     icon: Plug,

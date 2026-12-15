@@ -14,7 +14,7 @@ const SETTINGS_TABS = [
   { href: "/dashboard/settings/domain", label: "Domain" },
   { href: "/dashboard/settings/website", label: "Website" },
   { href: "/dashboard/settings/texting", label: "Texting" },
-  { href: "/dashboard/settings/integrations", label: "Integrations" },
+  { href: "/dashboard/settings/integrations", label: "Connections" },
 ].filter((tab) => isFeatureRouteAvailable(tab.href));
 
 export function SettingsNav() {

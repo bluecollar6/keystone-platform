@@ -55,7 +55,7 @@ export default function IntegrationsPage() {
   const access = useEditAccess();
   return (
     <div className="max-w-3xl">
-      <h1 className="text-xl">Integrations</h1>
+      <h1 className="text-xl">Connections</h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">What works with other programs today, and what does not yet.</p>
 
       <section aria-labelledby="works" className="mt-8">

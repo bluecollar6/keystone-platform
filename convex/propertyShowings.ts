@@ -88,7 +88,7 @@ export const ids = query({
 export const acrossProperties = query({
   args: { toGetBackTo: v.boolean() },
   returns: v.object({
-    showings: v.array(v.object({ _id: v.id("propertyShowings"), propertyId: v.id("properties"), address: v.string(), ...terms })),
+    showings: v.array(v.object({ _id: v.id("propertyShowings"), propertyId: v.id("properties"), address: v.string(), ...terms, updatedAt: v.number() })),
     older: v.boolean(),
   }),
   handler: async (ctx, args) => {
@@ -123,7 +123,7 @@ export const acrossProperties = query({
         older = true;
         break;
       }
-      showings.push({ _id: showing._id, propertyId: house._id, address: house.address, ...cleanShowing(showing) });
+      showings.push({ _id: showing._id, propertyId: house._id, address: house.address, ...cleanShowing(showing), updatedAt: showing.updatedAt });
     }
     return { showings, older };
   },

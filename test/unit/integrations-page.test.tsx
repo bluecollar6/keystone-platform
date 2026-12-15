@@ -19,7 +19,13 @@ beforeEach(() => {
 afterEach(cleanup);
 const part = (name: string) => within(screen.getByRole("region", { name }));
 
-describe("Settings → Integrations", () => {
+describe("Settings → Connections", () => {
+  it("is called Connections: its heading says so, while its address stays …/settings/integrations", () => {
+    render(<IntegrationsPage />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Connections");
+    expect(screen.queryByText("Integrations")).toBeNull();
+  });
+
   it("lists what works, each with a link to a screen that is on", () => {
     render(<IntegrationsPage />);
     const links = part("Works").getAllByRole("link");

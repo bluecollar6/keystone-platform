@@ -11,6 +11,8 @@ vi.mock("@/hooks/use-authed-query", () => ({
     return typeof state.found === "function" ? state.found(args) : state.found;
   },
 }));
+vi.mock("@/hooks/use-edit-access", () => ({ useEditAccess: () => false }));
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
 afterEach(() => {
   cleanup();
   state.found = undefined;

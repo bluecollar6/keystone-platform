@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { TodayFollowUps } from "@/components/dashboard/today-follow-ups";
+import { TodayPlannedPosts } from "@/components/dashboard/today-planned-posts";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
@@ -292,6 +293,7 @@ export function TestWorkspaceHome() {
             .
           </p>
         )}
+        <TodayPlannedPosts />
       </header>
 
       {/* A13: showings and open houses to get back to; shown only when there are some. Just above what is due. */}

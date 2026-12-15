@@ -53,7 +53,7 @@ describe("the showings on every property", () => {
     ]);
     expect(all.showings[3]).toEqual({
       _id: expect.anything(), propertyId: palm, address: "12 Palm Way", date: "2026-12-02", time: "10:30", priceCameUp: false, conditionCameUp: false,
-      followUp: true, showingAgent: "Sam Lee", brokerage: "Gulf Realty", feedback: "Loved it.", interest: "interested",
+      followUp: true, showingAgent: "Sam Lee", brokerage: "Gulf Realty", feedback: "Loved it.", interest: "interested", updatedAt: 1,
     });
     const ticked = await helper.query(api.propertyShowings.acrossProperties, { toGetBackTo: true });
     expect(ticked.showings.map((one) => one.date)).toEqual(["2026-12-06", "2026-12-02"]);
