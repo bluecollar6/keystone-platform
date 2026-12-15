@@ -510,3 +510,28 @@ Weekly seller update (b560c9a); Campaigns (e7d28d5); deal documents (d2f5d47, c0
 | admin | O19; ready 27 |
 
 Outside that file: `TAG_STARTS` (convex/lib/campaignStart.ts) off until O22; the deal date notices and the deal file clean-up are built and not scheduled (O1, O2); the text steps switch does not exist yet (S1).
+
+## 2026-12-14 about 7:30 pm: state of the Ready list (numbers are the 33 above)
+
+On: Deals, the task link, Campaigns, Email templates, and now Blog (walk 22 graded it B). Notifications graded C twice; fixes from walk 22 are saved and a third short walk is planned.
+
+Done since 4:40 pm:
+- 1 people on a deal; 2 Deals walked and on; 5 the document record, slice 1 (status, history the app cannot edit, removed documents, Inspection line, Clear data on the test backend clears the history).
+- 6, 7, 8 Notifications fixes (a notice goes once its cause is fixed, names its screen, one truthful waiting notice; paused-send notice points to Resume; a returning cause stays unread) and Blog fixes (writing box shows formatting for Blog only, link box follows the chosen words, list and address rules). Blog is on. Blog small fixes from walk 22 are with builder-2 (address follows the title, a line for a title already used).
+- 16 A4 "Is this house already listed?" on Add a house (two reviews).
+- 21 agent website page titles and search-engine rules (all pages had none), with its follow-up.
+- 30 Cloudflare retries with a 10 second limit per request; 31 the mail record's priority.
+- Contact tabs fixes (the deals a person was picked onto, the Timeline's true words, who may undo a call) and the Admin nits. Showings: checked clean, one test added.
+
+Parked for the owner (each is in his Decide list): 4 a house under contract offers a deal (plan and 17 tests ready; the house's checklist step would tick itself); 17 C43; 29 the retry helper (only hidden texting changes; a second fault beside it); the unknown website address (canceled customers would get "page not found" too); 27 "Extend a trial" (planned; Billing's ground); the writing box on Email templates and compose; admins undoing others' calls.
+
+H15 looks stale: no impersonate or re-sync is in the admin files.
+
+Left that the bots can do alone:
+- Walks, then switch on: 3 contact tabs (switching on changes the finished contact page: owner), 12 Integrations, 13 Showings, 14 Planned posts, Notifications (third walk).
+- Builds: 18 photos attach as they upload (a day), 19 A10 (plan first), 23 accessibility test of the site templates, 28 refusal words on the hidden screens (a day).
+- 10 the bound on expireTrials was done earlier today.
+
+Not for the bots alone: 11 (Billing), 20, 22, 24, 25, 26, 32, 33.
+
+Walk notes: every walk script opens a new browser session, so "type, leave, come back" must be one script. Never run dripProcessorActions:processDueEnrollments to make notices: it goes over every workspace. Seed with dripProcessor:alertSendingWaits and dripProcessor:recordFailedSend for the one workspace.
