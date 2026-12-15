@@ -184,7 +184,7 @@ export default function SearchPage() {
                 <Input
                   type="number"
                   aria-label="Lowest price"
-                  placeholder="Min"
+                  aria-describedby="search-price-help"
                   value={minPrice}
                   onChange={(e) => setMinPrice(e.target.value)}
                   className="px-2"
@@ -193,12 +193,15 @@ export default function SearchPage() {
                 <Input
                   type="number"
                   aria-label="Highest price"
-                  placeholder="Max"
+                  aria-describedby="search-price-help"
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(e.target.value)}
                   className="px-2"
                 />
               </div>
+              <p id="search-price-help" className="mt-1.5 text-xs text-muted-foreground">
+                Lowest, then highest, in dollars. Leave one empty for no limit.
+              </p>
             </div>
 
             {/* Bedrooms */}
@@ -206,7 +209,7 @@ export default function SearchPage() {
               <Label htmlFor="search-beds" className="mb-1.5">Bedrooms</Label>
               <Select value={minBeds} onValueChange={(v) => v !== null && setMinBeds(v)}>
                 <SelectTrigger id="search-beds" className="w-full">
-                  <SelectValue placeholder="Any" />
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="any">Any</SelectItem>
@@ -224,7 +227,7 @@ export default function SearchPage() {
               <Label htmlFor="search-baths" className="mb-1.5">Bathrooms</Label>
               <Select value={minBaths} onValueChange={(v) => v !== null && setMinBaths(v)}>
                 <SelectTrigger id="search-baths" className="w-full">
-                  <SelectValue placeholder="Any" />
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="any">Any</SelectItem>
@@ -243,7 +246,7 @@ export default function SearchPage() {
                 <Input
                   type="number"
                   aria-label="Smallest, in square feet"
-                  placeholder="Min"
+                  aria-describedby="search-sqft-help"
                   value={minSqft}
                   onChange={(e) => setMinSqft(e.target.value)}
                   className="px-2"
@@ -252,12 +255,15 @@ export default function SearchPage() {
                 <Input
                   type="number"
                   aria-label="Largest, in square feet"
-                  placeholder="Max"
+                  aria-describedby="search-sqft-help"
                   value={maxSqft}
                   onChange={(e) => setMaxSqft(e.target.value)}
                   className="px-2"
                 />
               </div>
+              <p id="search-sqft-help" className="mt-1.5 text-xs text-muted-foreground">
+                Smallest, then largest. Leave one empty for no limit.
+              </p>
             </div>
 
             {/* Property type */}
@@ -283,11 +289,14 @@ export default function SearchPage() {
               <Input
                 id="search-keywords"
                 type="text"
-                placeholder="Search description..."
+                aria-describedby="search-keywords-help"
                 value={keywords}
                 onChange={(e) => setKeywords(e.target.value)}
                 className="px-2"
               />
+              <p id="search-keywords-help" className="mt-1.5 text-xs text-muted-foreground">
+                Words to look for in the home’s description, such as pool or lanai.
+              </p>
             </div>
 
             {/* New construction toggle */}

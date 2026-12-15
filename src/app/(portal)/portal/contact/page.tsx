@@ -168,7 +168,6 @@ export default function PortalContactPage() {
             readOnly={submitting}
             onChange={(e) => setMessage(e.target.value)}
             rows={4}
-            placeholder="How can we help you?"
             className="w-full"
           />
         </div>

@@ -180,7 +180,6 @@ export default function OpenHouseRegistrationPage({
             required
             maxLength={200}
             className="mt-1.5"
-            placeholder="John Smith"
           />
         </div>
 
@@ -197,7 +196,6 @@ export default function OpenHouseRegistrationPage({
             required
             maxLength={254}
             className="mt-1.5"
-            placeholder="john@example.com"
           />
         </div>
 
@@ -214,7 +212,6 @@ export default function OpenHouseRegistrationPage({
             required
             maxLength={20}
             className="mt-1.5"
-            placeholder="(555) 123-4567"
           />
         </div>
 
@@ -224,7 +221,7 @@ export default function OpenHouseRegistrationPage({
           </Label>
           <Select value={buyingTimeline} disabled={submitting} onValueChange={(v) => v !== null && setBuyingTimeline(v)}>
             <SelectTrigger className="mt-1.5 w-full">
-              <SelectValue placeholder="Select..." />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Select...</SelectItem>

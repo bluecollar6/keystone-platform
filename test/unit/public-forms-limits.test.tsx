@@ -164,8 +164,8 @@ describe("portal search", () => {
 
   it("searches once after the typing stops, not on every keystroke", async () => {
     state.answers.push(results(4));
-    const { container } = render(<SearchPage />);
-    const keywords = container.querySelector('input[placeholder="Search description..."]') as HTMLInputElement;
+    render(<SearchPage />);
+    const keywords = screen.getByLabelText("Keywords") as HTMLInputElement;
     for (const value of ["p", "po", "poo", "pool"]) fireEvent.change(keywords, { target: { value } });
     expect(await screen.findByText("4 listings found")).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 600));
@@ -176,9 +176,9 @@ describe("portal search", () => {
   it("at the limit keeps the last results on screen and says why nothing changed", async () => {
     const MESSAGE = "Too many searches just now. Please wait a minute and try again.";
     state.answers.push(results(4), { ok: false, message: MESSAGE });
-    const { container } = render(<SearchPage />);
+    render(<SearchPage />);
     expect(await screen.findByText("4 listings found")).toBeTruthy();
-    const keywords = container.querySelector('input[placeholder="Search description..."]') as HTMLInputElement;
+    const keywords = screen.getByLabelText("Keywords") as HTMLInputElement;
     fireEvent.change(keywords, { target: { value: "dock" } });
     expect(await screen.findByText(MESSAGE)).toBeTruthy();
     expect(screen.getByText("4 listings found")).toBeTruthy();
@@ -189,9 +189,9 @@ describe("portal search answers", () => {
   it("shows the newest search's answer even when an older one arrives after it", async () => {
     let answerFirst: (value: unknown) => void = () => undefined;
     state.answers.push(new Promise((resolve) => (answerFirst = resolve)), { ok: true, results: { listings: [], total: 7, page: 0, pageSize: 20 } });
-    const { container } = render(<SearchPage />);
+    render(<SearchPage />);
     await waitFor(() => expect(state.calls).toHaveLength(1));
-    const keywords = container.querySelector('input[placeholder="Search description..."]') as HTMLInputElement;
+    const keywords = screen.getByLabelText("Keywords") as HTMLInputElement;
     fireEvent.change(keywords, { target: { value: "dock" } });
     expect(await screen.findByText("7 listings found")).toBeTruthy();
     await act(async () => answerFirst({ ok: true, results: { listings: [], total: 3, page: 0, pageSize: 20 } }));

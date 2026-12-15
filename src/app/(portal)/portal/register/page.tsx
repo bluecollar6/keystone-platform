@@ -80,8 +80,6 @@ export default function RegisterPage() {
        required
        value={name}
        onChange={(e) => setName(e.target.value)}
-       
-              placeholder="John Smith"
             />
           </div>
 
@@ -93,8 +91,6 @@ export default function RegisterPage() {
        required
        value={email}
        onChange={(e) => setEmail(e.target.value)}
-       
-              placeholder="john@example.com"
             />
           </div>
 
@@ -105,8 +101,6 @@ export default function RegisterPage() {
        type="tel"
        value={phone}
        onChange={(e) => setPhone(e.target.value)}
-       
-              placeholder="(239) 555-0100"
             />
           </div>
 

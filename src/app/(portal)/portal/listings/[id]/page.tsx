@@ -346,8 +346,11 @@ export default function ListingDetailPage({
                     onChange={(e) => setShowingNotes(e.target.value)}
                     rows={3}
                     className="w-full"
-                    placeholder="Any special requests..."
+                    aria-describedby="showing-notes-help"
                   />
+                  <p id="showing-notes-help" className="mt-1.5 text-xs text-muted-foreground">
+                    Anything the agent should know before the showing.
+                  </p>
                 </div>
                 <div className="flex gap-2">
                   <Button size="sm" onClick={handleRequestShowing}>
