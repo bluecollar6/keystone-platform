@@ -32,6 +32,12 @@ type Post = Planned["toPost"][number];
 /** The day it is planned for, on this device's calendar for one that only has a time. */
 export const dayOf = (post: Post) => post.day ?? (post.at === null ? null : localToday(new Date(post.at)));
 
+/**
+ * Late: still to be put up (only those are given in `toPost`; a post marked as posted never is) and planned for a day
+ * before today. One with no day yet is never late. Today's line uses this too, so the two screens cannot disagree.
+ */
+export const isLate = (post: Post, today: string) => (dayOf(post) ?? today) < today;
+
 /** The day somebody said they posted it; for one from before days were kept, the day of its time. */
 const postedDay = (post: Post) => post.posted?.day ?? (post.posted?.at ? localToday(new Date(post.posted.at)) : null);
 
@@ -73,7 +79,7 @@ export function PlannedPosts() {
 
   const inOrder = [...planned.toPost].sort((one, two) => (dayOf(one) ?? "").localeCompare(dayOf(two) ?? ""));
   const groups = [
-    { title: "Late", posts: inOrder.filter((post) => (dayOf(post) ?? today) < today) },
+    { title: "Late", posts: inOrder.filter((post) => isLate(post, today)) },
     { title: "Today", posts: inOrder.filter((post) => dayOf(post) === today) },
     { title: "Coming up", posts: inOrder.filter((post) => (dayOf(post) ?? "") > today) },
     { title: "No day yet", posts: inOrder.filter((post) => dayOf(post) === null) },
