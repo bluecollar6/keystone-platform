@@ -71,7 +71,11 @@ for (const tabs of [true, false]) {
     expect(ana).toHaveTextContent("Household member");
     expect(within(ana).getByRole("link", { name: "ana@example.com" })).toHaveAttribute("href", "mailto:ana@example.com");
     expect(within(ana).getByRole("link", { name: "(239) 555-0142" })).toHaveAttribute("href", "tel:(239) 555-0142");
+    // Each further member says plainly that nothing goes to them; the first member's block does not.
+    expect(ana).toHaveTextContent("Kept as contact details. Nothing is sent to them.");
+    expect(screen.getByRole("heading", { name: "Tom Alvarez" }).closest("section")).not.toHaveTextContent("Nothing is sent to them.");
     const luis = screen.getByRole("heading", { name: "Luis Ortega" }).closest("section")!;
+    expect(luis).toHaveTextContent("Kept as contact details. Nothing is sent to them.");
     expect(luis).toHaveTextContent("No email recorded");
     expect(luis).toHaveTextContent("No phone recorded");
   });
@@ -169,6 +173,11 @@ it("the contact list's line: the first household member and how many more; with 
   expect(householdLine({ primaryEmail: "m@example.test", primaryPhone: "1" })).toBe("m@example.test");
   expect(householdLine({ primaryPhone: "(239) 555-0100" })).toBe("(239) 555-0100");
   expect(householdLine({})).toBe("Contact details");
+  // Found through a household member while searching: that person, named as household.
+  expect(householdLine({ spouseName: "Tom Alvarez", moreHouseholdNames: ["Rosa Alvarez"], matchedHousehold: "Rosa Alvarez" })).toBe("Rosa Alvarez (household)");
+  expect(householdLine({ spouseName: "Tom Alvarez", moreHouseholdNames: ["Rosa Alvarez"], matchedHousehold: "Tom Alvarez" })).toBe("Tom Alvarez (household)");
+  // With one household member the line stays as it always was, searching or not.
+  expect(householdLine({ spouseName: "Tom Alvarez", matchedHousehold: "Tom Alvarez" })).toBe("Tom Alvarez");
 });
 
 it("Remove on a middle member keeps everyone else's typing in their own boxes, and puts the reader on Add", () => {

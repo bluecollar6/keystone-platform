@@ -14,7 +14,7 @@ async function setup() {
   return { asA, page };
 }
 
-it("a search for an extra household member's name, any capitals, finds the contact; their phone or email does not", async () => {
+it("a search for an extra household member's name, any capitals, finds the contact; so does part of their phone or email", async () => {
   const { asA, page } = await setup();
   await asA.mutation(api.contacts.create, {
     primaryName: "Maria Alvarez",
@@ -23,8 +23,30 @@ it("a search for an extra household member's name, any capitals, finds the conta
   });
   await asA.mutation(api.contacts.create, { primaryName: "Sam Lee" });
   for (const search of ["ortega", "ANA RU", "Tom"]) expect((await page(search)).map((row) => row.primaryName)).toEqual(["Maria Alvarez"]);
-  // As today for the first member: their name only, never their phone or email; so for the others.
-  for (const search of ["555-0142", "ana@example"]) expect(await page(search)).toEqual([]);
+  // Part of an extra member's phone as it was typed, or of their email in any capitals, as the contact's own are found.
+  for (const search of ["0142", "555-0142", "ANA@EXAMPLE"]) expect((await page(search)).map((row) => row.primaryName)).toEqual(["Maria Alvarez"]);
+  // The first member's phone and email find the contact the same way, and the row names them.
+  await asA.mutation(api.contacts.create, { primaryName: "Ada Byrne", spouseName: "Ben Byrne", spousePhone: "(239) 555-0999", spouseEmail: "ben@example.test" });
+  for (const search of ["0999", "BEN@example"]) {
+    expect((await page(search)).map((row) => [row.primaryName, row.matchedHousehold])).toEqual([["Ada Byrne", "Ben Byrne"]]);
+  }
+});
+
+it("found through a household member and not the contact's own name, email or phone, the row says who", async () => {
+  const { asA, page } = await setup();
+  await asA.mutation(api.contacts.create, {
+    primaryName: "Maria Alvarez",
+    primaryEmail: "maria@example.test",
+    spouseName: "Tom Alvarez",
+    moreHousehold: [{ name: "Rosa Alvarez", phone: "(239) 555-0162" }, { name: "Diego Alvarez", email: "diego.alvarez@example.com" }],
+  });
+  const who = async (search?: string) => (await page(search)).map((row) => row.matchedHousehold);
+  expect(await who("0162")).toEqual(["Rosa Alvarez"]);
+  expect(await who("Diego.ALV")).toEqual(["Diego Alvarez"]);
+  expect(await who("tom")).toEqual(["Tom Alvarez"]);
+  // The contact's own fields come first: nobody is named.
+  for (const search of ["maria", "maria@example", "Alvarez"]) expect(await who(search)).toEqual([undefined]);
+  expect(await who()).toEqual([undefined]);
 });
 
 it("the row carries the extra members' names, in order, only when there are some; a row without is exactly as before", async () => {

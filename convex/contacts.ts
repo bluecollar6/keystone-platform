@@ -7,7 +7,7 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { carryEmailStop, recordEmailStop } from "./lib/emailOptOut";
 import { dropStaleBounces } from "./lib/emailBounce";
-import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameFields, contactSearchText } from "./lib/contactPaging";
+import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameFields, contactSearchText, householdMatch } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
 import { cleanHousehold, householdMemberValidator } from "./lib/household";
 import { tagsAsChanged } from "./lib/tagChanges";
@@ -254,18 +254,21 @@ const contactRow = v.object({
   spouseName: v.optional(v.string()),
   /** The names of the household members after the first, in order; only when there are some. */
   moreHouseholdNames: v.optional(v.array(v.string())),
+  /** While searching: the household member the contact was found through, when not by their own fields. */
+  matchedHousehold: v.optional(v.string()),
   primaryEmail: v.optional(v.string()),
   primaryPhone: v.optional(v.string()),
   tags: v.optional(v.array(v.string())),
   unsubscribed: v.optional(v.boolean()),
 });
 
-const toRow = (contact: Doc<"contacts">) => ({
+const toRow = (contact: Doc<"contacts">, search?: string) => ({
   _id: contact._id,
   _creationTime: contact._creationTime,
   primaryName: contact.primaryName,
   ...(contact.spouseName !== undefined ? { spouseName: contact.spouseName } : {}),
   ...(contact.moreHousehold?.length ? { moreHouseholdNames: contact.moreHousehold.map((member) => member.name) } : {}),
+  ...(search && householdMatch(contact, search) !== undefined ? { matchedHousehold: householdMatch(contact, search) } : {}),
   ...(contact.primaryEmail !== undefined ? { primaryEmail: contact.primaryEmail } : {}),
   ...(contact.primaryPhone !== undefined ? { primaryPhone: contact.primaryPhone } : {}),
   ...(contact.tags !== undefined ? { tags: contact.tags } : {}),
@@ -299,7 +302,7 @@ export const listPage = query({
       .order(args.descending ? "desc" : "asc")
       .paginate(args.paginationOpts);
     const filter = { search, source: args.source, tag: args.tag, unsubscribedOnly: args.unsubscribedOnly };
-    return { ...result, page: result.page.filter((contact) => contactMatches(contact, filter)).map(toRow) };
+    return { ...result, page: result.page.filter((contact) => contactMatches(contact, filter)).map((contact) => toRow(contact, search)) };
   },
 });
 

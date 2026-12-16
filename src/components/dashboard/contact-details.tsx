@@ -158,6 +158,7 @@ function Person({
   phone,
   label,
   bounce,
+  note,
 }: {
   name: string;
   email?: string;
@@ -165,6 +166,8 @@ function Person({
   label: string;
   /** When the email service last reported this address as a hard bounce, and who may clear it. */
   bounce?: { contactId: Id<"contacts">; at: number; canEdit: boolean };
+  /** A line under the details, in the muted style (a further household member's: nothing is sent to them). */
+  note?: string;
 }) {
   return (
     <section className="min-w-0">
@@ -193,6 +196,7 @@ function Person({
       ) : (
         <p className="text-sm leading-7 text-muted-foreground/80">No phone recorded</p>
       )}
+      {note ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{note}</p> : null}
     </section>
   );
 }
@@ -534,7 +538,14 @@ export function ContactDetails({ contactId, onDeals = false, show }: { contactId
                 )}
                 {/* Further members are contact details only: no bounce, nothing sent to them. */}
                 {contact.moreHousehold?.map((member, index) => (
-                  <Person key={index} name={member.name} email={member.email} phone={member.phone} label="Household member" />
+                  <Person
+                    key={index}
+                    name={member.name}
+                    email={member.email}
+                    phone={member.phone}
+                    label="Household member"
+                    note="Kept as contact details. Nothing is sent to them."
+                  />
                 ))}
               </div>
             </div>

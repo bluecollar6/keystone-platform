@@ -70,9 +70,18 @@ type Row = ReturnType<typeof useContactPages>["results"][number];
 let lastShown: { scope: string; rows: Row[]; exhausted: boolean; overCeiling: boolean } | null = null;
 /**
  * The line under a name in the list: the first household member, and how many more there are (lib/household); with
- * none, the email, the phone, or "Contact details", as it always was.
+ * none, the email, the phone, or "Contact details", as it always was. Found through a household member while
+ * searching (the server says who), that person.
  */
-export function householdLine(contact: { spouseName?: string; moreHouseholdNames?: string[]; primaryEmail?: string; primaryPhone?: string }): string {
+export function householdLine(contact: {
+  spouseName?: string;
+  moreHouseholdNames?: string[];
+  matchedHousehold?: string;
+  primaryEmail?: string;
+  primaryPhone?: string;
+}): string {
+  // Only for a household of more than two: with one member the line already names them, as it always did.
+  if (contact.matchedHousehold !== undefined && contact.moreHouseholdNames?.length) return `${contact.matchedHousehold} (household)`;
   const names = [...(contact.spouseName !== undefined ? [contact.spouseName] : []), ...(contact.moreHouseholdNames ?? [])];
   if (names.length > 1) return `${names[0]} and ${names.length - 1} more`;
   return names[0] ?? contact.primaryEmail ?? contact.primaryPhone ?? "Contact details";

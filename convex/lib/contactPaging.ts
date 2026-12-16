@@ -59,8 +59,10 @@ export type ContactFilter = {
 type Matchable = {
   primaryName: string;
   spouseName?: string;
-  /** Household members after the first (lib/household): only their names are searched, as the first member's. */
-  moreHousehold?: { name: string }[];
+  spousePhone?: string;
+  spouseEmail?: string;
+  /** Household members after the first (lib/household): found by name, email and phone, for finding only. */
+  moreHousehold?: { name: string; phone?: string; email?: string }[];
   primaryEmail?: string;
   primaryPhone?: string;
   tags?: string[];
@@ -68,11 +70,29 @@ type Matchable = {
   unsubscribed?: boolean;
 };
 
+/** Part of a name or an email, any capitals; part of a phone number as it was typed. `term` is in small letters. */
+const wordsHave = (text: string | undefined, term: string) => text?.toLowerCase().includes(term) ?? false;
+const phoneHas = (phone: string | undefined, term: string) => phone?.includes(term) ?? false;
+
+/**
+ * The household member a search found the contact through, when it did not find them by their own name, email or
+ * phone: a household member (the first, or a further one) by name, email or phone, for finding only. The first one
+ * without a name is named "Household member", as on their page. Undefined otherwise.
+ */
+export function householdMatch(contact: Matchable, search: string): string | undefined {
+  const term = search.toLowerCase();
+  if (wordsHave(contact.primaryName, term) || wordsHave(contact.primaryEmail, term) || phoneHas(contact.primaryPhone, term)) return undefined;
+  if (wordsHave(contact.spouseName, term) || wordsHave(contact.spouseEmail, term) || phoneHas(contact.spousePhone, term)) {
+    return contact.spouseName ?? "Household member";
+  }
+  return contact.moreHousehold?.find((member) => wordsHave(member.name, term) || wordsHave(member.email, term) || phoneHas(member.phone, term))?.name;
+}
+
 /**
  * Whether a contact belongs in the list for this search and filter. The search
  * keeps the list's long-standing meaning: part of the name, the spouse's name
- * (or any other household member's) or the email (any capitals), or part of the
- * phone number as it was typed.
+ * or the email (any capitals), or part of the phone number as it was typed;
+ * and the same for every household member's name, email and phone.
  */
 export function contactMatches(contact: Matchable, filter: ContactFilter): boolean {
   if (filter.tag && !contact.tags?.includes(filter.tag)) return false;
@@ -81,11 +101,10 @@ export function contactMatches(contact: Matchable, filter: ContactFilter): boole
   if (filter.search) {
     const term = filter.search.toLowerCase();
     return (
-      contact.primaryName.toLowerCase().includes(term) ||
-      (contact.spouseName?.toLowerCase().includes(term) ?? false) ||
-      (contact.moreHousehold?.some((member) => member.name.toLowerCase().includes(term)) ?? false) ||
-      (contact.primaryEmail?.toLowerCase().includes(term) ?? false) ||
-      (contact.primaryPhone?.includes(term) ?? false)
+      wordsHave(contact.primaryName, term) ||
+      wordsHave(contact.primaryEmail, term) ||
+      phoneHas(contact.primaryPhone, term) ||
+      householdMatch(contact, filter.search) !== undefined
     );
   }
   return true;
