@@ -355,7 +355,7 @@ export const schedule = mutation({
     refuseNotReady(org);
     if (args.scheduledAt !== undefined && !(args.scheduledAt > Date.now())) throw new ConvexError("Choose a time that has not passed yet.");
     const agent = await agentDetails(ctx, org, identity.subject, identity);
-    if (!agent.email) throw new ConvexError("Add your email address in Personalize first, so their replies reach you.");
+    if (!agent.email) throw new ConvexError("Open Personalize, check your email address and press Save first, so their replies reach you.");
     const { count, more } = await countRecipients(ctx, org._id, newsletter);
     if (count === 0 && !more) throw new ConvexError("No one chosen can get an email right now, so there is nobody to send it to.");
 

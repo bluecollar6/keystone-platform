@@ -254,18 +254,18 @@ describe("writing one", () => {
     state.results["newsletters:create"] = "n9";
     render(<NewNewsletterPage />);
     expect(screen.getByRole("radio", { name: "All contacts" })).not.toBeChecked();
-    await press("Save and go on");
+    await press("Save draft");
     expect(screen.getByText("Give the newsletter a name.")).toBeInTheDocument();
     expect(state.calls).toEqual([]);
     fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: " March " } });
     fireEvent.click(screen.getByRole("radio", { name: "People with a tag" }));
     // Only tags somebody has.
     expect(screen.queryByRole("checkbox", { name: /Nobody/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Buyer (5)" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Buyer (5 contacts)" }));
     expect(screen.getByText(/^12 people can get it now\./)).toBeInTheDocument();
     // Pressed twice quickly, it makes one draft.
     await act(async () => {
-      const button = screen.getByRole("button", { name: "Save and go on" });
+      const button = screen.getByRole("button", { name: "Save draft" });
       fireEvent.click(button);
       fireEvent.click(button);
     });
@@ -281,12 +281,12 @@ describe("writing one", () => {
     state.failures["newsletters:create"] = "The name is taken.";
     render(<NewNewsletterPage />);
     fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
-    await press("Save and go on");
+    await press("Save draft");
     expect(screen.getByRole("alert")).toHaveTextContent("The name is taken.");
     expect(state.push).not.toHaveBeenCalled();
     state.failures = {};
-    const button = screen.getByRole("button", { name: "Save and go on" });
-    await press("Save and go on");
+    const button = screen.getByRole("button", { name: "Save draft" });
+    await press("Save draft");
     expect(called("newsletters:create")).toHaveLength(2);
     expect(state.push).toHaveBeenCalledTimes(1);
     // The server has answered; the new page is not here yet.
@@ -302,7 +302,7 @@ describe("writing one", () => {
     const view = render(<NewNewsletterPage />);
     fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: " March " } });
     const answer = heldBack("saving");
-    await press("Save and go on");
+    await press("Save draft");
     writeEmail("<p>Typed since</p>");
     await answer();
     expect(state.push).not.toHaveBeenCalled();
@@ -316,7 +316,7 @@ describe("writing one", () => {
     expect(screen.queryByText(/saved somewhere else/)).not.toBeInTheDocument();
     // Sending is on its own page, not here.
     expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
-    await press("Save and go on");
+    await press("Save draft");
     expect(state.calls.map((call) => call.name)).toEqual(["newsletters:create", "newsletters:update"]);
     expect(called("newsletters:update")[0].args).toEqual({
       id: "n9", name: "March", subject: "", body: "<p>Typed since</p>", basedOn: newsletterVersion(made as never),
@@ -361,7 +361,7 @@ describe("writing one", () => {
     render(<NewNewsletterPage />);
     fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: " March " } });
     answer = heldBack("saving");
-    await press("Save and go on");
+    await press("Save draft");
     writeEmail("<p>oops</p>");
     writeEmail("");
     await answer();
@@ -376,15 +376,15 @@ describe("writing one", () => {
     const view = render(<NewNewsletterPage />);
     fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     const answer = heldBack("saving");
-    await press("Save and go on");
+    await press("Save draft");
     writeEmail("<p>Since</p>");
     await answer();
     state.one = { ...base, _id: "n9", subject: "", body: "", recipientFilter: undefined };
     await act(async () => view.rerender(<NewNewsletterPage />));
-    expect(screen.getByRole("button", { name: "Save and go on" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
     state.rechecking = true;
     await act(async () => view.rerender(<NewNewsletterPage />));
-    expect(screen.getByRole("button", { name: "Save and go on" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Saving…" })).not.toBeInTheDocument();
     expect(email()).toHaveValue("<p>Since</p>");
   });
@@ -780,7 +780,7 @@ describe("changed somewhere else while it is open", () => {
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Mine" } });
     state.one = { ...(state.one as Saved), recipientTags: ["Buyer"] };
     await again();
-    expect(screen.getByRole("checkbox", { name: "Buyer (5)" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Buyer (5 contacts)" })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: /Buyers/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Subject")).toHaveValue("Mine");
     expect(screen.queryByText(/saved somewhere else/)).not.toBeInTheDocument();
@@ -991,7 +991,7 @@ describe("deleted, sent or scheduled somewhere else while it is open", () => {
     const made = { ...base, _id: "n9", recipientFilter: "all" };
     state.others = { n9: made };
     await again();
-    await press("Save and go on");
+    await press("Save draft");
     expect(called("newsletters:update").map((call) => call.args)).toEqual([
       {
         id: "n9", name: "March", subject: "March update", body: "<p>Hi</p>", recipientFilter: "manual", recipientContactIds: ["c1", "c2"],
@@ -1009,7 +1009,7 @@ describe("deleted, sent or scheduled somewhere else while it is open", () => {
   });
 
   it("saved as a new one, with words typed since: says it is a new draft now, not the one that was opened", async () => {
-    const NOW_NEW = "What is here is now a new draft, separate from the newsletter you opened. Save and go on to open it on its own page.";
+    const NOW_NEW = "What is here is now a new draft, separate from the newsletter you opened. Save draft to open it on its own page.";
     state.results["newsletters:create"] = "n9";
     state.others = { n9: undefined };
     const { again } = await openOne(base);
@@ -1026,7 +1026,7 @@ describe("deleted, sent or scheduled somewhere else while it is open", () => {
     await again();
     expect(screen.getByText(NOW_NEW)).toHaveAttribute("role", "status");
     expect(screen.getByRole("heading", { level: 1, name: "New newsletter" })).toBeInTheDocument();
-    await press("Save and go on");
+    await press("Save draft");
     // Its own page is on its way: nothing more to say here.
     expect(state.push).toHaveBeenCalledWith("/dashboard/newsletters/n9");
     expect(screen.queryByText(NOW_NEW)).not.toBeInTheDocument();
@@ -1063,7 +1063,7 @@ describe("deleted, sent or scheduled somewhere else while it is open", () => {
     expect(state.push).not.toHaveBeenCalled();
     expect(screen.queryByText(SAID.sent)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
-    await press("Save and go on");
+    await press("Save draft");
     expect(called("newsletters:create")).toHaveLength(1);
     expect(called("newsletters:update")[0].args).toMatchObject({ id: "n9", body: "<p>Mine, and more</p>" });
     expect(state.push).toHaveBeenCalledWith("/dashboard/newsletters/n9");
@@ -1155,7 +1155,7 @@ describe("deleted, sent or scheduled somewhere else while it is open", () => {
     const view = render(<NewNewsletterPage />);
     fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     const answer = heldBack("saving");
-    await press("Save and go on");
+    await press("Save draft");
     writeEmail("<p>Since</p>");
     await answer();
     state.one = { ...base, _id: "n9", subject: "", body: "", recipientFilter: undefined };
@@ -1217,7 +1217,7 @@ describe("another workspace opened in another tab, which this page is not taken 
     Object.assign(state, { org: "o1", role: "owner" });
     await again();
     expect(screen.getByLabelText("Name for your own list")).toHaveValue("March");
-    await press("Save and go on");
+    await press("Save draft");
     expect(called("newsletters:create")).toHaveLength(1);
   });
 
@@ -1260,7 +1260,7 @@ describe("another workspace opened in another tab, which this page is not taken 
     expect(state.push).not.toHaveBeenCalled();
     Object.assign(state, { org: "o1", others: { n9: { ...base, _id: "n9", body: "<p>Mine</p>" } } });
     await again();
-    await press("Save and go on");
+    await press("Save draft");
     expect(called("newsletters:create")).toHaveLength(1);
     expect(called("newsletters:update")[0].args).toMatchObject({ id: "n9", body: "<p>Mine, and more</p>" });
   });
@@ -1277,7 +1277,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
     expect(screen.queryByText(/TheirTag/)).not.toBeInTheDocument();
     expect(screen.queryByText(/other@o2\.test/)).not.toBeInTheDocument();
     expect(screen.getByText("Replies go to sam@example.test.")).toBeInTheDocument();
-    const buyer = screen.getByRole("checkbox", { name: "Buyer (5)" });
+    const buyer = screen.getByRole("checkbox", { name: "Buyer (5 contacts)" });
     expect(buyer).toBeChecked();
     for (const box of [buyer, ...screen.getAllByRole("radio")]) expect(box).toBeDisabled();
     // Nor asked for: neither its tags nor its sender.
@@ -1285,7 +1285,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
     expect(asked.map((one) => one.args)).toEqual(["skip", "skip"]);
     Object.assign(state, { org: "o1", one: { ...base, recipientFilter: "tags", recipientTags: ["Buyer"] } });
     await again();
-    expect(screen.getByRole("checkbox", { name: "Buyer (5)" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Buyer (5 contacts)" })).toBeEnabled();
     await press("Save draft");
     expect(called("newsletters:update")[0].args).toMatchObject({ recipientFilter: "tags", recipientTags: ["Buyer"], body: "<p>Mine</p>" });
   });
@@ -1398,7 +1398,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
     const again = () => act(async () => view.rerender(<NewNewsletterPage />));
     fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     const answer = heldBack("saving");
-    await press("Save and go on");
+    await press("Save draft");
     writeEmail("<p>More</p>");
     Object.assign(state, { org: "o2", one: null });
     await again();
@@ -1414,7 +1414,7 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
     expect(called("newsletters:create")).toHaveLength(1);
     expect(email()).toHaveValue("<p>More</p>");
     // What was typed since goes onto the one it made.
-    await press("Save and go on");
+    await press("Save draft");
     expect(called("newsletters:update")[0].args).toMatchObject({ id: "n9", body: "<p>More</p>" });
   });
 
@@ -1441,13 +1441,13 @@ describe("another workspace open: nothing of it on this page, and nothing of thi
     fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     writeEmail("<p>Mine</p>");
     state.failures["newsletters:create"] = live({ code: "other_workspace", message: OTHER });
-    await press("Save and go on");
+    await press("Save draft");
     expect(screen.getByRole("alert")).toHaveTextContent(OTHER);
     expect(email()).toHaveValue("<p>Mine</p>");
     expect(state.push).not.toHaveBeenCalled();
     state.failures = {};
     await act(async () => view.rerender(<NewNewsletterPage />));
-    await press("Save and go on");
+    await press("Save draft");
     expect(called("newsletters:create").map((call) => call.args.workspace)).toEqual(["o1", "o1"]);
     expect(state.push).toHaveBeenCalledWith("/dashboard/newsletters/n9");
   });
@@ -1471,7 +1471,7 @@ describe("another workspace, with nothing left to save", () => {
     const again = () => act(async () => view.rerender(<NewNewsletterPage />));
     fireEvent.change(screen.getByLabelText("Name for your own list"), { target: { value: "March" } });
     const answer = heldBack("saving");
-    await press("Save and go on");
+    await press("Save draft");
     Object.assign(state, { org: "o2", one: null });
     await again();
     await answer();
@@ -1676,7 +1676,7 @@ describe("what a new person missed in Newsletters", () => {
     await press("Send now");
     expect(screen.getByText("Choose at least one tag.")).toBeInTheDocument();
     expect(screen.queryByText("No tag is ticked, so nobody is chosen yet.")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Buyer (5)" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Buyer (5 contacts)" }));
     expect(screen.queryByText(/No tag is ticked/)).not.toBeInTheDocument();
   });
 

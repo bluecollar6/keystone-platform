@@ -8,8 +8,8 @@ import { linkAddress } from "@/lib/link-address";
 
 /**
  * Walk 21, Set B. In the blog's writing box a heading, a list and a link look like what they are, the toolbar's
- * buttons say their words, and the link box says what it will link. Only the blog asks for this (formattingShown):
- * Email templates, a contact's email and Newsletters are live or near it, and keep the box exactly as it was.
+ * buttons say their words, and the link box says what it will link. The blog and Newsletters ask for this
+ * (formattingShown): Email templates and a contact's email are live, and keep the box exactly as it was.
  */
 
 afterEach(cleanup);
@@ -55,7 +55,7 @@ it("in the blog each toolbar button says its word, and the bar wraps on a phone"
   expect(toolbar().className).toContain("flex-wrap");
 });
 
-it("without it (Email templates, a contact's email, Newsletters) the box and its toolbar are exactly as before", async () => {
+it("without it (Email templates, a contact's email) the box and its toolbar are exactly as before", async () => {
   await open("<p>Hello</p>", {});
   expect(box().className).toContain("prose prose-sm max-w-none min-h-[200px]");
   expect(box().className).not.toContain("list-disc");
@@ -65,10 +65,11 @@ it("without it (Email templates, a contact's email, Newsletters) the box and its
   expect(toolbar().className).not.toContain("flex-wrap");
 });
 
-it("only the blog's form asks for it; the live screens' forms do not", () => {
+it("only the blog's and the newsletter's forms ask for it; the live screens' forms do not", () => {
   const source = (file: string) => readFileSync(join(process.cwd(), "src/components/dashboard", file), "utf8");
-  expect(source("blog-form.tsx")).toMatch(/<RichTextEditor[\s\S]*?formattingShown[\s\S]*?\/>/);
-  for (const file of ["template-form.tsx", "newsletter-form.tsx", "email-compose-modal.tsx"]) {
+  // The newsletter asks for it since its walk of 2026-12-15 (paragraphs had no gap); it is not live yet.
+  for (const file of ["blog-form.tsx", "newsletter-form.tsx"]) expect(source(file)).toMatch(/<RichTextEditor[\s\S]*?formattingShown[\s\S]*?\/>/);
+  for (const file of ["template-form.tsx", "email-compose-modal.tsx"]) {
     expect(source(file)).not.toContain("formattingShown");
   }
 });

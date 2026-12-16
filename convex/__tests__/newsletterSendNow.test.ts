@@ -148,7 +148,7 @@ describe("before it goes", () => {
     });
     const id = await draft();
     const noEmail = { ...makeIdentity("org_a"), email: undefined };
-    await expect(t.withIdentity(noEmail).mutation(api.newsletters.schedule, { id })).rejects.toThrow("Add your email address in Personalize first, so their replies reach you.");
+    await expect(t.withIdentity(noEmail).mutation(api.newsletters.schedule, { id })).rejects.toThrow("Open Personalize, check your email address and press Save first, so their replies reach you.");
     expect(fetch).not.toHaveBeenCalled();
   });
 

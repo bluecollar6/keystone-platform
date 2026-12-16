@@ -60,7 +60,8 @@ export function NewsletterPreview({
           <p className="mt-3 text-sm text-muted-foreground">Nothing written yet.</p>
         ) : (
           <div
-            className="prose prose-sm mt-3 max-w-none break-words"
+            // The gaps the writing box shows ("prose" styled nothing: no typography plugin is installed).
+            className="mt-3 max-w-none break-words [&_p+p]:mt-3 [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5"
             dangerouslySetInnerHTML={{ __html: safeHtml(fillTemplatePreview(body, sender?.agent, "html", person)) }}
           />
         )}
@@ -117,7 +118,7 @@ export function NewsletterNotice({ sender, canEdit }: { sender: Sender | undefin
         })}
         {noReplies ? (
           <li>
-            Add your email address in Personalize, so their replies reach you.{" "}
+            Open Personalize, check your email address and press Save, so their replies reach you.{" "}
             <Link href="/dashboard/personalize" className={look}>
               Open Personalize
             </Link>

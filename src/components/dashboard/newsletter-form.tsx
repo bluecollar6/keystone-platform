@@ -587,7 +587,7 @@ export function NewsletterForm({
         </div>
       ) : given !== undefined && madeId !== null && changed ? (
         <p role="status" className="rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
-          What is here is now a new draft, separate from the newsletter you opened. Save and go on to open it on its own page.
+          What is here is now a new draft, separate from the newsletter you opened. Save draft to open it on its own page.
         </p>
       ) : null}
       {clash ? (
@@ -640,6 +640,7 @@ export function NewsletterForm({
               autoFocus={focusEditor}
               onInsertReady={onInsertReady}
               ariaLabelledBy="newsletter-body-label"
+              formattingShown
               ariaDescribedBy={describedBy("body", mergeFieldHintIds("newsletter-body", "newsletter-subject"))}
             />
           </div>
@@ -674,7 +675,7 @@ export function NewsletterForm({
                     disabled={elsewhere}
                     onChange={(event) => setWho({ tags: event.target.checked ? [...form.who.tags, name] : form.who.tags.filter((tag) => tag !== name) })}
                   />
-                  <span className="break-words">{tagList?.complete ? `${name} (${tagCount(name)})` : name}</span>
+                  <span className="break-words">{tagList?.complete ? `${name} (${tagCount(name)} ${tagCount(name) === 1 ? "contact" : "contacts"})` : name}</span>
                 </label>
               ))}
               {tagList === undefined ? (
@@ -748,7 +749,7 @@ export function NewsletterForm({
                 ? "Save mine over it"
                 : own || (elsewhere && given !== undefined)
                   ? "Save draft"
-                  : "Save and go on"}
+                  : "Save draft"}
         </Button>
         <span role="status" className="text-sm text-muted-foreground">
           {changed ? "Not saved yet." : ""}
