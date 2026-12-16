@@ -4,6 +4,7 @@ import { AlertCircle } from "lucide-react";
 import type { DealRow } from "@/hooks/use-deal-pages";
 import { localToday } from "@/hooks/use-local-today";
 import { closingWords, dayOf, dealDate, dealPrice } from "@/lib/deal-words";
+import { isOpenDeal } from "../../../convex/lib/deals";
 
 /** One deal in a list: on the Deals page and on its client's page. `about` is the line under the address. */
 export function DealCard({ deal, today, about, children }: { deal: DealRow; today: string; about: string; children?: ReactNode }) {
@@ -30,9 +31,12 @@ export function DealCard({ deal, today, about, children }: { deal: DealRow; toda
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-border pt-3 text-sm text-muted-foreground">
         <span className={closing.passed ? "font-medium text-error" : ""}>{closing.text}</span>
-        {planned === undefined ? null : <span>Planned for {dealDate(planned)}</span>}
+        {planned === undefined ? null : <span>Had been planned for {dealDate(planned)}</span>}
         <span>
-          {deal.total === 0 ? "No checklist items" : `${deal.done} of ${deal.total} checklist items done`}
+          {deal.total === 0
+            ? "No checklist items"
+            : // A finished deal's list is not work still to do: it says what was ticked.
+              `${deal.done} of ${deal.total} checklist items ${isOpenDeal(deal.status) ? "done" : "were ticked"}`}
         </span>
         {deal.late > 0 ? (
           <span className="inline-flex items-center gap-1.5 font-medium text-error">

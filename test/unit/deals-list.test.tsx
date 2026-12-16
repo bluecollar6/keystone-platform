@@ -164,10 +164,10 @@ describe("the deals list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Closed" }));
     const [late, onTime, old] = screen.getAllByRole("listitem");
     expect(late).toHaveTextContent("Closed on Dec 14, 2026");
-    expect(late).toHaveTextContent("Planned for Jan 21, 2027");
-    expect(late.textContent!.indexOf("Closed on")).toBeLessThan(late.textContent!.indexOf("Planned for"));
+    expect(late).toHaveTextContent("Had been planned for Jan 21, 2027");
+    expect(late.textContent!.indexOf("Closed on")).toBeLessThan(late.textContent!.indexOf("Had been planned for"));
     expect(onTime).toHaveTextContent("Closed on Dec 14, 2026");
-    expect(onTime).not.toHaveTextContent("Planned for");
+    expect(onTime).not.toHaveTextContent("Had been planned for");
     expect(old).toHaveTextContent("Closing date: Nov 1, 2026");
   });
 
