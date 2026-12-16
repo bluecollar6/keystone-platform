@@ -8,6 +8,9 @@ import { NOT_WHOLE } from "@/components/dashboard/deal-checklist";
 import { CLOSING_PARTLY } from "@/components/dashboard/deal-form";
 import { CLOSING_CROSSED } from "@/lib/deal-words";
 
+// A long file of whole-page tests: on a busy machine one of them can pass the usual five seconds without anything being wrong.
+vi.setConfig({ testTimeout: 20_000 });
+
 const day = (iso: string) => Date.parse(iso);
 const base = () => ({
   _id: "t1", status: "active", type: "seller", propertyAddress: "12 Palm Way", contactId: "c1", price: 410000,

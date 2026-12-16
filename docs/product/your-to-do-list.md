@@ -306,6 +306,7 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **NEW 2026-12-15, from the Newsletters tester (graded B-; the screen stays hidden until the email service is connected, then it is walked again for scheduling and sending).** Two things it turned up reach screens that are already on, so they are yours:
   - **The app's server does not know your sign-in email until you press Save in Personalize.** Personalize shows it ("From your sign-in"), but previews say there is no email address to fill in. The lasting fix is a setting in the sign-in service (Clerk): add the email to what it hands the app. It is a few clicks in Clerk's dashboard, no cost. Recommended; say "walk me through the Clerk email setting" and the bot gives the clicks. Until then: open Personalize once and press Save.
   - **Follow-up campaign emails show no space between paragraphs** in the writing box and the preview (the sent email has the space). Newsletters is being fixed now; Campaigns is a live screen, so it needs your yes: "yes, fix the paragraph gaps in Campaigns". Recommended.
+  - The email window on a person's page (live) says the same untrue thing: "Add your email address in Personalize first, so their reply reaches you." The Clerk setting above fixes it there too.
   - Suggestions, not built: choosing who gets a newsletter by name; friendlier fill-in buttons in place of codes like {{firstName}}; showing the day-and-time picker before sending is switched on.
 
 ## 3. Sign up or pay for
