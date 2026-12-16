@@ -15,6 +15,7 @@ import { pictureForPdf } from "@/lib/design-image";
 import { pdfPageToPicture } from "@/lib/pdf-picture";
 import { flyerContent, flyerGaps, flyerShows, flyerSizesOf, flyerSpecOf } from "@/lib/flyer-content";
 import { FlyerCopyPanel } from "@/components/dashboard/property-flyer-copy";
+import { FlyerBrokerageQuestion } from "@/components/dashboard/flyer-brokerage-question";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { checkAd } from "../../../convex/lib/adCheck";
@@ -324,7 +325,8 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
 
   const makeMain = (id: Id<"propertyPhotos">) => change({ photoIds: id === photos[0]?._id ? undefined : [id] });
 
-  const blocked = stops.length > 0 || (looks.length > 0 && !agreed) || linkProblem;
+  const brokerageAsked = agent.brokerageGiven === false;
+  const blocked = brokerageAsked || stops.length > 0 || (looks.length > 0 && !agreed) || linkProblem;
   const descriptionLeft = room - description.replace(/\s+/g, " ").trim().length;
 
   return (
@@ -643,8 +645,9 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
             <h3 id="flyer-check-heading" className="font-display text-lg">Wording check</h3>
             {flags.length === 0 ? (
               <p role="status" className="mt-1 text-sm">
-                Nothing found. Your brokerage name is on the flyer, the numbers in the words match the property, and no
-                wording about people or neighbourhoods was spotted.
+                {brokerageAsked
+                  ? "Nothing found. The numbers in the words match the property, and no wording about people or neighbourhoods was spotted."
+                  : "Nothing found. Your brokerage name is on the flyer, the numbers in the words match the property, and no wording about people or neighbourhoods was spotted."}
               </p>
             ) : (
               <ul role="status" className="mt-2 space-y-2">
@@ -678,6 +681,7 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
         </fieldset>
       </div>
 
+      {brokerageAsked ? <FlyerBrokerageQuestion standIn={agent.brokerageName ?? ""} /> : null}
       <div className="mt-8 flex flex-wrap items-center gap-3 border-t pt-6">
         <Button type="button" disabled={making || blocked} onClick={() => void download()}>
           {making ? "Making the flyer…" : "Download the flyer (PDF)"}
@@ -700,7 +704,9 @@ export function FlyerEditor({ data, canEdit }: { data: Workspace; canEdit: boole
       </div>
       {blocked ? (
         <p role="status" className="mt-2 text-sm">
-          {stops.length > 0
+          {brokerageAsked
+            ? "Answer the brokerage question above before downloading."
+            : stops.length > 0
             ? "Add your brokerage name before this flyer can be downloaded."
             : linkProblem
               ? "Fix or clear the web address before downloading."

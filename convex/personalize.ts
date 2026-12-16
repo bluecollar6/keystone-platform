@@ -56,6 +56,7 @@ export async function agentCard(
     phone: style?.phone ?? me?.phone,
     email: style?.email ?? me?.email ?? identity.email,
     brokerageName: style?.brokerageName ?? me?.brokerageName ?? org.name,
+    brokerageGiven: Boolean(style?.brokerageName?.trim() || me?.brokerageName?.trim()),
     licenseNumber: style?.licenseNumber ?? me?.licenseNumber,
     website: style?.website,
     title: style?.title,
