@@ -309,6 +309,19 @@ Still waiting from before (each needs a real listing or real money, so the bot c
   - The email window on a person's page (live) says the same untrue thing: "Add your email address in Personalize first, so their reply reaches you." The Clerk setting above fixes it there too.
   - Suggestions, not built: choosing who gets a newsletter by name; friendlier fill-in buttons in place of codes like {{firstName}}; showing the day-and-time picker before sending is switched on.
 
+- **NEW 2026-12-15 late, from a tester who walked every screen that is on.** All of these are in finished screens, so none is changed without your word. Say the letters you want (for example "do a, b and e"):
+  - **(a) A stage button on a house moves it at once.** Pressing "6. Closed" just to look says "Moved to Closed." with no question and no way back except pressing the old stage. Recommended: an **Undo** in that message, and a question first before Closed. *Recommended first.*
+  - **(b) "Saved." shows on an email template and a blog post before you have changed anything.** Recommended: show nothing until the first save.
+  - **(c) A showing agent cannot be reached from the app.** "Get back to Tom Hadley (Hadley & Co)" has no phone or email. Recommended: optional phone and email boxes when a showing is logged, shown beside "Get back to them".
+  - **(d) A deal started from a house does not bring the price.** The house says $525,000; its deal says "No price yet". Recommended: bring the accepted offer's amount if there is one, otherwise leave it empty and say so (the asking price is not the sale price).
+  - **(e) The Deals menu's "New deal" asks you to type an address** although your houses are in the app, and such a deal is not tied to a house. Recommended: a "Which property?" choice at the top (optional).
+  - **(f) "Getting set up" on Today never mentions Personalize or the mailing address,** though every flyer and every email needs them. Recommended: two more steps there.
+  - **(g) Three checklist steps on a house still say "Tool coming soon":** comparable sales, the open house sign-in code, the announcement email. Recommended: drop the words "Tool coming soon" and leave them as plain steps to tick.
+  - **(h) A person's Activity tab stays empty for the whole beta** ("fills in once your client website is on"). Recommended: hide the tab until the client website exists.
+  - **(i) Smaller:** Today's "Your workspace" cards skip Showings, Email, Planned posts and Blog; the import page says "into your CRM"; a house under contract shows "1 of 4 done" (its own stage steps) beside a deal that says "0 of 16"; Personalize has an "Office address" and Settings a separate "Mailing address".
+  - Being fixed now (a part built this week): a late planned post did not show on Today.
+  - Already on this list from earlier: the campaign a person is in does not show on their page; a deal started under contract lists early steps.
+
 ## 3. Sign up or pay for
 
 - **To open the platform admin screens yourself (free, about five minutes; nobody can open /admin until this is done).** The mark is needed in two places.
