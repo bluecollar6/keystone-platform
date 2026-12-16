@@ -315,6 +315,8 @@ export default defineSchema({
     spousePhone: v.optional(v.string()),
     primaryEmail: v.optional(v.string()),
     spouseEmail: v.optional(v.string()),
+    /** More household members after the first (the spouse fields), as contact details only (lib/household). */
+    moreHousehold: v.optional(v.array(v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()) }))),
     mailingAddress: v.optional(
       v.object({
         street: v.string(),

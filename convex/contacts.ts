@@ -9,6 +9,7 @@ import { carryEmailStop, recordEmailStop } from "./lib/emailOptOut";
 import { dropStaleBounces } from "./lib/emailBounce";
 import { CONTACT_PAGE_ROWS, TAG_COUNT_CAP, contactMatches, contactNameFields, contactSearchText } from "./lib/contactPaging";
 import { contactMatchKeys } from "./lib/contactMatchKeys";
+import { cleanHousehold, householdMemberValidator } from "./lib/household";
 import { tagsAsChanged } from "./lib/tagChanges";
 import { tagsSaved } from "./lib/campaignStart";
 import type { TagEffect } from "./lib/campaignText";
@@ -44,6 +45,8 @@ export const create = mutation({
     spousePhone: v.optional(v.string()),
     primaryEmail: v.optional(v.string()),
     spouseEmail: v.optional(v.string()),
+    /** Household members after the first (lib/household). */
+    moreHousehold: v.optional(v.array(householdMemberValidator)),
     mailingAddress: addressValidator,
     secondaryAddress: addressValidator,
     source: sourceValidator,
@@ -52,6 +55,7 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const { org, identity } = await getWritableOrg(ctx);
+    const moreHousehold = cleanHousehold(args.moreHousehold ?? []);
 
     const contactId = await ctx.db.insert("contacts", {
       organizationId: org._id,
@@ -63,6 +67,7 @@ export const create = mutation({
       spousePhone: args.spousePhone,
       primaryEmail: args.primaryEmail?.trim().toLowerCase(),
       spouseEmail: args.spouseEmail,
+      ...(moreHousehold.length > 0 ? { moreHousehold } : {}),
       mailingAddress: args.mailingAddress,
       secondaryAddress: args.secondaryAddress,
       source: args.source,
@@ -90,6 +95,8 @@ export const update = mutation({
     spousePhone: v.optional(v.string()),
     primaryEmail: v.optional(v.string()),
     spouseEmail: v.optional(v.string()),
+    /** Given, the household members after the first become these; empty, there are none. */
+    moreHousehold: v.optional(v.array(householdMemberValidator)),
     mailingAddress: addressValidator,
     secondaryAddress: addressValidator,
     source: sourceValidator,
@@ -128,6 +135,10 @@ export const update = mutation({
       if (value !== undefined) patch[key] = value;
     }
     if (updates.primaryName !== undefined) Object.assign(patch, contactNameFields(updates.primaryName));
+    if (updates.moreHousehold !== undefined) {
+      const more = cleanHousehold(updates.moreHousehold);
+      patch.moreHousehold = more.length > 0 ? more : undefined;
+    }
     // The contact's own tags stay exactly as stored; only typed ones are cleaned (lib/tagText tagsToStore).
     if (updates.tags !== undefined) patch.tags = await tagsAsChanged(ctx, org._id, updates.tags, contact.tags);
 

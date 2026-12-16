@@ -68,6 +68,7 @@ import type * as lib_emailConsent from "../lib/emailConsent.js";
 import type * as lib_emailOptOut from "../lib/emailOptOut.js";
 import type * as lib_flyer from "../lib/flyer.js";
 import type * as lib_flyerCopy from "../lib/flyerCopy.js";
+import type * as lib_household from "../lib/household.js";
 import type * as lib_lastContacted from "../lib/lastContacted.js";
 import type * as lib_listingPage from "../lib/listingPage.js";
 import type * as lib_logger from "../lib/logger.js";
@@ -246,6 +247,7 @@ declare const fullApi: ApiFromModules<{
   "lib/emailOptOut": typeof lib_emailOptOut;
   "lib/flyer": typeof lib_flyer;
   "lib/flyerCopy": typeof lib_flyerCopy;
+  "lib/household": typeof lib_household;
   "lib/lastContacted": typeof lib_lastContacted;
   "lib/listingPage": typeof lib_listingPage;
   "lib/logger": typeof lib_logger;
