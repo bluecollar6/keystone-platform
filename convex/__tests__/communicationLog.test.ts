@@ -47,7 +47,7 @@ describe("communicationLog.timeline", () => {
     await put({ channel: "note", direction: "inbound", body: "[Website inquiry]: Is it still for sale?", createdAt: NOW - 5 });
     const { rows, more, searched } = await read();
     expect({ more, searched }).toEqual({ more: false, searched: null });
-    expect(rows.map(({ _id: _, at: __, ...row }) => row)).toEqual([
+    expect(rows.map(({ _id: _, at: __, removableUntil: ___, ...row }) => row)).toEqual([
       { kind: "note", inbound: false, to: null, subject: null, preview: "Likes blue", opens: false, status: null },
       { kind: "email", inbound: false, to: "dana@example.test", subject: "Homes", preview: "Two homes & more", opens: true, status: "opened" },
       { kind: "sms", inbound: true, to: null, subject: null, preview: "Yes please", opens: false, status: null },

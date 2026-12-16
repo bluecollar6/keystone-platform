@@ -75,13 +75,13 @@ it("says what each one is, to or from whom, and what became of what was sent", (
     `Email to themCould not be confirmed${date}`,
     `Text from them${date}Yes`,
     `Text to themDid not go through${date}`,
-    `Call to them${date}`,
-    `Call from them${date}`,
+    `Called them${date}`,
+    `They called${date}`,
     `Note${date}Likes blue`,
     `Website inquiry${date}Still for sale?`,
     `Newsletter: March market updateClicked a link${date}`,
   ]);
-  expect(screen.getByText("Replies to emails are not shown here.")).toBeInTheDocument();
+  expect(screen.getByText("Replies to your emails go to your own inbox, not here.")).toBeInTheDocument();
 });
 
 it("opens a row by a real button, reads the whole message only then, and never runs what an email carries", () => {

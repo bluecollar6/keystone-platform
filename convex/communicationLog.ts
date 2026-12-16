@@ -1,7 +1,8 @@
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { getAuthenticatedOrg, getWritableOrg } from "./auth";
+import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
+import { hasMinRole } from "./lib/permissions";
 import { LOG_LIMITS, countsAsContact, markContacted } from "./lib/lastContacted";
 
 /** How long after logging a call it can be taken back. */
@@ -223,6 +224,8 @@ export const timeline = query({
         /** What became of an email or text sent; null for everything else. */
         status: v.union(v.string(), v.null()),
         at: v.number(),
+        /** Until when this viewer may take this call back (undoCall's rule and ten minutes); null for anything else. */
+        removableUntil: v.union(v.number(), v.null()),
       }),
     ),
     more: v.boolean(),
@@ -230,9 +233,17 @@ export const timeline = query({
     searched: v.union(v.object({ count: v.number(), older: v.boolean() }), v.null()),
   }),
   handler: async (ctx, args) => {
-    const { org } = await getAuthenticatedOrg(ctx);
+    const { org, identity } = await getAuthenticatedOrg(ctx);
     const contact = await ownContact(ctx, org._id, args.contactId);
     if (!contact) return { rows: [], more: false, searched: null };
+    // Who may take a call back, as undoCall decides it: someone who may edit, and it is theirs or they are the owner.
+    const member = await getOrgUser(ctx, org._id, identity.subject);
+    const role = org.ownerId === identity.subject ? "owner" : member?.role;
+    const mayEdit = role !== undefined && hasMinRole(role, "agent");
+    const removableUntil = (row: Doc<"communications">) =>
+      row.channel === "call" && mayEdit && (role === "owner" || (row.loggedBy !== undefined && row.loggedBy === identity.subject))
+        ? row._creationTime + UNDO_FOR_MS
+        : null;
 
     const asked = Math.floor(args.limit ?? ROWS_AT_FIRST);
     const limit = Number.isFinite(asked) ? Math.min(ROWS_MAX, Math.max(1, asked)) : ROWS_AT_FIRST;
@@ -255,6 +266,7 @@ export const timeline = query({
           opens: words.length > PREVIEW || (row.channel === "email" && words.length > 0) || /\n/.test(row.body?.trim() ?? ""),
           status: sent ? (row.status ?? null) : null,
           at: row.createdAt,
+          removableUntil: removableUntil(row),
         };
       }),
       more: term ? found.length > limit : read.more,

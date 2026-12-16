@@ -665,7 +665,12 @@ export function ContactWorkspace({
             </div>
           ) : active ? (
             // Keyed by the page too, so an open edit or delete question closes on Back, as it did on separate pages.
-            <ContactDetails key={`${selectedId ?? ""}:${active}`} contactId={active} onDeals={active === selectedId && params.get("show") === "deals"} />
+            <ContactDetails
+              key={`${selectedId ?? ""}:${active}`}
+              contactId={active}
+              onDeals={active === selectedId && params.get("show") === "deals"}
+              show={active === selectedId ? params.get("show") : null}
+            />
           ) : noContactsAtAll ? (
             <div className="flex flex-col items-start px-2 py-10 sm:px-8 sm:py-16">
               <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold/25">

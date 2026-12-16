@@ -27,6 +27,8 @@ type Row = {
   opens: boolean;
   status: string | null;
   at: number;
+  /** Until when this person may take this call back; null when they may not (or it is not a call). */
+  removableUntil: number | null;
 };
 type Found = { rows: Row[]; more: boolean; searched: { count: number; older: boolean } | null };
 
@@ -65,8 +67,11 @@ const STATUSES: Record<string, { words: string; look: string }> = {
   unconfirmed: { words: "Could not be confirmed", look: "bg-warning-container text-warning" },
 };
 
-/** Who it was from and to. A call or a text may have been a teammate's, so nothing says "you". */
-function titleOf(row: Row): string {
+/**
+ * Who it was from and to. A call or a text may have been a teammate's, so nothing says "you". A call names the person
+ * by their first name (`first`), else "them".
+ */
+function titleOf(row: Row, first: string): string {
   switch (row.kind) {
     case "newsletter":
       return row.subject ? `Newsletter: ${row.subject}` : "Newsletter";
@@ -75,7 +80,7 @@ function titleOf(row: Row): string {
     case "sms":
       return row.inbound ? "Text from them" : "Text to them";
     case "call":
-      return row.inbound ? "Call from them" : "Call to them";
+      return row.inbound ? (first ? `${first} called` : "They called") : `Called ${first || "them"}`;
     case "note":
       return "Note";
     case "inquiry":
@@ -111,23 +116,45 @@ function FullMessage({ id }: { id: Id<"communications"> }) {
   );
 }
 
-function LogCall({ contactId, onClose }: { contactId: Id<"contacts">; onClose: () => void }) {
+type UndoCall = (args: { id: Id<"communications"> }) => Promise<boolean>;
+
+/** Take a logged call back: the toast's Undo and a row's Remove say the same. */
+async function takeBack(undoCall: UndoCall, id: Id<"communications">) {
+  try {
+    if (await undoCall({ id })) toast.success("The call was taken back.");
+    else toast.error("This call can no longer be taken back.");
+  } catch {
+    toast.error("The call could not be taken back.", { action: { label: "Try again", onClick: () => void takeBack(undoCall, id) } });
+  }
+}
+
+/** A call being written in "Log a call": kept by the page around the Timeline, so another tab and back keeps it. */
+export type CallDraft = { direction: "outbound" | "inbound"; at: string; about: string };
+
+function LogCall({
+  contactId,
+  draft,
+  onDraft,
+  focus,
+  onClose,
+}: {
+  contactId: Id<"contacts">;
+  draft: CallDraft;
+  onDraft: (draft: CallDraft) => void;
+  /** Put the reader in it: only when it was just opened, never when it comes back with its words. */
+  focus: boolean;
+  onClose: () => void;
+}) {
   const logCall = useMutation(api.communicationLog.logCall);
   const undoCall = useMutation(api.communicationLog.undoCall);
-  const [direction, setDirection] = useState<"outbound" | "inbound">("outbound");
-  const [at, setAt] = useState(() => boxTime(Date.now()));
-  const [about, setAbout] = useState("");
+  const { direction, at, about } = draft;
+  const setDirection = (value: CallDraft["direction"]) => onDraft({ ...draft, direction: value });
+  const setAt = (value: string) => onDraft({ ...draft, at: value });
+  const setAbout = (value: string) => onDraft({ ...draft, about: value });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
 
-  async function undo(id: Id<"communications">) {
-    try {
-      if (await undoCall({ id })) toast.success("The call was taken back.");
-      else toast.error("This call can no longer be taken back.");
-    } catch {
-      toast.error("The call could not be taken back.", { action: { label: "Try again", onClick: () => void undo(id) } });
-    }
-  }
+  const undo = (id: Id<"communications">) => takeBack(undoCall, id);
 
   async function save() {
     if (saving) return;
@@ -161,7 +188,7 @@ function LogCall({ contactId, onClose }: { contactId: Id<"contacts">; onClose: (
         <label className="block text-sm font-medium" htmlFor="call-who">
           Who called
           <div className="mt-1.5">
-            <NativeSelect id="call-who" autoFocus value={direction} onChange={(event) => setDirection(event.target.value as typeof direction)}>
+            <NativeSelect id="call-who" autoFocus={focus} value={direction} onChange={(event) => setDirection(event.target.value as typeof direction)}>
               <option value="outbound">I called them</option>
               <option value="inbound">They called me</option>
             </NativeSelect>
@@ -214,16 +241,41 @@ function LogCall({ contactId, onClose }: { contactId: Id<"contacts">; onClose: (
 /**
  * The contact page's Timeline: calls, notes, emails and texts, newest first. A row shows a line of the message and
  * opens to all of it. Notes are written from the page's own "Add note", so there is one place for that. `onNotes`:
- * opened by "See all notes", so it starts on the notes and takes the reader there.
+ * opened by "See all notes", so it starts on the notes and takes the reader there. `name`: the person's name, for the
+ * calls' words. `draft`/`onDraft`: a call being written, kept by the page so another tab and back keeps it; without
+ * them it is kept here, as long as the Timeline is shown.
  */
-export function CommunicationTimeline({ contactId, onNotes = false }: { contactId: Id<"contacts">; onNotes?: boolean }) {
+export function CommunicationTimeline({
+  contactId,
+  onNotes = false,
+  name,
+  draft,
+  onDraft,
+}: {
+  contactId: Id<"contacts">;
+  onNotes?: boolean;
+  name?: string;
+  draft?: CallDraft | null;
+  onDraft?: (draft: CallDraft | null) => void;
+}) {
+  const first = name?.trim().split(/\s+/)[0] ?? "";
   const mayEdit = useEditAccess() === true;
   const [filter, setFilter] = useState<Filter>(onNotes ? "note" : "all");
   const [typed, setTyped] = useState("");
   const [term, setTerm] = useState("");
   const [limit, setLimit] = useState(STEP);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [logging, setLogging] = useState(false);
+  const [ownDraft, setOwnDraft] = useState<CallDraft | null>(null);
+  const callDraft = onDraft ? (draft ?? null) : ownDraft;
+  const setCallDraft = onDraft ?? setOwnDraft;
+  const logging = callDraft !== null;
+  // Opened by a press here, so the reader is put in it; one that comes back with its words leaves the reader be.
+  const [openedHere, setOpenedHere] = useState(false);
+  // A call's Remove: the row whose "Remove this call?" is open.
+  const undoCall = useMutation(api.communicationLog.undoCall);
+  const [removing, setRemoving] = useState<Id<"communications"> | null>(null);
+  // Drawn again when the next call's ten minutes end, so its Remove goes.
+  const [, setTick] = useState(0);
 
   // Searching waits for a pause in the typing.
   useEffect(() => {
@@ -247,6 +299,25 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
   const [last, setLast] = useState<{ key: string; found: Found } | undefined>(undefined);
   if (found && found !== last?.found) setLast({ key, found });
   const shown = found ?? (last?.key === key ? last.found : undefined);
+  useEffect(() => {
+    const now = Date.now();
+    const next = shown?.rows.reduce<number | null>(
+      (soonest, row) => (row.removableUntil !== null && row.removableUntil >= now && (soonest === null || row.removableUntil < soonest) ? row.removableUntil : soonest),
+      null,
+    );
+    if (next === null || next === undefined) return;
+    const timer = setTimeout(() => setTick((count) => count + 1), next - now + 1);
+    return () => clearTimeout(timer);
+  });
+  /** Remove, confirmed: past its ten minutes it is not sent, and says so as the server would. */
+  async function removeCall(row: Row) {
+    setRemoving(null);
+    if (row.removableUntil === null || Date.now() > row.removableUntil) {
+      toast.error("This call can no longer be taken back.");
+      return;
+    }
+    await takeBack(undoCall, row._id);
+  }
   const loading = found === undefined;
   // Fewer than asked for, yet there are older ones: very large emails fill one read, so another press adds nothing.
   const readFull = !loading && found.more && found.rows.length < limit;
@@ -276,7 +347,7 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
     const at = document.activeElement;
     // Only from the form itself: someone who has moved on is left where they are.
     if (!at || at === document.body || at.closest("#log-call")) logButton.current?.focus({ preventScroll: true });
-    setLogging(false);
+    setCallDraft(null);
   }
 
   return (
@@ -289,11 +360,14 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
             variant="outline"
             className="min-h-11 sm:min-h-9"
             aria-expanded={logging}
-            onClick={() => setLogging((now) => !now)}
+            onClick={() => {
+              setOpenedHere(true);
+              setCallDraft(logging ? null : { direction: "outbound", at: boxTime(Date.now()), about: "" });
+            }}
           >
             Log a call
           </Button>
-          {logging && <LogCall contactId={contactId} onClose={closeLog} />}
+          {callDraft && <LogCall contactId={contactId} draft={callDraft} onDraft={setCallDraft} focus={openedHere} onClose={closeLog} />}
         </div>
       )}
 
@@ -352,7 +426,7 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
           ) : (
             <ol ref={list} aria-label="Timeline, newest first" className="divide-y divide-border">
               {shown.rows.map((row) => {
-                const title = titleOf(row);
+                const title = titleOf(row, first);
                 const isOpen = open.has(row._id);
                 const status = row.status ? STATUSES[row.status] : undefined;
                 return (
@@ -365,6 +439,29 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
                     {row.subject && row.kind !== "newsletter" && <p className="mt-1.5 break-words">{row.subject}</p>}
                     {row.preview && !isOpen && <p className="mt-1.5 break-words leading-6 text-muted-foreground">{row.preview}</p>}
                     {isOpen && <FullMessage id={row._id} />}
+                    {removing === row._id ? (
+                      <div className="mt-2 space-y-2">
+                        <p className="text-xs leading-5 text-muted-foreground">Remove this call? This cannot be undone.</p>
+                        <div className="flex gap-2">
+                          <Button type="button" variant="destructive" size="sm" onClick={() => void removeCall(row)}>
+                            Yes, remove
+                          </Button>
+                          <Button type="button" variant="ghost" size="sm" onClick={() => setRemoving(null)}>
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : mayEdit && row.removableUntil !== null && row.removableUntil >= Date.now() ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="mt-1 h-auto min-h-11 px-0 sm:min-h-8"
+                        aria-label={`Remove: ${title}, ${when(row.at)}`}
+                        onClick={() => setRemoving(row._id)}
+                      >
+                        Remove
+                      </Button>
+                    ) : null}
                     {row.opens && (
                       <Button
                         type="button"
@@ -416,7 +513,10 @@ export function CommunicationTimeline({ contactId, onNotes = false }: { contactI
           ) : null}
         </div>
       )}
-      <p className="text-sm text-muted-foreground">Replies to emails are not shown here.</p>
+      {/* Only where emails are shown: no reply to one ever comes in here. */}
+      {shown && (filter === "email" || shown.rows.some((one) => one.kind === "email")) ? (
+        <p className="text-sm text-muted-foreground">Replies to your emails go to your own inbox, not here.</p>
+      ) : null}
     </div>
   );
 }

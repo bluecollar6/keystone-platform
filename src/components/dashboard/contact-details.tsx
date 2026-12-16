@@ -34,6 +34,7 @@ import { ContactTextingConsent, useTextingConsent } from "./contact-texting-cons
 import { ContactComposeEmail } from "./contact-compose-email";
 import { ContactEmailChoice } from "./contact-email-choice";
 import { ContactRecent } from "./contact-recent";
+import type { CallDraft } from "./communication-timeline";
 const ContactForm = dynamic(
   () => import("./contact-form").then((m) => m.ContactForm),
   { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading contact form…</p> },
@@ -236,8 +237,20 @@ const SOURCE_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-/** `onDeals` opens the page on the Deals tab, when there is one: back from starting a deal. */
-export function ContactDetails({ contactId, onDeals = false }: { contactId: Id<"contacts">; onDeals?: boolean }) {
+/** The tabs (contactTabs) a page can be opened on by the address's `show`; "details" is the first tab's name for it. */
+const TAB_VALUES = ["household", "timeline", "activity", "deals"];
+function startingTab(show: string | null | undefined, onDeals: boolean): string {
+  if (!featureOn("contactTabs")) return "household";
+  const asked = show === "details" ? "household" : (show ?? (onDeals ? "deals" : ""));
+  if (asked === "deals") return featureOn("transactions") ? "deals" : "household";
+  return TAB_VALUES.includes(asked) ? asked : "household";
+}
+
+/**
+ * `onDeals` opens the page on the Deals tab, when there is one: back from starting a deal. `show`: the tab in the
+ * address, so Back from a deal opened here lands on the tab the person was on. Both only while the tabs are on.
+ */
+export function ContactDetails({ contactId, onDeals = false, show }: { contactId: Id<"contacts">; onDeals?: boolean; show?: string | null }) {
   const router = useRouter();
   // The workspace's own tags: suggested in the New tag box, and the spelling a typed tag is saved in (E-f3).
   const tagList = useAuthedQuery(api.tags.list) as { tags: { name: string; count: number }[] } | undefined;
@@ -247,7 +260,17 @@ export function ContactDetails({ contactId, onDeals = false }: { contactId: Id<"
     | undefined;
   const textingConsent = useTextingConsent(contactId);
   const canEdit = useCanEdit();
-  const [tab, setTab] = useState(onDeals && featureOn("contactTabs") && featureOn("transactions") ? "deals" : "household");
+  const [tab, setTab] = useState(() => startingTab(show, onDeals));
+  // The tab opened goes in the address in place of the one before, so Back is not one step per tab.
+  const pickTab = (value: string) => {
+    setTab(value);
+    if (!featureOn("contactTabs")) return;
+    const address = new URL(window.location.href);
+    address.searchParams.set("show", value === "household" ? "details" : value);
+    window.history.replaceState(window.history.state, "", address);
+  };
+  // A call being written on the Timeline, kept here as the note's words are, so another tab and back keeps it.
+  const [callDraft, setCallDraft] = useState<CallDraft | null>(null);
   // "See all notes" opens the Timeline on its notes; each press counts, so it starts afresh even when already open.
   const [notesAsked, setNotesAsked] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -466,13 +489,13 @@ export function ContactDetails({ contactId, onDeals = false }: { contactId: Id<"
           value={tab}
           onValueChange={(value) => {
             setNotesAsked(0);
-            setTab(String(value));
+            pickTab(String(value));
           }}
         >
           {featureOn("contactTabs") && (
             <div className="mb-6 overflow-x-auto">
               <TabsList>
-                <TabsTrigger value="household">Household</TabsTrigger>
+                <TabsTrigger value="household">Details</TabsTrigger>
                 <TabsTrigger value="timeline">Timeline</TabsTrigger>
                 <TabsTrigger value="activity">Activity</TabsTrigger>
                 {/* Every deal leads to the Deals screens, so they are here only when those are. */}
@@ -541,7 +564,16 @@ export function ContactDetails({ contactId, onDeals = false }: { contactId: Id<"
             )}
           </TabsContent>
           <TabsContent value="timeline" className="pt-6">
-            {tab === "timeline" && <Timeline key={notesAsked} contactId={contactId} onNotes={notesAsked > 0} />}
+            {tab === "timeline" && (
+              <Timeline
+                key={notesAsked}
+                contactId={contactId}
+                onNotes={notesAsked > 0}
+                name={contact.primaryName}
+                draft={callDraft}
+                onDraft={setCallDraft}
+              />
+            )}
           </TabsContent>
           <TabsContent value="activity" className="pt-6">
             {tab === "activity" && <ContactActivity contactId={contactId} />}
@@ -700,7 +732,7 @@ export function ContactDetails({ contactId, onDeals = false }: { contactId: Id<"
               className="mt-4 h-auto min-h-11 px-0 sm:min-h-8"
               onClick={() => {
                 setNotesAsked((now) => now + 1);
-                setTab("timeline");
+                pickTab("timeline");
               }}
             >
               See all notes

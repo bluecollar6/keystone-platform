@@ -207,7 +207,7 @@ it("shows the recent notes; See all notes, only with the tabs on, opens the Time
   fireEvent.click(screen.getByRole("button", { name: "See all notes" }));
   expect(screen.getByRole("tab", { name: "Timeline" })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByText("Timeline on notes")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: "Household" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Details" }));
   fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
   expect(await screen.findByText("Timeline on everything")).toBeInTheDocument();
 });
@@ -305,7 +305,7 @@ it("with the tabs on but transactions off, the Deals tab is left out; opened, it
   state.development = true;
   const names = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
   const { unmount } = render(<ContactDetails contactId={"contact" as Id<"contacts">} />);
-  expect(names()).toEqual(["Household", "Timeline", "Activity", "Deals"]);
+  expect(names()).toEqual(["Details", "Timeline", "Activity", "Deals"]);
   // Asked for only once the tab is opened.
   expect(state.asked).not.toContain("transactions:forContact");
   fireEvent.click(screen.getByRole("tab", { name: "Deals" }));
@@ -317,8 +317,8 @@ it("with the tabs on but transactions off, the Deals tab is left out; opened, it
   back.unmount();
   state.off = ["transactions"];
   render(<ContactDetails contactId={"contact" as Id<"contacts">} onDeals />);
-  expect(screen.getByRole("tab", { name: "Household" })).toHaveAttribute("aria-selected", "true");
-  expect(names()).toEqual(["Household", "Timeline", "Activity"]);
+  expect(screen.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+  expect(names()).toEqual(["Details", "Timeline", "Activity"]);
   expect(document.querySelector('a[href^="/dashboard/transactions"]')).toBeNull();
 });
 
