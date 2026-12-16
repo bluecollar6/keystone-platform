@@ -15,8 +15,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { serverRefusal } from "@/lib/server-message";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { keptCount, REMOVE_THEM_FIRST } from "../../../convex/lib/propertyKeeps";
 
 /**
  * Delete a property for good. Always asks first, and says exactly what goes
@@ -34,8 +37,30 @@ export function PropertyDeleteButton({
   onDeleted?: () => void;
 }) {
   const remove = useMutation(api.propertyRemove.remove);
+  const archive = useMutation(api.properties.setArchived);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Asked only while the box is open. A house with showings or offers is kept: archived, not deleted for good.
+  const keeps = useAuthedQuery(api.propertyRemove.keeps, asking ? { id } : "skip") as
+    | { showings: number; offers: number; archived: boolean }
+    | null
+    | undefined;
+  const kept = keeps && (keeps.showings > 0 || keeps.offers > 0) ? keeps : null;
+  // Until the count is in, Delete cannot be pressed, so a quick click never lands on a button about to change.
+  const checking = keeps === undefined;
+
+  async function archiveIt() {
+    setBusy(true);
+    try {
+      await archive({ id, archived: true });
+      toast.success(`${address} was archived.`);
+      setAsking(false);
+    } catch (error) {
+      toast.error(serverRefusal(error, "The property could not be archived. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function confirm() {
     setBusy(true);
@@ -48,8 +73,8 @@ export function PropertyDeleteButton({
       toast.success(`${address} was deleted.`);
       setAsking(false);
       onDeleted?.();
-    } catch {
-      toast.error("The property could not be deleted. Try again.");
+    } catch (error) {
+      toast.error(serverRefusal(error, "The property could not be deleted. Try again."));
     } finally {
       setBusy(false);
     }
@@ -68,6 +93,25 @@ export function PropertyDeleteButton({
         </Button>
       )}
       <AlertDialog open={asking} onOpenChange={(open) => (busy ? undefined : setAsking(open))}>
+        {kept ? (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Archive {address} instead?</AlertDialogTitle>
+              <AlertDialogDescription>
+                It has {keptCount(kept.showings, kept.offers)}. A house with showings or offers is kept, not deleted for good.{" "}
+                {kept.archived ? "It is archived already, so it is off your list." : "Archive it to hide it from your list."} {REMOVE_THEM_FIRST}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={busy}>Keep it</AlertDialogCancel>
+              {kept.archived ? null : (
+                <AlertDialogAction disabled={busy} onClick={() => void archiveIt()}>
+                  {busy ? "Archiving…" : "Archive it"}
+                </AlertDialogAction>
+              )}
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        ) : (
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {address} for good?</AlertDialogTitle>
@@ -79,11 +123,12 @@ export function PropertyDeleteButton({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Keep it</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => void confirm()}>
-              {busy ? "Deleting…" : "Delete for good"}
+            <AlertDialogAction variant="destructive" disabled={busy || checking} onClick={() => void confirm()}>
+              {busy ? "Deleting…" : checking ? "Checking what it keeps…" : "Delete for good"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
+        )}
       </AlertDialog>
     </>
   );

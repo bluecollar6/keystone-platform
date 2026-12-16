@@ -54,6 +54,7 @@ vi.mock("@/hooks/use-authed-query", () => ({
     if (name === "propertySocial:forProperty") return state.social;
     if (name === "personalize:photoOrder") return state.photoOrder;
     if (name === "contacts:pickList") return state.pick;
+    if (name === "propertyRemove:keeps") return { showings: 0, offers: 0, archived: false };
     return undefined;
   },
 }));

@@ -244,16 +244,20 @@ describe("showings: saving and reading", () => {
     expect((await read()).offSellerUpdate).toBeUndefined();
   });
 
-  it("go when their property is deleted; other properties keep theirs", async () => {
+  it("keep their property from being deleted until they are removed one by one; other properties keep theirs", async () => {
     const { owner, house, t } = await setup();
     const second = await t.run(async (ctx) => {
       const { _id, _creationTime, ...rest } = (await ctx.db.get(house))!;
       void [_id, _creationTime];
       return await ctx.db.insert("properties", { ...rest, address: "14 Palm Way" });
     });
-    await owner.mutation(api.propertyShowings.add, { propertyId: house, terms: showing("2026-12-02", "10:30") });
-    await owner.mutation(api.propertyShowings.add, { propertyId: house, terms: showing("2026-12-03", "10:30") });
+    const first = await owner.mutation(api.propertyShowings.add, { propertyId: house, terms: showing("2026-12-02", "10:30") });
+    const next = await owner.mutation(api.propertyShowings.add, { propertyId: house, terms: showing("2026-12-03", "10:30") });
     await owner.mutation(api.propertyShowings.add, { propertyId: second, terms: showing("2026-12-02", "10:30") });
+    await expect(owner.mutation(api.propertyRemove.remove, { id: house })).rejects.toThrow("This house has 2 showings, so it is kept");
+    expect((await t.run((ctx) => ctx.db.query("propertyShowings").collect())).length).toBe(3);
+    await owner.mutation(api.propertyShowings.remove, { id: first });
+    await owner.mutation(api.propertyShowings.remove, { id: next });
     expect(await owner.mutation(api.propertyRemove.remove, { id: house })).toEqual({ ok: true });
     const left = await t.run((ctx) => ctx.db.query("propertyShowings").collect());
     expect(left.map((row) => row.propertyId)).toEqual([second]);

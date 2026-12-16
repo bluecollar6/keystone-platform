@@ -93,6 +93,7 @@ import type * as lib_pinnedFetch from "../lib/pinnedFetch.js";
 import type * as lib_plannedPosts from "../lib/plannedPosts.js";
 import type * as lib_platformDomain from "../lib/platformDomain.js";
 import type * as lib_priceChange from "../lib/priceChange.js";
+import type * as lib_propertyKeeps from "../lib/propertyKeeps.js";
 import type * as lib_propertyStages from "../lib/propertyStages.js";
 import type * as lib_propertyVideo from "../lib/propertyVideo.js";
 import type * as lib_publicForms from "../lib/publicForms.js";
@@ -270,6 +271,7 @@ declare const fullApi: ApiFromModules<{
   "lib/plannedPosts": typeof lib_plannedPosts;
   "lib/platformDomain": typeof lib_platformDomain;
   "lib/priceChange": typeof lib_priceChange;
+  "lib/propertyKeeps": typeof lib_propertyKeeps;
   "lib/propertyStages": typeof lib_propertyStages;
   "lib/propertyVideo": typeof lib_propertyVideo;
   "lib/publicForms": typeof lib_publicForms;

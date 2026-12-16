@@ -1,9 +1,11 @@
-import { v } from "convex/values";
-import { mutation } from "./_generated/server";
+import { ConvexError, v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
+import { mutation, query, type QueryCtx } from "./_generated/server";
 import { addSpend } from "./assistantSpend";
-import { getWritableOrg } from "./auth";
+import { getAuthenticatedOrg, getWritableOrg } from "./auth";
 import { OPEN_HOUSE_VISITS_MAX } from "./lib/openHouseVisits";
 import { PRICE_CHANGES_MAX } from "./lib/priceChange";
+import { keptWords } from "./lib/propertyKeeps";
 
 const MAX_PHOTOS = 500;
 const MAX_POSTS = 200;
@@ -14,6 +16,31 @@ const MAX_SHOWINGS = 400;
 const OPEN_HOUSE_BATCH = 100;
 const OPEN_HOUSE_BATCHES = Math.ceil(OPEN_HOUSE_VISITS_MAX / OPEN_HOUSE_BATCH) + 1;
 
+/** Its showings and offers, which keep a house from being deleted for good. */
+async function kept(ctx: QueryCtx, propertyId: Id<"properties">) {
+  const offers = await ctx.db
+    .query("propertyOffers")
+    .withIndex("by_propertyId_and_position", (q) => q.eq("propertyId", propertyId))
+    .take(MAX_OFFERS);
+  const showings = await ctx.db
+    .query("propertyShowings")
+    .withIndex("by_propertyId_and_date_and_time", (q) => q.eq("propertyId", propertyId))
+    .take(MAX_SHOWINGS);
+  return { showings: showings.length, offers: offers.length };
+}
+
+/** What a house keeps, for the Delete box to offer archiving instead. Null for a house not in this workspace. */
+export const keeps = query({
+  args: { id: v.id("properties") },
+  returns: v.union(v.null(), v.object({ showings: v.number(), offers: v.number(), archived: v.boolean() })),
+  handler: async (ctx, args) => {
+    const { org } = await getAuthenticatedOrg(ctx);
+    const property = await ctx.db.get(args.id);
+    if (!property || property.organizationId !== org._id) return null;
+    return { ...(await kept(ctx, property._id)), archived: property.archivedAt !== undefined };
+  },
+});
+
 /**
  * Delete a property for good, with everything made for it: its photos, its
  * social posts, its flyer, and its video and reels. Tasks that pointed at it
@@ -21,7 +48,8 @@ const OPEN_HOUSE_BATCHES = Math.ceil(OPEN_HOUSE_VISITS_MAX / OPEN_HOUSE_BATCH) +
  * choice; this one cannot be undone, so the screen asks first.
  *
  * Refused while a video is being made, because the video maker would be left
- * writing to a property that no longer exists.
+ * writing to a property that no longer exists. Refused too, with a ConvexError
+ * in plain words, while it has any showing or offer: such a house is archived instead.
  */
 export const remove = mutation({
   args: { id: v.id("properties") },
@@ -38,6 +66,11 @@ export const remove = mutation({
         message: "A video is being made for this property. Wait for it to finish, or stop it, then delete the property.",
       };
     }
+
+    // A house with any showing or offer is kept (the owner's yes of 2026-12-15): refused before anything is spent or
+    // deleted. Removing them one by one first lets it go as before.
+    const keeping = await kept(ctx, property._id);
+    if (keeping.showings > 0 || keeping.offers > 0) throw new ConvexError(keptWords(keeping.showings, keeping.offers));
 
     // What the assistant cost on it stays in the workspace's total (A25): only the amount, nothing about the property.
     const spent = property.aiSpendUsd ?? 0;
