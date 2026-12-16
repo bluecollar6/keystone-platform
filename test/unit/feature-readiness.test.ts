@@ -27,7 +27,7 @@ const ready = [
   "/dashboard/onboarding",
 ];
 /** The screens switched on, each once a new person had used it in a real browser and nothing on it was untrue. */
-const ON: SwitchKey[] = ["templates", "campaigns", "transactions", "taskLinkTransaction", "blog", "social", "showings", "settingsIntegrations"];
+const ON: SwitchKey[] = ["templates", "campaigns", "transactions", "taskLinkTransaction", "blog", "social", "showings", "settingsIntegrations", "contactTabs"];
 /** Their addresses, open now to everyone. */
 const opened = [
   "/dashboard/templates",
@@ -88,7 +88,7 @@ describe("H0 (a): a switch per hidden screen and piece", () => {
   const allOff = Object.fromEntries(keys.map((key) => [key, false])) as Record<SwitchKey, boolean>;
   const screens = Object.entries(SCREEN_ADDRESSES) as [SwitchKey, string[]][];
 
-  it("exactly Templates, Campaigns, Deals, the task form's deal link, Blog, Planned posts, Showings and Connections are on; every other switch is off, so nothing else shows that did not show before", () => {
+  it("exactly Templates, Campaigns, Deals, the task form's deal link, Blog, Planned posts, Showings, Connections and the contact page's tabs are on; every other switch is off, so nothing else shows that did not show before", () => {
     expect(SWITCHES).toEqual({ ...allOff, ...Object.fromEntries(ON.map((key) => [key, true])) });
     for (const key of keys) expect(featureOn(key, SWITCHES, false)).toBe(ON.includes(key));
     for (const [key, roots] of screens) {

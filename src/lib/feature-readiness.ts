@@ -37,8 +37,8 @@ export const SWITCHES = {
   /** The agent's own website on their subdomain or custom domain. */
   agentWebsite: false,
   // Pieces of finished screens.
-  /** Contact page: the Household, Timeline, Activity and Deals tabs. */
-  contactTabs: false,
+  /** Contact page: the Details, Timeline, Activity and Deals tabs. */
+  contactTabs: true,
   /** Contact page: Compose email. */
   contactCompose: false,
   /** Contact page: Compose SMS and what the contact agreed to about texts. */
