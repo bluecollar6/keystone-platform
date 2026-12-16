@@ -252,6 +252,8 @@ const contactRow = v.object({
   _creationTime: v.number(),
   primaryName: v.string(),
   spouseName: v.optional(v.string()),
+  /** The names of the household members after the first, in order; only when there are some. */
+  moreHouseholdNames: v.optional(v.array(v.string())),
   primaryEmail: v.optional(v.string()),
   primaryPhone: v.optional(v.string()),
   tags: v.optional(v.array(v.string())),
@@ -263,6 +265,7 @@ const toRow = (contact: Doc<"contacts">) => ({
   _creationTime: contact._creationTime,
   primaryName: contact.primaryName,
   ...(contact.spouseName !== undefined ? { spouseName: contact.spouseName } : {}),
+  ...(contact.moreHousehold?.length ? { moreHouseholdNames: contact.moreHousehold.map((member) => member.name) } : {}),
   ...(contact.primaryEmail !== undefined ? { primaryEmail: contact.primaryEmail } : {}),
   ...(contact.primaryPhone !== undefined ? { primaryPhone: contact.primaryPhone } : {}),
   ...(contact.tags !== undefined ? { tags: contact.tags } : {}),

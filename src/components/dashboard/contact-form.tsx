@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/button";
 import { TagBadge } from "@/components/shared/tag-badge";
 import { TAG_LIMITS, TAG_SEPARATE_HINT, knownSpellings, tagLimitProblem, tagSuggestions, tagsFromText, withTags } from "../../../convex/lib/tagText";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { serverRefusal } from "@/lib/server-message";
+import { HOUSEHOLD_MORE_MAX } from "../../../convex/lib/household";
+import { cleanPersonEmail, cleanPersonPhone } from "../../../convex/lib/deals";
 import {
   Select,
   SelectTrigger,
@@ -60,6 +63,8 @@ interface ContactFormProps {
     spousePhone?: string;
     primaryEmail?: string;
     spouseEmail?: string;
+    /** Household members after the first (lib/household). */
+    moreHousehold?: { name: string; phone?: string; email?: string }[];
     mailingAddress?: Address;
     secondaryAddress?: Address;
     source?: Source;
@@ -134,6 +139,93 @@ function AddressFields({
   );
 }
 
+/** `key` stays with the person, so Remove on one never moves another's boxes or focus. */
+type MoreMember = { key: number; name: string; phone: string; email: string };
+
+/**
+ * What is wrong with a further member, said with their number, before anything is sent; "" when nothing is. The
+ * phone and email are checked as the server checks them (a deal's people), in the same words.
+ */
+function memberProblem(member: MoreMember, number: number): string {
+  const filled = member.name.trim() || member.phone.trim() || member.email.trim();
+  if (!filled) return "";
+  if (!member.name.trim()) return `Enter a name for household member ${number}.`;
+  for (const check of [() => cleanPersonPhone(member.phone), () => cleanPersonEmail(member.email)]) {
+    try {
+      check();
+    } catch (refusal) {
+      const words = refusal instanceof Error && "data" in refusal ? String((refusal as { data: unknown }).data) : "";
+      return `Household member ${number}: ${words}`;
+    }
+  }
+  return "";
+}
+
+/** One further household member's boxes: a name, a phone and an email, each with its own label, and Remove. */
+function MoreMemberFields({
+  number,
+  value,
+  onChange,
+  onRemove,
+  focus,
+}: {
+  number: number;
+  value: MoreMember;
+  onChange: (member: MoreMember) => void;
+  onRemove: () => void;
+  focus: boolean;
+}) {
+  const id = useId();
+  const label = `Household member ${number}`;
+  return (
+    <fieldset className="space-y-2.5 rounded-lg border border-border p-4">
+      <legend className="px-1 text-sm font-medium">{label}</legend>
+      <div className="grid grid-cols-1 gap-x-5 gap-y-2.5 sm:grid-cols-3">
+        <div>
+          <Label htmlFor={`${id}-name`}>{label} name</Label>
+          <Input
+            type="text"
+            id={`${id}-name`}
+            className="mt-1.5"
+            autoFocus={focus}
+            value={value.name}
+            onChange={(e) => onChange({ ...value, name: e.target.value })}
+          />
+        </div>
+        <div>
+          <Label htmlFor={`${id}-phone`}>{label} phone</Label>
+          <Input
+            type="tel"
+            id={`${id}-phone`}
+            className="mt-1.5"
+            value={value.phone}
+            onChange={(e) => onChange({ ...value, phone: e.target.value })}
+          />
+        </div>
+        <div>
+          <Label htmlFor={`${id}-email`}>{label} email</Label>
+          <Input
+            type="email"
+            id={`${id}-email`}
+            className="mt-1.5"
+            value={value.email}
+            onChange={(e) => onChange({ ...value, email: e.target.value })}
+          />
+        </div>
+      </div>
+      <Button
+        type="button"
+        variant="link"
+        className="h-auto min-h-9 p-0 decoration-gold/60"
+        aria-label={`Remove household member ${number}`}
+        onClick={onRemove}
+      >
+        Remove
+      </Button>
+    </fieldset>
+  );
+}
+
 export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
   const createContact = useMutation(api.contacts.create);
   const updateContact = useMutation(api.contacts.update);
@@ -165,8 +257,26 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
   // A new contact starts with the few fields most people fill in. The rest is
   // one click away, and always open when it already holds something.
   const [showHousehold, setShowHousehold] = useState(
-    Boolean(contact?.spouseName || contact?.spousePhone || contact?.spouseEmail),
+    Boolean(contact?.spouseName || contact?.spousePhone || contact?.spouseEmail || contact?.moreHousehold?.length),
   );
+  // Household members after the first. Sent only once they are touched, so an edit of anything else sends as before.
+  const [more, setMore] = useState<MoreMember[]>(() =>
+    (contact?.moreHousehold ?? []).map((member, at) => ({ key: at, name: member.name, phone: member.phone ?? "", email: member.email ?? "" })),
+  );
+  const nextKey = useRef(contact?.moreHousehold?.length ?? 0);
+  // After a Remove the reader goes to Add (there is always one then: fewer than the most), never to the page.
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [removed, setRemoved] = useState(0);
+  useEffect(() => {
+    if (removed > 0) addButton.current?.focus();
+  }, [removed]);
+  const [moreTouched, setMoreTouched] = useState(false);
+  // The member just added is where the reader goes.
+  const [addedAt, setAddedAt] = useState<number | null>(null);
+  const changeMore = (next: MoreMember[]) => {
+    setMore(next);
+    setMoreTouched(true);
+  };
   const [showSecondAddress, setShowSecondAddress] = useState(
     Boolean(contact?.secondaryAddress),
   );
@@ -204,6 +314,12 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
       setError("The household member\u2019s email does not look right. Check it and try again.");
       return;
     }
+    // A further member with no name, or a phone or email that is not one: said with their number, nothing sent.
+    const memberWrong = more.map((member, index) => memberProblem(member, index + 2)).find(Boolean);
+    if (memberWrong) {
+      setError(memberWrong);
+      return;
+    }
     // Over the caps: said before anything is sent (the server checks the same).
     const capProblem = tagLimitProblem(contact?.tags ?? [], withTags(tags, newTag, known));
     if (capProblem) {
@@ -235,6 +351,12 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
         tags: allTags,
         notes: notes.trim() || undefined,
       };
+      // Further members, trimmed; one with every box empty is left out. The server checks the rest and says what.
+      const moreHousehold = more
+        .map((member) => ({ name: member.name.trim(), phone: member.phone.trim(), email: member.email.trim() }))
+        .filter((member) => member.name || member.phone || member.email)
+        .map(({ name, phone, email }) => ({ name, ...(phone ? { phone } : {}), ...(email ? { email } : {}) }));
+      const household = contact ? (moreTouched ? { moreHousehold } : {}) : moreHousehold.length > 0 ? { moreHousehold } : {};
 
       if (contact) {
         const optionalFields = [
@@ -254,17 +376,19 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
         await updateContact({
           id: contact._id,
           ...data,
+          ...household,
           ...(clearFields.length ? { clearFields } : {}),
         });
         toast.success(`${data.primaryName} updated`);
         onSave?.(contact._id);
         return;
       }
-      const savedId = await createContact(data);
+      const savedId = await createContact({ ...data, ...household });
       toast.success(`${data.primaryName} added to your contacts`);
       onSave?.(savedId as Id<"contacts">);
-    } catch {
-      setError("The contact could not be saved. Please try again.");
+    } catch (cause) {
+      // What the server refused, in its words (a household member's name, say); anything else, the sentence.
+      setError(serverRefusal(cause, "The contact could not be saved. Please try again."));
     } finally {
       setSaving(false);
     }
@@ -372,6 +496,46 @@ export function ContactForm({ contact, onSave, onCancel }: ContactFormProps) {
         >
           + Add a spouse or household member
         </Button>
+      )}
+
+      {showHousehold && (
+        <div data-household-more className="space-y-4">
+          {more.map((member, index) => (
+            <MoreMemberFields
+              key={member.key}
+              number={index + 2}
+              value={member}
+              focus={addedAt === member.key}
+              onChange={(next) => changeMore(more.map((one, at) => (at === index ? next : one)))}
+              onRemove={() => {
+                setAddedAt(null);
+                changeMore(more.filter((_, at) => at !== index));
+                setRemoved((count) => count + 1);
+              }}
+            />
+          ))}
+          {more.length < HOUSEHOLD_MORE_MAX ? (
+            <Button
+              ref={addButton}
+              type="button"
+              variant="link"
+              className="h-auto min-h-9 justify-start whitespace-normal p-0 text-left decoration-gold/60"
+              aria-describedby="contact-household-more-hint"
+              onClick={() => {
+                const key = nextKey.current++;
+                setAddedAt(key);
+                changeMore([...more, { key, name: "", phone: "", email: "" }]);
+              }}
+            >
+              Add another household member
+            </Button>
+          ) : (
+            <p className="text-sm text-muted-foreground">That is the most a contact holds: {HOUSEHOLD_MORE_MAX} more household members.</p>
+          )}
+          <p id="contact-household-more-hint" className="text-sm leading-6 text-muted-foreground">
+            Only the first household member can be sent a text or a copy of an email. Anyone you add here is kept as contact details.
+          </p>
+        </div>
       )}
 
       {/* Addresses */}

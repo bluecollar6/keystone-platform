@@ -59,6 +59,8 @@ export type ContactFilter = {
 type Matchable = {
   primaryName: string;
   spouseName?: string;
+  /** Household members after the first (lib/household): only their names are searched, as the first member's. */
+  moreHousehold?: { name: string }[];
   primaryEmail?: string;
   primaryPhone?: string;
   tags?: string[];
@@ -69,7 +71,8 @@ type Matchable = {
 /**
  * Whether a contact belongs in the list for this search and filter. The search
  * keeps the list's long-standing meaning: part of the name, the spouse's name
- * or the email (any capitals), or part of the phone number as it was typed.
+ * (or any other household member's) or the email (any capitals), or part of the
+ * phone number as it was typed.
  */
 export function contactMatches(contact: Matchable, filter: ContactFilter): boolean {
   if (filter.tag && !contact.tags?.includes(filter.tag)) return false;
@@ -80,6 +83,7 @@ export function contactMatches(contact: Matchable, filter: ContactFilter): boole
     return (
       contact.primaryName.toLowerCase().includes(term) ||
       (contact.spouseName?.toLowerCase().includes(term) ?? false) ||
+      (contact.moreHousehold?.some((member) => member.name.toLowerCase().includes(term)) ?? false) ||
       (contact.primaryEmail?.toLowerCase().includes(term) ?? false) ||
       (contact.primaryPhone?.includes(term) ?? false)
     );

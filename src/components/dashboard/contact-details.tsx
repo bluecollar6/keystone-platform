@@ -383,7 +383,12 @@ export function ContactDetails({ contactId, onDeals = false, show }: { contactId
               {contact.primaryName}
             </h2>
             <p className="mt-1.5 text-sm text-muted-foreground">
-              {contact.spouseName ? "Household · 2 people" : "Contact details"}
+              {/* With more members (lib/household) everyone shown is counted; with none or one, as it always was. */}
+              {contact.moreHousehold?.length
+                ? `Household · ${1 + (contact.spouseName || contact.spouseEmail || contact.spousePhone ? 1 : 0) + contact.moreHousehold.length} people`
+                : contact.spouseName
+                  ? "Household · 2 people"
+                  : "Contact details"}
               {contact.source
                 ? ` · ${SOURCE_LABELS[contact.source] ?? contact.source}`
                 : ""}
@@ -527,6 +532,10 @@ export function ContactDetails({ contactId, onDeals = false, show }: { contactId
                     bounce={bounceOf(contact.spouseEmail)}
                   />
                 )}
+                {/* Further members are contact details only: no bounce, nothing sent to them. */}
+                {contact.moreHousehold?.map((member, index) => (
+                  <Person key={index} name={member.name} email={member.email} phone={member.phone} label="Household member" />
+                ))}
               </div>
             </div>
             <div className="grid gap-8 border-t pt-8 sm:grid-cols-2">

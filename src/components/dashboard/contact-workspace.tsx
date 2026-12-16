@@ -68,6 +68,16 @@ type Row = ReturnType<typeof useContactPages>["results"][number];
  * instead of the list blanking to "Loading contacts…".
  */
 let lastShown: { scope: string; rows: Row[]; exhausted: boolean; overCeiling: boolean } | null = null;
+/**
+ * The line under a name in the list: the first household member, and how many more there are (lib/household); with
+ * none, the email, the phone, or "Contact details", as it always was.
+ */
+export function householdLine(contact: { spouseName?: string; moreHouseholdNames?: string[]; primaryEmail?: string; primaryPhone?: string }): string {
+  const names = [...(contact.spouseName !== undefined ? [contact.spouseName] : []), ...(contact.moreHouseholdNames ?? [])];
+  if (names.length > 1) return `${names[0]} and ${names.length - 1} more`;
+  return names[0] ?? contact.primaryEmail ?? contact.primaryPhone ?? "Contact details";
+}
+
 export function ContactWorkspace({
   selectedId,
 }: {
@@ -523,10 +533,7 @@ export function ContactWorkspace({
                     {contact.primaryName}
                   </span>
                   <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                    {contact.spouseName ??
-                      contact.primaryEmail ??
-                      contact.primaryPhone ??
-                      "Contact details"}
+                    {householdLine(contact)}
                   </span>
                   {contact.unsubscribed || contact.tags?.length ? (
                     <span className="mt-2 flex flex-wrap gap-1">
