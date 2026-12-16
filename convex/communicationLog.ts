@@ -5,8 +5,13 @@ import { getAuthenticatedOrg, getOrgUser, getWritableOrg } from "./auth";
 import { hasMinRole } from "./lib/permissions";
 import { LOG_LIMITS, countsAsContact, markContacted } from "./lib/lastContacted";
 
-/** How long after logging a call it can be taken back. */
-const UNDO_FOR_MS = 10 * 60 * 1000;
+/**
+ * Who may take a call back or change it: whoever logged it, or the owner. One from before who logged it was kept, the
+ * owner only. The caller has already made sure they may edit at all.
+ */
+function mayChangeCall(role: string, subject: string, call: Doc<"communications">): boolean {
+  return role === "owner" || (call.loggedBy !== undefined && call.loggedBy === subject);
+}
 
 /** This workspace's contact, not deleted; null for anything else, another workspace's contact included. */
 async function ownContact(ctx: QueryCtx | MutationCtx, orgId: Id<"organizations">, contactId: Id<"contacts">): Promise<Doc<"contacts"> | null> {
@@ -58,23 +63,67 @@ export const logCall = mutation({
 /** At most this many messages are looked through for the newest that counts. */
 const COUNTED_LOOK_MAX = 500;
 
-/** The newest message that counts as being in touch, later than `after` (null: any) and no later than `upTo`. */
-async function newestContact(ctx: MutationCtx, orgId: Id<"organizations">, contactId: Id<"contacts">, after: number | null, upTo: number) {
+/**
+ * The newest message that counts as being in touch, later than `after` (null: any) and no later than `upTo`; never
+ * `except`, the call whose date is being given back.
+ */
+async function newestContact(
+  ctx: MutationCtx,
+  orgId: Id<"organizations">,
+  contactId: Id<"contacts">,
+  after: number | null,
+  upTo: number,
+  except: Id<"communications">,
+) {
   let looked = 0;
   for await (const message of ctx.db
     .query("communications")
     .withIndex("by_contactId_and_createdAt", (q) => q.eq("contactId", contactId).gt("createdAt", after ?? -Infinity).lte("createdAt", upTo))
     .order("desc")) {
-    if (message.organizationId === orgId && countsAsContact(message)) return message;
+    if (message._id !== except && message.organizationId === orgId && countsAsContact(message)) return message;
     if (++looked >= COUNTED_LOOK_MAX) return null;
   }
   return null;
 }
 
 /**
- * Take back a call logged by mistake: the call goes, and "Last contacted" goes back to the date the call replaced, or
- * to anything later that counts, unless something since has moved it on. Only a logged call, only in the first ten
- * minutes, and only by whoever logged it or the owner; false when it cannot be.
+ * Give back the "Last contacted" date a call holds, as if the call were not there: to the date it replaced, or to
+ * anything later that counts, unless something since has moved it on. A call kept without the date it replaced (one
+ * logged before that was kept, or one that did not move the date) is looked past to the newest real contact before it.
+ * Used when a call is taken back and when its time is changed.
+ */
+async function releaseDate(ctx: MutationCtx, orgId: Id<"organizations">, contact: Doc<"contacts">, call: Doc<"communications">) {
+  const before = call.lastContactedBefore;
+  if (contact.lastContactedAt === call.createdAt) {
+    // Never older than the truth: `before` is only what the call replaced when it was logged. Something else up to
+    // the call's time may count by now (the same call logged twice, an email confirmed since).
+    const newest = await newestContact(ctx, orgId, contact._id, before ?? null, call.createdAt, call._id);
+    await ctx.db.patch(contact._id, { lastContactedAt: newest?.createdAt ?? before ?? undefined });
+    // That one holds the date now. When it is a call, taking it back too goes back to what this one replaced; when
+    // what this one replaced is not known, that one is left to look past itself in the same way.
+    if (newest?.channel === "call" && before !== undefined) {
+      const floor = Math.max(newest.lastContactedBefore ?? -Infinity, before ?? -Infinity);
+      await ctx.db.patch(newest._id, { lastContactedBefore: Number.isFinite(floor) ? floor : null });
+    }
+    return;
+  }
+  if (before === undefined) return;
+  // A later call replaced this one's date (the same call logged twice, say): it must not put a date back that came
+  // from this call.
+  const later = await ctx.db
+    .query("communications")
+    .withIndex("by_contactId_and_channel_and_createdAt", (q) => q.eq("contactId", contact._id).eq("channel", "call").gt("createdAt", call.createdAt))
+    .take(20);
+  for (const other of later) {
+    if (other._id !== call._id && other.organizationId === orgId && other.lastContactedBefore === call.createdAt) {
+      await ctx.db.patch(other._id, { lastContactedBefore: before });
+    }
+  }
+}
+
+/**
+ * Take back a call logged by mistake: the call goes, and "Last contacted" goes back as releaseDate says. Only a logged
+ * call, and only by whoever logged it or the owner, for as long as it is kept; false when it cannot be.
  */
 export const undoCall = mutation({
   args: { id: v.id("communications") },
@@ -83,37 +132,52 @@ export const undoCall = mutation({
     const { org, identity, role } = await getWritableOrg(ctx);
     const call = await ctx.db.get(args.id);
     if (!call || call.organizationId !== org._id || call.channel !== "call") return false;
-    // Only whoever logged it, or the owner: one from before who logged it was kept, the owner only.
-    if (role !== "owner" && (call.loggedBy === undefined || call.loggedBy !== identity.subject)) return false;
-    if (Date.now() - call._creationTime > UNDO_FOR_MS) return false;
+    if (!mayChangeCall(role, identity.subject, call)) return false;
     const contact = await ownContact(ctx, org._id, call.contactId);
     if (!contact) return false;
 
     await ctx.db.delete(call._id);
-    const before = call.lastContactedBefore;
-    if (before === undefined) return true;
-    if (contact.lastContactedAt === call.createdAt) {
-      // Never older than the truth: `before` is only what the call replaced when it was logged. Something else up to
-      // the call's time may count by now (the same call logged twice, an email confirmed since).
-      const newest = await newestContact(ctx, org._id, contact._id, before, call.createdAt);
-      await ctx.db.patch(contact._id, { lastContactedAt: newest?.createdAt ?? before ?? undefined });
-      // That one holds the date now. When it is a call, undoing it too goes back to what this one replaced.
-      if (newest?.channel === "call") {
-        const floor = Math.max(newest.lastContactedBefore ?? -Infinity, before ?? -Infinity);
-        await ctx.db.patch(newest._id, { lastContactedBefore: Number.isFinite(floor) ? floor : null });
-      }
+    await releaseDate(ctx, org._id, contact, call);
+    return true;
+  },
+});
+
+/**
+ * Change a logged call: who called, when, and its notes, by whoever may take it back. A changed time is as if the call
+ * were taken back and logged again at it, so "Last contacted" stays true. The same checks as logging; false when it
+ * cannot be changed.
+ */
+export const editCall = mutation({
+  args: {
+    id: v.id("communications"),
+    direction: v.union(v.literal("inbound"), v.literal("outbound")),
+    callDate: v.number(),
+    body: v.string(),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const { org, identity, role } = await getWritableOrg(ctx);
+    const call = await ctx.db.get(args.id);
+    if (!call || call.organizationId !== org._id || call.channel !== "call") return false;
+    if (!mayChangeCall(role, identity.subject, call)) return false;
+    const contact = await ownContact(ctx, org._id, call.contactId);
+    if (!contact) return false;
+    const body = args.body.trim();
+    if (body.length > LOG_LIMITS.words) throw new Error(`Keep the notes to ${LOG_LIMITS.words} characters.`);
+    const createdAt = Math.min(args.callDate, Date.now());
+    if (!(createdAt >= LOG_LIMITS.earliestCall)) throw new Error("Choose when the call was.");
+
+    if (createdAt === call.createdAt) {
+      await ctx.db.patch(call._id, { direction: args.direction, body: body || undefined });
       return true;
     }
-    // A later call replaced this one's date (the same call logged twice, say): it must not put a date back that came
-    // from the call just removed.
-    const later = await ctx.db
-      .query("communications")
-      .withIndex("by_contactId_and_channel_and_createdAt", (q) => q.eq("contactId", contact._id).eq("channel", "call").gt("createdAt", call.createdAt))
-      .take(20);
-    for (const other of later) {
-      if (other.organizationId === org._id && other.lastContactedBefore === call.createdAt) {
-        await ctx.db.patch(other._id, { lastContactedBefore: before });
-      }
+    await releaseDate(ctx, org._id, contact, call);
+    await ctx.db.patch(call._id, { direction: args.direction, body: body || undefined, createdAt, lastContactedBefore: undefined });
+    const released = (await ctx.db.get(contact._id))!;
+    await markContacted(ctx, org._id, contact._id, createdAt);
+    const after = await ctx.db.get(contact._id);
+    if (after?.lastContactedAt !== released.lastContactedAt) {
+      await ctx.db.patch(call._id, { lastContactedBefore: released.lastContactedAt ?? null });
     }
     return true;
   },
@@ -224,8 +288,8 @@ export const timeline = query({
         /** What became of an email or text sent; null for everything else. */
         status: v.union(v.string(), v.null()),
         at: v.number(),
-        /** Until when this viewer may take this call back (undoCall's rule and ten minutes); null for anything else. */
-        removableUntil: v.union(v.number(), v.null()),
+        /** This viewer may take this call back or change it (undoCall's and editCall's rule); false for anything else. */
+        mayChange: v.boolean(),
       }),
     ),
     more: v.boolean(),
@@ -236,14 +300,12 @@ export const timeline = query({
     const { org, identity } = await getAuthenticatedOrg(ctx);
     const contact = await ownContact(ctx, org._id, args.contactId);
     if (!contact) return { rows: [], more: false, searched: null };
-    // Who may take a call back, as undoCall decides it: someone who may edit, and it is theirs or they are the owner.
+    // Who may take a call back or change it, as undoCall and editCall decide it: someone who may edit, and it is theirs
+    // or they are the owner.
     const member = await getOrgUser(ctx, org._id, identity.subject);
     const role = org.ownerId === identity.subject ? "owner" : member?.role;
-    const mayEdit = role !== undefined && hasMinRole(role, "agent");
-    const removableUntil = (row: Doc<"communications">) =>
-      row.channel === "call" && mayEdit && (role === "owner" || (row.loggedBy !== undefined && row.loggedBy === identity.subject))
-        ? row._creationTime + UNDO_FOR_MS
-        : null;
+    const mayChange = (row: Doc<"communications">) =>
+      row.channel === "call" && role !== undefined && hasMinRole(role, "agent") && mayChangeCall(role, identity.subject, row);
 
     const asked = Math.floor(args.limit ?? ROWS_AT_FIRST);
     const limit = Number.isFinite(asked) ? Math.min(ROWS_MAX, Math.max(1, asked)) : ROWS_AT_FIRST;
@@ -266,7 +328,7 @@ export const timeline = query({
           opens: words.length > PREVIEW || (row.channel === "email" && words.length > 0) || /\n/.test(row.body?.trim() ?? ""),
           status: sent ? (row.status ?? null) : null,
           at: row.createdAt,
-          removableUntil: removableUntil(row),
+          mayChange: mayChange(row),
         };
       }),
       more: term ? found.length > limit : read.more,

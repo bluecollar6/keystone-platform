@@ -47,7 +47,7 @@ describe("communicationLog.timeline", () => {
     await put({ channel: "note", direction: "inbound", body: "[Website inquiry]: Is it still for sale?", createdAt: NOW - 5 });
     const { rows, more, searched } = await read();
     expect({ more, searched }).toEqual({ more: false, searched: null });
-    expect(rows.map(({ _id: _, at: __, removableUntil: ___, ...row }) => row)).toEqual([
+    expect(rows.map(({ _id: _, at: __, mayChange: ___, ...row }) => row)).toEqual([
       { kind: "note", inbound: false, to: null, subject: null, preview: "Likes blue", opens: false, status: null },
       { kind: "email", inbound: false, to: "dana@example.test", subject: "Homes", preview: "Two homes & more", opens: true, status: "opened" },
       { kind: "sms", inbound: true, to: null, subject: null, preview: "Yes please", opens: false, status: null },
@@ -235,7 +235,7 @@ describe("logging and taking back a call", () => {
     expect((await contact()).lastContactedAt).toBe(sentAt);
   });
 
-  it("only a logged call, only for ten minutes, only by someone who may edit, only here, never on a deleted contact", async () => {
+  it("only a logged call, for as long as it is kept, only by someone who may edit, only here, never on a deleted contact", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     const { t, contactId, put, asA, asB, asViewer, all } = await setup();
@@ -247,9 +247,9 @@ describe("logging and taking back a call", () => {
     await t.run((ctx) => ctx.db.patch(contactId, { deletedAt: NOW }));
     expect(await asA.mutation(api.communicationLog.undoCall, { id })).toBe(false);
     await t.run((ctx) => ctx.db.patch(contactId, { deletedAt: undefined }));
-    vi.setSystemTime(NOW + 10 * MINUTE + 1_000);
-    expect(await asA.mutation(api.communicationLog.undoCall, { id })).toBe(false);
-    expect(await all()).toHaveLength(2);
+    vi.setSystemTime(NOW + 3 * DAY);
+    expect(await asA.mutation(api.communicationLog.undoCall, { id })).toBe(true);
+    expect((await all()).map((row) => row._id)).toEqual([note]);
   });
 
   it("refuses a deleted contact, another workspace's, a viewer, an empty or over-long note, and a date that is not one", async () => {

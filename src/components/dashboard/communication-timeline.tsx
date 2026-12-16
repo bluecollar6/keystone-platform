@@ -10,6 +10,7 @@ import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { featureOn } from "@/lib/feature-readiness";
 import { safeHtml } from "@/lib/safe-html";
+import { serverRefusal } from "@/lib/server-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,8 +28,8 @@ type Row = {
   opens: boolean;
   status: string | null;
   at: number;
-  /** Until when this person may take this call back; null when they may not (or it is not a call). */
-  removableUntil: number | null;
+  /** This person may take this call back or change it (false for anything that is not a call). */
+  mayChange: boolean;
 };
 type Found = { rows: Row[]; more: boolean; searched: { count: number; older: boolean } | null };
 
@@ -131,6 +132,142 @@ async function takeBack(undoCall: UndoCall, id: Id<"communications">) {
 /** A call being written in "Log a call": kept by the page around the Timeline, so another tab and back keeps it. */
 export type CallDraft = { direction: "outbound" | "inbound"; at: string; about: string };
 
+/** Why a call's time cannot be saved, or "" when it can. */
+function timeProblem(callDate: number): string {
+  if (!(callDate >= LOG_LIMITS.earliestCall)) return "Choose the day and time of the call.";
+  if (callDate > Date.now()) return "That time has not come yet. Choose when the call was.";
+  return "";
+}
+
+/** Who called, when, and what was said: the boxes of "Log a call" and of a call's "Change". `ids` keeps them apart. */
+function CallFields({ ids, draft, onDraft, focus }: { ids: string; draft: CallDraft; onDraft: (draft: CallDraft) => void; focus: boolean }) {
+  const { direction, at, about } = draft;
+  const setDirection = (value: CallDraft["direction"]) => onDraft({ ...draft, direction: value });
+  const setAt = (value: string) => onDraft({ ...draft, at: value });
+  const setAbout = (value: string) => onDraft({ ...draft, about: value });
+  return (
+    <>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block text-sm font-medium" htmlFor={`${ids}-who`}>
+          Who called
+          <div className="mt-1.5">
+            <NativeSelect id={`${ids}-who`} autoFocus={focus} value={direction} onChange={(event) => setDirection(event.target.value as typeof direction)}>
+              <option value="outbound">I called them</option>
+              <option value="inbound">They called me</option>
+            </NativeSelect>
+          </div>
+        </label>
+        <label className="block text-sm font-medium">
+          When
+          <Input type="datetime-local" className="mt-1.5" value={at} max={boxTime(Date.now())} onChange={(event) => setAt(event.target.value)} />
+        </label>
+      </div>
+      <div>
+        <label className="block text-sm font-medium" htmlFor={`${ids}-about`}>
+          What you talked about (optional)
+        </label>
+        <Textarea
+          id={`${ids}-about`}
+          aria-describedby={`${ids}-about-help`}
+          className="mt-1.5"
+          rows={3}
+          maxLength={LOG_LIMITS.words}
+          value={about}
+          onChange={(event) => setAbout(event.target.value)}
+        />
+        <p id={`${ids}-about-help`} aria-live="polite" className="mt-1.5 text-sm text-muted-foreground">
+          {about.length >= LOG_LIMITS.words
+            ? `That is the most this holds (${LOG_LIMITS.words.toLocaleString("en-US")} characters).`
+            : "For example: wants to see homes in January, call back Friday."}
+        </p>
+      </div>
+    </>
+  );
+}
+
+/**
+ * A logged call changed from its own row: the form of "Log a call", filled in with the call as it is, all its words
+ * read first. Its time, left as it was, is sent back to the second, so only what was changed changes.
+ */
+function ChangeCall({ row, onClose }: { row: Row; onClose: () => void }) {
+  const full = useAuthedQuery(api.communicationLog.message, { id: row._id }) as { text: string; html: boolean } | null | undefined;
+  if (full === undefined || full === null) {
+    return (
+      <div className="mt-2 flex flex-wrap items-center gap-x-4">
+        {full === undefined ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading the call…
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">This call is no longer here.</p>
+        )}
+        <Button type="button" variant="link" className="h-auto min-h-11 px-0 sm:min-h-8" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    );
+  }
+  return <ChangeCallForm row={row} words={full.text} onClose={onClose} />;
+}
+
+function ChangeCallForm({ row, words, onClose }: { row: Row; words: string; onClose: () => void }) {
+  const editCall = useMutation(api.communicationLog.editCall);
+  // The call as it was when the form opened: what is sent back untouched, and how a change made elsewhere is seen.
+  const [opened] = useState(() => ({ at: row.at, inbound: row.inbound, words }));
+  const [draft, setDraft] = useState<CallDraft>(() => ({ direction: opened.inbound ? "inbound" : "outbound", at: boxTime(opened.at), about: opened.words }));
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  async function save() {
+    if (saving) return;
+    if (row.at !== opened.at || row.inbound !== opened.inbound || words !== opened.words) {
+      return setProblem("This call was changed somewhere else. Look at it again.");
+    }
+    const callDate = draft.at === boxTime(opened.at) ? opened.at : draft.at ? new Date(draft.at).getTime() : Number.NaN;
+    const wrong = timeProblem(callDate);
+    if (wrong) return setProblem(wrong);
+    setProblem("");
+    setSaving(true);
+    try {
+      if (await editCall({ id: row._id, direction: draft.direction, callDate, body: draft.about.trim() })) toast.success("The call was changed.");
+      else toast.error("This call can no longer be changed.");
+      onClose();
+    } catch (error) {
+      setProblem(serverRefusal(error, "The call could not be changed. What you wrote is still here: try again."));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form
+      aria-label="Change this call"
+      noValidate
+      className="mt-3 max-w-xl space-y-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <p className="font-medium">Change this call</p>
+      <CallFields ids={`change-${row._id}`} draft={draft} onDraft={setDraft} focus />
+      <p className="text-sm text-muted-foreground">A new time moves Last contacted with it, unless something more recent set it.</p>
+      {problem && (
+        <p role="alert" className="text-sm text-error">
+          {problem}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" className="min-h-11 sm:min-h-9" aria-disabled={saving || undefined}>
+          {saving ? "Saving…" : "Save changes"}
+        </Button>
+        <Button type="button" variant="ghost" className="min-h-11 sm:min-h-9" disabled={saving} onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function LogCall({
   contactId,
   draft,
@@ -148,9 +285,6 @@ function LogCall({
   const logCall = useMutation(api.communicationLog.logCall);
   const undoCall = useMutation(api.communicationLog.undoCall);
   const { direction, at, about } = draft;
-  const setDirection = (value: CallDraft["direction"]) => onDraft({ ...draft, direction: value });
-  const setAt = (value: string) => onDraft({ ...draft, at: value });
-  const setAbout = (value: string) => onDraft({ ...draft, about: value });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
 
@@ -159,8 +293,8 @@ function LogCall({
   async function save() {
     if (saving) return;
     const callDate = at ? new Date(at).getTime() : Number.NaN;
-    if (!(callDate >= LOG_LIMITS.earliestCall)) return setProblem("Choose the day and time of the call.");
-    if (callDate > Date.now()) return setProblem("That time has not come yet. Choose when the call was.");
+    const wrong = timeProblem(callDate);
+    if (wrong) return setProblem(wrong);
     setProblem("");
     setSaving(true);
     try {
@@ -184,40 +318,7 @@ function LogCall({
         void save();
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block text-sm font-medium" htmlFor="call-who">
-          Who called
-          <div className="mt-1.5">
-            <NativeSelect id="call-who" autoFocus={focus} value={direction} onChange={(event) => setDirection(event.target.value as typeof direction)}>
-              <option value="outbound">I called them</option>
-              <option value="inbound">They called me</option>
-            </NativeSelect>
-          </div>
-        </label>
-        <label className="block text-sm font-medium">
-          When
-          <Input type="datetime-local" className="mt-1.5" value={at} max={boxTime(Date.now())} onChange={(event) => setAt(event.target.value)} />
-        </label>
-      </div>
-      <div>
-        <label className="block text-sm font-medium" htmlFor="call-about">
-          What you talked about (optional)
-        </label>
-        <Textarea
-          id="call-about"
-          aria-describedby="call-about-help"
-          className="mt-1.5"
-          rows={3}
-          maxLength={LOG_LIMITS.words}
-          value={about}
-          onChange={(event) => setAbout(event.target.value)}
-        />
-        <p id="call-about-help" aria-live="polite" className="mt-1.5 text-sm text-muted-foreground">
-          {about.length >= LOG_LIMITS.words
-            ? `That is the most this holds (${LOG_LIMITS.words.toLocaleString("en-US")} characters).`
-            : "For example: wants to see homes in January, call back Friday."}
-        </p>
-      </div>
+      <CallFields ids="call" draft={draft} onDraft={onDraft} focus={focus} />
       <p className="text-sm text-muted-foreground">
         This sets Last contacted to when the call was, unless something more recent already did. A note never changes it.
       </p>
@@ -274,8 +375,19 @@ export function CommunicationTimeline({
   // A call's Remove: the row whose "Remove this call?" is open.
   const undoCall = useMutation(api.communicationLog.undoCall);
   const [removing, setRemoving] = useState<Id<"communications"> | null>(null);
-  // Drawn again when the next call's ten minutes end, so its Remove goes.
-  const [, setTick] = useState(0);
+  // A call's Change: the row whose form is open.
+  const [changing, setChanging] = useState<Id<"communications"> | null>(null);
+  // Closed, the reader goes back to the row's Change, which comes back with it.
+  const backTo = useRef<Id<"communications"> | null>(null);
+  const closeChange = (id: Id<"communications">) => {
+    backTo.current = id;
+    setChanging(null);
+  };
+  useEffect(() => {
+    if (changing !== null || backTo.current === null) return;
+    document.getElementById(`change-call-${backTo.current}`)?.focus();
+    backTo.current = null;
+  }, [changing]);
 
   // Searching waits for a pause in the typing.
   useEffect(() => {
@@ -299,23 +411,9 @@ export function CommunicationTimeline({
   const [last, setLast] = useState<{ key: string; found: Found } | undefined>(undefined);
   if (found && found !== last?.found) setLast({ key, found });
   const shown = found ?? (last?.key === key ? last.found : undefined);
-  useEffect(() => {
-    const now = Date.now();
-    const next = shown?.rows.reduce<number | null>(
-      (soonest, row) => (row.removableUntil !== null && row.removableUntil >= now && (soonest === null || row.removableUntil < soonest) ? row.removableUntil : soonest),
-      null,
-    );
-    if (next === null || next === undefined) return;
-    const timer = setTimeout(() => setTick((count) => count + 1), next - now + 1);
-    return () => clearTimeout(timer);
-  });
-  /** Remove, confirmed: past its ten minutes it is not sent, and says so as the server would. */
+  /** Remove, confirmed. */
   async function removeCall(row: Row) {
     setRemoving(null);
-    if (row.removableUntil === null || Date.now() > row.removableUntil) {
-      toast.error("This call can no longer be taken back.");
-      return;
-    }
     await takeBack(undoCall, row._id);
   }
   const loading = found === undefined;
@@ -451,16 +549,30 @@ export function CommunicationTimeline({
                           </Button>
                         </div>
                       </div>
-                    ) : mayEdit && row.removableUntil !== null && row.removableUntil >= Date.now() ? (
-                      <Button
-                        type="button"
-                        variant="link"
-                        className="mt-1 h-auto min-h-11 px-0 sm:min-h-8"
-                        aria-label={`Remove: ${title}, ${when(row.at)}`}
-                        onClick={() => setRemoving(row._id)}
-                      >
-                        Remove
-                      </Button>
+                    ) : changing === row._id ? (
+                      <ChangeCall row={row} onClose={() => closeChange(row._id)} />
+                    ) : mayEdit && row.mayChange ? (
+                      <div className="flex gap-4">
+                        <Button
+                          id={`change-call-${row._id}`}
+                          type="button"
+                          variant="link"
+                          className="mt-1 h-auto min-h-11 px-0 sm:min-h-8"
+                          aria-label={`Change: ${title}, ${when(row.at)}`}
+                          onClick={() => setChanging(row._id)}
+                        >
+                          Change
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="link"
+                          className="mt-1 h-auto min-h-11 px-0 sm:min-h-8"
+                          aria-label={`Remove: ${title}, ${when(row.at)}`}
+                          onClick={() => setRemoving(row._id)}
+                        >
+                          Remove
+                        </Button>
+                      </div>
                     ) : null}
                     {row.opens && (
                       <Button
