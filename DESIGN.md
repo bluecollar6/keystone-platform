@@ -12,7 +12,7 @@ colors:
   muted: "#f3eee2"
   muted-foreground: "#5a655c"
   border: "#e6dfcf"
-  input: "#cfc6b1"
+  input: "#948d7b"
   ring: "#a67c2e"
   forest: "#123f35"
   forest-deep: "#0b2a23"

@@ -51,7 +51,7 @@
   --secondary: #f0e9d9; --secondary-foreground: #123f35;
   --muted: #f3eee2; --muted-foreground: #5a655c;
   --accent: #f2ecdf; --accent-foreground: #123f35;
-  --destructive: #a8362f; --border: #e6dfcf; --input: #cfc6b1; --ring: #a67c2e; --radius: 0.375rem;
+  --destructive: #a8362f; --border: #e6dfcf; --input: #948d7b; --ring: #a67c2e; --radius: 0.375rem;
   --chart-1: #1d5447; --chart-2: #a67c2e; --chart-3: #53718a; --chart-4: #8c5a62; --chart-5: #7f9070;
 }
 @layer base {
