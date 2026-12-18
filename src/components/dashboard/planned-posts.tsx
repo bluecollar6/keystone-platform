@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import { PLANNED_FULL, dayLabel, placeNames, plannedVersion } from "../../../convex/lib/plannedPosts";
 import { PlannedMonth } from "@/components/dashboard/planned-month";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { PlannedPostForm, type ToChange } from "@/components/dashboard/planned-post-form";
 import {
   AlertDialog,
@@ -122,21 +123,20 @@ export function PlannedPosts() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl text-primary">Planned posts</h1>
-          <p className="mt-1.5 max-w-xl text-sm leading-6 text-muted-foreground">
-            Nothing is posted for you. On the day, copy the words and paste them yourself.
-          </p>
-        </div>
-        {access && open === null && groups.length > 0 ? (
+    <DashboardPage
+      area="marketing"
+      title="Planned posts"
+      description="Nothing is posted for you. On the day, copy the words and paste them yourself."
+      action={
+        access && open === null && groups.length > 0 ? (
           <Button type="button" className="gap-2" disabled={planned.full} aria-describedby={planned.full ? "planned-full" : undefined} onClick={() => planFor()}>
             <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             Plan a post
           </Button>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
+    <div className="space-y-8">
       {access ? null : <p className="text-sm text-muted-foreground">Only people who can edit can plan posts or mark them as posted.</p>}
       {planned.full && access ? (
         <p id="planned-full" className="text-sm text-muted-foreground">
@@ -154,7 +154,7 @@ export function PlannedPosts() {
       )}
 
       {groups.length === 0 && open === null ? (
-        <div className="flex flex-col items-center px-4 py-16 text-center">
+        <div className={`${LIST_SHEET} flex flex-col items-center px-4 py-16 text-center`}>
           <div aria-hidden="true" className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
             <CalendarDays className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
           </div>
@@ -228,6 +228,7 @@ export function PlannedPosts() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </DashboardPage>
   );
 }
 

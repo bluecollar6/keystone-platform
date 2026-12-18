@@ -3,10 +3,11 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
-import { Flag } from "lucide-react";
+import { CalendarDays, Flag } from "lucide-react";
 import { toast } from "sonner";
 import type { FunctionReturnType } from "convex/server";
 import { Button } from "@/components/ui/button";
+import { DashboardPage, LIST_FOCUS, LIST_HEAD, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { serverMessage } from "@/lib/server-message";
@@ -63,25 +64,22 @@ export default function ShowingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
-      <div>
-        <h1 ref={heading} tabIndex={-1} className="text-2xl text-primary outline-none">
-          Showings on all your properties
-        </h1>
-        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-          What was logged after each showing, newest first. Archived properties are left out. To log or change a showing, open its
-          property.
-        </p>
-      </div>
-
-      <div role="group" aria-label="Which showings to list" className="flex flex-wrap gap-x-7 gap-y-1 border-b border-border">
+    <DashboardPage
+      area="properties"
+      title="Showings on all your properties"
+      headingRef={heading}
+      description="What was logged after each showing, newest first. Archived properties are left out. To log or change a showing, open its property."
+    >
+    <div className="space-y-6">
+      <div className={LIST_SHEET}>
+      <div role="group" aria-label="Which showings to list" className={`flex flex-wrap gap-x-7 gap-y-1 px-4 sm:px-6 ${LIST_HEAD}`}>
         {VIEWS.map((view) => (
           <button
             key={view.label}
             type="button"
             aria-pressed={toGetBackTo === view.toGetBackTo}
             onClick={() => setToGetBackTo(view.toGetBackTo)}
-            className={`-mb-px min-h-11 border-b-2 px-0.5 text-sm font-medium transition-colors ${
+            className={`-mb-px min-h-11 border-b-2 px-0.5 text-sm font-medium transition-colors ${LIST_FOCUS} ${
               toGetBackTo === view.toGetBackTo ? "border-gold text-primary" : "border-transparent text-muted-foreground hover:text-primary"
             }`}
           >
@@ -91,11 +89,14 @@ export default function ShowingsPage() {
       </div>
 
       {found === undefined ? (
-        <p role="status" className="py-12 text-center text-sm text-muted-foreground">
+        <p role="status" className="px-6 py-12 text-center text-sm text-muted-foreground">
           Loading the showings…
         </p>
       ) : found.showings.length === 0 ? (
-        <div className="py-12 text-center">
+        <div className="px-6 py-14 text-center">
+          <span aria-hidden="true" className="mx-auto mb-5 flex size-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep">
+            <CalendarDays className="size-6" strokeWidth={1.25} />
+          </span>
           <h2 className="font-display text-xl font-normal">
             {found.older ? "None among the newest showings" : toGetBackTo ? "Nobody to get back to on your properties that are not archived" : "No showings to list"}
           </h2>
@@ -123,12 +124,12 @@ export default function ShowingsPage() {
           </p>
         </div>
       ) : (
-        <ol className="space-y-3" aria-label="Showings, newest first">
+        <ol aria-label="Showings, newest first">
           {found.showings.map((showing) => {
             const who = [showing.showingAgent, showing.brokerage].filter(Boolean).join(", ");
             const when = formatShowingWhen(showing);
             return (
-              <li key={showing._id} className="break-words rounded-xl bg-card p-4 ring-1 ring-foreground/[0.07]">
+              <li key={showing._id} className="break-words border-b px-4 py-5 last:border-b-0 sm:px-6">
                 <h2 className="font-sans text-base font-medium">
                   <Link
                     href={`/dashboard/properties/${showing.propertyId}?show=showings`}
@@ -172,11 +173,13 @@ export default function ShowingsPage() {
           })}
         </ol>
       )}
+      </div>
       {found?.older && found.showings.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           Only the newest are listed here. Any older ones are under Showings on each property.
         </p>
       ) : null}
     </div>
+    </DashboardPage>
   );
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { FunctionReturnType } from "convex/server";
 import { ArrowRight, Home } from "lucide-react";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { api } from "../../../convex/_generated/api";
 import { STAGE_LABELS } from "../../../convex/lib/propertyStages";
 
@@ -46,23 +47,19 @@ export function ContentList() {
   const rows = useAuthedQuery(api.content.list, {}) as Row[] | undefined;
 
   return (
-    <div className="mx-auto max-w-4xl">
-      <header className="border-b pb-8 sm:pb-10">
-        <p className="eyebrow" aria-hidden="true">
-          By property
-        </p>
-        <h1 className="mt-3 text-display-lg">Content</h1>
-        <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-          The promo video, social posts and flyer for each property, in one place. Open one to make it or change it.
-        </p>
-      </header>
+    <DashboardPage
+      area="properties"
+      eyebrow="By property"
+      title="Content"
+      description="The promo video, social posts and flyer for each property, in one place. Open one to make it or change it."
+    >
 
       {rows === undefined ? (
-        <p role="status" className="border-b py-8 text-sm text-muted-foreground">
+        <p role="status" className={`${LIST_SHEET} px-5 py-8 text-sm text-muted-foreground sm:px-8`}>
           Loading your content…
         </p>
       ) : rows.length === 0 ? (
-        <div className="flex flex-col items-center border-b px-4 py-16 text-center sm:py-20">
+        <div className={`${LIST_SHEET} flex flex-col items-center px-4 py-16 text-center sm:py-20`}>
           <span aria-hidden="true" className="mb-6 flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep">
             <Home className="h-6 w-6" strokeWidth={1.25} />
           </span>
@@ -75,11 +72,11 @@ export function ContentList() {
           </p>
         </div>
       ) : (
-        <ul>
+        <ul className={LIST_SHEET}>
           {rows.map((row) => {
             const open = (tool: string) => `/dashboard/properties/${row._id}?show=${tool}`;
             return (
-              <li key={row._id} aria-label={row.address} className="border-b py-8 sm:py-10">
+              <li key={row._id} aria-label={row.address} className="border-b px-5 py-8 last:border-b-0 sm:px-8 sm:py-10">
                 <div className="flex items-center gap-4 sm:gap-5">
                   {row.coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- a signed storage address, not a static asset
@@ -145,6 +142,6 @@ export function ContentList() {
           })}
         </ul>
       )}
-    </div>
+    </DashboardPage>
   );
 }

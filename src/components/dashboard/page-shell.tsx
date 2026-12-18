@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { AREA_LABELS, type AreaKey } from "@/lib/area-labels";
 
 /**
@@ -11,6 +11,7 @@ export function DashboardPage({
   area,
   eyebrow,
   title,
+  headingRef,
   beside,
   description,
   action,
@@ -20,6 +21,8 @@ export function DashboardPage({
   /** A page that already had its own eyebrow keeps its words (Tasks: "Follow-ups") in place of the area's. */
   eyebrow?: ReactNode;
   title: ReactNode;
+  /** A page that puts the reader on its h1 after an action (Showings, after Done) passes its ref; the h1 can then take focus. */
+  headingRef?: Ref<HTMLHeadingElement>;
   /** A quiet note on the title's line, outside the h1 so the heading's name stays the title (Contacts: its count). */
   beside?: ReactNode;
   description?: ReactNode;
@@ -27,7 +30,13 @@ export function DashboardPage({
   children?: ReactNode;
 }) {
   const over = eyebrow ?? (area ? AREA_LABELS[area] : null);
-  const heading = <h1 className="text-display-lg">{title}</h1>;
+  const heading = headingRef ? (
+    <h1 ref={headingRef} tabIndex={-1} className="text-display-lg outline-none">
+      {title}
+    </h1>
+  ) : (
+    <h1 className="text-display-lg">{title}</h1>
+  );
   return (
     <div className="w-full min-w-0 max-w-[1280px]">
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
