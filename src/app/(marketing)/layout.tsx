@@ -74,7 +74,10 @@ export default function MarketingLayout({
       <main id="main-content" className="min-w-0 flex-1">
         {children}
       </main>
-      <footer className="surface-forest">
+      <footer className="surface-forest relative isolate overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 -z-10">
+          <div className="engraved" />
+        </div>
         <div className="gold-hairline" aria-hidden="true" />
         <div className="mx-auto grid max-w-7xl gap-x-10 gap-y-12 px-5 pb-14 pt-16 sm:grid-cols-2 sm:px-8 sm:pt-20 lg:grid-cols-[1.6fr_1fr_1fr_1.2fr]">
           <div>

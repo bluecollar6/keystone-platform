@@ -14,15 +14,22 @@ import {
   ArrowRight,
   Star,
   ChevronRight,
-  ClipboardList,
-  MapPin,
-  ListChecks,
 } from "lucide-react";
 import {
   AnimateIn,
   AnimateStagger,
   AnimateStaggerItem,
 } from "@/components/shared/animate-in";
+import { EngravedMonogram } from "@/components/shared/engraved";
+import {
+  ContactPicture,
+  ContactsListPicture,
+  FlyerLayoutsPicture,
+  FlyerPicture,
+  StagePicture,
+  TasksPicture,
+  TodayPicture,
+} from "@/components/marketing/product-pictures";
 
 /* ────────────────────── Data ────────────────────── */
 
@@ -586,76 +593,145 @@ function FullMarketingHome() {
   );
 }
 
-/* The four things the focused home page says it keeps together, as quiet columns. */
-const KEPT_TOGETHER = [
-  { label: "People", icon: Users },
-  { label: "Household details", icon: ClipboardList },
-  { label: "Mailing addresses", icon: MapPin },
-  { label: "Follow-up work", icon: ListChecks },
-];
+/* ────────────────────── The home page visitors see ────────────────────── */
+
+const WAY_IN = "/dashboard/contacts";
+/* Bands of 96–160px; one idea in each. */
+const homeBand = "px-6 py-24 sm:px-10 sm:py-32 lg:py-40";
+const homeList = "mt-10 space-y-4 border-t border-border pt-8";
+
+/**
+ * One finished part of the product per band, in the Features page's own words (features/page.tsx), beside a picture
+ * of it made of pretend data. `No. 01` and the rule are for the eye; the heading says what the band is.
+ */
+const HOME_BANDS = [
+  {
+    number: "No. 01",
+    title: "Contacts",
+    description: "The people you know, and what you need to remember about them.",
+    details: [
+      "Names, phones, emails and mailing addresses, with a second person in the same household",
+      "Your own tags, and how you met",
+      "Bring your list in from a CSV or Excel (.xlsx) file, and choose what happens to people you already have",
+    ],
+  },
+  {
+    number: "No. 02",
+    title: "Each listing, one stage at a time",
+    description: "Win the listing, Prep, Marketing, Live, Under contract, Closed. Each stage has its own short list of steps.",
+    details: ["A checklist for the stage the house is in, so you see what is next", "Only the tools that stage needs, not all of them at once"],
+  },
+  {
+    number: "No. 03",
+    title: "Flyers",
+    description: "A one-page flyer for the house, made from the description you approved.",
+    details: ["Four layouts, from one big photo to a whole gallery", "Your logo, photo, colors and contact details", "Download it as a PDF, ready to print"],
+  },
+  {
+    number: "No. 04",
+    title: "Tasks and Today",
+    description: "What to do next, without keeping it all in your head.",
+    details: [
+      "Tasks with a due date and a priority, linked to a contact if you like",
+      "Today shows the showing agents to get back to and your recent open house visitors",
+    ],
+  },
+] as const;
+
+function HomeBandPicture({ at }: { at: number }) {
+  if (at === 0) {
+    return (
+      <div className="relative mx-auto w-full max-w-[28rem] pb-16">
+        <ContactsListPicture className="settle" />
+        <div data-illustration aria-hidden="true" className="settle absolute -bottom-2 right-0 w-[15rem] rounded-xl bg-linen p-4 shadow-soft ring-1 ring-sand [animation-delay:120ms] sm:-right-8">
+          <p className="text-[0.625rem] font-semibold uppercase leading-4 tracking-[0.2em] text-gold-deep">Note</p>
+          <p className="mt-2 font-display text-base leading-6 text-foreground">Prefers a call after five. Sam handles the paperwork.</p>
+        </div>
+      </div>
+    );
+  }
+  if (at === 1) return <StagePicture className="settle mx-auto" />;
+  if (at === 2) return <FlyerLayoutsPicture className="settle mx-auto" />;
+  return <TasksPicture className="settle mx-auto" />;
+}
 
 export default function MarketingHome() {
   return oldPageShown("marketingHome") ? (
     <FullMarketingHome />
   ) : (
     <div>
-      <section className="surface-forest">
-        <div className="mx-auto flex max-w-4xl flex-col items-center px-6 py-24 text-center sm:px-8 sm:py-32 lg:py-40">
-          <AnimateIn>
-            <div className="flex flex-col items-center">
-              <p className="eyebrow !text-gold-bright">{PLATFORM_NAME}</p>
-              <span className="gold-rule mt-5" aria-hidden="true" />
-            </div>
-          </AnimateIn>
-          <AnimateIn delay={0.1}>
-            <h1 className="mt-8 max-w-3xl text-display-xl text-cream">
+      <section className="surface-forest relative isolate overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 -z-10">
+          <div className="engraved" />
+          <EngravedMonogram className="watermark -left-[12%] top-1/2 hidden h-[135%] w-auto -translate-y-1/2 lg:block" />
+        </div>
+        <div className="mx-auto grid max-w-7xl items-center gap-16 px-6 pb-24 pt-20 sm:px-10 sm:pb-32 sm:pt-28 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-10 lg:pb-40 lg:pt-36">
+          <div>
+            <p className="eyebrow !text-gold-bright">{PLATFORM_NAME}</p>
+            <span className="gold-rule rule-draw mt-5" aria-hidden="true" />
+            <h1 className="mt-9 max-w-[11ch] text-[clamp(2.875rem,7vw,5.75rem)] leading-[0.98] tracking-[-0.02em] text-cream">
               A clear home for your contacts.
             </h1>
-          </AnimateIn>
-          <AnimateIn delay={0.2}>
-            <p className="mt-8 max-w-xl text-base leading-7 text-cream/75 sm:text-lg sm:leading-8">
+            <p className="mt-9 max-w-md text-base leading-7 text-cream/80 sm:text-lg sm:leading-8">
               Keep people, household details, mailing addresses, and follow-up
               work together. Bring your existing list and make it your own.
             </p>
-          </AnimateIn>
-          <AnimateIn delay={0.3}>
-            <Link
-              href="/dashboard/contacts"
-              className={`mt-10 ${onForestPrimary}`}
-            >
+            <Link href={WAY_IN} className={`mt-11 ${onForestPrimary}`}>
               Open your workspace
-              <ArrowRight
-                className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" strokeWidth={1.5} aria-hidden="true" />
             </Link>
-          </AnimateIn>
+          </div>
+          {/* The product, in paper: overlapping on a wide screen, two of them stacked on a phone. */}
+          <div className="relative mx-auto h-[27rem] w-full max-w-[22rem] sm:h-[30rem] sm:max-w-[34rem] lg:h-[34rem] lg:max-w-none">
+            <FlyerPicture className="settle absolute right-2 top-0 hidden -rotate-[2deg] sm:block lg:right-6" />
+            <ContactPicture className="settle absolute left-0 top-6 [animation-delay:120ms] sm:top-24 lg:top-28" />
+            <TodayPicture className="settle absolute bottom-0 right-0 [animation-delay:240ms] sm:right-10 lg:right-24" />
+          </div>
         </div>
-        <div className="gold-hairline" aria-hidden="true" />
+        <div className="gold-hairline hairline-shimmer absolute inset-x-0 bottom-0" aria-hidden="true" />
       </section>
 
-      <section
-        aria-hidden="true"
-        className="bg-background px-6 py-20 sm:px-8 sm:py-24"
-      >
-        <AnimateStagger className="mx-auto grid max-w-5xl grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-4">
-          {KEPT_TOGETHER.map((item) => {
-            const Icon = item.icon;
-            return (
-              <AnimateStaggerItem key={item.label}>
-                <div className="flex flex-col items-center text-center">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep">
-                    <Icon className="h-6 w-6" strokeWidth={1.25} />
-                  </div>
-                  <p className="mt-5 font-display text-lg leading-7 text-foreground sm:text-xl">
-                    {item.label}
-                  </p>
-                </div>
-              </AnimateStaggerItem>
-            );
-          })}
-        </AnimateStagger>
+      {HOME_BANDS.map((band, at) => (
+        <section key={band.title} className={`${homeBand} ${at % 2 === 1 ? "bg-card" : "bg-background"} ${at > 0 ? "border-t border-border" : ""}`}>
+          <div className="mx-auto grid max-w-6xl items-center gap-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-24">
+            <div className={at % 2 === 1 ? "lg:order-2" : ""}>
+              <p aria-hidden="true" className="eyebrow">
+                {band.number}
+              </p>
+              <span className="gold-rule mt-4" aria-hidden="true" />
+              <h2 className="mt-8 font-display font-normal text-[clamp(2.25rem,4.4vw,3.5rem)] leading-[1.04] tracking-[-0.015em] text-foreground">{band.title}</h2>
+              <p className="mt-6 max-w-md text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">{band.description}</p>
+              <ul className={homeList}>
+                {band.details.map((detail) => (
+                  <li key={detail} className="flex items-start gap-3.5 text-sm leading-6 text-foreground">
+                    <Check className="mt-1 h-4 w-4 shrink-0 text-gold-deep" strokeWidth={1.5} aria-hidden="true" />
+                    {detail}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className={at % 2 === 1 ? "lg:order-1" : ""}>
+              <HomeBandPicture at={at} />
+            </div>
+          </div>
+        </section>
+      ))}
+
+      <section className="surface-forest relative isolate overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 -z-10">
+          <div className="engraved" />
+        </div>
+        <div className="gold-hairline absolute inset-x-0 top-0" aria-hidden="true" />
+        <div className="mx-auto flex max-w-4xl flex-col items-center px-6 py-24 text-center sm:px-10 sm:py-32 lg:py-36">
+          <span className="gold-rule" aria-hidden="true" />
+          <h2 className="mt-8 font-display font-normal text-[clamp(2.25rem,4.4vw,3.5rem)] leading-[1.06] tracking-[-0.015em] text-cream">
+            Bring your existing list and make it your own.
+          </h2>
+          <Link href={WAY_IN} className={`mt-11 ${onForestPrimary}`}>
+            Open your workspace
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" strokeWidth={1.5} aria-hidden="true" />
+          </Link>
+        </div>
       </section>
     </div>
   );
