@@ -8,6 +8,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { Button } from "@/components/ui/button";
+import { TODAY_ROWS, TODAY_SHEET } from "@/components/dashboard/today-look";
 import { api } from "../../../convex/_generated/api";
 import { TODAY_FOLLOW_UPS } from "../../../convex/lib/todayFollowUps";
 
@@ -124,7 +125,7 @@ export function TodayFollowUps() {
 
   const linkClass = "font-medium text-primary underline-offset-4 hover:underline";
   return (
-    <section aria-labelledby="follow-ups-heading" className="mt-10 sm:mt-14">
+    <section aria-labelledby="follow-ups-heading" className={TODAY_SHEET}>
       <div className="border-b pb-4">
         <h2 ref={heading} id="follow-ups-heading" tabIndex={-1} className="text-xl outline-none">
           {TODAY_FOLLOW_UPS.heading}
@@ -135,7 +136,7 @@ export function TodayFollowUps() {
         )}
       </div>
       {empty ? <p className="border-b py-4 text-sm text-muted-foreground">{TODAY_FOLLOW_UPS.nothingLeft}</p> : null}
-      <ul>
+      <ul className={TODAY_ROWS}>
         {found.rows.map((row) => {
           const key = rowKey(row);
           const words =

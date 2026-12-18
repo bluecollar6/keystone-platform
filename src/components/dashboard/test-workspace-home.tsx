@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { TodayFollowUps } from "@/components/dashboard/today-follow-ups";
 import { TodayPlannedPosts } from "@/components/dashboard/today-planned-posts";
-import { useState } from "react";
+import { TODAY_ROWS, TODAY_SHEET, TODAY_SHEET_HEAD } from "@/components/dashboard/today-look";
+import { useState, useSyncExternalStore } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { ArrowRight, CalendarDays, Check } from "lucide-react";
@@ -67,17 +68,60 @@ function DealDatesFrom({ today, children }: { today: string; children: (deals: D
   return <>{children({ rows: shown, looking: late.looking || coming.looking, more })}</>;
 }
 
+// Today's look (today-look.ts): paper sheets for what needs the agent; the first thing due gets real weight.
+const SHEET = TODAY_SHEET;
+const SHEET_HEAD = TODAY_SHEET_HEAD;
+const ROWS = TODAY_ROWS;
+const FIRST_TITLE = "font-display text-xl leading-snug";
+const TITLE = "text-sm font-medium";
+
+/**
+ * "Good morning, Sam" over "Thursday, December 18", from the agent's own clock. Filled in only in the browser once it
+ * has started (the server's clock and time zone are not the agent's); each line has a fixed height, so the empty slot
+ * the server sends takes the same room and nothing moves. Not headings: "Today" stays the page's only h1.
+ */
+function TodayGreeting() {
+  const me = useAuthedQuery(api.users.getCurrent, {}) as { name?: string } | null | undefined;
+  // The server's answer is empty; the browser's is read from its clock, again each minute and on coming back to the tab.
+  const clock = useSyncExternalStore(watchClock, readClock, () => "");
+  const [greeting = "", date = ""] = clock ? clock.split("|") : [];
+  const firstName = (typeof me?.name === "string" ? me.name : "").trim().split(/\s+/)[0] ?? "";
+  return (
+    <p id="today-greeting" className="mt-4 text-foreground">
+      <span className="block h-8 truncate text-display-md leading-8">{greeting ? `${greeting}${firstName ? `, ${firstName}` : ""}` : ""}</span>
+      <span className="block h-8 truncate text-display-md leading-8 text-muted-foreground">{date}</span>
+    </p>
+  );
+}
+
+/** The greeting and the date on the agent's clock, as one string, so the same minute gives the same answer. */
+function readClock(): string {
+  const now = new Date();
+  const hour = now.getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  return `${greeting}|${now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`;
+}
+
+function watchClock(change: () => void): () => void {
+  const timer = window.setInterval(change, 60_000);
+  window.addEventListener("focus", change);
+  return () => {
+    window.clearInterval(timer);
+    window.removeEventListener("focus", change);
+  };
+}
+
 /** A deal's date in "Due this week": no tick box (it is ticked on the deal), and it leads to its own line there. */
-function DealDateRow({ row, now }: { row: DealDateRow; now: number }) {
+function DealDateRow({ row, now, first }: { row: DealDateRow; now: number; first: boolean }) {
   const [year, month, day] = row.day.split("-").map(Number);
   const due = describeDue(new Date(year, month - 1, day).getTime(), now);
   const line = "itemId" in row && row.itemId ? `deal-item-${row.itemId}` : "deal-closing";
   return (
     <li className="border-b">
-      <Link href={`/dashboard/transactions/${row.transactionId}#${line}`} className="group flex items-center gap-4 py-5">
+      <Link href={`/dashboard/transactions/${row.transactionId}#${line}`} className={`group flex items-center gap-4 ${first ? "py-6" : "py-5"}`}>
         <CalendarDays className="mx-1 h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
         <span className="block min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium group-hover:text-primary group-hover:underline">{`${row.title} · ${row.propertyAddress}`}</span>
+          <span className={`block truncate group-hover:text-primary group-hover:underline ${first ? FIRST_TITLE : TITLE}`}>{`${row.title} · ${row.propertyAddress}`}</span>
           <span className={`mt-1 block text-xs ${due.overdue ? "font-medium text-destructive" : "text-muted-foreground"}`}>{due.label}</span>
         </span>
       </Link>
@@ -241,15 +285,15 @@ export function TestWorkspaceHome() {
     }
     return (
       <>
-        <ul>
-          {entries.map((entry) => {
-            if (!("task" in entry)) return <DealDateRow key={entry.row.key} row={entry.row} now={now} />;
+        <ul className={ROWS}>
+          {entries.map((entry, index) => {
+            if (!("task" in entry)) return <DealDateRow key={entry.row.key} row={entry.row} now={now} first={index === 0} />;
             const { task } = entry;
             const due = describeDue(task.dueDate as number, now);
             return (
               <li
                 key={task._id}
-                className="flex items-center gap-4 border-b py-5"
+                className={`flex items-center gap-4 border-b ${index === 0 ? "py-6" : "py-5"}`}
               >
                 <Checkbox
                   aria-label={`Mark done: ${task.title}`}
@@ -259,7 +303,7 @@ export function TestWorkspaceHome() {
                   className="mx-1"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{task.title}</p>
+                  <p className={`truncate ${index === 0 ? FIRST_TITLE : TITLE}`}>{task.title}</p>
                   <p
                     className={`mt-1 text-xs ${due.overdue ? "font-medium text-destructive" : "text-muted-foreground"}`}
                   >
@@ -277,11 +321,15 @@ export function TestWorkspaceHome() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl">
-      <header className="border-b pb-8 sm:pb-10">
+    // Left-aligned at the layout's edge (the logo's), like every page in the page shell; not centred.
+    <div className="w-full max-w-6xl">
+      {/* The letterhead: the title large, a gold rule that draws once, the page settling a few pixels on first paint. */}
+      <header className="settle pb-10 sm:pb-12">
         <p className="eyebrow">At a glance</p>
-        <h1 className="mt-3 text-display-lg">Today</h1>
-        <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
+        <TodayGreeting />
+        <h1 className="mt-4 text-display-xl">Today</h1>
+        <span aria-hidden="true" className="gold-rule rule-draw mt-6 w-16" />
+        <p className="mt-6 max-w-xl text-base leading-7 text-muted-foreground">
           What needs you first, then the rest of your workspace.
         </p>
         {campaigns?.length === 0 && (
@@ -296,12 +344,16 @@ export function TestWorkspaceHome() {
         <TodayPlannedPosts />
       </header>
 
+      {/* One column that reads top to bottom (what needs the agent, on paper sheets), and on wide screens a quiet
+          column beside it with the ways into the workspace. The reading order is the same at every width. */}
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-14 xl:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className="flex min-w-0 flex-col gap-8 sm:gap-10">
       {/* A13: showings and open houses to get back to; shown only when there are some. Just above what is due. */}
       <TodayFollowUps />
 
       {/* What is due comes before the first-run steps. */}
-      <section aria-labelledby="due-heading" className="mt-10 sm:mt-14">
-        <div className="flex items-baseline justify-between gap-4 border-b pb-4">
+      <section aria-labelledby="due-heading" className={SHEET}>
+        <div className={SHEET_HEAD}>
           <h2 id="due-heading" className="text-xl">
             Due this week
           </h2>
@@ -316,12 +368,13 @@ export function TestWorkspaceHome() {
       </section>
 
       {setupLoaded && nextStep && (
-        <section className="mt-10 sm:mt-14" aria-labelledby="setup-heading">
+        <section className={SHEET} aria-labelledby="setup-heading">
           <div className="flex items-baseline justify-between gap-4">
             <h2 id="setup-heading" className="text-xl">
               Getting set up
             </h2>
-            <p className="text-sm tabular-nums text-muted-foreground">
+            {/* The count (one figure: 0 to 4) in display type, kept in one run of text so it reads as one phrase. */}
+            <p className="text-sm tabular-nums text-muted-foreground first-letter:font-display first-letter:text-2xl first-letter:text-foreground">
               {doneCount} of {steps.length} done
             </p>
           </div>
@@ -334,7 +387,7 @@ export function TestWorkspaceHome() {
               style={{ width: `${(doneCount / steps.length) * 100}%` }}
             />
           </div>
-          <ol>
+          <ol className={ROWS}>
             {steps.map((step) => (
               <li
                 key={step.title}
@@ -385,8 +438,8 @@ export function TestWorkspaceHome() {
         </section>
       )}
 
-      <section aria-labelledby="properties-heading" className="mt-10 sm:mt-14">
-        <div className="flex items-baseline justify-between gap-4 border-b pb-4">
+      <section aria-labelledby="properties-heading" className={SHEET}>
+        <div className={SHEET_HEAD}>
           <h2 id="properties-heading" className="text-xl">
             Next on your properties
           </h2>
@@ -413,7 +466,7 @@ export function TestWorkspaceHome() {
             and its next step will show up here.
           </p>
         ) : (
-          <ul>
+          <ul className={ROWS}>
             {properties.slice(0, MAX_PROPERTIES_ON_TODAY).map((property) => (
               <li key={property._id} className="border-b">
                 <Link
@@ -441,22 +494,25 @@ export function TestWorkspaceHome() {
           </ul>
         )}
       </section>
+      </div>
 
-      <section aria-labelledby="workspace-heading" className="mt-10 sm:mt-14">
+      {/* The quiet side column: no sheet, the ways into the workspace in one column on wide screens. */}
+      <div className="min-w-0">
+      <section aria-labelledby="workspace-heading" className="lg:pt-6">
         <h2 id="workspace-heading" className="border-b pb-4 text-xl">
           Your workspace
         </h2>
-        <div className="grid sm:grid-cols-2 sm:gap-x-12">
+        <div className="grid sm:grid-cols-2 sm:gap-x-12 lg:grid-cols-1">
           {shortcuts.map((item, index) => (
-            // An odd last card takes the whole row, so two columns never end with a gap beside it.
-            <div key={item.href} className={index === shortcuts.length - 1 && shortcuts.length % 2 === 1 ? "border-b sm:col-span-2" : "border-b"}>
+            // An odd last card takes the whole row, so two columns never end with a gap beside it; in the side column there is one.
+            <div key={item.href} className={index === shortcuts.length - 1 && shortcuts.length % 2 === 1 ? "border-b sm:col-span-2 lg:col-span-1" : "border-b"}>
             <Link
               href={item.href}
-              className="group -mx-3 flex h-full items-start justify-between gap-5 rounded-lg px-3 py-6 transition-colors hover:bg-accent/60"
+              className="group -mx-3 flex h-full items-start justify-between gap-5 rounded-lg px-3 py-5 transition-colors hover:bg-accent/60"
             >
               <div>
                 <h3 className="text-lg">{item.title}</h3>
-                <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">
                   {item.description}
                 </p>
               </div>
@@ -470,6 +526,8 @@ export function TestWorkspaceHome() {
           ))}
         </div>
       </section>
+      </div>
+      </div>
     </div>
   );
 }
