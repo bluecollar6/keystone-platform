@@ -82,7 +82,7 @@ export default function DomainSettingsPage() {
   return (
     <div className="max-w-3xl space-y-8">
       <div>
-        <h1 className="text-xl">Domain</h1>
+        <h1 className="text-display-lg">Domain</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Your own web address, for your website and for the emails sent from here.
         </p>

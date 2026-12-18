@@ -16,7 +16,7 @@ export default function SentAndBillingPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <h1 className="text-xl">What you have sent this month</h1>
+      <h1 className="text-display-lg">What you have sent this month</h1>
       {sent.billingSetUp ? null : (
         <p className="text-sm leading-6 text-muted-foreground">You are not being charged. There is no plan to choose yet.</p>
       )}

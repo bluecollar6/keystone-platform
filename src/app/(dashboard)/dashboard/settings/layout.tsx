@@ -1,5 +1,5 @@
 import { SettingsNav } from "@/components/dashboard/settings-nav";
-import { DashboardPage } from "@/components/dashboard/page-shell";
+import { SettingsFrame } from "@/components/dashboard/settings-frame";
 import { oldPageShown } from "@/lib/feature-readiness";
 
 export default function SettingsLayout({
@@ -9,9 +9,7 @@ export default function SettingsLayout({
 }) {
   return (
     // In the page shell like every tool, but "Settings" stays an h2: each tab below has its own h1.
-    <DashboardPage
-      title="Settings"
-      titleAs="h2"
+    <SettingsFrame
       description={
         oldPageShown("settingsOverview")
           ? "Manage your account, integrations, and preferences."
@@ -24,6 +22,6 @@ export default function SettingsLayout({
 
       {/* Settings page content */}
       {children}
-    </DashboardPage>
+    </SettingsFrame>
   );
 }

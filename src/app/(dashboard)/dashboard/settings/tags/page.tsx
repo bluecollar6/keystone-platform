@@ -126,7 +126,7 @@ export default function TagManagerPage() {
   if (!tags) {
     return (
       <div className="max-w-3xl">
-        <h1 className="text-xl">
+        <h1 className="text-display-lg">
           Tags
         </h1>
         <p className="mt-3 text-sm text-muted-foreground">Loading...</p>
@@ -140,7 +140,7 @@ export default function TagManagerPage() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="text-xl">Tags</h1>
+      <h1 className="text-display-lg">Tags</h1>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
         Tags are labels for groups of people, like Buyer or Past Client. To
         make a new one, open a contact and type it under Tags. Here you can

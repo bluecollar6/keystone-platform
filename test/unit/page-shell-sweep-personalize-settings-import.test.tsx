@@ -70,7 +70,8 @@ describe("Settings", () => {
       </SettingsLayout>,
     );
     const settings = screen.getByRole("heading", { level: 2, name: "Settings" });
-    expect(settings).toHaveClass("text-display-lg");
+    // On a tab, Settings is a small label over the tab's own large h1 (settings-titles.test).
+    expect(settings).toHaveClass("eyebrow");
     const header = settings.closest("header")!;
     expect(header.querySelector(".gold-rule.rule-draw")).not.toBeNull();
     shellOf(header);

@@ -9,7 +9,7 @@ export default function WebsiteSettingsPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-xl">Website</h1>
+        <h1 className="text-display-lg">Website</h1>
         <p className="mt-1 text-sm text-muted-foreground">Only people in your workspace can see this. It is not on the internet yet.</p>
       </div>
       {website === undefined ? (
