@@ -408,7 +408,7 @@ export function PropertyWorkspace({ id, show, forPriceChange = false }: { id: Id
       ) : null}
 
       {/* Each stage shows its own tools and nothing else, one at a time. */}
-      <div id="tools" className="mt-14 scroll-mt-6 border-t empty:hidden">
+      <div id="tools" className="mt-12 scroll-mt-6 empty:hidden">
         {/* Photos opened past Prep stands in for the stage's own tools: a way back to them, named, where no row shows. */}
         {showing === "photos" && viewing !== "prep" && tools.length === 1 ? (
           <p className="pt-4 text-sm">
@@ -427,14 +427,14 @@ export function PropertyWorkspace({ id, show, forPriceChange = false }: { id: Id
           </p>
         ) : null}
         {tools.length > 1 ? (
-          <div id="tool-row" role="group" aria-label="Tools for this stage" className="flex scroll-mt-24 flex-wrap gap-x-8 gap-y-1">
+          <div id="tool-row" role="group" aria-label="Tools for this stage" className="flex scroll-mt-24 flex-wrap gap-x-8 gap-y-0 rounded-xl bg-linen px-4 sm:px-6">
             {tools.map((tool) => (
               <button
                 key={tool}
                 type="button"
                 aria-pressed={tool === showing}
                 onClick={() => openTool(tool)}
-                className={`-mt-px border-t-2 pb-1 pt-4 text-sm font-medium transition-colors ${
+                className={`min-h-11 border-b-2 pt-0.5 text-sm font-medium transition-colors focus-visible:-outline-offset-2 ${
                   tool === showing
                     ? "border-gold text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground"
@@ -617,7 +617,7 @@ function StageSection({
   }
 
   return (
-    <section aria-labelledby="stage-heading" className="mt-12">
+    <section aria-labelledby="stage-heading" className="mt-10">
       <h2 id="stage-heading" className="sr-only">
         Stage
       </h2>
@@ -871,10 +871,11 @@ function DetailsSection({ data, canEdit }: { data: Workspace; canEdit: boolean }
   );
 
   return (
-    <section id="details" aria-labelledby="details-heading" className="mt-12 scroll-mt-6">
+    <section id="details" aria-labelledby="details-heading" className="mt-10 scroll-mt-6">
       <h2 id="details-heading" className="text-2xl">
         Property info
       </h2>
+      <span aria-hidden="true" className="gold-rule mt-3" />
       <form onSubmit={save} className="mt-5 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
         <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
           <div className="sm:col-span-2">{text("address", "Street address", 300)}</div>
@@ -1131,6 +1132,7 @@ function PhotosSection({ data, canEdit }: { data: Workspace; canEdit: boolean })
           {canEdit && photos.length > 1 ? " Drag a photo to move it." : ""}
         </p>
       </div>
+      <span aria-hidden="true" className="gold-rule mt-3" />
 
       {canEdit ? (
         <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -1416,6 +1418,7 @@ function DescriptionSection({ data, canEdit }: { data: Workspace; canEdit: boole
       <h2 id="description-heading" className="text-2xl">
         Listing description
       </h2>
+      <span aria-hidden="true" className="gold-rule mt-3" />
       <p className="mt-2 text-sm text-muted-foreground">
         Nothing is used in flyers, posts or emails until you save it here.
       </p>
