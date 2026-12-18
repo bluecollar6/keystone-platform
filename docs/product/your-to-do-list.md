@@ -1,9 +1,17 @@
 # Your to-do list
 
 The one page for Colin. The build bot keeps it current: it adds what it finished for you
-to try, and what only you can decide, sign up for or pay for. Last updated 2026-12-10.
+to try, and what only you can decide, sign up for or pay for. Last updated 2026-12-18.
 
 ## 1. Try these
+
+New from the bot on the night of 2026-12-17 to 18 (saved on this Mac; nothing is live until you push):
+
+- **The new look, everywhere ("Heritage, engraved").** Same logo, colours and fonts; every button, label, price and message says what it said before. 1. Open the landing page signed out: the green hero, the four sections each laid out differently, the footer. 2. Press **Sign in**: the engraved green panel beside the form. 3. Signed in, open **Today**, then **Contacts**, **Tasks**, **Properties**, **Deals**, **Campaigns**: every page starts at the same left edge with a small gold label, a large title and its one green button at the top right. 4. Open a house: the six stages are now large numbered steps, and the checklist sits on a card with a linen header. 5. Open **Settings**, then **Tags**. 6. Reload any page and watch the calm "Loading your workspace..." moment. What should happen: nothing works differently; it only looks and feels finished. Not seen by eye (tests only): the unread gold bar in Notifications (hidden screen), the "Something went wrong" card, and the welcome card under the menu for a brand-new account. To go back: tell the bot "undo the redesign" (it returns to the marker `before-redesign-2026-12-18`).
+- **The top menu: four words.** Today, People, Properties, Marketing; the pages of the area you are in sit in a second row. Point at another word to peek at its pages; click a page to go. On a phone the menu groups the same way. Worth trying slowly and fast, moving the mouse diagonally from a word to a page: that path took three rounds to get right and is owed one more full check on a calm machine. To undo: tell the bot "undo the menu".
+- **A house's stage: Undo, and a question before Closed.** On a house, press **Move to ...**: a small message offers **Undo** for a few seconds. Moving to **Closed** asks first. To undo: tell the bot "undo the stage Undo".
+- **Mistyped links** to a house, a deal or a person now show that page's own "not found" words instead of "Something went wrong!".
+- **Features and Pricing pages are redesigned but still switched off** for visitors, as before. Tell the bot "show me Features and Pricing" to see them.
 
 New from the bot on 2026-12-14 (saved on this Mac; press nothing with a price):
 
@@ -81,6 +89,15 @@ Still waiting from before (each needs a real listing or real money, so the bot c
 - **Deal documents: status and history (new, 2026-12-14).** 1. Click **Deals**, open a deal, open **Documents**. 2. On a document press **Change status**, choose **Signed**, press **Save status**. 3. Press **History** on that document. 4. Delete a test document and open **Removed documents** at the foot. What should happen: the chip shows Signed; the history lists who did what and when and says "The app cannot edit this history."; older documents say "Earlier changes were not recorded."; nothing is sent to anyone. To undo: tell the bot "undo the document record".
 
 ## 2. Decide
+
+- **NEW 2026-12-18. From the redesign night (each needs your yes; none is urgent):**
+  (a) **A switched-off screen answers with a bare black-on-white "Not found".** Two lines in the file that also guards sign-in would show the styled "page not found" page instead, with the same screens hidden. Recommendation: yes; say "yes, style the hidden-screen not found".
+  (b) **Words the bot may not change.** Grey example text is still inside three boxes ("Search tasks...", "Search contacts...", and on the hidden Audiences and QR codes screens); Audiences and QR codes use Title Case ("No Segments Yet", "Generate QR Code"). Recommendation: let the bot move the examples under the boxes and put those two screens in sentence case.
+  (c) **The Monday "weekly report" email to agents** is in an old navy look and talks about "Hot Leads (Score > 70)" and "QR Scans". Lead scores are on your do-not-build list. Should this email go out at all, and with which sections? Recommendation: switch it off until you have decided what it should say.
+  (d) **Agent websites: two colour settings.** The agent's one-page site uses the colour chosen in Personalize; the client portal's home uses an older setting. An agent could see two different colours. All of it is switched off today. Recommendation: use the Personalize colour everywhere, before agent websites go on.
+  (e) **The footer shows `support@realplatform.com`,** a placeholder address. Give the bot the real support address.
+  (f) **The sign-in box says the Clerk app's name.** Rename the app to "Estate Vision" in the Clerk dashboard (ask the bot: "walk me through renaming the Clerk app").
+  (g) **Smaller:** the phone's top bar does not say which page you are on; the second menu row scrolls away with the page; the Settings overview and the "You're All Set!" screen have no main heading for screen readers (a one-word change each); an Undo after removing a household member.
 
 - **NEW 2026-12-14 (night). Where should Blog live in the menu?** The tester looked under Content first; it is under Marketing. Recommendation: leave it, and add one line on Content pointing to it if you agree (Content is a finished screen).
 - **NEW. Notifications: set aside after three tester walks (C, C, C). Still hidden.** Each walk fixed what the one before found, and each new tester found the next layer. What works: the mailing-address notice takes you to the box and goes by itself once saved; Remove and Undo; phone size. What the third tester still hit: a notice about a paused person keeps saying "press Resume" after you have resumed them; "Open Campaigns" opens the list, not the campaign named; a problem that comes back after you marked its notice read does not ring the bell until the next morning; one notice mixes your job with ours. The bot can keep going (about half a day, then a fourth walk), or leave the bell hidden: agents still see every one of these problems on the Campaigns screen itself. Recommendation: leave it hidden for the beta and finish it after the email service is connected, when its notices can be tested with real sends.
