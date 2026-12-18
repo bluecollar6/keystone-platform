@@ -15,7 +15,9 @@ import {
 } from "@/lib/navigation";
 
 // Rows 1 and 2 share this container, so their left edges are the same at every width.
-const ROW_CONTAINER = "mx-auto flex max-w-[1600px] px-4 sm:px-8";
+// The main's width and padding (layout.tsx), and from sm up the rows end where the page's content ends: the main's
+// 2rem padding plus the page shell's 1280 (page-shell.tsx), so the account button sits over the page's action.
+const ROW_CONTAINER = "mx-auto flex max-w-[1600px] px-4 sm:px-8 sm:pr-[max(2rem,calc(min(100%,1600px)-1312px))]";
 // How long another word must stay hovered before a showing peek switches to it.
 const HOVER_SWITCH_MS = 150;
 

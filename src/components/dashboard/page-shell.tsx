@@ -50,7 +50,7 @@ export function DashboardPage({
   );
   return (
     <div className="w-full min-w-0 max-w-[1280px]">
-      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5 sm:flex-nowrap sm:items-start">
         <div className="min-w-0 max-w-3xl">
           {/* The eyebrow repeats the menu's word above the h1, so it is shown, not read out. */}
           {over ? <p aria-hidden="true" className="eyebrow mb-3">{over}</p> : null}
@@ -73,7 +73,15 @@ export function DashboardPage({
             )
           ) : null}
         </div>
-        {action ? <div className="flex w-full shrink-0 flex-wrap items-center gap-3 sm:w-auto">{action}</div> : null}
+        {/* From sm up, one spot on every page: past the eyebrow, centred on the title's own line (.text-display-lg's
+            size and line height), however long the description. On a phone, under the words. */}
+        {action ? (
+          <div
+            className={`flex w-full shrink-0 flex-wrap items-center gap-3 sm:w-auto sm:min-h-[calc(1.15*clamp(1.875rem,3.4vw,2.75rem))] sm:items-center ${over ? "sm:mt-7" : ""}`}
+          >
+            {action}
+          </div>
+        ) : null}
       </header>
       <div className="mt-8 sm:mt-10">{children}</div>
     </div>
