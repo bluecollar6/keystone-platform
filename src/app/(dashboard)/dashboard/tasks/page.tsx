@@ -468,7 +468,9 @@ function TasksScreen() {
                 Clear search and filters
               </Button>
             ) : (
+              // Outlined: New Task in the header is the page's one primary button.
               <Button
+                variant="outline"
                 className="mt-7"
                 disabled={!canEdit}
                 onClick={() => setShowCreate(true)}

@@ -390,6 +390,7 @@ export function PropertyWorkspace({ id, show, forPriceChange = false }: { id: Id
         data={data}
         canEdit={canEdit}
         onOpenInfo={() => setInfo(true)}
+        infoOpen={info}
         onOpenTool={(tool) => openTool(tool, true)}
         netSheetLink={stageLinks}
       />
@@ -527,12 +528,15 @@ function StageSection({
   data,
   canEdit,
   onOpenInfo,
+  infoOpen,
   onOpenTool,
   netSheetLink,
 }: {
   data: Workspace;
   canEdit: boolean;
   onOpenInfo: () => void;
+  /** While Property info is open its Save is the page's one primary button, so Move to stays outlined. */
+  infoOpen: boolean;
   onOpenTool: (tool: PropertyTool) => void;
   /** Under the stage's description, before its checklist, where the eye lands first: the net sheet and offers links. */
   netSheetLink: React.ReactNode;
@@ -617,7 +621,7 @@ function StageSection({
       <h2 id="stage-heading" className="sr-only">
         Stage
       </h2>
-      <ol className="grid grid-cols-3 gap-x-1.5 gap-y-5 sm:grid-cols-6">
+      <ol className="grid grid-cols-3 gap-x-2 gap-y-4 sm:grid-cols-6">
         {PROPERTY_STAGES.map((stage, index) => {
           const current = stage === property.stage;
           return (
@@ -627,12 +631,14 @@ function StageSection({
                 aria-current={current ? "step" : undefined}
                 disabled={!canEdit || busy}
                 onClick={(event) => moveTo(stage, event.currentTarget)}
-                className={`block w-full border-t-2 pt-3 pr-2 text-left text-[11px] font-semibold uppercase leading-4 tracking-[0.08em] transition-colors disabled:cursor-not-allowed ${
+                // An engraved stepper: the number (and its stop) in the display face over the stage's word, one text run
+                // so the name is as it was; the stage you are on sits on a gold wash.
+                className={`block min-h-11 w-full rounded-b-md border-t-2 px-2 pb-2.5 pt-3 text-left text-[11px] font-semibold uppercase leading-4 tracking-[0.08em] transition-colors first-letter:mr-0.5 first-letter:font-display first-letter:text-xl first-letter:font-normal first-letter:leading-none first-letter:tracking-normal disabled:cursor-not-allowed ${
                   current
-                    ? "border-gold text-foreground"
+                    ? "border-gold bg-gold-wash/70 text-foreground"
                     : index < PROPERTY_STAGES.indexOf(property.stage)
-                      ? "border-primary text-primary hover:border-forest-soft"
-                      : "border-sand text-muted-foreground hover:border-gold-bright hover:text-foreground disabled:hover:border-sand disabled:hover:text-muted-foreground"
+                      ? "border-primary text-primary hover:border-forest-soft hover:bg-linen/60"
+                      : "border-sand text-muted-foreground hover:border-gold-bright hover:bg-linen/60 hover:text-foreground disabled:hover:border-sand disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
                 }`}
               >
                 {index + 1}. {STAGE_LABELS[stage]}
@@ -642,17 +648,21 @@ function StageSection({
         })}
       </ol>
 
-      <div className="mt-10 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-7">
+      {/* The stage's sheet on letterhead: its name, count and line on a linen head; the steps below with hairlines between. */}
+      <div className="mt-8 overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
+        <header className="border-b bg-linen px-5 py-5 sm:px-7 sm:py-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-2xl">{STAGE_LABELS[viewing]}</h3>
-          <p className="text-sm tabular-nums text-muted-foreground">
+          <p className="text-sm tabular-nums text-muted-foreground first-letter:font-display first-letter:text-2xl first-letter:text-foreground">
             {progress.done} of {progress.total} done
           </p>
         </div>
         <p className="mt-1.5 text-sm text-muted-foreground">{STAGE_BLURBS[viewing]}</p>
-        <p className="mt-3 text-sm">{netSheetLink}</p>
+        <p className="mt-3 text-sm empty:hidden">{netSheetLink}</p>
+        </header>
 
-        <ul className="mt-6 divide-y border-y">
+        <div className="px-5 pb-5 sm:px-7 sm:pb-7">
+        <ul className="divide-y">
           {steps.map((step) => {
             const section = step.tool && step.tool !== "details" ? SECTION_FOR_TOOL[step.tool] : null;
             return (
@@ -716,7 +726,7 @@ function StageSection({
         {following && canEdit ? (
           <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button
-              variant={stageDone ? "default" : "outline"}
+              variant={stageDone && !infoOpen ? "default" : "outline"}
               disabled={busy}
               onClick={(event) => moveTo(following, event.currentTarget)}
             >
@@ -730,6 +740,7 @@ function StageSection({
             ) : null}
           </div>
         ) : null}
+        </div>
       </div>
 
       <AlertDialog open={askClosed} onOpenChange={(open) => (open ? undefined : setAskClosed(false))}>

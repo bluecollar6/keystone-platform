@@ -702,9 +702,10 @@ export function ContactWorkspace({
               </p>
               {writable && (
                 <div className="mt-7 flex flex-wrap gap-3">
+                  {/* Outlined: Add Contact in the header is the page's one primary button. */}
                   <Link
                     href="/dashboard/contacts/import"
-                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium tracking-[0.01em] text-primary-foreground shadow-sm transition-all hover:bg-forest-soft hover:shadow-md"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-input bg-paper px-4 text-sm font-medium tracking-[0.01em] transition-colors hover:border-gold/60 hover:bg-secondary-fixed"
                   >
                     <Upload className="h-4 w-4" strokeWidth={1.5} />
                     Import my contacts
