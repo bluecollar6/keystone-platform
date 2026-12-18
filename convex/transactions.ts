@@ -979,10 +979,12 @@ export const pickList = query({
  * so nothing asked for here changes at midnight and the page is never loaded again under someone typing.
  */
 export const get = query({
-  args: { id: v.id("transactions") },
+  // Any string: a mistyped or stale link is not found, as a missing deal is, and the page says so.
+  args: { id: v.string() },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    const deal = await findDeal(ctx, org._id, args.id);
+    const id = ctx.db.normalizeId("transactions", args.id);
+    const deal = id ? await findDeal(ctx, org._id, id) : null;
     if (!deal) return null;
 
     const items = await checklistOf(ctx, deal._id);

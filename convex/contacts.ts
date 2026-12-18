@@ -181,10 +181,12 @@ export const remove = mutation({
  * Get a single contact by ID.
  */
 export const get = query({
-  args: { id: v.id("contacts") },
+  // Any string: a mistyped or stale link is not found, as a missing person is, and the page says so.
+  args: { id: v.string() },
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    const contact = await ctx.db.get(args.id);
+    const id = ctx.db.normalizeId("contacts", args.id);
+    const contact = id ? await ctx.db.get(id) : null;
     if (!contact || contact.organizationId !== org._id || contact.deletedAt) {
       return null;
     }

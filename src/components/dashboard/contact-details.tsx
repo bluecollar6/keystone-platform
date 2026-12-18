@@ -30,7 +30,7 @@ import { featureOn } from "@/lib/feature-readiness";
 import { bouncedLine } from "@/lib/email-bounce";
 import { VerificationBadges } from "./verification-badges";
 import { ContactActivity } from "./contact-activity";
-import { ContactTextingConsent, useTextingConsent } from "./contact-texting-consent";
+import { ContactTextingConsent, type TextingConsent } from "./contact-texting-consent";
 import { ContactComposeEmail } from "./contact-compose-email";
 import { ContactEmailChoice } from "./contact-email-choice";
 import { ContactRecent } from "./contact-recent";
@@ -262,7 +262,9 @@ export function ContactDetails({ contactId, onDeals = false, show }: { contactId
     | Doc<"contacts">
     | null
     | undefined;
-  const textingConsent = useTextingConsent(contactId);
+  // Asked only once the person is found: a mistyped or stale link would be refused, and the page could not say so.
+  const known = contact ? { contactId } : "skip";
+  const textingConsent = useAuthedQuery(api.consent.forContact, known) as TextingConsent | null | undefined;
   const canEdit = useCanEdit();
   const [tab, setTab] = useState(() => startingTab(show, onDeals));
   // The tab opened goes in the address in place of the one before, so Back is not one step per tab.
@@ -296,12 +298,10 @@ export function ContactDetails({ contactId, onDeals = false, show }: { contactId
   }, [taskOpen]);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDate, setTaskDate] = useState("");
-  const notes = useAuthedQuery(api.communicationLog.recentNotes, { contactId }) as
+  const notes = useAuthedQuery(api.communicationLog.recentNotes, known) as
     | { _id: Id<"communications">; body: string; createdAt: number }[]
     | undefined;
-  const tasks = useAuthedQuery(api.tasksCrud.list, {
-    linkedContactId: contactId,
-  }) as Doc<"tasks">[] | undefined;
+  const tasks = useAuthedQuery(api.tasksCrud.list, contact ? { linkedContactId: contactId } : "skip") as Doc<"tasks">[] | undefined;
   const addNote = useMutation(api.communicationLog.addNote);
   const updateTags = useMutation(api.contacts.updateTags);
   const remove = useMutation(api.contacts.remove);

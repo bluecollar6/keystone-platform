@@ -468,15 +468,17 @@ export const removedDocuments = query({
 
 /** List documents for a deal, newest first. `size` is an uploaded file's, in bytes; none when its file is gone. */
 export const listByTransaction = query({
-  args: { transactionId: v.id("transactions") },
+  // Any string: a mistyped or stale link has no documents, as a missing deal has none.
+  args: { transactionId: v.string() },
   returns: v.array(shownDocument.extend({ size: v.optional(v.number()) })),
   handler: async (ctx, args) => {
     const { org } = await getAuthenticatedOrg(ctx);
-    if (!(await findDeal(ctx, org._id, args.transactionId))) return [];
+    const transactionId = ctx.db.normalizeId("transactions", args.transactionId);
+    if (!transactionId || !(await findDeal(ctx, org._id, transactionId))) return [];
 
     const docs = await ctx.db
       .query("transactionDocuments")
-      .withIndex("by_transactionId", (q) => q.eq("transactionId", args.transactionId))
+      .withIndex("by_transactionId", (q) => q.eq("transactionId", transactionId))
       .take(DOCUMENTS_MAX);
     const own = docs.filter((doc) => doc.organizationId === org._id).sort((a, b) => b.uploadedAt - a.uploadedAt);
     return await Promise.all(own.map(async (doc) => ({ ...shown(doc), size: (await storedFile(ctx, doc))?.size })));

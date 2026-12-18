@@ -139,10 +139,12 @@ export const list = query({
 
 /** One property with its photos, the checklist for its stage, and AI cost estimates. */
 export const get = query({
-  args: { id: v.id("properties") },
+  // Any string: a mistyped or stale link is not found, as a missing house is, and the page says so.
+  args: { id: v.string() },
   handler: async (ctx, args) => {
     const { org, identity } = await getAuthenticatedOrg(ctx);
-    const property = await ctx.db.get(args.id);
+    const id = ctx.db.normalizeId("properties", args.id);
+    const property = id ? await ctx.db.get(id) : null;
     if (!property || property.organizationId !== org._id) return null;
 
     const photoRows = await photosOf(ctx, property._id);
