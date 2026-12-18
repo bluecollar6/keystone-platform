@@ -1248,6 +1248,17 @@ export default defineSchema({
     // Kept as a record: the agent confirmed they may use this home's photos on their website. Photos added after `at`
     // are not shown there until it is confirmed again.
     websitePhotosOk: v.optional(v.object({ at: v.number(), clerkUserId: v.string() })),
+    // What the newest stage move changed, so the Undo in its toast (properties.undoStage) can put it back: the stage
+    // and when it had moved there, and the website place and photo tick the move took away. Replaced by each move.
+    stageUndo: v.optional(
+      v.object({
+        movedAt: v.number(),
+        from: propertyStage,
+        fromChangedAt: v.number(),
+        onWebsiteAt: v.optional(v.number()),
+        websitePhotosOk: v.optional(v.object({ at: v.number(), clerkUserId: v.string() })),
+      }),
+    ),
     photoCount: v.number(),
     photosReadCount: v.number(),
     // Running total of AI spend on this property, in US dollars. Only goes up.

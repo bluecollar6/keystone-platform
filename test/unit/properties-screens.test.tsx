@@ -874,6 +874,7 @@ describe("Property page", () => {
     look("live", "social");
     expect(regions()).toEqual(["Social posts"]);
     fireEvent.click(screen.getByRole("button", { name: "6. Closed" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Move to Closed" }));
     await waitFor(() => expect(state.calls).toEqual([{ name: "properties:setStage", args: { id: "p1", stage: "closed" } }]));
   });
 

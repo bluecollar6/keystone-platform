@@ -10,7 +10,7 @@ import { recordPriceChange } from "./propertyPrices";
 import { cleanPhotoSource } from "./lib/photoRights";
 import { propertyStage } from "./schema";
 import { OFFERS_MAX } from "./lib/offers";
-import { leavesWebsite } from "./lib/website";
+import { canBeOnWebsite, HOMES_MAX, leavesWebsite } from "./lib/website";
 import {
   AI_BUDGET_PER_PROPERTY_USD,
   DESCRIPTION_ESTIMATE_USD,
@@ -23,6 +23,7 @@ import {
   PHOTO_READING_ESTIMATE_USD,
   PHOTO_STRIP_MAX,
   STAGE_LABELS,
+  STAGE_UNDO_MS,
   isManualStep,
   nextStep,
   stageProgress,
@@ -413,16 +414,83 @@ export const update = mutation({
   },
 });
 
+/** Move a house to a stage. Says when, for the Undo in the toast (undoStage); nothing when it was there already. */
 export const setStage = mutation({
   args: { id: v.id("properties"), stage: propertyStage },
-  returns: v.null(),
+  returns: v.union(v.null(), v.object({ movedAt: v.number() })),
   handler: async (ctx, args) => {
     const { org } = await getWritableOrg(ctx);
     const property = await ownedProperty(ctx, org._id, args.id);
-    if (property.stage !== args.stage) {
-      await ctx.db.patch(args.id, { stage: args.stage, stageChangedAt: Date.now(), ...leavesWebsite({ ...property, stage: args.stage }) });
+    if (property.stage === args.stage) return null;
+    const movedAt = Date.now();
+    const leaves = leavesWebsite({ ...property, stage: args.stage });
+    // What the move takes away is kept, so its Undo can give it back.
+    const taken =
+      "onWebsiteAt" in leaves
+        ? {
+            ...(property.onWebsiteAt === undefined ? {} : { onWebsiteAt: property.onWebsiteAt }),
+            ...(property.websitePhotosOk === undefined ? {} : { websitePhotosOk: property.websitePhotosOk }),
+          }
+        : {};
+    await ctx.db.patch(args.id, {
+      stage: args.stage,
+      stageChangedAt: movedAt,
+      ...leaves,
+      stageUndo: { movedAt, from: property.stage, fromChangedAt: property.stageChangedAt, ...taken },
+    });
+    return { movedAt };
+  },
+});
+
+/**
+ * The Undo of a stage move: the house goes back to the stage it came from, as it was there, with the website place and
+ * photo tick the move took (the place only while the website has room). Only the newest move, only within
+ * STAGE_UNDO_MS of it, and only while nobody has moved, archived or restored the house since: `from`, `to` and
+ * `movedAt` name the move.
+ */
+export const undoStage = mutation({
+  args: { id: v.id("properties"), movedAt: v.number(), from: propertyStage, to: propertyStage },
+  returns: v.union(
+    v.object({ ok: v.literal(true), websiteFull: v.optional(v.literal(true)) }),
+    v.object({ ok: v.literal(false), reason: v.union(v.literal("moved"), v.literal("archived"), v.literal("late")) }),
+  ),
+  handler: async (ctx, args) => {
+    const { org } = await getWritableOrg(ctx);
+    const property = await ownedProperty(ctx, org._id, args.id);
+    if (property.archivedAt !== undefined) return { ok: false as const, reason: "archived" as const };
+    const undo = property.stageUndo;
+    if (
+      !undo ||
+      undo.movedAt !== args.movedAt ||
+      property.stageChangedAt !== args.movedAt ||
+      undo.from !== args.from ||
+      property.stage !== args.to
+    ) {
+      return { ok: false as const, reason: "moved" as const };
     }
-    return null;
+    if (Date.now() - undo.movedAt > STAGE_UNDO_MS) return { ok: false as const, reason: "late" as const };
+    const back = { ...property, stage: undo.from };
+    let website: Partial<Doc<"properties">> = leavesWebsite(back);
+    let websiteFull = false;
+    if (canBeOnWebsite(back)) {
+      if (undo.websitePhotosOk !== undefined) website = { ...website, websitePhotosOk: undo.websitePhotosOk };
+      if (undo.onWebsiteAt !== undefined) {
+        // Room as showHome counts it: the ones still standing there, and a sold one's place cleared first.
+        const chosen = await ctx.db
+          .query("properties")
+          .withIndex("by_organizationId_and_onWebsiteAt", (q) => q.eq("organizationId", org._id).gt("onWebsiteAt", 0))
+          .take(HOMES_MAX);
+        const others = chosen.filter((one) => one._id !== property._id);
+        const gone = others.filter((one) => !canBeOnWebsite(one));
+        if (others.length - gone.length >= HOMES_MAX) websiteFull = true;
+        else {
+          for (const one of gone) await ctx.db.patch(one._id, leavesWebsite(one));
+          website = { ...website, onWebsiteAt: undo.onWebsiteAt };
+        }
+      }
+    }
+    await ctx.db.patch(args.id, { stage: undo.from, stageChangedAt: undo.fromChangedAt, stageUndo: undefined, ...website });
+    return websiteFull ? { ok: true as const, websiteFull: true as const } : { ok: true as const };
   },
 });
 
@@ -449,7 +517,8 @@ export const setArchived = mutation({
     const { org } = await getWritableOrg(ctx);
     const property = await ownedProperty(ctx, org._id, args.id);
     const archivedAt = args.archived ? Date.now() : undefined;
-    await ctx.db.patch(args.id, { archivedAt, ...leavesWebsite({ ...property, archivedAt }) });
+    // Archived or restored, the house's last stage move can no longer be undone.
+    await ctx.db.patch(args.id, { archivedAt, ...leavesWebsite({ ...property, archivedAt }), stageUndo: undefined });
     return null;
   },
 });

@@ -9,6 +9,16 @@ import { toast } from "sonner";
 import { useUser } from "@clerk/nextjs";
 import { ArrowLeft, ArrowRight, Check, Info, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,6 +60,7 @@ import {
   type PropertyStep,
 } from "../../../convex/lib/propertyStages";
 import { photoSourceLabel } from "../../../convex/lib/photoRights";
+import { HOMES_MAX } from "../../../convex/lib/website";
 
 type Workspace = NonNullable<FunctionReturnType<typeof api.properties.get>>;
 type Property = Workspace["property"];
@@ -97,6 +108,9 @@ const price = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 /** "A", "A and B", "A, B and C". */
 const listWords = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
+
+/** How long a stage move's toast, and its Undo, stays: as long as a logged call's. */
+const UNDO_SHOWN_MS = 10_000;
 
 function errorText(error: unknown, fallback: string): string {
   return serverRefusal(error, fallback);
@@ -526,21 +540,67 @@ function StageSection({
   const { property, steps, progress } = data;
   const viewing = property.stage;
   const setStage = useMutation(api.properties.setStage);
+  const undoStage = useMutation(api.properties.undoStage);
   const setStepDone = useMutation(api.properties.setStepDone);
   const [busy, setBusy] = useState(false);
+  // Closed is asked first, whichever button asked for it; focus goes back to that button.
+  const [askClosed, setAskClosed] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const cancelClosed = useRef<HTMLButtonElement | null>(null);
+  // The newest move's toast: a newer move takes it, and its Undo, away.
+  const moveToast = useRef<string | number | undefined>(undefined);
+  // Set at once, so a second press before the page has drawn the first as busy moves nothing more.
+  const moving = useRef(false);
   const following = nextStage(property.stage);
   const stageDone = progress.total > 0 && progress.done === progress.total;
 
-  async function moveTo(stage: Property["stage"]) {
+  function moveTo(stage: Property["stage"], button: HTMLElement) {
     if (stage === property.stage) return;
+    if (stage !== "closed") return void move(stage);
+    opener.current = button;
+    setAskClosed(true);
+  }
+
+  async function move(stage: Property["stage"]) {
+    if (moving.current) return;
+    moving.current = true;
+    const from = property.stage;
     setBusy(true);
     try {
-      await setStage({ id: property._id, stage });
-      toast.success(`Moved to ${STAGE_LABELS[stage]}.`);
+      const moved = await setStage({ id: property._id, stage });
+      // Already there: nothing new is said, and the last move's Undo stays.
+      if (!moved) return;
+      if (moveToast.current !== undefined) toast.dismiss(moveToast.current);
+      moveToast.current = toast.success(`Moved to ${STAGE_LABELS[stage]}.`, {
+        duration: UNDO_SHOWN_MS,
+        action: { label: "Undo", onClick: () => void undo({ id: property._id, movedAt: moved.movedAt, from, to: stage }) },
+      });
     } catch (error) {
       toast.error(errorText(error, "The stage could not be changed. Try again."));
     } finally {
+      moving.current = false;
       setBusy(false);
+    }
+  }
+
+  /** Puts the house back as it was before the move; the server says when it was moved again, or archived, since. */
+  async function undo(made: { id: Id<"properties">; movedAt: number; from: Property["stage"]; to: Property["stage"] }) {
+    try {
+      const answer = await undoStage(made);
+      if (answer.ok) {
+        const back = `Moved back to ${STAGE_LABELS[made.from]}.`;
+        toast.success(answer.websiteFull ? `${back} It is not back on your website: it already shows ${HOMES_MAX} homes.` : back);
+      } else {
+        toast.error(
+          answer.reason === "archived"
+            ? "Not moved back: this house was archived."
+            : answer.reason === "late"
+              ? "Not moved back: that was too long ago. Use the stage row."
+              : "Not moved back: this house's stage was changed somewhere else.",
+        );
+      }
+    } catch (error) {
+      toast.error(errorText(error, "The house was not moved back."), { action: { label: "Try again", onClick: () => void undo(made) } });
     }
   }
 
@@ -566,7 +626,7 @@ function StageSection({
                 type="button"
                 aria-current={current ? "step" : undefined}
                 disabled={!canEdit || busy}
-                onClick={() => void moveTo(stage)}
+                onClick={(event) => moveTo(stage, event.currentTarget)}
                 className={`block w-full border-t-2 pt-3 pr-2 text-left text-[11px] font-semibold uppercase leading-4 tracking-[0.08em] transition-colors disabled:cursor-not-allowed ${
                   current
                     ? "border-gold text-foreground"
@@ -658,7 +718,7 @@ function StageSection({
             <Button
               variant={stageDone ? "default" : "outline"}
               disabled={busy}
-              onClick={() => void moveTo(following)}
+              onClick={(event) => moveTo(following, event.currentTarget)}
             >
               Move to {STAGE_LABELS[following]}
               <ArrowRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
@@ -671,6 +731,31 @@ function StageSection({
           </div>
         ) : null}
       </div>
+
+      <AlertDialog open={askClosed} onOpenChange={(open) => (open ? undefined : setAskClosed(false))}>
+        <AlertDialogContent initialFocus={cancelClosed} finalFocus={() => (opener.current?.isConnected ? opener.current : true)}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Move {property.address} to Closed?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Closed is for a sale that has gone through.{property.onWebsiteAt !== undefined ? " It comes off your website." : ""}
+              {/* Past Live, its open house sign-in has already stopped. */}
+              {property.stage === "live" ? " Its open house sign-in page stops working." : ""} You can move it back later.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel ref={cancelClosed}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              onClick={() => {
+                setAskClosed(false);
+                void move("closed");
+              }}
+            >
+              Move to Closed
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

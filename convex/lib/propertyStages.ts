@@ -20,6 +20,9 @@ export const PROPERTY_STAGES = [
 
 export type PropertyStage = (typeof PROPERTY_STAGES)[number];
 
+/** How long after a stage move its Undo (properties.undoStage) is taken: past this, the stage row moves it back. */
+export const STAGE_UNDO_MS = 5 * 60 * 1000;
+
 export const STAGE_LABELS: Record<PropertyStage, string> = {
   prospect: "Win the listing",
   prep: "Prep",
