@@ -82,9 +82,9 @@ const STATUS_STYLES: Record<string, string> = {
 const FILTER_GROUP =
   "relative flex flex-wrap items-center gap-x-5 gap-y-1 pl-[4.75rem] lg:pl-0";
 const FILTER_LABEL =
-  "absolute left-0 top-2.5 text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-muted-foreground lg:static";
+  "absolute left-0 top-3.5 text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-muted-foreground lg:static";
 const filterClass = (active: boolean) =>
-  `relative inline-flex h-9 items-center text-sm transition-colors after:absolute after:inset-x-0 after:bottom-1 after:h-px after:transition-colors ${
+  `relative inline-flex min-h-11 items-center text-sm transition-colors after:absolute after:inset-x-0 after:bottom-2 after:h-px after:transition-colors ${
     active
       ? "font-medium text-foreground after:bg-gold"
       : "text-muted-foreground after:bg-transparent hover:text-foreground"
@@ -224,8 +224,8 @@ function TasksScreen() {
           className="w-full sm:max-w-sm"
         />
 
-        {/* Pills row */}
-        <div className="mt-6 flex flex-col gap-y-3 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-10">
+        {/* The filters on one linen strip, as the other lists' switchers sit. */}
+        <div className="mt-6 flex flex-col gap-y-1 rounded-xl bg-linen px-4 py-2 sm:px-6 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-10">
           {/* Status pills */}
           <div className={FILTER_GROUP}>
             <span className={FILTER_LABEL}>
@@ -235,6 +235,7 @@ function TasksScreen() {
               <button
                 key={f.value}
                 type="button"
+                aria-pressed={statusFilter === f.value}
                 onClick={() => setStatusFilter(f.value)}
                 className={filterClass(statusFilter === f.value)}
               >
@@ -252,6 +253,7 @@ function TasksScreen() {
               <button
                 key={f.value}
                 type="button"
+                aria-pressed={priorityFilter === f.value}
                 onClick={() => setPriorityFilter(f.value)}
                 className={filterClass(priorityFilter === f.value)}
               >
