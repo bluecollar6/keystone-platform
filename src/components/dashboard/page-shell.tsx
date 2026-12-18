@@ -81,5 +81,9 @@ export function DashboardPage({
  */
 export const LIST_SHEET = "overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]";
 export const LIST_FOCUS = "focus-visible:-outline-offset-2";
+/** One row of a list on a LIST_SHEET: hairlines between rows, none under the last, as the sheet's edge ends it. */
+export const LIST_ROW = "border-b px-4 py-5 last:border-b-0 sm:px-6";
+/** A row that opens as a whole answers the pointer, calmly; rows that only hold controls do not. */
+export const LIST_ROW_HOVER = "transition-colors hover:bg-linen/60";
 /** The linen strip at the head of a list sheet (DESIGN.md tables: linen header). */
 export const LIST_HEAD = "border-b bg-linen";

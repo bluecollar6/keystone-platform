@@ -9,7 +9,7 @@ import type { Doc } from "../../../../../convex/_generated/dataModel";
 import { CAMPAIGNS_MAX, SEND_TIME_LINE } from "../../../../../convex/lib/campaignText";
 import { Button } from "@/components/ui/button";
 import { CampaignSendingNotice, useSendingProblems } from "@/components/dashboard/campaign-sending-notice";
-import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
+import { DashboardPage, LIST_ROW, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { WaitingTemplateNote, type TemplateChoice } from "@/components/dashboard/campaign-form";
 
 export default function CampaignsPage() {
@@ -86,9 +86,9 @@ export default function CampaignsPage() {
           </p>
         </div>
       ) : (
-        <ul aria-label="Campaigns" className="space-y-4">
+        <ul aria-label="Campaigns" className={LIST_SHEET}>
           {campaigns.map((campaign) => (
-            <li key={campaign._id} className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:px-6">
+            <li key={campaign._id} className={LIST_ROW}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h2 className="min-w-0 break-words font-display text-lg font-normal">
                   <Link href={`/dashboard/campaigns/${campaign._id}`} className="text-primary hover:underline">

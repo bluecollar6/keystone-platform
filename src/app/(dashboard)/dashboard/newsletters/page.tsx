@@ -11,7 +11,7 @@ import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { NEWSLETTER_DELETED, peopleLabel, whenLabel } from "@/lib/newsletter-recipients";
 import { subjectInWords } from "@/lib/template-variables";
-import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
+import { DashboardPage, LIST_ROW, LIST_ROW_HOVER, LIST_SHEET } from "@/components/dashboard/page-shell";
 
 type Row = Omit<Doc<"newsletters">, "body" | "blocks" | "recipientContactIds">;
 type Status = Row["status"];
@@ -133,13 +133,13 @@ export default function NewslettersPage() {
           </p>
         </div>
       ) : (
-        <ul aria-label="Newsletters" className="space-y-4">
+        <ul aria-label="Newsletters" className={LIST_SHEET}>
           {rows.map((row) => (
-            <li key={row._id} className="relative rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] transition-shadow focus-within:shadow-md hover:shadow-md">
+            <li key={row._id} className={`relative ${LIST_ROW} ${LIST_ROW_HOVER} focus-within:bg-linen/60`}>
               <div className="flex flex-wrap items-center gap-3">
                 <h2 className="min-w-0 break-words font-display text-lg font-normal text-primary">
-                  {/* The whole card opens it. */}
-                  <Link href={`/dashboard/newsletters/${row._id}`} className="after:absolute after:inset-0 after:rounded-xl">
+                  {/* The whole row opens it. */}
+                  <Link href={`/dashboard/newsletters/${row._id}`} className="after:absolute after:inset-0">
                     {row.name}
                   </Link>
                 </h2>

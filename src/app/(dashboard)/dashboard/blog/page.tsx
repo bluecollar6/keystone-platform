@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { api } from "../../../../../convex/_generated/api";
 import { POST_CHANGED, STILL_PUBLISHED } from "../../../../../convex/lib/blogWords";
 import { BLOG, BlogStatus, ONLY_ADMINS_WRITE } from "@/components/dashboard/blog-status";
-import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
+import { DashboardPage, LIST_ROW, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -116,9 +116,9 @@ export default function BlogPage() {
           </p>
         </div>
       ) : (
-        <ul aria-label="Posts" className="divide-y divide-border rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]">
+        <ul aria-label="Posts" className={LIST_SHEET}>
           {posts.results.map((post) => (
-            <li key={post._id} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <li key={post._id} className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${LIST_ROW}`}>
               <div className="min-w-0">
                 <h2 className="break-words font-display text-lg font-normal text-primary">
                   {access ? (

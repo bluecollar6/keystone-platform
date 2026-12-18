@@ -11,7 +11,7 @@ import { api } from "../../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { isFeatureRouteAvailable } from "@/lib/feature-readiness";
-import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
+import { DashboardPage, LIST_ROW, LIST_SHEET } from "@/components/dashboard/page-shell";
 
 /** How long a removed notification can be brought back before it is really deleted. */
 const UNDO_MS = 6000;
@@ -193,15 +193,16 @@ export default function AlertsPage() {
         </div>
       ) : (
         <>
-          <ul aria-label="Notifications" className="space-y-3">
+          <ul aria-label="Notifications" className={LIST_SHEET}>
             {rows.map((alert) => {
               const Icon = ICONS[alert.type] ?? Info;
               const place = alert.place ? PLACES[alert.place] : undefined;
               return (
                 <li
                   key={alert._id}
-                  className={`flex flex-col gap-3 rounded-xl px-5 py-5 sm:flex-row sm:items-start sm:gap-4 sm:px-6 ${
-                    alert.isRead ? "ring-1 ring-border" : "bg-card shadow-soft ring-1 ring-foreground/[0.07]"
+                  // Unread: a gold bar at the left; read: a faint linen wash. Both are rows on the one sheet.
+                  className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4 ${LIST_ROW} ${
+                    alert.isRead ? "bg-linen/40" : "relative before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-gold"
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-4">

@@ -536,7 +536,7 @@ export function ContactWorkspace({
                     if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) setPinned(contact._id);
                   }}
                   aria-current={active === contact._id ? "page" : undefined}
-                  className="relative block border-b border-border/70 px-5 py-3.5 text-sm transition-colors before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-gold before:opacity-0 last:border-b-0 hover:bg-secondary-fixed aria-[current=page]:bg-muted aria-[current=page]:before:opacity-100"
+                  className="relative block border-b border-border/70 px-5 py-3.5 text-sm transition-colors before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-gold before:opacity-0 last:border-b-0 hover:bg-linen/60 aria-[current=page]:bg-linen aria-[current=page]:before:opacity-100"
                 >
                   <span className="block break-words font-medium text-foreground">
                     {contact.primaryName}
