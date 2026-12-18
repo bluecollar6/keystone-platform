@@ -9,6 +9,7 @@ import type { Doc } from "../../../../../convex/_generated/dataModel";
 import { CAMPAIGNS_MAX, SEND_TIME_LINE } from "../../../../../convex/lib/campaignText";
 import { Button } from "@/components/ui/button";
 import { CampaignSendingNotice, useSendingProblems } from "@/components/dashboard/campaign-sending-notice";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { WaitingTemplateNote, type TemplateChoice } from "@/components/dashboard/campaign-form";
 
 export default function CampaignsPage() {
@@ -23,16 +24,17 @@ export default function CampaignsPage() {
   const full = campaigns !== undefined && campaigns.length >= CAMPAIGNS_MAX;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl text-primary">Campaigns</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            A set of emails sent to a person one after another, a few days apart, after you add them.
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">{SEND_TIME_LINE}</p>
-        </div>
-        {access && full ? (
+    <DashboardPage
+      area="people"
+      title="Campaigns"
+      description={
+        <>
+          <p>A set of emails sent to a person one after another, a few days apart, after you add them.</p>
+          <p>{SEND_TIME_LINE}</p>
+        </>
+      }
+      action={
+        access && full ? (
           <div className="flex flex-col items-start gap-1 sm:items-end">
             <Button disabled aria-describedby="campaigns-full">
               <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
@@ -52,8 +54,10 @@ export default function CampaignsPage() {
             <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             New campaign
           </Link>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
+    <div className="space-y-8">
       <CampaignSendingNotice />
       {more ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -67,7 +71,7 @@ export default function CampaignsPage() {
           Loading your campaigns…
         </p>
       ) : campaigns.length === 0 ? (
-        <div className="flex flex-col items-center px-4 py-16 text-center">
+        <div className={`${LIST_SHEET} flex flex-col items-center px-4 py-16 text-center`}>
           <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
             <Megaphone className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
           </div>
@@ -113,5 +117,6 @@ export default function CampaignsPage() {
         </ul>
       )}
     </div>
+    </DashboardPage>
   );
 }

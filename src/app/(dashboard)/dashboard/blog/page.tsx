@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { api } from "../../../../../convex/_generated/api";
 import { POST_CHANGED, STILL_PUBLISHED } from "../../../../../convex/lib/blogWords";
 import { BLOG, BlogStatus, ONLY_ADMINS_WRITE } from "@/components/dashboard/blog-status";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -75,15 +76,13 @@ export default function BlogPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 ref={heading} tabIndex={-1} className="text-2xl text-primary outline-none">
-            Blog
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">Posts you write for your website.</p>
-        </div>
-        {access ? (
+    <DashboardPage
+      area="marketing"
+      title="Blog"
+      headingRef={heading}
+      description="Posts you write for your website."
+      action={
+        access ? (
           <Link
             href={`${BLOG}/new`}
             className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:bg-forest-soft hover:shadow-md"
@@ -91,8 +90,10 @@ export default function BlogPage() {
             <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             New post
           </Link>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
+    <div className="space-y-8">
       {access === false ? <p className="text-sm text-muted-foreground">{ONLY_ADMINS_WRITE}</p> : null}
       {websiteOn ? null : (
         <p className="text-sm text-muted-foreground">
@@ -105,7 +106,7 @@ export default function BlogPage() {
           Loading your posts…
         </p>
       ) : posts.results.length === 0 ? (
-        <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+        <div className={`${LIST_SHEET} flex flex-col items-center justify-center px-4 py-16 text-center`}>
           <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
             <Newspaper className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
           </div>
@@ -208,5 +209,6 @@ export default function BlogPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </DashboardPage>
   );
 }

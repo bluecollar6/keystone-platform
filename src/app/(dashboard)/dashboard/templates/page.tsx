@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useTemplateAccess } from "@/components/dashboard/template-access";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { serverMessage } from "@/lib/server-message";
 import { subjectInWords } from "@/lib/template-variables";
 
@@ -63,13 +64,12 @@ export default function TemplatesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl text-primary">Email templates</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">{TEMPLATES_SAID}</p>
-        </div>
-        {access && listed?.full ? (
+    <DashboardPage
+      area="people"
+      title="Email templates"
+      description={TEMPLATES_SAID}
+      action={
+        access && listed?.full ? (
           <div className="flex flex-col items-start gap-1 sm:items-end">
             <Button disabled aria-describedby="templates-full">
               <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
@@ -89,8 +89,10 @@ export default function TemplatesPage() {
             <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             New template
           </Link>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
+    <div className="space-y-8">
       {access === false ? <p className="text-sm text-muted-foreground">Only people who can edit can change templates.</p> : null}
       {listed?.more ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -103,7 +105,7 @@ export default function TemplatesPage() {
           Loading your templates…
         </p>
       ) : templates.length === 0 ? (
-        <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+        <div className={`${LIST_SHEET} flex flex-col items-center justify-center px-4 py-16 text-center`}>
           <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
             <FileText className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
           </div>
@@ -196,5 +198,6 @@ export default function TemplatesPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </DashboardPage>
   );
 }

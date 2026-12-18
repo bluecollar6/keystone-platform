@@ -52,7 +52,14 @@ export function DashboardPage({
             heading
           )}
           <span aria-hidden="true" className="gold-rule rule-draw mt-5" />
-          {description ? <p className="mt-5 text-sm leading-6 text-muted-foreground">{description}</p> : null}
+          {/* A sentence is one paragraph; a page with more than one line (Campaigns) passes its own paragraphs. */}
+          {description ? (
+            typeof description === "string" ? (
+              <p className="mt-5 text-sm leading-6 text-muted-foreground">{description}</p>
+            ) : (
+              <div className="mt-5 space-y-1 text-sm leading-6 text-muted-foreground">{description}</div>
+            )
+          ) : null}
         </div>
         {action ? <div className="flex w-full shrink-0 flex-wrap items-center gap-3 sm:w-auto">{action}</div> : null}
       </header>
