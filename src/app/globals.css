@@ -80,6 +80,39 @@
   .gold-hairline { background: linear-gradient(90deg, transparent, var(--color-gold-bright) 20%, var(--color-gold) 50%, var(--color-gold-bright) 80%, transparent); height: 1px; }
   /* The deep green surface used for the top bar, heroes and closing bands. */
   .surface-forest { background: radial-gradient(120% 140% at 15% 0%, #185045 0%, #123f35 45%, #0b2a23 100%); color: var(--color-cream); }
+  /* Fine gold engraved linework for a forest surface: crossing hairlines that make the logo's chevrons and diamonds,
+     with a finer hatching, fading out towards the far corner. Felt before it is noticed. Place it as an empty layer
+     inside a `relative isolate` forest surface; hide it from screen readers. */
+  .engraved {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      repeating-linear-gradient(60deg, color-mix(in srgb, var(--color-gold-bright) 11%, transparent) 0 1px, transparent 1px 30px),
+      repeating-linear-gradient(-60deg, color-mix(in srgb, var(--color-gold-bright) 11%, transparent) 0 1px, transparent 1px 30px),
+      repeating-linear-gradient(90deg, color-mix(in srgb, var(--color-gold-bright) 4%, transparent) 0 1px, transparent 1px 6px);
+    mask-image: radial-gradient(140% 95% at 90% 100%, black 0%, transparent 72%);
+  }
+  /* One large hairline monogram (EngravedMonogram), very faint, as a watermark on forest. */
+  .watermark { position: absolute; pointer-events: none; color: var(--color-gold-bright); opacity: 0.1; }
+  /* Motion, once only and never while reading: a gold rule that draws itself, a shimmer that runs along a hairline,
+     a card that settles a few pixels into place. All three are off under reduced motion. */
+  .rule-draw { transform-origin: left center; animation: rule-draw 1.1s cubic-bezier(.22,.61,.36,1) .25s both; }
+  .hairline-shimmer { overflow: hidden; }
+  .hairline-shimmer::after {
+    content: ""; position: absolute; inset: 0; width: 18%; opacity: 0;
+    background: linear-gradient(90deg, transparent, var(--color-cream), transparent);
+    animation: hairline-shimmer 3.2s ease-in-out .9s 1 both;
+  }
+  .settle { animation: settle .9s cubic-bezier(.22,.61,.36,1) both; }
+}
+@keyframes rule-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes hairline-shimmer {
+  0% { transform: translateX(-100%); opacity: 0; }
+  15% { opacity: .9; }
+  100% { transform: translateX(560%); opacity: 0; }
+}
+@keyframes settle { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .rule-draw, .settle, .hairline-shimmer::after { animation: none; }
 }
 /* Shared native controls also occur in lightweight forms outside the component library. */
 @layer base {
