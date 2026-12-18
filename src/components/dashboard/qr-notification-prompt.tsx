@@ -69,10 +69,10 @@ export function QRNotificationPrompt() {
           <Bell className="h-4 w-4" strokeWidth={1.5} />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-on-surface">
+          <p className="text-sm font-medium text-foreground">
             Get real-time QR scan alerts
           </p>
-          <p className="mt-0.5 text-xs text-on-surface-variant">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Know instantly when a client scans one of your QR codes.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -94,7 +94,7 @@ export function QRNotificationPrompt() {
         <button
           aria-label="Dismiss notification prompt"
           onClick={handleDismiss}
-          className="shrink-0 rounded-md p-1 text-on-surface-variant transition-colors hover:text-on-surface"
+          className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground"
         >
           <X className="h-4 w-4" strokeWidth={1.5} />
         </button>

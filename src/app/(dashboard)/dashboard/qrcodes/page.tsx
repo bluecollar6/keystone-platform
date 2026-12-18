@@ -113,10 +113,10 @@ export default function QRCodesPage() {
       {/* Create Form */}
       {showCreate && (
         <div className="space-y-4 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
-          <p className="text-xs font-medium text-on-surface-variant">New QR Code</p>
+          <p className="text-xs font-medium text-muted-foreground">New QR Code</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Type</Label>
+              <Label className="text-xs font-medium text-muted-foreground mb-2 block">Type</Label>
               <Select value={newType} onValueChange={(v) => v !== null && setNewType(v as QRType)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -126,7 +126,7 @@ export default function QRCodesPage() {
               </Select>
             </div>
             <div>
-              <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Destination URL</Label>
+              <Label className="text-xs font-medium text-muted-foreground mb-2 block">Destination URL</Label>
               <Input type="url" value={newDestination} onChange={(e) => setNewDestination(e.target.value)} placeholder="https://..." />
             </div>
           </div>
@@ -142,7 +142,7 @@ export default function QRCodesPage() {
         <div className="flex flex-wrap gap-x-7 gap-y-1">
           {(["all", "contact", "openHouse", "newConstruction"] as const).map((t) => (
             <button key={t} type="button" onClick={() => setTypeFilter(t)}
-              className={`-mb-px border-b-2 px-0.5 pb-3 pt-1 text-sm font-medium transition-colors ${typeFilter === t ? "border-gold text-primary" : "border-transparent text-on-surface-variant hover:text-primary"}`}>
+              className={`-mb-px border-b-2 px-0.5 pb-3 pt-1 text-sm font-medium transition-colors ${typeFilter === t ? "border-gold text-primary" : "border-transparent text-muted-foreground hover:text-primary"}`}>
               {t === "all" ? "All Types" : QR_TYPE_LABELS[t]}
             </button>
           ))}
@@ -160,7 +160,7 @@ export default function QRCodesPage() {
                 <Image src={qrPreview[qr.code]} alt={`QR code ${qr.code}`} width={160} height={160} className="rounded-lg" />
               ) : (
                 <button type="button" onClick={() => generatePreview(qr.code, qr.type)}
-                  className="flex h-40 w-40 items-center justify-center rounded-xl border-2 border-dashed border-input text-on-surface-variant transition-colors hover:border-primary hover:text-primary">
+                  className="flex h-40 w-40 items-center justify-center rounded-xl border-2 border-dashed border-input text-muted-foreground transition-colors hover:border-primary hover:text-primary">
                   <div className="text-center">
                     <Eye className="mx-auto h-6 w-6 mb-1" strokeWidth={1.5} />
                     <span className="text-xs">Show QR</span>
@@ -174,14 +174,14 @@ export default function QRCodesPage() {
               <span className={`inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium capitalize ${QR_TYPE_STYLES[qr.type as QRType] ?? ""}`}>
                 {QR_TYPE_LABELS[qr.type as QRType]}
               </span>
-              <p className="mt-2 font-mono text-xs text-on-surface-variant">{qr.code}</p>
-              <p className="mt-1 text-sm truncate text-on-surface-variant">{qr.destinationUrl}</p>
+              <p className="mt-2 font-mono text-xs text-muted-foreground">{qr.code}</p>
+              <p className="mt-1 text-sm truncate text-muted-foreground">{qr.destinationUrl}</p>
             </div>
 
             {/* Stats */}
             <div className="flex items-baseline justify-center gap-2 border-y border-border py-3 text-sm">
               <span className="font-display tabular-nums text-3xl text-primary">{qr.scanCount}</span>
-              <span className="text-xs font-medium text-on-surface-variant">scans</span>
+              <span className="text-xs font-medium text-muted-foreground">scans</span>
             </div>
 
             {/* Actions */}
@@ -216,11 +216,11 @@ export default function QRCodesPage() {
       {qrCodes?.length === 0 && (
         <div className={`${LIST_SHEET} flex flex-col items-center px-4 py-16 text-center`}>
           <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50"><QrCode className="h-7 w-7 text-gold-deep" strokeWidth={1.25} /></div>
-          <h3 className="font-display text-xl font-normal text-on-surface">No QR Codes Yet</h3>
-          <p className="mt-1.5 max-w-sm text-sm text-on-surface-variant">Generate your first QR code for tracking.</p>
+          <h3 className="font-display text-xl font-normal text-foreground">No QR Codes Yet</h3>
+          <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">Generate your first QR code for tracking.</p>
         </div>
       )}
-      {qrCodes === undefined && <p className="py-12 text-center text-sm text-on-surface-variant">Loading...</p>}
+      {qrCodes === undefined && <p className="py-12 text-center text-sm text-muted-foreground">Loading...</p>}
     </div>
     </DashboardPage>
   );

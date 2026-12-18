@@ -17,7 +17,7 @@ type Row = Omit<Doc<"newsletters">, "body" | "blocks" | "recipientContactIds">;
 type Status = Row["status"];
 
 const STATUS: Record<Status, { word: string; look: string }> = {
-  draft: { word: "Draft", look: "bg-surface-container-highest text-on-surface-variant" },
+  draft: { word: "Draft", look: "bg-sand text-muted-foreground" },
   scheduled: { word: "Scheduled", look: "bg-info-container text-info" },
   sending: { word: "Sending", look: "bg-warning-container text-warning" },
   sent: { word: "Sent", look: "bg-success-container text-success" },

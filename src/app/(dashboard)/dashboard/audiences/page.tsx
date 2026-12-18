@@ -86,23 +86,23 @@ export default function AudiencesPage() {
   if (showBuilder) {
     return (
       <div className="w-full max-w-3xl">
-        <button type="button" onClick={resetForm} className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-primary">
+        <button type="button" onClick={resetForm} className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Audiences
         </button>
         <h1 className="text-2xl text-primary">Build Audience Segment</h1>
 
         <div className="mt-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Segment Name</Label><Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Active Buyers" /></div>
-            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Description</Label><Input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" /></div>
+            <div><Label className="text-xs font-medium text-muted-foreground mb-2 block">Segment Name</Label><Input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Active Buyers" /></div>
+            <div><Label className="text-xs font-medium text-muted-foreground mb-2 block">Description</Label><Input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" /></div>
           </div>
 
-          <div className="rounded-xl border border-border bg-surface-container-lowest p-6 space-y-5">
-            <p className="text-xs font-medium text-on-surface-variant flex items-center gap-2"><Filter className="h-4 w-4" strokeWidth={1.5} /> Filters</p>
+          <div className="rounded-xl border border-border bg-card p-6 space-y-5">
+            <p className="text-xs font-medium text-muted-foreground flex items-center gap-2"><Filter className="h-4 w-4" strokeWidth={1.5} /> Filters</p>
 
             {/* Tags */}
             <div>
-              <Label className="text-xs font-medium text-on-surface-variant mb-2 block">Tags (match any)</Label>
+              <Label className="text-xs font-medium text-muted-foreground mb-2 block">Tags (match any)</Label>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {filters.tags?.map((tag) => (
                   <button key={tag} type="button" onClick={() => handleRemoveTag(tag)} className="rounded-md bg-secondary px-2.5 py-1 text-xs font-medium text-on-secondary-container hover:bg-error-container hover:text-error transition-colors">
@@ -118,12 +118,12 @@ export default function AudiencesPage() {
 
             {/* Score Range */}
             <div className="flex gap-4">
-              <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Min Score</Label><Input type="number" value={filters.minScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, minScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="0" className="w-24" /></div>
-              <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Max Score</Label><Input type="number" value={filters.maxScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, maxScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="100" className="w-24" /></div>
+              <div><Label className="text-xs font-medium text-muted-foreground mb-2 block">Min Score</Label><Input type="number" value={filters.minScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, minScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="0" className="w-24" /></div>
+              <div><Label className="text-xs font-medium text-muted-foreground mb-2 block">Max Score</Label><Input type="number" value={filters.maxScore ?? ""} onChange={(e) => setFilters((f) => ({ ...f, maxScore: e.target.value ? Number(e.target.value) : undefined }))} placeholder="100" className="w-24" /></div>
             </div>
 
             {/* Activity */}
-            <div><Label className="text-xs font-medium text-on-surface-variant mb-2 block">Active in last N days</Label><Input type="number" value={filters.lastActivityDays ?? ""} onChange={(e) => setFilters((f) => ({ ...f, lastActivityDays: e.target.value ? Number(e.target.value) : undefined }))} placeholder="30" className="w-32" /></div>
+            <div><Label className="text-xs font-medium text-muted-foreground mb-2 block">Active in last N days</Label><Input type="number" value={filters.lastActivityDays ?? ""} onChange={(e) => setFilters((f) => ({ ...f, lastActivityDays: e.target.value ? Number(e.target.value) : undefined }))} placeholder="30" className="w-32" /></div>
 
             {/* Contact info */}
             <div className="flex gap-6">
@@ -140,15 +140,15 @@ export default function AudiencesPage() {
 
           {/* Preview */}
           {preview && (
-            <div className="rounded-xl bg-surface-container-low p-5">
+            <div className="rounded-xl bg-linen p-5">
               <div className="flex items-center gap-2">
                 <Eye className="h-4 w-4 text-primary" strokeWidth={1.5} />
-                <span className="text-sm font-semibold text-on-surface">{preview.count} contact{preview.count !== 1 ? "s" : ""}</span>
-                <span className="text-sm text-on-surface-variant">match this criteria</span>
+                <span className="text-sm font-semibold text-foreground">{preview.count} contact{preview.count !== 1 ? "s" : ""}</span>
+                <span className="text-sm text-muted-foreground">match this criteria</span>
               </div>
               {preview.sample.length > 0 && (
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                <p className="mt-2 text-xs text-on-surface-variant">Sample: {preview.sample.map((c: any) => c.primaryName).join(", ")}{preview.count > preview.sample.length && "..."}</p>
+                <p className="mt-2 text-xs text-muted-foreground">Sample: {preview.sample.map((c: any) => c.primaryName).join(", ")}{preview.count > preview.sample.length && "..."}</p>
               )}
             </div>
           )}
@@ -177,10 +177,10 @@ export default function AudiencesPage() {
 
       {/* Upload Guide */}
       <div className="rounded-xl border border-dashed border-input p-6">
-        <p className="text-xs font-medium text-on-surface-variant mb-4">How to Upload Audiences</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs text-on-surface-variant">
+        <p className="text-xs font-medium text-muted-foreground mb-4">How to Upload Audiences</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs text-muted-foreground">
           <div>
-            <p className="font-semibold text-on-surface mb-2">Meta (Facebook/Instagram)</p>
+            <p className="font-semibold text-foreground mb-2">Meta (Facebook/Instagram)</p>
             <ol className="list-decimal pl-4 space-y-1">
               <li>Export using &quot;Meta CSV&quot; button below</li>
               <li>Go to Meta Ads Manager &gt; Audiences</li>
@@ -189,7 +189,7 @@ export default function AudiencesPage() {
             </ol>
           </div>
           <div>
-            <p className="font-semibold text-on-surface mb-2">Google Ads</p>
+            <p className="font-semibold text-foreground mb-2">Google Ads</p>
             <ol className="list-decimal pl-4 space-y-1">
               <li>Export using &quot;Google CSV&quot; button below</li>
               <li>Go to Google Ads &gt; Tools &gt; Audience Manager</li>
@@ -202,16 +202,16 @@ export default function AudiencesPage() {
 
       {/* Segments */}
       <div className="space-y-4">
-        {segments === undefined && <p className="py-12 text-center text-sm text-on-surface-variant">Loading...</p>}
+        {segments === undefined && <p className="py-12 text-center text-sm text-muted-foreground">Loading...</p>}
         {segments && segments.map(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (segment: any) => (
             <div key={segment._id} className="rounded-xl bg-card px-5 py-5 shadow-soft ring-1 ring-foreground/[0.07] sm:px-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-display text-lg font-normal text-on-surface">{segment.name}</h3>
-                  {segment.description && <p className="mt-1 text-sm text-on-surface-variant">{segment.description}</p>}
-                  <div className="mt-3 flex flex-wrap gap-3 text-xs text-on-surface-variant">
+                  <h3 className="font-display text-lg font-normal text-foreground">{segment.name}</h3>
+                  {segment.description && <p className="mt-1 text-sm text-muted-foreground">{segment.description}</p>}
+                  <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
                     <span className="flex items-center gap-1"><UsersRound className="h-3 w-3" strokeWidth={1.5} /> {segment.matchCount ?? 0} contacts</span>
                     {segment.filters.tags?.length > 0 && <span>Tags: {segment.filters.tags.join(", ")}</span>}
                     {segment.filters.minScore !== undefined && <span>Score: {segment.filters.minScore}{segment.filters.maxScore !== undefined ? `–${segment.filters.maxScore}` : "+"}</span>}
@@ -237,8 +237,8 @@ export default function AudiencesPage() {
         {segments && segments.length === 0 && !showBuilder && (
           <div className={`${LIST_SHEET} flex flex-col items-center px-4 py-16 text-center`}>
             <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50"><UsersRound className="h-7 w-7 text-gold-deep" strokeWidth={1.25} /></div>
-            <h3 className="font-display text-xl font-normal text-on-surface">No Segments Yet</h3>
-            <p className="mt-1.5 max-w-sm text-sm text-on-surface-variant">Create an audience segment to export contacts for ad retargeting.</p>
+            <h3 className="font-display text-xl font-normal text-foreground">No Segments Yet</h3>
+            <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">Create an audience segment to export contacts for ad retargeting.</p>
           </div>
         )}
       </div>

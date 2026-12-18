@@ -21,12 +21,12 @@ export function MergeFieldHints({ id, text, into, onInsert }: { id: string; text
       {onInsert ? (
         <>
           {into === "email" ? null : (
-            <p id={`${id}-fields`} className="mt-1 text-xs text-on-surface-variant">
+            <p id={`${id}-fields`} className="mt-1 text-xs text-muted-foreground">
               For words that change with each person. {"{{firstName}}"} here becomes their first name in the email.
             </p>
           )}
           <div role="group" aria-label={`Insert into the ${into}`} className="flex flex-wrap items-center gap-1.5">
-            <span aria-hidden="true" className="text-xs text-on-surface-variant">
+            <span aria-hidden="true" className="text-xs text-muted-foreground">
               Insert:
             </span>
             {MERGE_FIELD_BUTTONS.map(({ token, name }) => (
@@ -48,7 +48,7 @@ export function MergeFieldHints({ id, text, into, onInsert }: { id: string; text
           </div>
         </>
       ) : (
-        <p id={`${id}-fields`} className="mt-1 text-xs text-on-surface-variant">
+        <p id={`${id}-fields`} className="mt-1 text-xs text-muted-foreground">
           {MERGE_FIELDS_LINE}
         </p>
       )}

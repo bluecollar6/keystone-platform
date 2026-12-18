@@ -69,7 +69,7 @@ const PRIORITY_LABELS: Record<string, string> = {
 const PRIORITY_STYLES: Record<string, string> = {
   high: "bg-error-container text-error",
   medium: "bg-warning-container text-warning",
-  low: "bg-surface-container-highest text-on-surface-variant",
+  low: "bg-sand text-muted-foreground",
 };
 
 const STATUS_STYLES: Record<string, string> = {

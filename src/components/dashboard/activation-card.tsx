@@ -85,17 +85,17 @@ export function ActivationCard({ progress, orgCreatedAt }: ActivationCardProps) 
           <Sparkles className="h-5 w-5 text-gold-deep" strokeWidth={1.25} />
         </div>
         <div>
-          <h3 className="font-sans text-lg font-semibold text-on-surface">
+          <h3 className="font-sans text-lg font-semibold text-foreground">
             Get started in your first week
           </h3>
-          <p className="text-sm text-on-surface-variant">
+          <p className="text-sm text-muted-foreground">
             {completedSteps} of {STEPS.length} steps complete
           </p>
         </div>
       </div>
 
       {/* Progress bar */}
-      <div className="mb-5 h-0.5 w-full rounded-full bg-surface-container-high">
+      <div className="mb-5 h-0.5 w-full rounded-full bg-sand">
         <div
           className="h-0.5 rounded-full bg-gold transition-all duration-500"
           style={{ width: `${pct}%` }}
@@ -112,8 +112,8 @@ export function ActivationCard({ progress, orgCreatedAt }: ActivationCardProps) 
                 href={done ? "#" : step.href}
                 className={`flex items-center gap-4 rounded-lg px-4 py-3 transition-colors ${
                   done
-                    ? "bg-surface-container-low opacity-60"
-                    : "hover:bg-surface-container-low"
+                    ? "bg-linen opacity-60"
+                    : "hover:bg-linen"
                 }`}
               >
                 <div
@@ -133,14 +133,14 @@ export function ActivationCard({ progress, orgCreatedAt }: ActivationCardProps) 
                   <p
                     className={`text-sm font-medium ${
                       done
-                        ? "line-through text-on-surface-variant"
-                        : "text-on-surface"
+                        ? "line-through text-muted-foreground"
+                        : "text-foreground"
                     }`}
                   >
                     {step.label}
                   </p>
                   {!done && (
-                    <p className="text-xs text-on-surface-variant">
+                    <p className="text-xs text-muted-foreground">
                       {step.description}
                     </p>
                   )}
