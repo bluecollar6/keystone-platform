@@ -42,6 +42,9 @@ const AREAS: { key: AreaKey; label: string; screens: NavigationLink[] }[] = [
   },
 ];
 
+/** Each area's word, as the menu shows it; the page shell's eyebrow uses the same words. */
+export const AREA_LABELS = Object.fromEntries(AREAS.map((area) => [area.key, area.label])) as Record<AreaKey, string>;
+
 /** The areas with only the screens `available` lets through; each opens at its first screen. */
 export function buildAreas(available: (href: string) => boolean): NavigationArea[] {
   return AREAS.flatMap((area) => {

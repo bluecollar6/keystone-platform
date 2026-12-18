@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PropertyAddForm } from "@/components/dashboard/property-add-form";
 import { PropertyDeleteButton } from "@/components/dashboard/property-delete";
+import { DashboardPage, LIST_FOCUS, LIST_HEAD, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useCanEdit } from "@/hooks/use-can-edit";
 import { api } from "../../../convex/_generated/api";
@@ -58,70 +59,71 @@ export function PropertiesList() {
   const shown = properties?.filter((property) => (property.stage === "closed") === (list === "closed"));
 
   return (
-    <div className="mx-auto max-w-4xl">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5">
-        <div>
-          <h1 className="text-display-lg">Properties</h1>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Each property shows its stage and the one thing to do next.
-          </p>
-        </div>
-        {canEdit && !showForm && (
+    <DashboardPage
+      area="properties"
+      title="Properties"
+      description="Each property shows its stage and the one thing to do next."
+      action={
+        canEdit && !showForm ? (
           <Button onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
             Add property
           </Button>
-        )}
-      </div>
-
-      {showForm && <PropertyAddForm onCancel={() => setAdding(false)} />}
-
-      {properties && properties.length > 0 ? (
-        <div role="group" aria-label="Which properties to show" className="mt-10 flex gap-8 border-b">
-          {([["active", `Active (${activeCount})`], ["closed", `Closed (${closedCount})`]] as const).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={list === value}
-              onClick={() => setList(value)}
-              className={`-mb-px border-b-2 pb-3 text-sm font-medium tabular-nums transition-colors ${
-                list === value ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        ) : undefined
+      }
+    >
+      {/* The form brings its own top space; here it sits straight under the header, with room before the list. */}
+      {showForm && (
+        <div className="mb-10 [&>*:first-child]:mt-0">
+          <PropertyAddForm onCancel={() => setAdding(false)} />
         </div>
-      ) : null}
+      )}
 
       {properties === undefined || shown === undefined ? (
-        <p role="status" className="mt-10 border-y px-2 py-16 text-center text-sm text-muted-foreground">
+        <p role="status" className={`${LIST_SHEET} px-2 py-16 text-center text-sm text-muted-foreground`}>
           Loading your properties…
         </p>
       ) : properties.length === 0 ? (
-        <p className="mx-auto mt-10 border-y px-6 py-16 text-center font-display text-xl leading-8 text-foreground [text-wrap:balance] sm:px-24">
+        <p className={`${LIST_SHEET} px-6 py-16 text-center font-display text-xl leading-8 text-foreground [text-wrap:balance] sm:px-24`}>
           <span aria-hidden="true" className="mx-auto mb-6 flex size-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep">
             <Home className="size-6" strokeWidth={1.25} />
           </span>
           No properties yet. Add the first one you are working on, even if the
           listing is not signed.
         </p>
-      ) : shown.length === 0 ? (
-        <p className="border-b px-2 py-14 text-center text-sm text-muted-foreground">
-          {list === "closed"
-            ? "No closed sales yet. A property moves here when you set its stage to Closed."
-            : "No active properties. Your closed sales are under Closed."}
-        </p>
       ) : (
-        <ul className="border-b">
+        <div className={LIST_SHEET}>
+          <div role="group" aria-label="Which properties to show" className={`flex gap-8 px-4 sm:px-6 ${LIST_HEAD}`}>
+            {([["active", `Active (${activeCount})`], ["closed", `Closed (${closedCount})`]] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={list === value}
+                onClick={() => setList(value)}
+                className={`-mb-px h-11 border-b-2 pt-0.5 text-sm font-medium tabular-nums transition-colors ${LIST_FOCUS} ${
+                  list === value ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {shown.length === 0 ? (
+            <p className="px-6 py-14 text-center text-sm text-muted-foreground">
+              {list === "closed"
+                ? "No closed sales yet. A property moves here when you set its stage to Closed."
+                : "No active properties. Your closed sales are under Closed."}
+            </p>
+          ) : (
+        <ul>
           {shown.map((property) => {
             const facts = formatFacts(property);
             const price = formatPrice(property.listPrice);
             return (
-              <li key={property._id} className="flex items-center border-b last:border-0">
+              <li key={property._id} className="flex items-center border-b pr-2 last:border-0 sm:pr-4">
                 <Link
                   href={`/dashboard/properties/${property._id}`}
-                  className="flex min-w-0 flex-1 items-center gap-4 px-2 py-6 transition-colors hover:bg-card sm:gap-6 sm:px-4"
+                  className={`flex min-w-0 flex-1 items-center gap-4 px-4 py-5 transition-colors hover:bg-linen/60 sm:gap-6 sm:px-6 ${LIST_FOCUS}`}
                 >
                   {property.coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -136,7 +138,7 @@ export function PropertiesList() {
                     </span>
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-display text-xl leading-7 sm:text-2xl sm:leading-8">
+                    <span className="block truncate font-display text-xl leading-7 text-foreground sm:text-2xl sm:leading-8">
                       {property.address}
                       {property.archivedAt ? (
                         <span className="ml-3 inline-flex h-5 items-center rounded-[14px] bg-muted px-2 align-middle text-[11px] font-medium text-muted-foreground font-sans">
@@ -164,6 +166,8 @@ export function PropertiesList() {
             );
           })}
         </ul>
+          )}
+        </div>
       )}
 
       <label className="mt-6 flex w-fit items-center gap-2.5 text-sm text-muted-foreground">
@@ -173,6 +177,6 @@ export function PropertiesList() {
         />
         Show archived properties
       </label>
-    </div>
+    </DashboardPage>
   );
 }

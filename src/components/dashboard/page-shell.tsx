@@ -1,0 +1,46 @@
+import type { ReactNode } from "react";
+import { AREA_LABELS, type AreaKey } from "@/lib/navigation";
+
+/**
+ * Every dashboard tool page sits in this shell. One content width, capped at 1280 and never centred, so every page
+ * starts at the same left edge as the logo (the layout's <main> is the only centred box). At the top, the page's own
+ * words on letterhead: a gold eyebrow naming its area in the menu's words, the page's h1, a gold rule that draws once,
+ * the page's one line, and its main action at the right. Each page passes its own words; nothing here is new text.
+ */
+export function DashboardPage({
+  area,
+  title,
+  description,
+  action,
+  children,
+}: {
+  area?: AreaKey;
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="w-full min-w-0 max-w-[1280px]">
+      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+        <div className="min-w-0 max-w-3xl">
+          {area ? <p className="eyebrow mb-3">{AREA_LABELS[area]}</p> : null}
+          <h1 className="text-display-lg">{title}</h1>
+          <span aria-hidden="true" className="gold-rule rule-draw mt-5" />
+          {description ? <p className="mt-5 text-sm leading-6 text-muted-foreground">{description}</p> : null}
+        </div>
+        {action ? <div className="flex shrink-0 flex-wrap items-center gap-3">{action}</div> : null}
+      </header>
+      <div className="mt-8 sm:mt-10">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * The paper sheet a page's list sits on (DESIGN.md cards: paper, 10px corners, hairline ring, soft shadow). It clips
+ * to its corners, so what is focusable inside draws its focus ring inward (LIST_FOCUS) to stay whole.
+ */
+export const LIST_SHEET = "overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07]";
+export const LIST_FOCUS = "focus-visible:-outline-offset-2";
+/** The linen strip at the head of a list sheet (DESIGN.md tables: linen header). */
+export const LIST_HEAD = "border-b bg-linen";
