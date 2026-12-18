@@ -118,12 +118,23 @@ Depth comes from paper on ivory plus `shadow-soft`. `shadow-md` and up are for m
 
 ## Ornament
 
-Exactly two pieces, used sparingly:
+The idea is engraving: fine gold line on forest, as on a letterhead or a title deed. Used sparingly:
 
 - `.gold-rule`: a 48px gold line under an eyebrow or above a title.
 - `.gold-hairline`: a full-width fading gold line that closes a forest surface (the top bar uses it).
+- `.engraved`: crossing gold hairlines on a forest surface, echoing the logo's chevrons. Forest surfaces only (sign-in panel, public heroes, closing bands, the footer). Never behind body text on ivory.
+- `.watermark` with `EngravedMonogram`: one large, very faint hairline monogram on forest. At most one per screen, always `aria-hidden`.
+
+Motion is three small gestures, each played once and all switched off under reduced motion: `.rule-draw` (a gold rule draws in from the left under a page title), `.hairline-shimmer` (one pass of light along a hairline) and `.settle` (content rises a few pixels into place). Nothing loops, nothing bounces, nothing moves on scroll.
 
 No emoji, no decorative icons in colour, no illustrations of houses. Icons are Lucide at `strokeWidth={1.5}` (1.25 when large), in ink or `gold-deep`.
+
+## Page frames
+
+- **Dashboard pages** use `DashboardPage` (`src/components/dashboard/page-shell.tsx`): everything starts at the same left edge (never centred), with the area's gold eyebrow, a display-size title, the drawn gold rule, one line of description, and the page's one primary action at the top right. Lists sit on a paper sheet (`LIST_SHEET`) with hairline rows. Form pages keep their back link above the title and share the same left edge and title size.
+- **The top bar** has four words (Today, People, Properties, Marketing); the pages of the current area sit in a second row beneath, each starting under its own word. Pointing at another word peeks at its pages without leaving the page.
+- **Sign-in and sign-up** use `AuthFrame`: a forest engraved panel beside the form on wide screens, the form alone on a phone.
+- **Public pages** open on a forest hero and alternate ivory and linen bands, each band composed differently from the one before. Pictures of the product use pretend data and are `aria-hidden`.
 
 ## Components
 

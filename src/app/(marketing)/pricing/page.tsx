@@ -104,6 +104,8 @@ export default function PricingPage() {
       {/* Plan Selection: the cards rise onto the forest; the switch above them sits on a paper strip so it stays readable. */}
       <section className="relative mx-auto -mt-28 max-w-5xl px-6 pb-24 sm:px-8 sm:pb-32">
         <div className="rounded-2xl bg-background p-4 shadow-soft ring-1 ring-border sm:p-6">
+          {/* For screen readers: the plan names below are h3s, so the page's outline needs this step between. */}
+          <h2 className="sr-only">Choose a plan</h2>
           <PlanSelection onSelect={handlePlanSelect} />
         </div>
       </section>
