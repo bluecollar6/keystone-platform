@@ -21,7 +21,10 @@ export function Brand({
   label = PLATFORM_NAME,
   tone = "light",
   size = "md",
+  className = "",
 }: {
+  /** Added to the link, e.g. min-h-11 where it must be a 44px tap target. */
+  className?: string;
   href?: string;
   label?: string;
   tone?: "light" | "dark";
@@ -31,7 +34,7 @@ export function Brand({
   return (
     <Link
       href={href}
-      className={`inline-flex shrink-0 items-center gap-3 rounded-sm ${tone === "dark" ? "text-cream" : "text-primary"}`}
+      className={`inline-flex shrink-0 items-center gap-3 rounded-sm ${tone === "dark" ? "text-cream" : "text-primary"} ${className}`.trim()}
       aria-label={`${label} home`}
     >
       {isPlatform ? (

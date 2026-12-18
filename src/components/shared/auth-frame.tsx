@@ -17,7 +17,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
           <div className="engraved" />
           <EngravedMonogram className="watermark -right-[18%] top-1/2 h-[118%] w-auto -translate-y-1/2" />
         </div>
-        <Brand tone="dark" size="lg" />
+        <Brand tone="dark" size="lg" className="min-h-11" />
         <div>
           <span className="gold-rule rule-draw" aria-hidden="true" />
           <p className="mt-8 max-w-lg font-display text-[clamp(2.25rem,3.4vw,3.375rem)] leading-[1.08] tracking-[-0.01em] text-cream">{LINE}</p>
@@ -29,7 +29,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
           <div aria-hidden="true" className="absolute inset-0 -z-10">
             <div className="engraved" />
           </div>
-          <Brand tone="dark" />
+          <Brand tone="dark" className="min-h-11" />
           <div className="gold-hairline absolute inset-x-0 bottom-0" aria-hidden="true" />
         </div>
         <div className="flex flex-1 flex-col items-center justify-center px-4 py-12 sm:py-16">{children}</div>

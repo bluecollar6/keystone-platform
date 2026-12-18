@@ -24,4 +24,8 @@ describe("the email-preferences frame", () => {
     expect(rule).not.toBeNull();
     expect(rule!.closest('[aria-hidden="true"]')).not.toBeNull();
   });
+
+  it("makes the logo link a 44px tap target (found at 390 wide: 28px)", () => {
+    expect(screen.getByRole("link", { name: `${PLATFORM_NAME} home` }).className).toMatch(/\bmin-h-11\b/);
+  });
 });

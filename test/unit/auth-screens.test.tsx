@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import SignInPage from "@/app/sign-in/[[...sign-in]]/page";
 import SignUpPage from "@/app/sign-up/[[...sign-up]]/page";
+import { PLATFORM_NAME } from "@/lib/constants";
 
 /**
  * The sign-in and sign-up screens, newly dressed: what they do stays exactly as it was. The Clerk form gets the same
@@ -60,3 +61,13 @@ for (const [name, Page, form, routes] of [
     for (const ornament of [...engraved, ...watermark]) expect(ornament.closest("[aria-hidden='true']")).not.toBeNull();
   });
 }
+
+it("sign in and sign up: every logo link home is a 44px tap target (found at 390 wide: 35px)", () => {
+  for (const Page of [SignInPage, SignUpPage]) {
+    render(<Page />);
+    const homes = screen.getAllByRole("link", { name: `${PLATFORM_NAME} home` });
+    expect(homes.length).toBeGreaterThan(0);
+    for (const one of homes) expect(one.className).toMatch(/\bmin-h-11\b/);
+    cleanup();
+  }
+});

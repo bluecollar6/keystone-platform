@@ -12,7 +12,7 @@ export default function UnsubscribeLayout({ children }: { children: React.ReactN
     <ConvexClientProvider>
       <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center px-5 py-12 sm:py-16">
         <div className="flex flex-col items-center">
-          <Brand size="sm" />
+          <Brand size="sm" className="min-h-11" />
           <div aria-hidden="true" className="mt-5">
             <span className="gold-rule rule-draw" />
           </div>

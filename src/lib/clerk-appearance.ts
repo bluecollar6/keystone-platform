@@ -47,8 +47,11 @@ export const AUTH_APPEARANCE = {
     selectButton: "focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-ring!",
     dividerLine: "bg-sand!",
     footer: "bg-surface-container-low",
-    footerActionLink: "font-medium text-primary! underline-offset-4 hover:underline",
-    formFieldAction: "text-primary!",
+    // Clerk draws these links at 16–18px tall; a finger needs 44 (found at 390 wide).
+    // The words stay on their sentence's line; the 44px target is an invisible layer around them.
+    footerActionLink: "relative! font-medium text-primary! underline-offset-4 hover:underline after:absolute! after:-inset-x-2! after:-inset-y-3.5!",
+    formFieldAction: "relative! text-primary! after:absolute! after:-inset-x-2! after:-inset-y-3.5!",
+    formFieldInputShowPasswordButton: "min-h-11! min-w-11!",
     identityPreviewEditButton: "text-primary!",
   },
 };
