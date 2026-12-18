@@ -41,6 +41,10 @@ export const AUTH_APPEARANCE = {
       "border! border-input! bg-paper! shadow-none! focus-within:border-ring! focus-within:shadow-[0_0_0_3px_rgb(166_124_46/0.18)]! [&_input]:border-0! [&_input]:shadow-none!",
     // Like the outline buttons: paper with a sand edge that warms to gold, no shadow.
     socialButtonsBlockButton: "min-h-11 border! border-sand! bg-paper! shadow-none! hover:border-gold! hover:bg-accent!",
+    // Clerk greys these words to 4.34:1 on paper; full ink passes.
+    socialButtonsBlockButtonText: "text-foreground!",
+    // The phone box's country picker has no focus mark of its own.
+    selectButton: "focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-ring!",
     dividerLine: "bg-sand!",
     footer: "bg-surface-container-low",
     footerActionLink: "font-medium text-primary! underline-offset-4 hover:underline",
