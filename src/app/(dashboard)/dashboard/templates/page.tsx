@@ -132,7 +132,7 @@ export default function TemplatesPage() {
                 <Link
                   href={`/dashboard/templates/${template._id}`}
                   aria-label={`${access ? "Edit" : "Open"} ${template.name}`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-[0.8rem] font-medium text-primary transition-colors outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:border-gold/60 hover:bg-muted"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[min(var(--radius-md),12px)] border border-input bg-paper px-2.5 text-[0.8rem] font-medium text-foreground transition-colors outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:border-gold/60 hover:bg-secondary-fixed"
                 >
                   <Pencil className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
                   {access ? "Edit" : "Open"}
@@ -146,7 +146,7 @@ export default function TemplatesPage() {
                     aria-label={`Delete ${template.name}`}
                     onClick={() => setAsking(template)}
                   >
-                    <Trash2 className="mr-1.5 h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
+                    <Trash2 className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
                     Delete
                   </Button>
                 ) : null}

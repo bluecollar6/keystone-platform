@@ -62,7 +62,8 @@ export function DashboardPage({
           ) : (
             heading
           )}
-          <span aria-hidden="true" className="gold-rule rule-draw mt-5" />
+          {/* A small label (Settings over a tab) has no rule under it: it would sit there on its own. */}
+          {titleSize === "label" ? null : <span aria-hidden="true" className="gold-rule rule-draw mt-5" />}
           {/* A sentence is one paragraph; a page with more than one line (Campaigns) passes its own paragraphs. */}
           {description ? (
             typeof description === "string" ? (

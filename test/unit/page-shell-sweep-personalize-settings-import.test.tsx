@@ -73,7 +73,8 @@ describe("Settings", () => {
     // On a tab, Settings is a small label over the tab's own large h1 (settings-titles.test).
     expect(settings).toHaveClass("eyebrow");
     const header = settings.closest("header")!;
-    expect(header.querySelector(".gold-rule.rule-draw")).not.toBeNull();
+    // The small label has no gold rule of its own; the overview, with Settings large, keeps it (settings-titles.test).
+    expect(header.querySelector(".gold-rule")).toBeNull();
     shellOf(header);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });

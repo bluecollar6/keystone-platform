@@ -25,6 +25,8 @@ it("on a tab, Settings is a small label and the tab's h1 is the large title", ()
   const settings = screen.getByRole("heading", { level: 2, name: "Settings" });
   expect(settings).toHaveClass("eyebrow");
   expect(settings).not.toHaveClass("text-display-lg");
+  // A small label has no gold rule under it, which would sit there on its own.
+  expect(settings.closest("header")!.querySelector(".gold-rule")).toBeNull();
 });
 
 it("on the overview, which has no h1 of its own, Settings stays large", () => {
@@ -34,7 +36,9 @@ it("on the overview, which has no h1 of its own, Settings stays large", () => {
       <p>Overview</p>
     </SettingsLayout>,
   );
-  expect(screen.getByRole("heading", { level: 2, name: "Settings" })).toHaveClass("text-display-lg");
+  const settings = screen.getByRole("heading", { level: 2, name: "Settings" });
+  expect(settings).toHaveClass("text-display-lg");
+  expect(settings.closest("header")!.querySelector(".gold-rule.rule-draw")).not.toBeNull();
 });
 
 it("sets every tab's h1 as large as every page title", () => {
