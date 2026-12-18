@@ -23,13 +23,13 @@ export default function NewCampaignPage() {
   const orgId = orgIdNow === undefined ? known.orgId : orgIdNow;
   if (known.access !== access || known.orgId !== orgId) setKnown({ access, orgId });
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <Link href="/dashboard/campaigns" className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary">
         <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
         Back to campaigns
       </Link>
       <div>
-        <h1 className="text-2xl text-primary">New campaign</h1>
+        <h1 className="text-display-lg">New campaign</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           A set of emails sent to a person one after another, a few days apart, after you add them. Make the campaign, add
           people on the next screen, then turn it on. Nothing is sent until you do.

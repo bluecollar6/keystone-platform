@@ -13,7 +13,7 @@ export default function NewPostPage() {
   if (access === false) return <BlogNotAllowed />;
   if (!access && !opened) {
     return (
-      <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
+      <p role="status" className="max-w-3xl text-sm text-muted-foreground">
         Loading…
       </p>
     );

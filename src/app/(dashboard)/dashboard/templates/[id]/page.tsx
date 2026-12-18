@@ -51,14 +51,14 @@ export default function TemplateEditPage({
     // Another workspace opened before it first came: it is not asked for meanwhile, so say why it does not come.
     if (held) {
       return (
-        <p role="status" className="mx-auto max-w-3xl rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
+        <p role="status" className="max-w-3xl rounded-lg border border-gold/40 bg-gold-wash p-4 text-sm">
           Another workspace is open now, so this template cannot be shown here. In the tab where you changed workspace, go
           back to the one you opened this in: it shows again by itself.
         </p>
       );
     }
     return (
-      <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
+      <p role="status" className="max-w-3xl text-sm text-muted-foreground">
         Loading the template…
       </p>
     );

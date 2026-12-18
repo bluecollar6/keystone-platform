@@ -16,7 +16,7 @@ export default function NewTemplatePage({ searchParams }: { searchParams: Promis
   const access = elsewhere ? known : (now ?? known);
   if (access === undefined) {
     return (
-      <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
+      <p role="status" className="max-w-3xl text-sm text-muted-foreground">
         Loading…
       </p>
     );

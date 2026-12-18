@@ -275,7 +275,7 @@ function FullDashboardPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-10 sm:space-y-14">
+    <div className="w-full max-w-7xl space-y-10 sm:space-y-14">
       {/* ─── Editorial Welcome ─── */}
       <section className="border-b pb-8 sm:pb-10">
         <p className="eyebrow" aria-hidden="true">

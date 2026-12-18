@@ -72,9 +72,9 @@ export function BackToPosts() {
 /** What someone who may not write posts sees in place of the form. */
 export function BlogNotAllowed() {
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <BackToPosts />
-      <h1 className="text-2xl text-primary">Blog</h1>
+      <h1 className="text-display-lg">Blog</h1>
       <p className="text-sm text-muted-foreground">{ONLY_ADMINS_WRITE}</p>
     </div>
   );
@@ -82,7 +82,7 @@ export function BlogNotAllowed() {
 
 export function PostGone() {
   return (
-    <div className="mx-auto max-w-3xl space-y-4 py-20 text-center">
+    <div className="max-w-3xl space-y-4 py-20 text-center">
       <p className="text-muted-foreground">This post is not here. It may have been deleted.</p>
       <BackToPosts />
     </div>
@@ -285,11 +285,11 @@ export function BlogForm({ post: given, made = false }: { post?: SavedPost | nul
   const blocked = changed ? "Save your changes first." : post && noWords(post.content) ? CONTENT_MISSING : null;
 
   return (
-    <form noValidate className="mx-auto max-w-3xl space-y-8" onSubmit={(event) => void save(event)}>
+    <form noValidate className="max-w-3xl space-y-8" onSubmit={(event) => void save(event)}>
       <BackToPosts />
       <div>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl text-primary">{given === undefined ? "New post" : "Edit post"}</h1>
+          <h1 className="text-display-lg">{given === undefined ? "New post" : "Edit post"}</h1>
           {post ? <BlogStatus isPublished={post.isPublished} websiteOn={websiteOn} /> : null}
         </div>
         {made && post && !post.isPublished && !changed && !problem ? (

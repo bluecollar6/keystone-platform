@@ -28,7 +28,7 @@ export default function EditPostPage({
   if (!opened && !post) {
     if (post === null) return <PostGone />;
     return (
-      <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
+      <p role="status" className="max-w-3xl text-sm text-muted-foreground">
         Loading the post…
       </p>
     );

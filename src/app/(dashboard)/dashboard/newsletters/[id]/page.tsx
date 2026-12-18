@@ -31,7 +31,7 @@ export default function NewsletterPage({ params }: { params: Promise<{ id: strin
   }
   if (newsletter === undefined || access === undefined) {
     return (
-      <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
+      <p role="status" className="max-w-3xl text-sm text-muted-foreground">
         Loading the newsletter…
       </p>
     );
@@ -41,7 +41,7 @@ export default function NewsletterPage({ params }: { params: Promise<{ id: strin
   // of whether it was deleted.
   const standing =
     newsletter === null || elsewhere ? (
-      <div className="mx-auto max-w-3xl py-20 text-center">
+      <div className="max-w-3xl py-20 text-center">
         <p className="text-muted-foreground">
           {elsewhere
             ? "Another workspace is open now, so this newsletter cannot be shown here. In the tab where you changed workspace, go back to the one it is in."

@@ -59,10 +59,12 @@ describe("Notifications", () => {
     render(<NotificationsPage />);
     const header = inShell(
       "People",
-      /^Notifications\s*3\s*unread$/,
+      "Notifications, 3 unread",
       "Things that need you, newest first, such as a campaign email that could not be sent. Ones you have read stay in this list. Ones you remove can be brought back with Undo for a few seconds; after that they are gone for good.",
     );
     expect(within(header).getByRole("status")).toBeInTheDocument();
+    // Said as the bell says it; what is shown is unchanged.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Notifications3 unread$/);
     expect(header.querySelector("p p")).toBeNull();
     expect(within(header).getByRole("button", { name: "Mark all as read" })).toBeInTheDocument();
     onSheetWithMedallion("Nothing new");
@@ -94,4 +96,9 @@ describe("QR codes", () => {
     expect(within(header).getByRole("button", { name: "Generate QR Code" })).toBeInTheDocument();
     onSheetWithMedallion("No QR Codes Yet");
   });
+});
+
+it("names the Notifications heading plainly when nothing is unread", () => {
+  render(<NotificationsPage />);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveAccessibleName("Notifications");
 });

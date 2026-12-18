@@ -89,12 +89,12 @@ export function NewsletterStanding({ newsletter, canEdit }: { newsletter: Newsle
   const nothingWent = status === "failed" && (newsletter.stats?.sent ?? 0) + (newsletter.unconfirmed ?? 0) === 0;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="max-w-3xl space-y-8">
       <Link href={NEWSLETTERS} className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary">
         <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
         Back to newsletters
       </Link>
-      <h1 className="break-words text-2xl text-primary">{newsletter.name}</h1>
+      <h1 className="break-words text-display-lg">{newsletter.name}</h1>
       {status === "scheduled" || canCarryOn || nothingWent ? <NewsletterNotice sender={sender} canEdit={canEdit} /> : null}
       <section aria-labelledby="newsletter-standing" className="space-y-3 rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07]">
         <h2 id="newsletter-standing" className="font-display text-xl font-normal">

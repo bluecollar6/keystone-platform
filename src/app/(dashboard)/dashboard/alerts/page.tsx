@@ -143,6 +143,8 @@ export default function AlertsPage() {
   return (
     <DashboardPage
       area="people"
+      // Said as the bell in the top bar says it; the shown badge and words are unchanged.
+      titleLabel={unreadWords ? `Notifications, ${unreadWords} unread` : undefined}
       title={
         <>
             Notifications

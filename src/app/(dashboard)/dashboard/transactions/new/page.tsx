@@ -69,7 +69,7 @@ function NewDeal() {
       : "/dashboard/transactions";
   const backWords = house ? `Back to ${house.address}` : person ? `Back to ${person.primaryName}` : "Back to deals";
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="max-w-2xl space-y-6">
       <Link
         href={back}
         className="inline-flex min-h-10 max-w-full items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary"
@@ -77,7 +77,7 @@ function NewDeal() {
         <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
         <span className="min-w-0 break-words">{backWords}</span>
       </Link>
-      <h1 className="text-2xl text-primary">New deal</h1>
+      <h1 className="text-display-lg">New deal</h1>
       {access === undefined || (access && from && person === undefined) || (access && fromHouse && house === undefined) ? (
         <Loading />
       ) : access && house?.dealId ? (

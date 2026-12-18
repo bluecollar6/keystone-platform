@@ -282,7 +282,7 @@ export function TemplateForm({
 
   if (gone && (!changed || !canEdit)) {
     return (
-      <div className="mx-auto max-w-3xl space-y-4 py-20 text-center">
+      <div className="max-w-3xl space-y-4 py-20 text-center">
         <p className="text-muted-foreground">This template is not here. It may have been deleted.</p>
         {back}
       </div>
@@ -291,9 +291,9 @@ export function TemplateForm({
 
   if (!canEdit) {
     return (
-      <div className="mx-auto max-w-3xl space-y-6">
+      <div className="max-w-3xl space-y-6">
         {back}
-        <h1 className="break-words text-2xl text-primary">{heading}</h1>
+        <h1 className="break-words text-display-lg">{heading}</h1>
         <p className="text-sm text-muted-foreground">Only people who can edit can change templates.</p>
         {editing ? preview : null}
       </div>
@@ -325,10 +325,10 @@ export function TemplateForm({
     ) : null;
 
   return (
-    <form noValidate className="mx-auto max-w-3xl space-y-8" onSubmit={(event) => void submit(event)}>
+    <form noValidate className="max-w-3xl space-y-8" onSubmit={(event) => void submit(event)}>
       {back}
       <div>
-        <h1 className="text-2xl text-primary">{heading}</h1>
+        <h1 className="text-display-lg">{heading}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{TEMPLATES_SAID}</p>
         {usedLine ? <p className="mt-1 text-sm">{usedLine}</p> : null}
         {made && !changed && !error ? (

@@ -12,6 +12,7 @@ export function DashboardPage({
   eyebrow,
   title,
   titleAs = "h1",
+  titleLabel,
   headingRef,
   beside,
   description,
@@ -24,6 +25,8 @@ export function DashboardPage({
   title: ReactNode;
   /** Settings' title stays an h2 over each tab's own h1, so a page never has two h1s. */
   titleAs?: "h1" | "h2";
+  /** What a screen reader says for the title, when its shown words run together (Notifications: "Notifications, 3 unread"). */
+  titleLabel?: string;
   /** A page that puts the reader on its h1 after an action (Showings, after Done) passes its ref; the h1 can then take focus. */
   headingRef?: Ref<HTMLHeadingElement>;
   /** A quiet note on the title's line, outside the h1 so the heading's name stays the title (Contacts: its count). */
@@ -35,11 +38,11 @@ export function DashboardPage({
   const over = eyebrow ?? (area ? AREA_LABELS[area] : null);
   const Title = titleAs;
   const heading = headingRef ? (
-    <Title ref={headingRef} tabIndex={-1} className="text-display-lg outline-none">
+    <Title ref={headingRef} tabIndex={-1} aria-label={titleLabel} className="text-display-lg outline-none">
       {title}
     </Title>
   ) : (
-    <Title className="text-display-lg">{title}</Title>
+    <Title aria-label={titleLabel} className="text-display-lg">{title}</Title>
   );
   return (
     <div className="w-full min-w-0 max-w-[1280px]">

@@ -554,7 +554,7 @@ export function NewsletterForm({
   if (away) return otherwise;
 
   return (
-    <form noValidate className="mx-auto max-w-3xl space-y-8" onSubmit={(event) => {
+    <form noValidate className="max-w-3xl space-y-8" onSubmit={(event) => {
         event.preventDefault();
         void once(submit);
       }}>
@@ -563,7 +563,7 @@ export function NewsletterForm({
         Back to newsletters
       </Link>
       <div>
-        <h1 className="text-2xl text-primary">{given === undefined || madeId !== null ? "New newsletter" : "Edit newsletter"}</h1>
+        <h1 className="text-display-lg">{given === undefined || madeId !== null ? "New newsletter" : "Edit newsletter"}</h1>
         <p className="mt-1 text-sm text-muted-foreground">One email to many of your contacts. Each person gets their own copy and cannot see who else got it.</p>
       </div>
       <NewsletterNotice sender={sender} canEdit />

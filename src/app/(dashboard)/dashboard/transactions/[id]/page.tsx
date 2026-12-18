@@ -88,14 +88,14 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
 
   if (deal === undefined || access === undefined) {
     return (
-      <p role="status" className="mx-auto max-w-6xl text-sm text-muted-foreground">
+      <p role="status" className="max-w-6xl text-sm text-muted-foreground">
         Loading the deal…
       </p>
     );
   }
   if (deal === null) {
     return (
-      <div className="mx-auto max-w-3xl py-20 text-center">
+      <div className="max-w-3xl py-20 text-center">
         <p role="status" className="text-muted-foreground">
           {deleting ? "Deal deleted." : "This deal is not here. It may have been deleted."}
         </p>
@@ -152,7 +152,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
       : [];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8">
+    <div className="w-full max-w-6xl space-y-8">
       <Link
         href="/dashboard/transactions"
         className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary"
@@ -166,7 +166,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
           {/* Out of sight, not closed, for someone who may no longer edit: what is typed is there again if they may. */}
           {editing ? (
             <section aria-labelledby="deal-edit" hidden={!access} className={`${CARD} space-y-5`}>
-              <h1 id="deal-edit" className="text-2xl text-primary">
+              <h1 id="deal-edit" className="text-2xl">
                 Change the details
               </h1>
               <DealForm
@@ -183,7 +183,8 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
           ) : null}
           {editing && access ? null : (
             <header className="space-y-3">
-              <h1 className="break-words text-2xl text-primary">{deal.propertyAddress}</h1>
+              <h1 className="break-words text-display-lg">{deal.propertyAddress}</h1>
+              <span aria-hidden="true" className="gold-rule rule-draw" />
               <p className="text-sm text-muted-foreground">{DEAL_TYPE_WORDS[deal.type]}</p>
               <p className="font-display text-3xl tabular-nums text-primary">
                 {deal.price === undefined ? <span className="text-xl text-muted-foreground">No price yet</span> : dealPrice(deal.price)}

@@ -702,7 +702,7 @@ export function CampaignForm({
             <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             Back to campaigns
           </Link>
-          <h1 className="break-words text-2xl text-primary">{loaded.name}</h1>
+          <h1 className="break-words text-display-lg">{loaded.name}</h1>
         </>
       ) : null}
       {gone && changed ? (

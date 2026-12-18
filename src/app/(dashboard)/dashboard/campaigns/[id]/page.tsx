@@ -93,14 +93,14 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
 
   if (campaign === undefined || access === undefined || (campaign === null && deleting)) {
     return (
-      <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">
+      <p role="status" className="max-w-3xl text-sm text-muted-foreground">
         {deleting ? "Deleted. Going back to your campaigns…" : "Loading the campaign…"}
       </p>
     );
   }
   if (campaign === null) {
     const notHere = (
-      <div className="mx-auto max-w-3xl py-20 text-center">
+      <div className="max-w-3xl py-20 text-center">
         <p className="text-muted-foreground">This campaign is not here. It may have been deleted.</p>
         <Link href="/dashboard/campaigns" className="mt-4 inline-flex min-h-10 items-center gap-2 text-sm text-primary hover:underline">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Back to campaigns
@@ -109,7 +109,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     );
     // In the same place and with the same key as below, so it is the same form, with what was changed in it.
     return editing ? (
-      <div className="mx-auto max-w-3xl space-y-8">
+      <div className="max-w-3xl space-y-8">
         <CampaignForm key={id} campaign={null} otherwise={notHere} canEdit elsewhere={elsewhere} workspace={openedIn} />
       </div>
     ) : (
@@ -178,12 +178,12 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="max-w-3xl space-y-8">
       <Link href="/dashboard/campaigns" className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary">
         <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
         Back to campaigns
       </Link>
-      <h1 className="break-words text-2xl text-primary">{campaign.name}</h1>
+      <h1 className="break-words text-display-lg">{campaign.name}</h1>
       {/* The people are below the whole editor: on a phone, screens down. Counted as the list below counts them. */}
       <button
         type="button"

@@ -188,14 +188,14 @@ export function PropertyWorkspace({ id, show, forPriceChange = false }: { id: Id
 
   if (data === undefined) {
     return (
-      <p role="status" className="mx-auto max-w-4xl py-16 text-center text-sm text-muted-foreground">
+      <p role="status" className="max-w-4xl py-16 text-center text-sm text-muted-foreground">
         Loading property…
       </p>
     );
   }
   if (data === null) {
     return (
-      <div className="mx-auto max-w-4xl">
+      <div className="max-w-4xl">
         <h1 className="text-display-lg">Property not found</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           It may have been removed, or the link is wrong.
@@ -329,7 +329,7 @@ export function PropertyWorkspace({ id, show, forPriceChange = false }: { id: Id
     </>
   );
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="w-full max-w-4xl">
       <Link
         href="/dashboard/properties"
         className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground"
@@ -341,7 +341,7 @@ export function PropertyWorkspace({ id, show, forPriceChange = false }: { id: Id
         <div className="min-w-0">
           <p aria-hidden="true" className="eyebrow">Property</p>
           <h1 className="mt-3 text-display-lg">{property.address}</h1>
-          <span aria-hidden="true" className="gold-rule mt-5" />
+          <span aria-hidden="true" className="gold-rule rule-draw mt-5" />
           <p className="mt-5 text-[0.9375rem] leading-7 tabular-nums text-muted-foreground">
             {[property.city, property.state, property.zip].filter(Boolean).join(", ") || "No city yet"}
             {facts.length ? ` · ${facts.join(" · ")}` : ""}
