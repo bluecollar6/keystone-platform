@@ -87,7 +87,7 @@ function TodayGreeting() {
   const [greeting = "", date = ""] = clock ? clock.split("|") : [];
   const firstName = (typeof me?.name === "string" ? me.name : "").trim().split(/\s+/)[0] ?? "";
   return (
-    <p id="today-greeting" className="mt-4 text-foreground">
+    <p id="today-greeting" className="mt-3 text-foreground">
       <span className="block h-8 truncate text-display-md leading-8">{greeting ? `${greeting}${firstName ? `, ${firstName}` : ""}` : ""}</span>
       <span className="block h-8 truncate text-display-md leading-8 text-muted-foreground">{date}</span>
     </p>
@@ -327,7 +327,8 @@ export function TestWorkspaceHome() {
       <header className="settle pb-10 sm:pb-12">
         <p className="eyebrow">At a glance</p>
         <TodayGreeting />
-        <h1 className="mt-4 text-display-xl">Today</h1>
+        {/* Eyebrow, greeting, date and title read as one letterhead: the title sits close under the date. */}
+        <h1 className="mt-1 text-display-xl">Today</h1>
         <span aria-hidden="true" className="gold-rule rule-draw mt-6 w-16" />
         <p className="mt-6 max-w-xl text-base leading-7 text-muted-foreground">
           What needs you first, then the rest of your workspace.

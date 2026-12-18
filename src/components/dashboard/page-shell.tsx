@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AREA_LABELS, type AreaKey } from "@/lib/navigation";
+import { AREA_LABELS, type AreaKey } from "@/lib/area-labels";
 
 /**
  * Every dashboard tool page sits in this shell. One content width, capped at 1280 and never centred, so every page
@@ -9,27 +9,43 @@ import { AREA_LABELS, type AreaKey } from "@/lib/navigation";
  */
 export function DashboardPage({
   area,
+  eyebrow,
   title,
+  beside,
   description,
   action,
   children,
 }: {
   area?: AreaKey;
+  /** A page that already had its own eyebrow keeps its words (Tasks: "Follow-ups") in place of the area's. */
+  eyebrow?: ReactNode;
   title: ReactNode;
+  /** A quiet note on the title's line, outside the h1 so the heading's name stays the title (Contacts: its count). */
+  beside?: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
   children?: ReactNode;
 }) {
+  const over = eyebrow ?? (area ? AREA_LABELS[area] : null);
+  const heading = <h1 className="text-display-lg">{title}</h1>;
   return (
     <div className="w-full min-w-0 max-w-[1280px]">
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
         <div className="min-w-0 max-w-3xl">
-          {area ? <p className="eyebrow mb-3">{AREA_LABELS[area]}</p> : null}
-          <h1 className="text-display-lg">{title}</h1>
+          {/* The eyebrow repeats the menu's word above the h1, so it is shown, not read out. */}
+          {over ? <p aria-hidden="true" className="eyebrow mb-3">{over}</p> : null}
+          {beside ? (
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              {heading}
+              {beside}
+            </div>
+          ) : (
+            heading
+          )}
           <span aria-hidden="true" className="gold-rule rule-draw mt-5" />
           {description ? <p className="mt-5 text-sm leading-6 text-muted-foreground">{description}</p> : null}
         </div>
-        {action ? <div className="flex shrink-0 flex-wrap items-center gap-3">{action}</div> : null}
+        {action ? <div className="flex w-full shrink-0 flex-wrap items-center gap-3 sm:w-auto">{action}</div> : null}
       </header>
       <div className="mt-8 sm:mt-10">{children}</div>
     </div>

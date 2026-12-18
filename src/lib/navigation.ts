@@ -1,16 +1,17 @@
 import { isFeatureRouteAvailable } from "./feature-readiness";
+import { AREA_LABELS, type AreaKey } from "./area-labels";
 
-export type AreaKey = "today" | "people" | "properties" | "marketing";
+export { AREA_LABELS, type AreaKey };
 export type NavigationLink = { href: string; label: string };
 export type NavigationArea = { key: AreaKey; label: string; href: string; screens: NavigationLink[] };
 
 // The top bar's four words, each with the screens of its second row. A screen that is switched off never shows,
 // and an area left with no screens is not shown; Today has no second row.
 const AREAS: { key: AreaKey; label: string; screens: NavigationLink[] }[] = [
-  { key: "today", label: "Today", screens: [] },
+  { key: "today", label: AREA_LABELS.today, screens: [] },
   {
     key: "people",
-    label: "People",
+    label: AREA_LABELS.people,
     screens: [
       { href: "/dashboard/contacts", label: "Contacts" },
       { href: "/dashboard/tasks", label: "Tasks" },
@@ -22,7 +23,7 @@ const AREAS: { key: AreaKey; label: string; screens: NavigationLink[] }[] = [
   },
   {
     key: "properties",
-    label: "Properties",
+    label: AREA_LABELS.properties,
     screens: [
       { href: "/dashboard/properties", label: "Properties" },
       { href: "/dashboard/showings", label: "Showings" },
@@ -32,7 +33,7 @@ const AREAS: { key: AreaKey; label: string; screens: NavigationLink[] }[] = [
   },
   {
     key: "marketing",
-    label: "Marketing",
+    label: AREA_LABELS.marketing,
     screens: [
       { href: "/dashboard/social", label: "Planned posts" },
       { href: "/dashboard/blog", label: "Blog" },
@@ -41,9 +42,6 @@ const AREAS: { key: AreaKey; label: string; screens: NavigationLink[] }[] = [
     ],
   },
 ];
-
-/** Each area's word, as the menu shows it; the page shell's eyebrow uses the same words. */
-export const AREA_LABELS = Object.fromEntries(AREAS.map((area) => [area.key, area.label])) as Record<AreaKey, string>;
 
 /** The areas with only the screens `available` lets through; each opens at its first screen. */
 export function buildAreas(available: (href: string) => boolean): NavigationArea[] {

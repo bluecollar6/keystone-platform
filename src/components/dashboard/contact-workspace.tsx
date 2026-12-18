@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ContactDetails } from "./contact-details";
 import { TagBadge } from "@/components/shared/tag-badge";
+import { DashboardPage, LIST_HEAD, LIST_SHEET } from "@/components/dashboard/page-shell";
 import {
   CONTACT_SOURCES as SOURCES,
   type ContactListState,
@@ -384,21 +385,19 @@ export function ContactWorkspace({
   };
   return (
     <div ref={screen} className="w-full min-w-0">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-5 sm:mb-10">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <h1 className="text-2xl tracking-tight">Contacts</h1>
-            {total && (
-              <span className="text-sm tabular-nums text-muted-foreground">
-                {total}
-              </span>
-            )}
-          </div>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Your people, households, and next steps.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <DashboardPage
+        area="people"
+        title="Contacts"
+        beside={
+          total && (
+            <span className="text-sm tabular-nums text-muted-foreground">
+              {total}
+            </span>
+          )
+        }
+        description="Your people, households, and next steps."
+        action={
+          <>
           {writable ? (
             <Link
               href="/dashboard/contacts/import"
@@ -416,14 +415,15 @@ export function ContactWorkspace({
             <Plus className="h-4 w-4" strokeWidth={1.5} />
             Add Contact
           </Button>
-        </div>
-      </div>
+          </>
+        }
+      >
       <div className="grid min-w-0 gap-8 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-10 xl:gap-12">
         <aside
           aria-label="Contact index"
-          className={`min-w-0 self-start overflow-hidden rounded-xl bg-card shadow-soft ring-1 ring-foreground/[0.07] ${selectedId || creating ? "hidden lg:block" : ""}`}
+          className={`min-w-0 self-start ${LIST_SHEET} ${selectedId || creating ? "hidden lg:block" : ""}`}
         >
-          <div className="space-y-3 border-b p-4 sm:p-5">
+          <div className={`space-y-3 p-4 sm:p-5 ${LIST_HEAD}`}>
             <Input
               value={at.search}
               onChange={(e) => {
@@ -719,6 +719,7 @@ export function ContactWorkspace({
           ) : null}
         </div>
       </div>
+      </DashboardPage>
     </div>
   );
 }

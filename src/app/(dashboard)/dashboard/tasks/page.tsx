@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 import {
   Select,
   SelectContent,
@@ -168,7 +169,7 @@ function TasksScreen() {
 
   if (showCreate || editingTask) {
     return (
-      <div className="mx-auto max-w-2xl">
+      <div className="w-full max-w-2xl">
         <button
           type="button"
           onClick={() => {
@@ -197,18 +198,12 @@ function TasksScreen() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl">
-      {/* Header */}
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5 border-b pb-8 sm:pb-10">
-        <div className="min-w-0">
-          <p className="eyebrow" aria-hidden="true">
-            Follow-ups
-          </p>
-          <h1 className="mt-3 text-display-lg">Tasks</h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-            Stay on top of deadlines and follow-ups.
-          </p>
-        </div>
+    <DashboardPage
+      area="people"
+      eyebrow="Follow-ups"
+      title="Tasks"
+      description="Stay on top of deadlines and follow-ups."
+      action={
         <Button
           disabled={!canEdit || pending}
           onClick={() => setShowCreate(true)}
@@ -216,10 +211,10 @@ function TasksScreen() {
         >
           <Plus className="h-4 w-4" strokeWidth={1.5} /> New Task
         </Button>
-      </header>
-
+      }
+    >
       {/* Filters */}
-      <div className="mt-8 sm:mt-10">
+      <div>
         {/* Search */}
         <Input
           type="text"
@@ -290,7 +285,7 @@ function TasksScreen() {
       )}
 
       {/* Task list */}
-      <div className="mt-6 border-t sm:mt-8">
+      <div className={`mt-6 sm:mt-8 ${LIST_SHEET}`}>
         {tasks?.map((task: Task) => (
           <div
             key={task._id}
@@ -304,10 +299,10 @@ function TasksScreen() {
                 return;
               if (canEdit) setEditingTask(task);
             }}
-            className={`group flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-3 border-b py-5 transition-colors sm:flex-nowrap ${
+            className={`group flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-3 border-b px-4 py-5 transition-colors last:border-b-0 sm:flex-nowrap sm:px-6 ${
               isOverdue(task)
                 ? "bg-error-container/40 hover:bg-error-container/60"
-                : "hover:bg-accent/60"
+                : "hover:bg-linen/60"
             }`}
           >
             {/* Checkbox */}
@@ -442,7 +437,7 @@ function TasksScreen() {
         ))}
 
         {tasks?.length === 0 && (
-          <div className="flex flex-col items-center border-b px-4 py-16 text-center sm:py-20">
+          <div className="flex flex-col items-center px-4 py-16 text-center sm:py-20">
             <span
               aria-hidden="true"
               className="mb-6 flex h-14 w-14 items-center justify-center rounded-full bg-gold-wash text-gold-deep"
@@ -484,12 +479,12 @@ function TasksScreen() {
           </div>
         )}
         {tasks === undefined && (
-          <p className="border-b py-8 text-sm text-muted-foreground">
+          <p className="px-4 py-8 text-sm text-muted-foreground sm:px-6">
             Loading...
           </p>
         )}
       </div>
-    </div>
+    </DashboardPage>
   );
 }
 

@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Building2, Plus } from "lucide-react";
 import { DealDates } from "@/components/dashboard/deal-dates";
 import { DealCard } from "@/components/dashboard/deal-card";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 import { useDealPages } from "@/hooks/use-deal-pages";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { useLocalToday } from "@/hooks/use-local-today";
@@ -51,15 +52,12 @@ function Deals() {
   const search = typed.trim() ? sent : "";
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl text-primary">Deals</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Each sale you are working on, with its checklist, its dates and links to its documents.
-          </p>
-        </div>
-        {access ? (
+    <DashboardPage
+      area="properties"
+      title="Deals"
+      description="Each sale you are working on, with its checklist, its dates and links to its documents."
+      action={
+        access ? (
           <Link
             href="/dashboard/transactions/new"
             className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:bg-forest-soft hover:shadow-md"
@@ -67,8 +65,10 @@ function Deals() {
             <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             New deal
           </Link>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
+    <div className="space-y-8">
       {access === false ? (
         <p className="text-sm text-muted-foreground">Only people who can edit can start or change a deal.</p>
       ) : null}
@@ -111,6 +111,7 @@ function Deals() {
         <FinishedDeals key={`${view}|${search}`} status={view} search={search} today={today} />
       )}
     </div>
+    </DashboardPage>
   );
 }
 
@@ -201,7 +202,7 @@ function DealSection({ status, pages, today, searching }: { status: DealStatus; 
 
 function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col items-center px-4 py-16 text-center">
+    <div className={`${LIST_SHEET} flex flex-col items-center px-4 py-16 text-center`}>
       <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
         <Building2 className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
       </div>
