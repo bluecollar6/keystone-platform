@@ -1,5 +1,16 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
+import { EngravedMonogram } from "@/components/shared/engraved";
+import {
+  ContactsListPicture,
+  DescriptionPicture,
+  FlyerLayoutsPicture,
+  OffersPicture,
+  SignInSheetPicture,
+  StagePicture,
+  TasksPicture,
+} from "@/components/marketing/product-pictures";
 
 /**
  * Only what an agent can use today, in the words of the screens themselves. Nothing here may name a screen that is
@@ -102,49 +113,127 @@ const FEATURES = [
   },
 ];
 
+/** A picture for the parts that have one; the rest are set as text, so the page does not repeat one layout ten times. */
+const PICTURES: Record<string, ReactNode> = {
+  Contacts: <ContactsListPicture className="settle mx-auto" />,
+  "Each listing, one stage at a time": <StagePicture className="settle mx-auto" />,
+  "Photos and the description": <DescriptionPicture className="settle mx-auto" />,
+  Flyers: <FlyerLayoutsPicture className="settle mx-auto" />,
+  "Offers, side by side": <OffersPicture className="settle mx-auto" />,
+  "Open house sign-in sheet": <SignInSheetPicture className="settle mx-auto -rotate-[1deg]" />,
+  "Tasks and Today": <TasksPicture className="settle mx-auto" />,
+};
+
+function DetailList({ details, columns = false }: { details: readonly string[]; columns?: boolean }) {
+  return (
+    <ul className={columns ? "grid gap-x-10 gap-y-5 sm:grid-cols-2" : "space-y-4 border-t border-border pt-8"}>
+      {details.map((detail) => (
+        <li key={detail} className={`flex items-start gap-3.5 text-sm leading-6 text-foreground ${columns ? "border-t border-border pt-4" : ""}`}>
+          <Check className="mt-1 h-4 w-4 shrink-0 text-gold-deep" strokeWidth={1.5} aria-hidden="true" />
+          {detail}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Numbered({ at }: { at: number }) {
+  return (
+    <div aria-hidden="true">
+      <p data-number className="eyebrow">
+        No. {String(at + 1).padStart(2, "0")}
+      </p>
+      <span className="gold-rule mt-4" />
+    </div>
+  );
+}
+
 export default function FeaturesPage() {
+  let pictured = 0;
   return (
     <div>
-      <section className="mx-auto flex max-w-3xl flex-col items-center px-6 pb-16 pt-20 text-center sm:px-8 sm:pb-20 sm:pt-28">
-        <p className="eyebrow">What you can do</p>
-        <span className="gold-rule mt-4" aria-hidden="true" />
-        <h1 className="mt-7 text-display-xl text-foreground">Features</h1>
-        <p className="mt-6 text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
-          The everyday work of selling a home, from winning the listing to the closing, with your contacts beside it.
-        </p>
+      <section className="surface-forest relative isolate overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 -z-10">
+          <div className="engraved" />
+          <EngravedMonogram className="watermark -right-[6%] top-1/2 hidden h-[130%] w-auto -translate-y-1/2 lg:block" />
+        </div>
+        <div className="mx-auto grid max-w-7xl items-end gap-16 px-6 pb-24 pt-20 sm:px-10 sm:pb-28 sm:pt-28 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:pb-36 lg:pt-36">
+          <div>
+            <p className="eyebrow !text-gold-bright">What you can do</p>
+            <span className="gold-rule rule-draw mt-5" aria-hidden="true" />
+            <h1 className="mt-9 text-[clamp(3.25rem,8vw,6.5rem)] leading-[0.95] tracking-[-0.02em] text-cream">Features</h1>
+            <p className="mt-9 max-w-md text-base leading-7 text-cream/80 sm:text-lg sm:leading-8">
+              The everyday work of selling a home, from winning the listing to the closing, with your contacts beside it.
+            </p>
+          </div>
+          {/* A table of contents for the eye; the headings below are the real ones. */}
+          <ol aria-hidden="true" className="hidden grid-cols-2 gap-x-10 lg:grid">
+            {FEATURES.map((feature, at) => (
+              <li key={feature.title} className="flex items-baseline gap-4 border-t border-gold-bright/20 py-3 text-sm leading-5 text-cream/75">
+                <span className="w-6 shrink-0 text-[0.6875rem] tabular-nums tracking-[0.14em] text-gold-bright">{String(at + 1).padStart(2, "0")}</span>
+                {feature.title}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="gold-hairline hairline-shimmer absolute inset-x-0 bottom-0" aria-hidden="true" />
       </section>
 
-      {FEATURES.map((feature, at) => (
-        <section key={feature.title} className={`border-t px-6 py-14 sm:px-8 sm:py-20 ${at % 2 === 1 ? "bg-card" : "bg-background"}`}>
-          <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-2 lg:gap-20">
-            <div>
-              <span className="gold-rule" aria-hidden="true" />
-              <h2 className="mt-6 text-display-md text-foreground">{feature.title}</h2>
-              <p className="mt-4 text-base leading-7 text-muted-foreground">{feature.description}</p>
+      {FEATURES.map((feature, at) => {
+        const picture = PICTURES[feature.title];
+        const tone = at % 2 === 1 ? "bg-card" : "bg-background";
+        if (!picture) {
+          return (
+            <section key={feature.title} className={`border-t border-border px-6 py-16 sm:px-10 sm:py-24 ${tone}`}>
+              <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-24">
+                <div>
+                  <Numbered at={at} />
+                  <h2 className="mt-8 font-display text-[clamp(2rem,3.6vw,2.875rem)] font-normal leading-[1.08] text-foreground">{feature.title}</h2>
+                  <p className="mt-5 max-w-md text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">{feature.description}</p>
+                </div>
+                <div className="lg:pt-[4.25rem]">
+                  <DetailList details={feature.details} columns />
+                </div>
+              </div>
+            </section>
+          );
+        }
+        const flip = pictured++ % 2 === 1;
+        return (
+          <section key={feature.title} className={`border-t border-border px-6 py-24 sm:px-10 sm:py-32 lg:py-36 ${tone}`}>
+            <div className="mx-auto grid max-w-6xl items-center gap-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-24">
+              <div className={flip ? "lg:order-2" : ""}>
+                <Numbered at={at} />
+                <h2 className="mt-8 font-display text-[clamp(2.25rem,4.4vw,3.5rem)] font-normal leading-[1.04] tracking-[-0.015em] text-foreground">
+                  {feature.title}
+                </h2>
+                <p className="mt-6 max-w-md text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">{feature.description}</p>
+                <div className="mt-10">
+                  <DetailList details={feature.details} />
+                </div>
+              </div>
+              <div className={flip ? "lg:order-1" : ""}>{picture}</div>
             </div>
-            <ul className="space-y-3 lg:pt-10">
-              {feature.details.map((detail) => (
-                <li key={detail} className="flex items-start gap-3 text-sm leading-6 text-foreground">
-                  <span className="text-gold-deep" aria-hidden="true">
-                    &#10003;
-                  </span>
-                  {detail}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      ))}
+          </section>
+        );
+      })}
 
-      <section className="surface-forest px-6 py-20 sm:px-8 lg:py-24">
-        <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
-          <h2 className="text-display-lg text-cream">See it with your own listing.</h2>
+      <section className="surface-forest relative isolate overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 -z-10">
+          <div className="engraved" />
+        </div>
+        <div className="gold-hairline absolute inset-x-0 top-0" aria-hidden="true" />
+        <div className="mx-auto flex max-w-4xl flex-col items-center px-6 py-24 text-center sm:px-10 sm:py-32">
+          <span className="gold-rule" aria-hidden="true" />
+          <h2 className="mt-8 font-display text-[clamp(2.25rem,4.4vw,3.5rem)] font-normal leading-[1.06] tracking-[-0.015em] text-cream">
+            See it with your own listing.
+          </h2>
           <Link
             href="/dashboard"
-            className="mt-8 inline-flex h-12 items-center justify-center gap-2 rounded-md bg-paper px-7 text-base font-medium text-forest shadow-soft transition-colors hover:bg-cream"
+            className="group mt-11 inline-flex h-12 items-center justify-center gap-2 rounded-md bg-paper px-7 text-base font-medium text-forest shadow-soft transition-colors hover:bg-cream focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold-bright"
           >
             Open your workspace
-            <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" strokeWidth={1.5} aria-hidden="true" />
           </Link>
         </div>
       </section>

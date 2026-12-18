@@ -271,3 +271,106 @@ export function TasksPicture({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+/** The printed open house sign-in sheet, with a few visitors written in. */
+export function SignInSheetPicture({ className = "" }: { className?: string }) {
+  const rows: [string, string][] = [
+    ["Lee Hart", "(239) 555-0172"],
+    ["Ana Ruiz", "(239) 555-0193"],
+    ["Dana Brooks", "(239) 555-0135"],
+    ["", ""],
+    ["", ""],
+  ];
+  return (
+    <div data-illustration aria-hidden="true" className={`${PAPER} w-full max-w-[24rem] p-7 shadow-lg ${className}`}>
+      <p className={`${SMALL_CAPS} text-center`}>Open house</p>
+      <p className="mt-2 text-center font-display text-2xl leading-8">14 Coral Way</p>
+      <p className="mt-1 text-center text-xs text-muted-foreground">Sunday, 1 to 4</p>
+      <span className="mx-auto mt-4 block h-px w-12 bg-gold" />
+      <div className="mt-5 grid grid-cols-[1fr_auto] gap-x-6 border-b border-foreground/20 pb-1.5 text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <span>Name</span>
+        <span>Phone</span>
+      </div>
+      {rows.map(([name, phone], at) => (
+        <div key={at} className="grid h-9 grid-cols-[1fr_auto] items-end gap-x-6 border-b border-border pb-1 font-display text-base text-forest">
+          <span>{name}</span>
+          <span className="text-sm">{phone}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Photos in the order a buyer walks through, and the drafted description waiting for the agent's approval. */
+export function DescriptionPicture({ className = "" }: { className?: string }) {
+  const rooms = ["Front", "Kitchen", "Living", "Garden"];
+  return (
+    <div data-illustration aria-hidden="true" className={`${PAPER} w-full max-w-[28rem] p-6 shadow-lg ${className}`}>
+      <div className="grid grid-cols-4 gap-2">
+        {rooms.map((room, at) => (
+          <span key={room} className="block">
+            <span className="surface-forest relative isolate block h-16 overflow-hidden rounded-[3px]">
+              <span className="engraved" />
+              <span className="absolute left-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-paper text-[0.5625rem] font-semibold text-forest">
+                {at + 1}
+              </span>
+            </span>
+            <span className="mt-1.5 block text-[0.625rem] text-muted-foreground">{room}</span>
+          </span>
+        ))}
+      </div>
+      <div className="mt-5 border-t border-border pt-4">
+        <div className="flex items-center justify-between">
+          <p className="font-display text-lg">Description</p>
+          <span className="inline-flex h-5 items-center gap-1 rounded-[14px] bg-success-container px-2 text-[0.6875rem] font-medium text-success">
+            <Check className="h-3 w-3" strokeWidth={2.5} />
+            Approved by you
+          </span>
+        </div>
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">
+          A bright three-bedroom home on a quiet street, with an open kitchen that looks onto a shaded garden.
+        </p>
+        <div className="mt-3 space-y-1.5">
+          <span className="block h-1 w-full rounded-full bg-sand" />
+          <span className="block h-1 w-4/5 rounded-full bg-sand" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Three offers in columns, by their terms. No amounts: a picture must not look like a price. */
+export function OffersPicture({ className = "" }: { className?: string }) {
+  const terms = ["Closing", "Financing", "Inspection", "Seller nets"];
+  const offers: [string, string[]][] = [
+    ["Offer A", ["30 days", "Cash", "7 days", "From your net sheet"]],
+    ["Offer B", ["45 days", "Loan", "10 days", "From your net sheet"]],
+    ["Offer C", ["21 days", "Loan", "None", "From your net sheet"]],
+  ];
+  return (
+    <div data-illustration aria-hidden="true" className={`${PAPER} w-full max-w-[32rem] overflow-hidden shadow-lg ${className}`}>
+      <div className="flex items-baseline justify-between border-b border-border px-5 py-4">
+        <p className="font-display text-lg">14 Coral Way</p>
+        <p className="text-[0.6875rem] text-muted-foreground">Offers, in your order</p>
+      </div>
+      <div className="grid grid-cols-[5.5rem_repeat(3,minmax(0,1fr))] text-xs">
+        <span />
+        {offers.map(([name]) => (
+          <span key={name} className="border-l border-border px-3 py-2.5 font-display text-sm">
+            {name}
+          </span>
+        ))}
+        {terms.map((term, row) => (
+          <div key={term} className="contents">
+            <span className="border-t border-border px-3 py-2.5 text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{term}</span>
+            {offers.map(([name, values]) => (
+              <span key={name} className={`border-l border-t border-border px-3 py-2.5 ${row === 3 ? "text-[0.625rem] text-muted-foreground" : ""}`}>
+                {values[row]}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

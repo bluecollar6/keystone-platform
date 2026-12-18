@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SUBSCRIPTION_TIERS } from "@/lib/constants";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
+import { EngravedMonogram } from "@/components/shared/engraved";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 const COMPARISON_FEATURES = [
@@ -67,7 +68,7 @@ const FAQ_ITEMS = [
 
 function CellValue({ value }: { value: boolean | string }) {
   if (value === true) {
-    return <span className="text-gold-deep">&#10003;</span>;
+    return <span className="text-base text-gold-deep">&#10003;</span>;
   }
   if (value === false) {
     return <span className="text-muted-foreground/60">&mdash;</span>;
@@ -85,52 +86,62 @@ export default function PricingPage() {
   return (
     <div>
       {/* Header */}
-      <section className="mx-auto flex max-w-3xl flex-col items-center px-6 pb-14 pt-20 text-center sm:px-8 sm:pb-16 sm:pt-28">
-        <p className="eyebrow">Plans</p>
-        <span className="gold-rule mt-4" aria-hidden="true" />
-        <h1 className="mt-7 text-display-xl text-foreground">Pricing</h1>
-        <p className="mt-6 text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
-          Simple, transparent pricing for agents, teams, and brokerages. Start free for 14 days.
-        </p>
+      <section className="surface-forest relative isolate overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 -z-10">
+          <div className="engraved" />
+          <EngravedMonogram className="watermark -right-[4%] top-1/2 hidden h-[150%] w-auto -translate-y-1/2 md:block" />
+        </div>
+        <div className="mx-auto max-w-6xl px-6 pb-40 pt-20 sm:px-10 sm:pb-44 sm:pt-28 lg:pt-32">
+          <p className="eyebrow !text-gold-bright">Plans</p>
+          <span className="gold-rule rule-draw mt-5" aria-hidden="true" />
+          <h1 className="mt-9 text-[clamp(3.25rem,8vw,6.5rem)] leading-[0.95] tracking-[-0.02em] text-cream">Pricing</h1>
+          <p className="mt-8 max-w-lg text-base leading-7 text-cream/80 sm:text-lg sm:leading-8">
+            Simple, transparent pricing for agents, teams, and brokerages. Start free for 14 days.
+          </p>
+        </div>
       </section>
 
-      {/* Plan Selection */}
-      <section className="mx-auto max-w-5xl px-6 pb-20 sm:px-8 sm:pb-28">
-        <PlanSelection onSelect={handlePlanSelect} />
+      {/* Plan Selection: the cards rise onto the forest; the switch above them sits on a paper strip so it stays readable. */}
+      <section className="relative mx-auto -mt-28 max-w-5xl px-6 pb-24 sm:px-8 sm:pb-32">
+        <div className="rounded-2xl bg-background p-4 shadow-soft ring-1 ring-border sm:p-6">
+          <PlanSelection onSelect={handlePlanSelect} />
+        </div>
       </section>
 
       {/* Feature Comparison Table */}
-      <section className="border-y bg-linen px-6 py-20 sm:px-8 sm:py-24 lg:py-28">
-        <div className="mx-auto max-w-5xl">
-          <div className="flex flex-col items-center text-center">
+      <section className="border-t border-border bg-card px-6 py-24 sm:px-10 sm:py-32">
+        <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-[minmax(0,3fr)_minmax(0,8fr)] lg:gap-16">
+          <div className="lg:sticky lg:top-28 lg:self-start">
             <p className="eyebrow">Compare</p>
             <span className="gold-rule mt-4" aria-hidden="true" />
-            <h2 className="mt-6 text-display-lg text-foreground">Full Feature Comparison</h2>
+            <h2 className="mt-8 font-display text-[clamp(2.25rem,4vw,3.25rem)] font-normal leading-[1.04] tracking-[-0.015em] text-foreground">
+              Full Feature Comparison
+            </h2>
           </div>
 
-          <div className="mt-14 overflow-x-auto rounded-xl bg-card shadow-soft ring-1 ring-border">
+          <div className="overflow-x-auto rounded-xl bg-background ring-1 ring-border">
             <Table className="w-full text-sm">
               <TableHeader>
-                <TableRow className="border-b">
-                  <TableHead className="px-5 py-4 text-left">Feature</TableHead>
-                  <TableHead className="px-5 py-4 text-center">{SUBSCRIPTION_TIERS.solo.name}</TableHead>
-                  <TableHead className="px-5 py-4 text-center">{SUBSCRIPTION_TIERS.team.name}</TableHead>
-                  <TableHead className="px-5 py-4 text-center">{SUBSCRIPTION_TIERS.brokerage.name}</TableHead>
+                <TableRow className="border-b border-foreground/15 hover:bg-transparent">
+                  <TableHead className="px-5 py-4 text-left text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Feature</TableHead>
+                  <TableHead className="px-5 py-4 text-center font-display text-base font-normal normal-case tracking-normal text-foreground">{SUBSCRIPTION_TIERS.solo.name}</TableHead>
+                  <TableHead className="px-5 py-4 text-center font-display text-base font-normal normal-case tracking-normal text-foreground">{SUBSCRIPTION_TIERS.team.name}</TableHead>
+                  <TableHead className="px-5 py-4 text-center font-display text-base font-normal normal-case tracking-normal text-foreground">{SUBSCRIPTION_TIERS.brokerage.name}</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
-                {COMPARISON_FEATURES.map((group) => (
+              {/* One body per group: a table may hold several, but never one inside another. */}
+              {COMPARISON_FEATURES.map((group) => (
                   <TableBody key={group.category}>
-                    <TableRow>
+                    <TableRow className="hover:bg-transparent">
                       <TableCell
                         colSpan={4}
-                        className="bg-muted/60 px-5 pb-2.5 pt-6 text-[0.6875rem] font-semibold uppercase tracking-[0.22em] text-gold-deep"
+                        className="px-5 pb-2.5 pt-8 text-[0.6875rem] font-semibold uppercase tracking-[0.22em] text-gold-deep"
                       >
                         {group.category}
                       </TableCell>
                     </TableRow>
                     {group.features.map((feat) => (
-                      <TableRow key={feat.name} className="border-b">
+                      <TableRow key={feat.name} className="border-b border-border">
                         <TableCell className="px-5 py-3.5 text-foreground">{feat.name}</TableCell>
                         <TableCell className="px-5 py-3.5 text-center">
                           <CellValue value={feat.solo} />
@@ -145,41 +156,50 @@ export default function PricingPage() {
                     ))}
                   </TableBody>
                 ))}
-              </TableBody>
             </Table>
           </div>
         </div>
       </section>
 
       {/* FAQ */}
-      <section className="mx-auto max-w-3xl px-6 py-20 sm:px-8 sm:py-24 lg:py-28">
-        <div className="flex flex-col items-center text-center">
-          <p className="eyebrow">Questions</p>
-          <span className="gold-rule mt-4" aria-hidden="true" />
-          <h2 className="mt-6 text-display-lg text-foreground">Pricing FAQ</h2>
-        </div>
-        <div className="mt-14 border-t">
-          {FAQ_ITEMS.map((faq) => (
-            <div key={faq.question} className="border-b py-8">
-              <h3 className="text-xl leading-7 text-foreground">{faq.question}</h3>
-              <p className="mt-3 text-sm leading-7 text-muted-foreground">{faq.answer}</p>
-            </div>
-          ))}
+      <section className="border-t border-border px-6 py-24 sm:px-10 sm:py-32">
+        <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] lg:gap-24">
+          <div className="lg:sticky lg:top-28 lg:self-start">
+            <p className="eyebrow">Questions</p>
+            <span className="gold-rule mt-4" aria-hidden="true" />
+            <h2 className="mt-8 font-display text-[clamp(2.25rem,4vw,3.25rem)] font-normal leading-[1.04] tracking-[-0.015em] text-foreground">
+              Pricing FAQ
+            </h2>
+          </div>
+          <div className="border-t border-foreground/15">
+            {FAQ_ITEMS.map((faq) => (
+              <div key={faq.question} className="border-b border-border py-8 sm:py-9">
+                <h3 className="font-display text-2xl font-normal leading-8 text-foreground">{faq.question}</h3>
+                <p className="mt-3 max-w-xl text-base leading-7 text-muted-foreground">{faq.answer}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* CTA */}
-      <section className="surface-forest px-6 py-24 sm:px-8 lg:py-32">
-        <div className="mx-auto max-w-3xl text-center">
+      <section className="surface-forest relative isolate overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 -z-10">
+          <div className="engraved" />
+        </div>
+        <div className="gold-hairline absolute inset-x-0 top-0" aria-hidden="true" />
+        <div className="mx-auto max-w-3xl px-6 py-24 text-center sm:px-10 sm:py-32">
           <span className="gold-rule mx-auto" aria-hidden="true" />
-          <h2 className="mt-8 text-display-lg text-cream">Ready to Get Started?</h2>
-          <p className="mx-auto mt-5 max-w-xl text-base leading-7 text-cream/75 sm:text-lg sm:leading-8">
+          <h2 className="mt-8 font-display text-[clamp(2.25rem,4.4vw,3.5rem)] font-normal leading-[1.06] tracking-[-0.015em] text-cream">
+            Ready to Get Started?
+          </h2>
+          <p className="mx-auto mt-6 max-w-xl text-base leading-7 text-cream/75 sm:text-lg sm:leading-8">
             Start your 14-day free trial today. No credit card required.
           </p>
-          <div className="mt-10">
+          <div className="mt-11">
             <Link
               href="/sign-up"
-              className="inline-flex h-12 items-center justify-center rounded-md bg-paper px-7 text-base font-medium text-forest shadow-soft transition-colors hover:bg-cream"
+              className="inline-flex h-12 items-center justify-center rounded-md bg-paper px-7 text-base font-medium text-forest shadow-soft transition-colors hover:bg-cream focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold-bright"
             >
               Start Free Trial
             </Link>

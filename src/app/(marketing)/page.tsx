@@ -638,10 +638,15 @@ const HOME_BANDS = [
   },
 ] as const;
 
+/* How far the band's content sits from the window's left edge, so a panel can run out to it. */
+const TO_LEFT_EDGE = "-left-6 sm:-left-10 lg:left-[calc(-1_*_max(2.5rem,_(100vw_-_72rem)_/_2))]";
+
+/** Each band's picture, about a third larger on a wide screen, and each set a little differently. */
 function HomeBandPicture({ at }: { at: number }) {
   if (at === 0) {
+    // Overlapping papers: the list, and a note laid across its corner.
     return (
-      <div className="relative mx-auto w-full max-w-[28rem] pb-16">
+      <div className="relative mx-auto w-full max-w-[28rem] pb-16 xl:mx-0 xl:origin-left xl:scale-[1.25]">
         <ContactsListPicture className="settle" />
         <div data-illustration aria-hidden="true" className="settle absolute -bottom-2 right-0 w-[15rem] rounded-xl bg-linen p-4 shadow-soft ring-1 ring-sand [animation-delay:120ms] sm:-right-8">
           <p className="text-[0.625rem] font-semibold uppercase leading-4 tracking-[0.2em] text-gold-deep">Note</p>
@@ -650,9 +655,28 @@ function HomeBandPicture({ at }: { at: number }) {
       </div>
     );
   }
-  if (at === 1) return <StagePicture className="settle mx-auto" />;
-  if (at === 2) return <FlyerLayoutsPicture className="settle mx-auto" />;
-  return <TasksPicture className="settle mx-auto" />;
+  if (at === 1) {
+    // On a forest panel that runs out to the window's edge.
+    return (
+      <div className="relative py-12 lg:py-16">
+        <div aria-hidden="true" className={`surface-forest absolute inset-y-0 right-[18%] isolate overflow-hidden rounded-r-2xl ${TO_LEFT_EDGE}`}>
+          <div className="engraved" />
+        </div>
+        <StagePicture className="settle relative ml-auto xl:origin-right xl:scale-[1.15]" />
+      </div>
+    );
+  }
+  if (at === 2) {
+    // Rises into the band above.
+    return <FlyerLayoutsPicture className="settle relative z-10 mx-auto lg:-mt-64 xl:origin-top xl:scale-[1.3]" />;
+  }
+  // The task list, with Today's short list tucked behind it.
+  return (
+    <div className="relative mx-auto w-full max-w-[30rem] pt-20 xl:origin-right xl:scale-[1.2]">
+      <TodayPicture className="settle absolute -top-2 left-10 -rotate-[2deg] [animation-delay:120ms]" />
+      <TasksPicture className="settle relative" />
+    </div>
+  );
 }
 
 export default function MarketingHome() {
@@ -681,11 +705,12 @@ export default function MarketingHome() {
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" strokeWidth={1.5} aria-hidden="true" />
             </Link>
           </div>
-          {/* The product, in paper: overlapping on a wide screen, two of them stacked on a phone. */}
-          <div className="relative mx-auto h-[27rem] w-full max-w-[22rem] sm:h-[30rem] sm:max-w-[34rem] lg:h-[34rem] lg:max-w-none">
-            <FlyerPicture className="settle absolute right-2 top-0 hidden -rotate-[2deg] sm:block lg:right-6" />
-            <ContactPicture className="settle absolute left-0 top-6 [animation-delay:120ms] sm:top-24 lg:top-28" />
-            <TodayPicture className="settle absolute bottom-0 right-0 [animation-delay:240ms] sm:right-10 lg:right-24" />
+          {/* The product, in paper. On a wide screen the flyer stands whole at the back right; narrower, it is left out
+              rather than shown half-hidden. It does not fade in: a turned card left mid-fade reads as a ghost. */}
+          <div className="relative mx-auto h-[27rem] w-full max-w-[22rem] sm:h-[30rem] sm:max-w-[34rem] lg:h-[37rem] lg:max-w-none">
+            <FlyerPicture className="absolute right-0 top-0 z-0 hidden rotate-[2deg] ring-gold-bright/35! lg:block" />
+            <ContactPicture className="settle absolute left-0 top-6 z-10 [animation-delay:120ms] sm:top-16 lg:top-20" />
+            <TodayPicture className="settle absolute bottom-0 right-0 z-20 [animation-delay:240ms] sm:right-10 lg:left-[22%] lg:right-auto" />
           </div>
         </div>
         <div className="gold-hairline hairline-shimmer absolute inset-x-0 bottom-0" aria-hidden="true" />
@@ -710,7 +735,7 @@ export default function MarketingHome() {
                 ))}
               </ul>
             </div>
-            <div className={at % 2 === 1 ? "lg:order-1" : ""}>
+            <div className={`${at % 2 === 1 ? "lg:order-1" : ""} ${at === 2 ? "lg:self-start" : ""}`}>
               <HomeBandPicture at={at} />
             </div>
           </div>
