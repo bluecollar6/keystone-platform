@@ -4,7 +4,9 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { PLATFORM_DOMAIN, PLATFORM_NAME } from "@/lib/constants";
-import { UserPlus, Search, Mail, Paintbrush, CheckCircle } from "lucide-react";
+import { UserPlus, Search, Mail, Paintbrush, CheckCircle, ArrowRight } from "lucide-react";
+import { EngravedMonogram } from "@/components/shared/engraved";
+import { WaitingState } from "@/components/shared/waiting-state";
 import { PlanSelection } from "@/components/dashboard/plan-selection";
 import { TextingSetup } from "@/components/dashboard/texting-setup";
 import {
@@ -135,7 +137,11 @@ function WelcomeStep({
     >
       <div className="text-center">
         <span aria-hidden="true" className="gold-rule mx-auto mb-6" />
-        <h2 className="text-display-lg">Welcome to {PLATFORM_NAME}!</h2>
+        {oldOnboarding ? (
+          <h2 className="text-display-lg">Welcome to {PLATFORM_NAME}!</h2>
+        ) : (
+          <h1 className="text-display-lg">Welcome to {PLATFORM_NAME}!</h1>
+        )}
         <p className="mx-auto mt-4 max-w-md text-sm leading-6 text-muted-foreground">
           {oldOnboarding
             ? "Tell us who you are. Only your name is needed; the rest can wait."
@@ -633,7 +639,8 @@ function CompletionStep() {
               <Link
                 key={action.title}
                 href={action.href}
-                className="group flex items-center gap-3 rounded-xl bg-card px-4 py-4 shadow-soft ring-1 ring-foreground/[0.07] transition-shadow hover:ring-gold/50"
+                data-action-card
+                className="group flex min-h-16 items-center gap-3 rounded-xl bg-card px-4 py-4 shadow-soft ring-1 ring-foreground/[0.07] transition-shadow hover:ring-gold/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-wash text-gold-deep">
                   <Icon className="h-4 w-4" strokeWidth={1.5} />
@@ -641,6 +648,11 @@ function CompletionStep() {
                 <span className="text-sm font-medium text-foreground">
                   {action.title}
                 </span>
+                <ArrowRight
+                  aria-hidden="true"
+                  className="ml-auto h-4 w-4 shrink-0 text-gold-deep transition-transform group-hover:translate-x-0.5"
+                  strokeWidth={1.5}
+                />
               </Link>
             );
           })}
@@ -882,11 +894,7 @@ export default function OnboardingPage() {
   };
 
   if (!userLoaded || !clerkOrgLoaded) {
-    return (
-      <div className="mx-auto max-w-2xl py-16 text-center text-sm text-muted-foreground sm:py-24">
-        Loading...
-      </div>
-    );
+    return <WaitingState>Loading...</WaitingState>;
   }
 
   if (!isSignedIn) {
@@ -935,6 +943,40 @@ export default function OnboardingPage() {
         return null;
     }
   };
+
+  const nextLabel = busy
+    ? "Saving..."
+    : STEPS[currentStep].key === "welcome" && !ready
+      ? "Getting your details…"
+      : currentStep === STEPS.length - 1
+        ? oldOnboarding
+          ? "Finish Setup"
+          : "Open my workspace"
+        : "Continue";
+  const nextDisabled = busy || (STEPS[currentStep].key === "welcome" && !ready);
+
+  if (!oldOnboarding) {
+    // The name box is the first thing on the card and its button the only thing to press. The button keeps one size
+    // whatever it says, so "Getting your details…" never moves the card.
+    return (
+      <div className="flex min-h-[70svh] flex-col items-center justify-center py-2 sm:py-8">
+        <div data-welcome-monogram aria-hidden="true">
+          <EngravedMonogram className="h-14 w-auto text-gold sm:h-16" />
+        </div>
+        <div
+          data-welcome-card
+          className="settle mt-6 w-full max-w-lg rounded-xl bg-card px-6 pb-9 pt-10 shadow-soft ring-1 ring-foreground/[0.07] sm:px-10 sm:pb-11 sm:pt-12"
+        >
+          {renderStep()}
+          <div className="mx-auto mt-8 max-w-sm">
+            <Button onClick={handleNext} disabled={nextDisabled} size="lg" className="w-full">
+              {nextLabel}
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl py-6 sm:py-12">
