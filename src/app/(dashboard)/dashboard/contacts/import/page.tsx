@@ -210,7 +210,7 @@ export default function ImportContactsPage() {
   return (
     <DashboardPage area="people" title="Import Contacts" description="Bring your contacts, households, and mailing addresses into your CRM.">
     <div className="text-foreground">
-      <ol aria-label="Import progress" className="flex flex-wrap gap-x-8 gap-y-1 border-b text-sm [counter-reset:step]">
+      <ol aria-label="Import progress" className="grid grid-cols-3 gap-x-3 border-b text-sm [counter-reset:step] sm:flex sm:flex-wrap sm:gap-x-8 sm:gap-y-1">
         {([['upload', 'Choose file'], ['map', 'Match columns'], ['preview', 'Review & import']] as const).map(([value, label]) => <li key={value} aria-current={step === value || (value === 'preview' && (step === 'importing' || step === 'summary')) ? 'step' : undefined} className="-mb-px flex items-center gap-2 border-b-2 border-transparent pb-3 text-muted-foreground [counter-increment:step] before:font-display before:text-base before:text-gold-deep before:content-[counter(step)] aria-[current=step]:border-gold aria-[current=step]:font-medium aria-[current=step]:text-primary">{label}</li>)}
       </ol>
 

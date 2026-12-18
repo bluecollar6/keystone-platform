@@ -194,7 +194,7 @@ export default function TagManagerPage() {
               key={tag.name}
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-3.5 sm:px-6"
             >
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex min-w-32 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
                 <TagBadge name={tag.name} />
                 <span className="text-sm tabular-nums text-muted-foreground">
                   {`${counted ? "" : "At least "}${tag.count} ${tag.count === 1 ? "contact" : "contacts"}`}
@@ -301,6 +301,7 @@ export default function TagManagerPage() {
                     <Button
                       size="sm"
                       variant="ghost"
+                      className="min-h-11"
                       onClick={() => {
                         setEditingTag(tag.name);
                         setNewName(tag.name);
@@ -311,6 +312,7 @@ export default function TagManagerPage() {
                     <Button
                       size="sm"
                       variant="ghost"
+                      className="min-h-11"
                       onClick={() => { setReassignTo("none"); setDeletingTag(tag.name); }}
                     >
                       Delete

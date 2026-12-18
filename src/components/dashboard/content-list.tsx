@@ -87,12 +87,12 @@ export function ContentList() {
                     </span>
                   )}
                   <div className="min-w-0">
-                    <h2 className="truncate text-xl">
+                    <h2 className="break-words text-xl sm:truncate">
                       <Link href={`/dashboard/properties/${row._id}`} className="underline-offset-4 hover:underline">
                         {row.address}
                       </Link>
                     </h2>
-                    <p className="mt-1 truncate text-sm text-muted-foreground">
+                    <p className="mt-1 break-words text-sm text-muted-foreground sm:truncate">
                       {[row.city, STAGE_LABELS[row.stage], row.photoCount === 1 ? "1 photo" : `${row.photoCount} photos`].filter(Boolean).join(" · ")}
                     </p>
                   </div>

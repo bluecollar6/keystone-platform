@@ -129,7 +129,7 @@ export function AssistantSpendCard() {
 
   return (
     <section aria-labelledby={titleId} className="rounded-xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.07] sm:p-6">
-      <div className="flex items-start gap-4 sm:gap-5">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:gap-5">
         <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gold-wash text-gold-deep ring-1 ring-gold/25">
           <Receipt className="h-5 w-5" strokeWidth={1.5} />
         </span>

@@ -249,8 +249,8 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
 
           <Tabs defaultValue="checklist">
             <div>
-              {/* On a phone the tabs go onto a second row rather than off the edge of the screen. */}
-              <TabsList className="flex-wrap justify-start group-data-horizontal/tabs:h-auto">
+              {/* On a phone the four tabs sit two by two rather than off the edge of the screen. */}
+              <TabsList className="grid w-full grid-cols-2 flex-wrap group-data-horizontal/tabs:h-auto sm:flex sm:w-fit sm:justify-start">
                 <TabsTrigger value="checklist">Checklist ({progress.total})</TabsTrigger>
                 <TabsTrigger value="documents">Documents{documents ? ` (${documents.length})` : ""}</TabsTrigger>
                 <TabsTrigger value="notes">Notes</TabsTrigger>

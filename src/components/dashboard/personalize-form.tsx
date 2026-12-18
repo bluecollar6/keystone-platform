@@ -706,7 +706,7 @@ function Loaded({
         </div>
         <button
           type="button"
-          className="mt-4 text-sm font-medium text-primary hover:underline"
+          className="mt-4 block text-left text-sm font-medium text-primary hover:underline"
           onClick={() => {
             setPart("design");
             setCopying(true);
@@ -716,7 +716,7 @@ function Loaded({
         </button>
         <button
           type="button"
-          className="mt-2 block text-sm font-medium text-primary hover:underline"
+          className="mt-2 block text-left text-sm font-medium text-primary hover:underline"
           onClick={() => {
             setPart("design");
             setToWebsite((count) => count + 1);

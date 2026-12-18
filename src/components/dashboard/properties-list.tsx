@@ -138,7 +138,7 @@ export function PropertiesList() {
                     </span>
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-display text-xl leading-7 text-foreground sm:text-2xl sm:leading-8">
+                    <span className="block break-words font-display text-xl leading-7 text-foreground sm:truncate sm:text-2xl sm:leading-8">
                       {property.address}
                       {property.archivedAt ? (
                         <span className="ml-3 inline-flex h-5 items-center rounded-[14px] bg-muted px-2 align-middle text-[11px] font-medium text-muted-foreground font-sans">
@@ -146,7 +146,7 @@ export function PropertiesList() {
                         </span>
                       ) : null}
                     </span>
-                    <span className="mt-1 block truncate text-sm tabular-nums text-muted-foreground">
+                    <span className="mt-1 block break-words text-sm tabular-nums text-muted-foreground sm:truncate">
                       {[property.city, price, facts].filter(Boolean).join(" · ") || "No details yet"}
                     </span>
                     <span className="mt-2.5 block text-sm leading-6 sm:truncate">

@@ -180,6 +180,7 @@ export function DealChecklist({
                     type="button"
                     variant="ghost"
                     size="sm"
+                    className="min-h-11 min-w-11"
                     aria-label={index === 0 ? `${name} is already first` : `Move ${name} up`}
                     disabled={index === 0}
                     onClick={() => move(index, -1)}
@@ -190,13 +191,14 @@ export function DealChecklist({
                     type="button"
                     variant="ghost"
                     size="sm"
+                    className="min-h-11 min-w-11"
                     aria-label={index === items.length - 1 ? `${name} is already last` : `Move ${name} down`}
                     disabled={index === items.length - 1}
                     onClick={() => move(index, 1)}
                   >
                     <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                   </Button>
-                  <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${name}`} onClick={() => setRemoving({ ...item, title: name })}>
+                  <Button type="button" variant="ghost" size="sm" className="min-h-11 min-w-11" aria-label={`Remove ${name}`} onClick={() => setRemoving({ ...item, title: name })}>
                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                   </Button>
                 </>
