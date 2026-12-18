@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 import {
   Plus,
   ArrowLeft,
@@ -84,7 +85,7 @@ export default function AudiencesPage() {
 
   if (showBuilder) {
     return (
-      <div className="mx-auto max-w-3xl">
+      <div className="w-full max-w-3xl">
         <button type="button" onClick={resetForm} className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-primary">
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} /> Back to Audiences
         </button>
@@ -162,16 +163,17 @@ export default function AudiencesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl text-primary">Audiences</h1>
-          <p className="mt-1.5 text-sm text-on-surface-variant">Build audience segments and export for ad retargeting.</p>
-        </div>
+    <DashboardPage
+      area="marketing"
+      title="Audiences"
+      description="Build audience segments and export for ad retargeting."
+      action={
         <Button onClick={() => setShowBuilder(true)} className="gap-2">
           <Plus className="h-4 w-4" strokeWidth={1.5} /> New Segment
         </Button>
-      </div>
+      }
+    >
+    <div className="space-y-8">
 
       {/* Upload Guide */}
       <div className="rounded-xl border border-dashed border-input p-6">
@@ -233,7 +235,7 @@ export default function AudiencesPage() {
           )
         )}
         {segments && segments.length === 0 && !showBuilder && (
-          <div className="flex flex-col items-center px-4 py-16 text-center">
+          <div className={`${LIST_SHEET} flex flex-col items-center px-4 py-16 text-center`}>
             <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50"><UsersRound className="h-7 w-7 text-gold-deep" strokeWidth={1.25} /></div>
             <h3 className="font-display text-xl font-normal text-on-surface">No Segments Yet</h3>
             <p className="mt-1.5 max-w-sm text-sm text-on-surface-variant">Create an audience segment to export contacts for ad retargeting.</p>
@@ -241,6 +243,7 @@ export default function AudiencesPage() {
         )}
       </div>
     </div>
+    </DashboardPage>
   );
 }
 

@@ -11,6 +11,7 @@ import { useAuthedQuery } from "@/hooks/use-authed-query";
 import { useEditAccess } from "@/hooks/use-edit-access";
 import { NEWSLETTER_DELETED, peopleLabel, whenLabel } from "@/lib/newsletter-recipients";
 import { subjectInWords } from "@/lib/template-variables";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 
 type Row = Omit<Doc<"newsletters">, "body" | "blocks" | "recipientContactIds">;
 type Status = Row["status"];
@@ -70,13 +71,12 @@ export default function NewslettersPage() {
   const filter = FILTERS.find((one) => one.status === status) ?? FILTERS[0];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl text-primary">Newsletters</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">One email to many of your contacts, sent when you say.</p>
-        </div>
-        {access ? (
+    <DashboardPage
+      area="people"
+      title="Newsletters"
+      description="One email to many of your contacts, sent when you say."
+      action={
+        access ? (
           <Link
             href="/dashboard/newsletters/new"
             className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:bg-forest-soft hover:shadow-md"
@@ -84,8 +84,10 @@ export default function NewslettersPage() {
             <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             New newsletter
           </Link>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
+    <div className="space-y-8">
       {access === false ? <p className="text-sm text-muted-foreground">Only people who can edit can write or send newsletters.</p> : null}
       <NewsletterNotice sender={sender} canEdit={access === true} />
       {/* Always there, so what is put in it is read out. */}
@@ -121,7 +123,7 @@ export default function NewslettersPage() {
           {filter.none}
         </p>
       ) : rows.length === 0 ? (
-        <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+        <div className={`${LIST_SHEET} flex flex-col items-center justify-center px-4 py-16 text-center`}>
           <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
             <Newspaper className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
           </div>
@@ -151,5 +153,6 @@ export default function NewslettersPage() {
       )}
       {rows && rows.length >= SHOWN ? <p className="text-xs text-muted-foreground">Only the newest {SHOWN} are shown here.</p> : null}
     </div>
+    </DashboardPage>
   );
 }

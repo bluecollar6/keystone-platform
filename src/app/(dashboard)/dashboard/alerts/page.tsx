@@ -11,6 +11,7 @@ import { api } from "../../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { isFeatureRouteAvailable } from "@/lib/feature-readiness";
+import { DashboardPage, LIST_SHEET } from "@/components/dashboard/page-shell";
 
 /** How long a removed notification can be brought back before it is really deleted. */
 const UNDO_MS = 6000;
@@ -140,10 +141,10 @@ export default function AlertsPage() {
   const unreadWords = unread && unreadNow > 0 ? (unread.more ? "99+" : String(unreadNow)) : null;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl text-primary">
+    <DashboardPage
+      area="people"
+      title={
+        <>
             Notifications
             {unreadWords ? (
               <span className="ml-3 inline-flex h-7 min-w-7 items-center justify-center rounded-md bg-gold-wash px-2 align-middle font-sans text-sm font-medium tabular-nums text-gold-deep">
@@ -151,22 +152,27 @@ export default function AlertsPage() {
                 <span className="sr-only"> unread</span>
               </span>
             ) : null}
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
+        </>
+      }
+      description={
+        <>
+          <p>
             Things that need you, newest first, such as a campaign email that could not be sent. Ones you have read stay in this
             list. Ones you remove can be brought back with Undo for a few seconds; after that they are gone for good.
           </p>
           {/* Said quietly, not in a pop-up: marking as read is small, and the row changes too. */}
-          <p role="status" className="mt-1 text-sm text-muted-foreground">
-            {said}
-          </p>
-        </div>
-        {access && unreadWords ? (
+          <p role="status">{said}</p>
+        </>
+      }
+      action={
+        access && unreadWords ? (
           <Button variant="outline" disabled={marking} onClick={() => void markAll()}>
             {marking ? "Marking…" : "Mark all as read"}
           </Button>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
+    <div className="space-y-8">
       {access === false ? <p className="text-sm text-muted-foreground">Only people who can edit can clear notifications.</p> : null}
 
       {rows === undefined ? (
@@ -174,7 +180,7 @@ export default function AlertsPage() {
           Loading your notifications…
         </p>
       ) : rows.length === 0 ? (
-        <div className="flex flex-col items-center px-4 py-16 text-center">
+        <div className={`${LIST_SHEET} flex flex-col items-center px-4 py-16 text-center`}>
           <div aria-hidden className="mb-5 rounded-full bg-gold-wash p-4 ring-1 ring-gold-bright/50">
             <Bell className="h-7 w-7 text-gold-deep" strokeWidth={1.25} />
           </div>
@@ -270,5 +276,6 @@ export default function AlertsPage() {
         </>
       )}
     </div>
+    </DashboardPage>
   );
 }

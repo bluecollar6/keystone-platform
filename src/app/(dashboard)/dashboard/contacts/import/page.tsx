@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ContactImportPreview } from "@/components/dashboard/contact-import-preview";
+import { DashboardPage } from "@/components/dashboard/page-shell";
 import { verifyContactImportBackend, contactImportFailureMessage } from "@/lib/contact-import-readiness";
 import { Input } from "@/components/ui/input";
 import { CONTACT_FIELDS, autoMapHeaders, contactForSaving, mapContactRow, prepareImportRows, unmatchedHeaders, unrecognisedSources } from "@/lib/contact-import";
@@ -207,10 +208,9 @@ export default function ImportContactsPage() {
   };
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-5xl text-foreground">
-      <h1 className="text-2xl">Import Contacts</h1>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">Bring your contacts, households, and mailing addresses into your CRM.</p>
-      <ol aria-label="Import progress" className="mt-8 flex flex-wrap gap-x-8 gap-y-1 border-b text-sm [counter-reset:step]">
+    <DashboardPage area="people" title="Import Contacts" description="Bring your contacts, households, and mailing addresses into your CRM.">
+    <div className="text-foreground">
+      <ol aria-label="Import progress" className="flex flex-wrap gap-x-8 gap-y-1 border-b text-sm [counter-reset:step]">
         {([['upload', 'Choose file'], ['map', 'Match columns'], ['preview', 'Review & import']] as const).map(([value, label]) => <li key={value} aria-current={step === value || (value === 'preview' && (step === 'importing' || step === 'summary')) ? 'step' : undefined} className="-mb-px flex items-center gap-2 border-b-2 border-transparent pb-3 text-muted-foreground [counter-increment:step] before:font-display before:text-base before:text-gold-deep before:content-[counter(step)] aria-[current=step]:border-gold aria-[current=step]:font-medium aria-[current=step]:text-primary">{label}</li>)}
       </ol>
 
@@ -496,5 +496,6 @@ export default function ImportContactsPage() {
         </div>
       )}
     </div>
+    </DashboardPage>
   );
 }

@@ -33,6 +33,7 @@ import { MAX_TEAM_PEOPLE, TEAM_MAX } from "../../../convex/lib/agentTeam";
 import { USUAL_MAX } from "../../../convex/lib/usualProperty";
 import { PHOTO_GROUPS, PHOTO_GROUP_LABELS, type PhotoGroup, usualPhotoOrder } from "../../../convex/lib/photoOrder";
 import { clearPersonalizeDraft, readPersonalizeDraft, writePersonalizeDraft, type PersonalizeDraft } from "@/lib/personalize-drafts";
+import { DashboardPage } from "@/components/dashboard/page-shell";
 import { samePersonalizeCopy, sameStoredValue, storedPersonalize } from "../../../convex/lib/personalizeSave";
 import {
   FONT_STYLES,
@@ -323,7 +324,7 @@ export function PersonalizeForm({ show }: { show?: string } = {}) {
   const saved = useAuthedQuery(api.personalize.get, {}) as Saved | undefined;
   if (saved === undefined) {
     return (
-      <p role="status" className="mx-auto max-w-5xl text-sm text-muted-foreground">
+      <p role="status" className="max-w-[1280px] text-sm text-muted-foreground">
         Loading your preferences…
       </p>
     );
@@ -637,18 +638,23 @@ function Loaded({
   );
 
   return (
-    <form onSubmit={submit} aria-label="Personalize" className="mx-auto w-full min-w-0 max-w-5xl">
-      <h1 className="text-2xl tracking-tight">Personalize</h1>
-      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-        Set these once. Every flyer, picture, description and social post made for you follows them, on every listing.
-      </p>
-      {draftNote ? (
-        <p aria-hidden="true" className="mt-3 max-w-2xl text-sm font-medium text-foreground">
-          {draftNote}
-        </p>
-      ) : null}
-
-      <div role="group" aria-label="Parts of Personalize" className="mt-8 flex gap-x-7 overflow-x-auto border-b">
+    <form onSubmit={submit} aria-label="Personalize" className="w-full min-w-0">
+      <DashboardPage
+        title="Personalize"
+        description={
+          <>
+            <p className="max-w-2xl">
+              Set these once. Every flyer, picture, description and social post made for you follows them, on every listing.
+            </p>
+            {draftNote ? (
+              <p aria-hidden="true" className="max-w-2xl pt-2 font-medium text-foreground">
+                {draftNote}
+              </p>
+            ) : null}
+          </>
+        }
+      >
+      <div role="group" aria-label="Parts of Personalize" className="flex gap-x-7 overflow-x-auto border-b">
         {(Object.keys(PARTS) as Part[]).map((key) => (
           <button
             key={key}
@@ -1059,6 +1065,7 @@ function Loaded({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      </DashboardPage>
     </form>
   );
 }

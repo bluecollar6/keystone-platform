@@ -11,6 +11,7 @@ export function DashboardPage({
   area,
   eyebrow,
   title,
+  titleAs = "h1",
   headingRef,
   beside,
   description,
@@ -21,6 +22,8 @@ export function DashboardPage({
   /** A page that already had its own eyebrow keeps its words (Tasks: "Follow-ups") in place of the area's. */
   eyebrow?: ReactNode;
   title: ReactNode;
+  /** Settings' title stays an h2 over each tab's own h1, so a page never has two h1s. */
+  titleAs?: "h1" | "h2";
   /** A page that puts the reader on its h1 after an action (Showings, after Done) passes its ref; the h1 can then take focus. */
   headingRef?: Ref<HTMLHeadingElement>;
   /** A quiet note on the title's line, outside the h1 so the heading's name stays the title (Contacts: its count). */
@@ -30,12 +33,13 @@ export function DashboardPage({
   children?: ReactNode;
 }) {
   const over = eyebrow ?? (area ? AREA_LABELS[area] : null);
+  const Title = titleAs;
   const heading = headingRef ? (
-    <h1 ref={headingRef} tabIndex={-1} className="text-display-lg outline-none">
+    <Title ref={headingRef} tabIndex={-1} className="text-display-lg outline-none">
       {title}
-    </h1>
+    </Title>
   ) : (
-    <h1 className="text-display-lg">{title}</h1>
+    <Title className="text-display-lg">{title}</Title>
   );
   return (
     <div className="w-full min-w-0 max-w-[1280px]">
