@@ -1,0 +1,42 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Privacy > keeps every heading at its level, and its links 1`] = `
+[
+  "H1 Privacy Policy",
+  "H2 1. Information We Collect",
+  "H2 2. How We Use Your Information",
+  "H2 3. Data Sharing",
+  "H2 4. Multi-Tenant Data Isolation",
+  "H2 5. Client Portal Data",
+  "H2 6. MLS Data",
+  "H2 7. Cookies",
+  "H2 8. Data Retention",
+  "H2 9. Security",
+  "H2 10. Your Rights",
+  "H2 11. Contact",
+]
+`;
+
+exports[`Privacy > keeps every heading at its level, and its links 2`] = `[]`;
+
+exports[`Privacy > says exactly what it said, word for word 1`] = `"LegalPrivacy PolicyLast updated: April 20261. Information We CollectWe collect information you provide when creating an account (name, email, phone, license number), data you upload (contacts, documents, images), and usage data generated through your use of Estate Vision.2. How We Use Your InformationWe use your information to:Provide and maintain the ServiceProcess billing and subscriptionsSend transactional communications (receipts, alerts, notifications)Improve the Service through aggregated, anonymized analyticsProvide customer support3. Data SharingWe do not sell your personal data. We share data only with service providers necessary to operate the platform:Clerk (authentication)Stripe (payment processing)Resend (email delivery)Twilio (SMS delivery)Cloudflare (DNS and CDN)Convex (database hosting)Vercel (application hosting)Sentry (error monitoring)4. Multi-Tenant Data IsolationEstate Vision is a multi-tenant platform. Each organization's data is logically isolated. We enforce organization-level access controls on every database query to prevent cross-tenant data access.5. Client Portal DataWhen end-user clients register on an agent's portal, their information (name, email, phone, search activity, favorites) is accessible to the agent organization. Clients may request data deletion by contacting the agent or our support team.6. MLS DataProperty listing data is sourced from participating MLS boards under IDX agreements. This data is displayed in accordance with MLS rules and is not stored beyond what is necessary for search functionality and caching.7. CookiesWe use essential cookies for authentication and session management. We may use analytics cookies (Vercel Analytics) to understand usage patterns. You can control cookie preferences through your browser settings.8. Data RetentionWe retain your data for as long as your account is active. Upon cancellation, data is available for export for 30 days, after which it is permanently deleted. Communication logs are retained for compliance purposes for 3 years.9. SecurityWe implement industry-standard security measures including encryption in transit (TLS), webhook signature verification, rate limiting on public endpoints, and regular security audits. Authentication is handled by Clerk with support for MFA.10. Your RightsYou may request access to, correction of, or deletion of your personal data by contacting us at support@realplatform.com. We will respond within 30 days.11. ContactFor privacy-related inquiries, contact us at support@realplatform.com.This privacy policy is a placeholder and should be reviewed by legal counsel before production launch. Contact support@realplatform.com with questions."`;
+
+exports[`Terms > keeps every heading at its level, and its links 1`] = `
+[
+  "H1 Terms of Service",
+  "H2 1. Acceptance of Terms",
+  "H2 2. Description of Service",
+  "H2 3. Account Registration",
+  "H2 4. Subscription & Billing",
+  "H2 5. Acceptable Use",
+  "H2 6. MLS Data & IDX Compliance",
+  "H2 7. SMS & Communication Compliance",
+  "H2 8. Data Ownership",
+  "H2 9. Limitation of Liability",
+  "H2 10. Changes to Terms",
+]
+`;
+
+exports[`Terms > keeps every heading at its level, and its links 2`] = `[]`;
+
+exports[`Terms > says exactly what it said, word for word 1`] = `"LegalTerms of ServiceLast updated: April 20261. Acceptance of TermsBy accessing or using Estate Vision ("the Service"), you agree to be bound by these Terms of Service. If you do not agree, do not use the Service.2. Description of ServiceEstate Vision is a multi-tenant real estate SaaS platform providing CRM, website hosting, property search, communication tools, and transaction management for licensed real estate professionals.3. Account RegistrationYou must provide accurate information when creating an account. You are responsible for maintaining the security of your account credentials and for all activity under your account.4. Subscription & BillingPaid subscriptions are billed monthly or annually as selected. All plans include a 14-day free trial. You may cancel at any time; access continues through the end of the billing period. Refunds are not provided for partial billing periods.5. Acceptable UseYou agree not to use the Service for any unlawful purpose, to send unsolicited communications in violation of CAN-SPAM or TCPA regulations, or to attempt to access data belonging to other organizations on the platform.6. MLS Data & IDX ComplianceProperty listing data displayed through the Service is provided under IDX agreements with participating MLS boards. You agree to comply with all applicable MLS rules regarding data display, attribution, and usage.7. SMS & Communication ComplianceYou are responsible for obtaining proper consent before sending SMS messages or emails to contacts. The Service provides opt-in/opt-out management tools, but compliance with TCPA, CAN-SPAM, and other regulations is your responsibility.8. Data OwnershipYou retain ownership of all data you upload to the Service, including contacts, documents, and content. We do not sell your data to third parties. Upon account termination, your data is available for export for 30 days.9. Limitation of LiabilityThe Service is provided "as is" without warranties of any kind. We are not liable for any indirect, incidental, or consequential damages arising from your use of the Service.10. Changes to TermsWe may update these terms from time to time. Continued use of the Service after changes constitutes acceptance. We will notify you of material changes via email.These terms are a placeholder and should be reviewed by legal counsel before production launch. Contact support@realplatform.com with questions."`;
