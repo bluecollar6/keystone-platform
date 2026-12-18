@@ -382,8 +382,9 @@ export function ContactDetails({ contactId, onDeals = false, show }: { contactId
               .join("")
               .slice(0, 2)}
           </div>
-          <div className="min-w-0">
-            <h2 className="break-words text-2xl leading-tight sm:text-[2.125rem]">
+          {/* The short gold rule is this block's own ::after, so the page's elements stay as they were. */}
+          <div className="min-w-0 after:mt-4 after:block after:h-px after:w-12 after:bg-gold after:content-['']">
+            <h2 className="break-words text-display-lg">
               {contact.primaryName}
             </h2>
             <p className="mt-1.5 text-sm text-muted-foreground">
@@ -605,7 +606,7 @@ export function ContactDetails({ contactId, onDeals = false, show }: { contactId
       </article>
       <aside
         aria-label="Follow-up and notes"
-        className="min-w-0 self-start border-t pt-8 xl:border-l xl:border-t-0 xl:pl-10 xl:pt-1"
+        className="min-w-0 self-start rounded-xl bg-linen/50 p-5 ring-1 ring-foreground/[0.05] sm:p-6"
       >
         <section>
           <div className="mb-3 flex items-center justify-between gap-2">
