@@ -125,7 +125,9 @@ The idea is engraving: fine gold line on forest, as on a letterhead or a title d
 - `.engraved`: crossing gold hairlines on a forest surface, echoing the logo's chevrons. Forest surfaces only (sign-in panel, public heroes, closing bands, the footer). Never behind body text on ivory.
 - `.watermark` with `EngravedMonogram`: one large, very faint hairline monogram on forest. At most one per screen, always `aria-hidden`.
 
-Motion is three small gestures, each played once and all switched off under reduced motion: `.rule-draw` (a gold rule draws in from the left under a page title), `.hairline-shimmer` (one pass of light along a hairline) and `.settle` (content rises a few pixels into place). Nothing loops, nothing bounces, nothing moves on scroll.
+Motion is three small gestures, each played once and all switched off under reduced motion: `.rule-draw` (a gold rule draws in from the left under a page title), `.hairline-shimmer` (one pass of light along a hairline) and `.settle` (content rises a few pixels into place). Nothing bounces and nothing moves on scroll. The one thing that repeats is the waiting state's gold rule (`.rule-breathe`), which breathes slowly while a page is being fetched; `.wait-in` holds the waiting state back for a moment so a quick load never flashes it.
+
+Waiting and failure use `WaitingState` and `ProblemCard` (`src/components/shared/waiting-state.tsx`): the hairline monogram, the words in the display face and the breathing rule, centred; a failure is a centred paper card with a short gold rule.
 
 No emoji, no decorative icons in colour, no illustrations of houses. Icons are Lucide at `strokeWidth={1.5}` (1.25 when large), in ink or `gold-deep`.
 

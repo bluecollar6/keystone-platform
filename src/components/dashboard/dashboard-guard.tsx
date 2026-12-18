@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useAuth } from "@clerk/nextjs";
+import { ProblemCard, WaitingState } from "@/components/shared/waiting-state";
 import { forgetContactLists } from "@/lib/contact-list-memory";
 import { forgetNetSheetDrafts } from "@/lib/net-sheet-drafts";
 import { forgetOfferDrafts } from "@/lib/offer-drafts";
@@ -95,8 +96,8 @@ export function DashboardGuard({ children }: { children: React.ReactNode }) {
     (isAuthenticated && !orgResolved && !onboardingActive) ||
     (needsOnboarding && !onboardingActive) ||
     (owesWelcome && !onboardingActive);
-  if (blocked) return <p role="status" className="p-6">Loading your workspace…</p>;
-  if (!isAuthenticated) return <div role="alert" className="p-6">Your workspace session could not be verified. Sign out and sign in again; if this continues, check the Clerk integration on the backend.</div>;
+  if (blocked) return <WaitingState>Loading your workspace…</WaitingState>;
+  if (!isAuthenticated) return <ProblemCard>Your workspace session could not be verified. Sign out and sign in again; if this continues, check the Clerk integration on the backend.</ProblemCard>;
 
   return children;
 }

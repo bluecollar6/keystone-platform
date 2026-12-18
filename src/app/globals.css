@@ -103,6 +103,9 @@
     animation: hairline-shimmer 3.2s ease-in-out .9s 1 both;
   }
   .settle { animation: settle .9s cubic-bezier(.22,.61,.36,1) both; }
+  /* Waiting: shown only after a moment (a quick load never flashes it), then a rule that breathes slowly. */
+  .wait-in { animation: wait-in .6s ease-out .4s both; }
+  .rule-breathe { transform-origin: center; animation: rule-breathe 3.2s ease-in-out infinite; }
 }
 @keyframes rule-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes hairline-shimmer {
@@ -111,8 +114,10 @@
   100% { transform: translateX(560%); opacity: 0; }
 }
 @keyframes settle { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes wait-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rule-breathe { 0%, 100% { opacity: .35; transform: scaleX(.6); } 50% { opacity: 1; transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) {
-  .rule-draw, .settle, .hairline-shimmer::after { animation: none; }
+  .rule-draw, .settle, .hairline-shimmer::after, .wait-in, .rule-breathe { animation: none; }
 }
 /* Shared native controls also occur in lightweight forms outside the component library. */
 @layer base {

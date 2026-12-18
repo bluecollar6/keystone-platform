@@ -3,11 +3,17 @@
 import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { ProblemCard, WaitingState } from "@/components/shared/waiting-state";
 
 export function AuthenticatedContent({ children }: { children: ReactNode }) {
   return <>
-    <AuthLoading><p role="status" className="p-6">Verifying your session…</p></AuthLoading>
+    <AuthLoading><WaitingState>Verifying your session…</WaitingState></AuthLoading>
     <Authenticated>{children}</Authenticated>
-    <Unauthenticated><div role="alert" className="space-y-3 p-6"><p>Your workspace session could not be verified.</p><Link href="/sign-in">Sign in again</Link></div></Unauthenticated>
+    <Unauthenticated>
+      <ProblemCard>
+        <p>Your workspace session could not be verified.</p>
+        <Link href="/sign-in" className="inline-flex min-h-11 items-center font-medium text-primary underline decoration-gold/60 underline-offset-4 hover:decoration-gold">Sign in again</Link>
+      </ProblemCard>
+    </Unauthenticated>
   </>;
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useClerk, useUser } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
+import { WaitingState } from "@/components/shared/waiting-state";
 import { reloadPage } from "@/lib/open-page";
 
 /** How long the sign-in service is waited for before the person is given a way on. */
@@ -153,7 +154,7 @@ export function WorkspaceChoice({ onNew, onOpening }: { onNew: () => void; onOpe
       </div>
     );
   }
-  if (!(ready || stuck) || nothing || (only && !problem)) return <p role="status" className="p-6">Loading your workspace…</p>;
+  if (!(ready || stuck) || nothing || (only && !problem)) return <WaitingState>Loading your workspace…</WaitingState>;
   return (
     <div className="mx-auto max-w-lg space-y-5 p-6">
       <h1 className="text-2xl">{rows(invited).length > 0 ? "You have been invited" : "Choose a workspace"}</h1>
