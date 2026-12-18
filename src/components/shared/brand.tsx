@@ -8,6 +8,9 @@ const SIZES = {
   lg: { width: 187, height: 48 },
 } as const;
 
+/** The logo's width at the default size, for rows that line up with what follows it. */
+export const BRAND_WIDTH = SIZES.md.width;
+
 /**
  * The Estate Vision logo as a link home. `tone` picks the artwork for the
  * surface it sits on. When a different `label` is passed (an agent's own

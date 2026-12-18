@@ -1,64 +1,75 @@
-import {
-  isFeatureRouteAvailable,
-  oldPageShown,
-} from "./feature-readiness";
+import { isFeatureRouteAvailable } from "./feature-readiness";
 
-// Where Settings sits goes with the old Settings overview: the main row today, the More group with the old page.
-const oldSettings = oldPageShown("settingsOverview");
+export type AreaKey = "today" | "people" | "properties" | "marketing";
+export type NavigationLink = { href: string; label: string };
+export type NavigationArea = { key: AreaKey; label: string; href: string; screens: NavigationLink[] };
 
-export const CORE_NAVIGATION = [
-  { href: "/dashboard", label: "Today" },
-  { href: "/dashboard/properties", label: "Properties" },
-  { href: "/dashboard/contacts", label: "Contacts" },
-  { href: "/dashboard/content", label: "Content" },
-  { href: "/dashboard/tasks", label: "Tasks" },
-  { href: "/dashboard/personalize", label: "Personalize" },
-  { href: "/dashboard/transactions", label: "Deals" },
-  ...(!oldSettings
-    ? [{ href: "/dashboard/settings", label: "Settings" }]
-    : []),
-].filter((item) => isFeatureRouteAvailable(item.href));
-export const NAVIGATION_GROUPS = [
-  // Named for what people look for: their emails. The other marketing screens have their own group, shown only once
-  // one of them is switched on.
+// The top bar's four words, each with the screens of its second row. A screen that is switched off never shows,
+// and an area left with no screens is not shown; Today has no second row.
+const AREAS: { key: AreaKey; label: string; screens: NavigationLink[] }[] = [
+  { key: "today", label: "Today", screens: [] },
   {
-    label: "Email",
-    links: [
+    key: "people",
+    label: "People",
+    screens: [
+      { href: "/dashboard/contacts", label: "Contacts" },
+      { href: "/dashboard/tasks", label: "Tasks" },
       { href: "/dashboard/campaigns", label: "Campaigns" },
       { href: "/dashboard/templates", label: "Email templates" },
       { href: "/dashboard/newsletters", label: "Newsletters" },
+      { href: "/dashboard/alerts", label: "Notifications" },
     ],
   },
   {
+    key: "properties",
+    label: "Properties",
+    screens: [
+      { href: "/dashboard/properties", label: "Properties" },
+      { href: "/dashboard/showings", label: "Showings" },
+      { href: "/dashboard/transactions", label: "Deals" },
+      { href: "/dashboard/content", label: "Content" },
+    ],
+  },
+  {
+    key: "marketing",
     label: "Marketing",
-    links: [
-      { href: "/dashboard/qrcodes", label: "QR codes" },
+    screens: [
       { href: "/dashboard/social", label: "Planned posts" },
       { href: "/dashboard/blog", label: "Blog" },
+      { href: "/dashboard/qrcodes", label: "QR codes" },
       { href: "/dashboard/audiences", label: "Audiences" },
     ],
   },
-  {
-    label: "More",
-    links: [
-      { href: "/dashboard/showings", label: "Showings" },
-      { href: "/dashboard/settings/website", label: "Website" },
-      { href: "/dashboard/alerts", label: "Notifications" },
-      { href: "/dashboard/settings", label: "Settings" },
-    ],
-  },
-]
-  .map((group) => ({
-    ...group,
-    links: group.links.filter(
-      (item) =>
-        isFeatureRouteAvailable(item.href) &&
-        (oldSettings || item.href !== "/dashboard/settings"),
-    ),
-  }))
-  .filter((group) => group.links.length > 0);
+];
+
+/** The areas with only the screens `available` lets through; each opens at its first screen. */
+export function buildAreas(available: (href: string) => boolean): NavigationArea[] {
+  return AREAS.flatMap((area) => {
+    if (area.key === "today") return [{ ...area, href: "/dashboard" }];
+    const screens = area.screens.filter((screen) => available(screen.href));
+    return screens.length > 0 ? [{ ...area, href: screens[0].href, screens }] : [];
+  });
+}
+
+export const NAVIGATION_AREAS = buildAreas((href) => isFeatureRouteAvailable(href));
+
+// Small at the right of the top bar. Website, Team and Billing are reached from Settings.
+export const UTILITY_LINKS: NavigationLink[] = [
+  { href: "/dashboard/personalize", label: "Personalize" },
+  { href: "/dashboard/settings", label: "Settings" },
+].filter((item) => isFeatureRouteAvailable(item.href));
+
 export function isNavigationActive(pathname: string, href: string) {
   return href === "/dashboard"
     ? pathname === href
     : pathname === href || pathname.startsWith(href + "/");
+}
+
+/**
+ * The area a page belongs to, from its address: a contact page is People, a deal page is Properties.
+ * Today, Personalize, Settings, onboarding and any address no area knows have none, so no second row shows.
+ */
+export function areaOf(pathname: string): AreaKey | null {
+  const area = AREAS.find((each) => each.screens.some((screen) => isNavigationActive(pathname, screen.href)));
+  return area ? area.key : null;
 }

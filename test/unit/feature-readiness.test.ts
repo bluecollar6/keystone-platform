@@ -156,44 +156,51 @@ it("keeps desktop/mobile navigation derived from the same scope and restores ful
   vi.stubEnv("NEXT_PUBLIC_ENABLE_DEVELOPMENT_FEATURES", "false");
   vi.resetModules();
   const beta = await import("@/lib/navigation");
-  expect(beta.CORE_NAVIGATION.map((item) => item.label)).toEqual([
-    "Today",
-    "Properties",
-    "Contacts",
-    "Content",
-    "Tasks",
-    "Personalize",
-    "Deals",
-    "Settings",
-  ]);
-  // The two email screens under Email; Planned posts and Blog under Marketing; Showings alone under More (walk 24).
-  expect(beta.NAVIGATION_GROUPS).toEqual([
+  // Four areas, each with only the screens that are on; Personalize and Settings small at the right.
+  expect(beta.NAVIGATION_AREAS).toEqual([
+    { key: "today", label: "Today", href: "/dashboard", screens: [] },
     {
-      label: "Email",
-      links: [
+      key: "people",
+      label: "People",
+      href: "/dashboard/contacts",
+      screens: [
+        { href: "/dashboard/contacts", label: "Contacts" },
+        { href: "/dashboard/tasks", label: "Tasks" },
         { href: "/dashboard/campaigns", label: "Campaigns" },
         { href: "/dashboard/templates", label: "Email templates" },
       ],
     },
     {
+      key: "properties",
+      label: "Properties",
+      href: "/dashboard/properties",
+      screens: [
+        { href: "/dashboard/properties", label: "Properties" },
+        { href: "/dashboard/showings", label: "Showings" },
+        { href: "/dashboard/transactions", label: "Deals" },
+        { href: "/dashboard/content", label: "Content" },
+      ],
+    },
+    {
+      key: "marketing",
       label: "Marketing",
-      links: [
+      href: "/dashboard/social",
+      screens: [
         { href: "/dashboard/social", label: "Planned posts" },
         { href: "/dashboard/blog", label: "Blog" },
       ],
     },
-    { label: "More", links: [{ href: "/dashboard/showings", label: "Showings" }] },
   ]);
+  expect(beta.UTILITY_LINKS.map((item) => item.label)).toEqual(["Personalize", "Settings"]);
   vi.stubEnv("NEXT_PUBLIC_ENABLE_DEVELOPMENT_FEATURES", "true");
   vi.resetModules();
   const dev = await import("@/lib/navigation");
-  expect(
-    dev.CORE_NAVIGATION.some((item) => item.label === "Deals"),
-  ).toBe(true);
-  // Everything on: the email screens under Email, the rest of the marketing screens under Marketing.
-  expect(dev.NAVIGATION_GROUPS.map((group) => [group.label, group.links.map((link) => link.label)])).toEqual([
-    ["Email", ["Campaigns", "Email templates", "Newsletters"]],
-    ["Marketing", ["QR codes", "Planned posts", "Blog", "Audiences"]],
-    ["More", ["Showings", "Website", "Notifications", "Settings"]],
+  // Everything on: the hidden screens join their areas; Website, Team and Billing are reached from Settings.
+  expect(dev.NAVIGATION_AREAS.map((area) => [area.label, area.screens.map((screen) => screen.label)])).toEqual([
+    ["Today", []],
+    ["People", ["Contacts", "Tasks", "Campaigns", "Email templates", "Newsletters", "Notifications"]],
+    ["Properties", ["Properties", "Showings", "Deals", "Content"]],
+    ["Marketing", ["Planned posts", "Blog", "QR codes", "Audiences"]],
   ]);
+  expect(dev.UTILITY_LINKS.map((item) => item.label)).toEqual(["Personalize", "Settings"]);
 });
